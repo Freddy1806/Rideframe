@@ -83,6 +83,37 @@ button.wcrow { width: 100%; text-align: left; color: inherit; }
 .wcexl { display: flex; flex-direction: column; gap: 4px; } .wcex { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 46px; padding: 6px 12px; border-radius: 8px; background: var(--ink-3); border: 1px solid var(--line-2); text-align: left; }
 .wcex b { font-size: 15px; min-width: 0; overflow-wrap: anywhere; } .wcex small { font-size: 11px; color: var(--muted); font-weight: 700; white-space: nowrap; } .wcex[hidden], .wcexl [hidden] { display: none; }
 @media (max-width: 360px) { .wcmv button { width: 30px; } .wcslot b { font-size: 15px; } }
+/* 1.12.2 the screen configurator (js/watchcfg.js): one view at a time, Back top left, the title once; the screens as swipeable cards */
+.psheetin.wcfg { min-height: min(88dvh, 860px); gap: 12px; }
+.wchead { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; margin: -6px 0 2px; }
+.wchead h2 { margin: 0; font-size: 18px; font-weight: 900; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wcback, .wcinfo { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; color: var(--paper); } .wcback svg { width: 24px; height: 24px; } .wcinfo svg { width: 22px; height: 22px; color: var(--muted); }
+.wctip { margin: 0; font-size: 13px; color: var(--muted); text-align: center; }
+.wcdev { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto auto; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 12px; border-radius: 16px; background: var(--ink-3); border: 1px solid var(--line-2); color: inherit; }
+.wcdev b { display: block; font-size: 16px; } .wcdev small { display: block; font-size: 12.5px; color: var(--muted); font-weight: 700; } .wcdev > i { font-style: normal; color: var(--accent); font-size: 22px; }
+.wcdevpic { width: 52px; height: 52px; display: grid; place-items: center; background: #000; border: 3px solid #3a3a3a; color: var(--accent); } .wcdevpic.round { border-radius: 50%; } .wcdevpic.rect { width: 40px; border-radius: 8px; justify-self: center; } .wcdevpic svg, .wcdevpic .rico { width: 26px; height: 26px; }
+.wcsoon { font-style: normal; font-size: 10.5px; font-weight: 900; letter-spacing: .1em; text-transform: uppercase; color: var(--accent); border: 1px solid var(--accent); border-radius: 99px; padding: 3px 8px; }
+.wcact { width: 100%; text-align: left; color: inherit; } .wcact .rico { color: var(--accent); }
+.wcc { display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 4px calc(50% - 120px) 6px; margin: 0 -16px; scrollbar-width: none; overscroll-behavior-x: contain; }
+.wcc::-webkit-scrollbar { display: none; } .wcc.rect { padding-inline: calc(50% - 98px); }
+.wccard { flex: none; scroll-snap-align: center; display: grid; place-items: center; }
+.wccv.round { width: 240px; height: 240px; border-radius: 50%; border: 6px solid #3a3a3a; background: #000; box-shadow: 0 0 0 2px #1b1b1b; }
+.wccv.rect { width: 196px; height: 257px; border-radius: 12px; border: 7px solid #3a3a3a; background: #000; }
+.wcplus button { width: 240px; height: 240px; border-radius: 50%; border: 2px dashed var(--line-2); color: var(--accent); font-size: 64px; font-weight: 300; } .wcplus button.rect { width: 196px; height: 257px; border-radius: 12px; }
+.wcdots { display: flex; justify-content: center; align-items: center; gap: 7px; min-height: 12px; } .wcdots i { width: 7px; height: 7px; border-radius: 50%; background: var(--line-2); }
+.wcdots i.on { background: var(--accent); transform: scale(1.3); } .wcdots i.add { width: auto; height: auto; background: none; font-style: normal; font-size: 13px; font-weight: 900; color: var(--muted); line-height: 1; } .wcdots i.add.on { color: var(--accent); transform: none; }
+.wcbar2 { display: flex; flex-direction: column; gap: 10px; align-items: stretch; }
+.wclays { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; } .wclays button { flex: 1 1 0; min-width: 30px; max-width: 52px; height: 42px; border-radius: 10px; border: 1px solid var(--line-2); font-weight: 900; font-size: 16px; color: var(--paper); }
+.wclays button.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.wcmove { display: flex; justify-content: center; gap: 10px; } .wcmove button { width: 52px; height: 42px; display: grid; place-items: center; border-radius: 10px; border: 1px solid var(--line-2); color: var(--paper); }
+.wcmove button svg { width: 20px; height: 20px; } .wcmove button:disabled { opacity: .3; } .wcmove #wcDel { color: var(--muted); }
+.wcopt { width: 100%; text-align: left; color: inherit; } .wcopt small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wcgh { margin: 6px 0 0; font-size: 11.5px; font-weight: 900; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.wcpicks .wcpick { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.wcnum2 { grid-template-columns: minmax(0, 1fr) auto; } .wcstep { display: flex; align-items: center; gap: 6px; } .wcstep button { width: 44px; height: 40px; border-radius: 10px; border: 1px solid var(--line-2); font-size: 20px; font-weight: 800; color: var(--paper); }
+.wcstep output { min-width: 62px; text-align: center; font-weight: 900; font-variant-numeric: tabular-nums; } .wcpool { grid-template-columns: repeat(3, 64px); }
+#wcState { margin: auto 0 0; text-align: center; font-size: 12.5px; }
+@media (max-width: 360px) { .wcc { padding-inline: calc(50% - 110px); } .wccv.round, .wcplus button { width: 220px; height: 220px; } .wclays button { min-width: 26px; } }
 /* "Riding now" on the phone (js/live.js): read-only, "Join on your laptop" + Copy link */
 #handy .live:empty { display: none; }
 #handy .live-in { padding-bottom: 0; }

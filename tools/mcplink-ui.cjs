@@ -55,8 +55,8 @@ let fails = 0; const ok = (c, m) => { console.log(`${c ? '✓' : '✗'} ${m}`); 
     await P.click('#mHide'); ok(!(await P.locator('#mUrl').count()), 'Done hides the link'); await P.click('#tOk');
     await P.click('#hSet'); await P.waitForSelector('.mdev'); ok(!(await P.locator('#mUrl').count()), 'shown only once: not there when the settings open again');
     await P.waitForFunction(() => /used today/.test(document.querySelector('.mdev')?.textContent || ''), null, { timeout: 5000 }).then(() => ok(true, 'last use shows up'), () => ok(false, 'last use shows up'));
-    await P.click('#wcOpen'); await P.waitForFunction(() => /Saved|Defaults|Offline/.test(document.querySelector('#wcState')?.textContent || '')); await P.click('[data-tab="kraft"]');
-    ok(/Claude push.*2 exercises · 7 sets/.test(await P.textContent('#wcBody')), "the workout is in the phone's watch editor"); await P.click('#wcDone');
+    await P.click('#wcOpen'); await P.waitForFunction(() => /Saved|Defaults|Offline/.test(document.querySelector('#wcState')?.textContent || '')); await P.click('[data-dev="watch"]'); await P.click('[data-act="kraft"]');
+    ok(/Claude push.*2 exercises · 7 sets/.test(await P.textContent('#wcBody')), "the workout is in the phone's watch editor"); while (await P.locator('#wcSheet').count()) await P.click('#wcBack');
     const K = await phone.newPage(); await K.goto(BASE + '/kraft.html'); await K.waitForFunction(() => /Watch workouts/.test(document.body.textContent), null, { timeout: 8000 }).catch(() => {});
     ok(/Watch workouts[\s\S]*Claude push[\s\S]*Bench press, Dips/.test(await K.textContent('body')), 'and on the Strength page under Watch workouts'); await K.close();
 

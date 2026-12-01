@@ -1,7 +1,8 @@
 // 1.12.2: plausible numbers for the screen previews of the phone's configurator (js/watchcfg.js) and the owner's design pictures
 // (tools/cfg-shots.cjs): a recording of each sport 1:12:34 in, drawn by the real screen code (js/watchscreens.js on the watch,
 // js/edgescreens.js on an Edge) so a preview is the screen the device shows. Pure, no DOM.
-import { newFlow, newRec, routeFace, setRoute, SCR, NEXT_VER } from './watchflow.js';
+import { newFlow, newRec, routeFace, setRoute, SCR, NEXT_VER, tPages } from './watchflow.js';
+import { newLink, newRide, newWk, wkAt } from './watchtrainer.js';
 import { compact, defaults } from './watchfields.js';
 
 export const NOW = 1700000000;
@@ -24,5 +25,16 @@ export function demoFlow(sp, o = {}) {
   else Object.assign(R, { t: 3150, d: 9840, v: 1.5, cad: 0, lapT0: 3150 - 600, lapD0: 9000, gain: 486, kcal: 486, trk: DEMO_TRACK.map(([x, y]) => [Math.round(x / 3), Math.round(y / 3)]) });
   F.rec = R;
   if (o.route) { setRoute(F, routeFace(ROUTE)); R.d = 23800; }
+  return F;
+}
+/** the indoor trainer 40 min into "4 x 8 min Threshold" (connected, ERG 250 W), on its page id ('target', 'wk', 'body', 'stats') */
+const D_RIDE = { id: 'th48', n: '4 x 8 min Threshold', c: 't', s: [[600, 120, 200, 0, 'Warm-up'], [4, [[480, 260, null, 1, 'Threshold'], [240, 130]], 1], [600, 150, 110, 0, 'Cool-down']] };
+export function demoTrainer(id) {
+  const F = newFlow({ ex: [], rest: 90 }, { last: 'trainer', cfg: { ...compact(defaults(), null, NEXT_VER), tp: ['wk', 'body', 'stats'] } }), t = 2400;
+  F.hr = 148; F.hrAt = NOW; const L = F.link = newLink('');
+  Object.assign(L, { st: 'ready', name: 'KICKR CORE', ctl: true, ever: true, pw: 252, cad: 89, at: NOW, cadAt: NOW, list: [{ name: 'KICKR CORE', ftms: true }] });
+  const R = F.tr = newRide(NOW - t, 260);
+  Object.assign(R, { t, tgt: 260, step: 5, st: 'run', pwSum: 232 * t, pwMax: 612, kj: 557, np4: 241 ** 4 * 10, npN: 10, cadSum: 89 * t, cadN: t, hrSum: 148 * t, hrN: t, hrMax: 171, bT0: t - 300, bSum: 258 * 300, bN: 300 });
+  F.wk = newWk(D_RIDE); wkAt(F.wk, t - 190); F.rides = [D_RIDE]; F.scr = SCR.TREC; R.pg = Math.max(0, tPages(F).indexOf(id));
   return F;
 }

@@ -3,7 +3,9 @@
 // 6_layouts_edge.png: the Edge previews with 4, 6, 8 and 10 fields on both Edge sizes. Drawn by the real screen code (js/watchscreens.js,
 // js/edgescreens.js on a js/watchdc.js Dc, plausible numbers of js/watchdemo.js) in headless Chromium at 2x, the layout check
 // (tools/watch-layout.mjs check) over every screen; fails when it finds anything. GARMIN_FONTS as in tools/watch-design.cjs.
-// Usage: NODE_PATH=$(npm root -g) node tools/cfg-shots.cjs <out dir>
+// 4_konfigurator_handy.png: with PHONE=<dir> (the screenshots of NODE_PATH=$(npm root -g) node tools/watchcfg-ui.cjs <dir>, 390 px at 2x)
+// the eight phone views side by side, a short caption over each.
+// Usage: NODE_PATH=$(npm root -g) [PHONE=<shots dir>] node tools/cfg-shots.cjs <out dir>
 const { chromium } = require('playwright');
 const fs = require('node:fs'), path = require('node:path');
 const ROOT = path.join(__dirname, '..'), OUT = process.argv[2] || 'design', GF = process.env.GARMIN_FONTS || '';
@@ -83,6 +85,21 @@ window.ready = true;
   await p.goto('http://rf.test/shots.html'); await p.waitForFunction(() => window.ready, null, { timeout: 10000 }).catch(() => {});
   if (errs.length) { console.error(errs.join('\n')); process.exit(1); }
   const res = await p.evaluate(n => window.sheets(n), real ? 'device fonts' : 'preview font');
+  const PH = process.env.PHONE || '';
+  if (PH) { // the phone views, captioned, four a row
+    const L = [['1_devices', 'Devices: watch and bike computer'], ['2_activities', 'The watch\'s activities'], ['3_ride_screen1', 'Ride, screen 1: swipe, tap a value'], ['4_values', 'The values, grouped'],
+      ['5_layout6', 'Layout 6'], ['6_add', 'The last card adds a screen'], ['7_options', 'Options of the ride'], ['8_edge', 'Edge: its own screens, up to 10']];
+    const imgs = L.map(([f, t]) => ['data:image/png;base64,' + fs.readFileSync(path.join(PH, `phone_${f}.png`)).toString('base64'), t]);
+    res.push(await p.evaluate(async imgs => {
+      const ld = u => new Promise(r => { const i = new Image(); i.onload = () => r(i); i.src = u; }), I = await Promise.all(imgs.map(x => ld(x[0])));
+      const w = I[0].width, h = I[0].height, pad = 40, cap = 90, hd = 100, cols = 4, rows = Math.ceil(I.length / cols), cv = document.createElement('canvas');
+      cv.width = pad + cols * (w + pad); cv.height = hd + rows * (h + cap + pad); const g = cv.getContext('2d'); g.fillStyle = '#161616'; g.fillRect(0, 0, cv.width, cv.height);
+      g.fillStyle = '#fff'; g.font = '700 52px system-ui'; g.fillText('Screen configurator on the phone', pad, 70);
+      I.forEach((im, i) => { const x = pad + (i % cols) * (w + pad), y = hd + Math.floor(i / cols) * (h + cap + pad);
+        g.fillStyle = '#eee'; g.font = '600 38px system-ui'; g.fillText((i + 1) + '  ' + imgs[i][1], x, y + 56); g.drawImage(im, x, y + cap); g.strokeStyle = '#3a3a3a'; g.lineWidth = 4; g.strokeRect(x, y + cap, w, h); });
+      return { file: '4_konfigurator_handy.png', bad: [], png: cv.toDataURL('image/png') };
+    }, imgs));
+  }
   let bad = 0;
   for (const s of res) { fs.writeFileSync(path.join(OUT, s.file), Buffer.from(s.png.split(',')[1], 'base64')); console.log(path.join(OUT, s.file) + (s.bad.length ? '\n  ' + s.bad.join('\n  ') : '')); bad += s.bad.length; }
   if (errs.length) console.error(errs.join('\n'));
