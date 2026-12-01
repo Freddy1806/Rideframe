@@ -9,7 +9,7 @@ import { Dc, DEVICES, EDGES } from '../js/watchdc.js';
 import { DEV } from '../js/watchfontdata.js';
 import { screen, palette } from '../js/watchscreens.js';
 import { SCENES, EDGE_SCENES, NOW } from './watch-scenes.mjs';
-import { edgePage } from '../js/edgescreens.js';
+import { edgePage, edgePalette } from '../js/edgescreens.js';
 
 export const MARGIN = .03, GAP = 1, MIN_PX = 13;
 /** the watches and font scales checked: [device, scale] */
@@ -22,7 +22,7 @@ export function render(scene, dev, k = 1) {
   return dc;
 }
 /** 1.12.2: an Edge scene ([id, caption, () => { F, ids }]) on Edge dev: the screen editor's rectangular preview */
-export function renderEdge(scene, dev) { const o = scene[2](), dc = new Dc({ dev }); edgePage(dc, o.F, palette(false), o.ids, o.F.rec, o.now ?? NOW); return dc; }
+export function renderEdge(scene, dev) { const o = scene[2](), dc = new Dc({ dev }); edgePage(dc, o.F, edgePalette(), o.ids, o.F.rec, o.now ?? NOW); return dc; }
 const inBand = (sh, x, y) => { const dx = x - sh.x, dy = sh.y - y, d = Math.hypot(dx, dy); if (Math.abs(d - sh.r) > sh.w / 2) return false;
   let a = Math.atan2(dy, dx) * 180 / Math.PI; a = (a + 360) % 360; if (a < sh.a0) a += 360; return a <= sh.a1; };
 const boxHit = (b, x0, y0, x1, y1) => Math.min(b.x1, x1) - Math.max(b.x0, x0) > .5 && Math.min(b.iy1, y1) - Math.max(b.iy0, y0) > .5;

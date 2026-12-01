@@ -16,7 +16,7 @@ const PAGE = `<!doctype html><meta charset="utf-8"><style>
 @font-face { font-family: 'Archivo'; src: url(/fonts/archivo-latin.woff2) format('woff2'); font-weight: 100 900; font-stretch: 62% 125%; }
 ${real ? FONTS.map(([n, f]) => `@font-face { font-family: '${n}'; src: url(/__gf/${f}); }`).join('\n') : ''}
 body { margin: 0; background: #000; }</style><body><script type="module">
-import { Dc, EDGE } from '/js/watchdc.js'; import { dataPage, palette, recRing, pageDots } from '/js/watchscreens.js'; import { edgePage } from '/js/edgescreens.js';
+import { Dc, EDGE } from '/js/watchdc.js'; import { dataPage, palette, recRing, pageDots } from '/js/watchscreens.js'; import { edgePage, edgePalette } from '/js/edgescreens.js';
 import { demoFlow, NOW } from '/js/watchdemo.js'; import { check } from '/tools/watch-layout.mjs';
 const Z = 2, DEV = 'fenix8solar47mm';
 // [caption, sport, ids, flow options]
@@ -59,7 +59,7 @@ window.sheets = async note => {
       const E = EDGE[d];
       L.forEach((n, i) => {
         const c = document.createElement('canvas'); c.width = E.W * z; c.height = E.H * z; const cg = c.getContext('2d'); cg.scale(z, z);
-        const dc = new Dc({ dev: d, g: cg }), F = demoFlow('ride'); edgePage(dc, F, P, E_IDS.slice(0, n), F.rec, NOW);
+        const dc = new Dc({ dev: d, g: cg }), F = demoFlow('ride'); edgePage(dc, F, edgePalette(), E_IDS.slice(0, n), F.rec, NOW);
         for (const f of check(dc)) bad.push(d + ' ' + n + ': ' + f.kind + ': ' + f.msg);
         const x = pad + i * (cw + pad) + (cw - E.W * z) / 2; g.fillStyle = '#3a3a3a'; g.beginPath(); g.roundRect(x - 8, y - 8, E.W * z + 16, E.H * z + 16, 14); g.fill(); g.drawImage(c, x, y);
         caption(g, n + ' fields · ' + E.name + ' (' + E.W + ' x ' + E.H + ')', pad + i * (cw + pad), y + E.H * z + 36, cw + pad);

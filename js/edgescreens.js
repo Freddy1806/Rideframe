@@ -27,16 +27,22 @@ export function rectRows(ids) {
   if (wi >= 0 && !out.some(r => isWidget(r[0]))) out.push([ids[wi]]);
   return out;
 }
-/** 1.12.3 (the owner: "colours on the Edge too"): the cell of a live value is filled in its zone's colour, the texts in ink on it, like
- *  the zone bar: heart rate by the profile's zones (F.hrZ, else 50..100 % of the max), power by the share of the FTP (7 zones: below 55 %
- *  grey, 75 blue, 90 green, 105 yellow, 120 orange, 150 red, above purple). Averages and everything else stay black. -1 = no colour */
+/** 1.12.3 (the owner: "colours on the Edge too", then "stay in our corporate design"): the app's look on the Edge's colour screen:
+ *  ink background, paper text, grey labels, Signal Orange the only accent (css/app.css :root), and the app's own zone scale
+ *  (js/workouts.js ZONES, by % FTP: blue, green, yellow, orange, red-orange, red). Never a filled field: text stays light on dark. */
+export function edgePalette() {
+  return { fg: 0xF4F4EF, dim: 0x8B8B85, faint: 0x1D1D1D, ink: 0x0B0B0B, lbl: 0x8B8B85, line: 0x3A3A37, good: 0x2EE59D, bad: 0xFF1F3D, hr: 0xFF1F3D, path: 0x6A6A66, o: 0xFF5A1F, acc: 0xFF5A1F, far: 0x1D1D1D, mip: false,
+    wWarm: 0xFFD23F, wRec: 0x2EE59D, wCool: 0x3AA8FF, zPw: [0x3AA8FF, 0x2EE59D, 0xFFD23F, 0xFF5A1F, 0xFF3D1F, 0xFF1F3D], zHr: [0x3AA8FF, 0x2EE59D, 0xFFD23F, 0xFF5A1F, 0xFF1F3D] };
+}
+/** the zone colour of a live value, shown as a bar on the left edge of its field: heart rate by the profile's zones (F.hrZ, else 50..100 %
+ *  of the max), power by the share of the FTP (below 56 / 76 / 91 / 106 / 121 %, above). Averages and everything else: none (-1) */
 export const ZONE_HR = ['hr', 'hrZone', 'lapHr'], ZONE_PW = ['power3s', 'power', 'lapPower'];
 export function zoneCol(F, P, id, R, now) {
   if (!R || !(ZONE_HR.includes(id) || ZONE_PW.includes(id))) return -1;
   const v = id === 'hrZone' ? R.hr : Number(fieldText(id, R, now)); if (!(v > 0)) return -1;
-  if (ZONE_PW.includes(id)) { if (!(F.ftp > 0)) return -1; const q = v / F.ftp; return [P.dim, P.wCool, P.good, P.wWarm, P.o, P.bad, 0xAA55FF][[.55, .75, .9, 1.05, 1.2, 1.5].filter(l => q >= l).length]; }
-  const mx = R.hrMax > 0 ? R.hrMax : 190, z = F.hrZ || [T(mx * .5), T(mx * .6), T(mx * .7), T(mx * .8), T(mx * .9), mx];
-  let zi = -1; for (let i = 0; i < 5; i++) if (v >= z[i]) zi = i; return zi < 0 ? -1 : [P.dim, P.wCool, P.good, P.wWarm, P.bad][zi];
+  if (ZONE_PW.includes(id)) { if (!(F.ftp > 0)) return -1; const q = v / F.ftp * 100, zp = P.zPw || edgePalette().zPw; return zp[[56, 76, 91, 106, 121].filter(l => q >= l).length]; }
+  const mx = R.hrMax > 0 ? R.hrMax : 190, z = F.hrZ || [T(mx * .5), T(mx * .6), T(mx * .7), T(mx * .8), T(mx * .9), mx], zh = P.zHr || edgePalette().zHr;
+  let zi = -1; for (let i = 0; i < 5; i++) if (v >= z[i]) zi = i; return zi < 0 ? -1 : zh[zi];
 }
 /** the status line: the clock in the middle, the battery on the right; returns its bottom */
 function status(dc, P, R, now) {
@@ -69,10 +75,10 @@ export function edgePage(dc, F, P, ids, R, now) {
 /** one field in the box x0..x1, a..b: its label on top, the value with its unit as big as the rest of the box allows (fl: the fonts to
  *  try, null = all); draw false: only the value's font */
 function cell(dc, F, P, id, R, now, x0, x1, a, b, fl = null, draw = true) {
-  const W = dc.getWidth(), G2 = W * .02 > 3 ? W * .02 : 3, cw = x1 - x0 - 2 * G2, x = (x0 + x1) / 2, fd = (FIELDS[F.sp] || FIELDS.other)[id] || { l: id, u: '' };
+  const W = dc.getWidth(), G2 = W * .02 > 3 ? W * .02 : 3, zc = zoneCol(F, P, id, R, now), zw = zc < 0 ? 0 : T(W * .028), fd = (FIELDS[F.sp] || FIELDS.other)[id] || { l: id, u: '' };
+  if (draw && zc >= 0) { dc.setColor(zc); dc.fillRoundedRectangle(x0 > 0 ? x0 + 1 : x0, a + 1, zw, b - a - 1, 0); } // the zone bar: the field starts right of it
+  x0 += zw; const cw = x1 - x0 - 2 * G2, x = (x0 + x1) / 2, cf = P.fg, cl = P.lbl;
   const lf = b - a > W * .3 ? TI : XT, ly = a + G2 / 2 + up(dc, lf), lab = fitT(dc, fd.l.toUpperCase() + '|' + shortLab(id), lf, cw);
-  const zc = zoneCol(F, P, id, R, now), cf = zc < 0 ? P.fg : P.ink, cl = zc < 0 ? P.lbl : P.ink;
-  if (draw && zc >= 0) { const fx = x0 > 0 ? x0 + 1 : x0, fw = (x1 < W ? x1 - 1 : x1) - fx; dc.setColor(zc); dc.fillRoundedRectangle(fx, a + 1, fw, b - a - 1, 0); } // a band: the texts sit on it
   if (draw) txt(dc, x, ly, lf, lab, cl);
   const v = fieldText(id, R, now), top = ly + dn(dc, lf, lab) + G2 / 2, bot = b - G2, all = isNum(v) ? [NTH, NHO, NME, NMI, LA, ME, SM, XT] : [LA, ME, SM, TI, XT], fonts = fl ? all.slice(all.indexOf(fl[0]) < 0 ? 0 : all.indexOf(fl[0])) : all;
   let f = fonts[fonts.length - 1], uw = 0;
@@ -90,7 +96,7 @@ function cell(dc, F, P, id, R, now, x0, x1, a, b, fl = null, draw = true) {
 function widget(dc, F, P, id, R, x0, x1, a, b) {
   const W = dc.getWidth(), G2 = W * .03, ly = a + G2 / 2 + up(dc, XT);
   if (id === 'hrBar') {
-    const hr = R.hr > 0 ? R.hr : 0, mx = R.hrMax > 0 ? R.hrMax : 190, z = F.hrZ || [T(mx * .5), T(mx * .6), T(mx * .7), T(mx * .8), T(mx * .9), mx], zc = [P.dim, P.wCool, P.good, P.wWarm, P.bad];
+    const hr = R.hr > 0 ? R.hr : 0, mx = R.hrMax > 0 ? R.hrMax : 190, z = F.hrZ || [T(mx * .5), T(mx * .6), T(mx * .7), T(mx * .8), T(mx * .9), mx], zc = P.zHr || [P.dim, P.wCool, P.good, P.wWarm, P.bad];
     let zi = -1; for (let i = 0; i < 5; i++) if (hr >= z[i]) zi = i;
     const bh = (b - a) * .22, by = b - G2 - bh, mk = bh * .45, t = hr > 0 ? 'Z' + (zi + 1) + '  ' + hr + ' bpm' : 'ZONE --', tb = by - mk * 2 - G2 / 2;
     const lab = tb - (ly + dn(dc, XT, 'S') + G2 / 2) >= inkH(dc, SM), top = lab ? ly + dn(dc, XT, 'S') + G2 / 2 : a + G2 / 2; // the label where the zone still fits under it

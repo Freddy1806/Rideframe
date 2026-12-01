@@ -14,7 +14,7 @@ import { MODES, icon } from './theme.js';
 import { FIELDS, MORE, TOP, LIM, LAYS, MAX_PAGES, MAX_WORKOUTS, MAX_ITEMS, TRAINER_PAGES, TRAINER_DEF, GROUPS, OPTS, NUMS, FUEL_DEF, POOL_DEF, isWidget, defaults, validate, labelOf, rectOf } from './watchfields.js';
 import { Dc, EDGE } from './watchdc.js';
 import { dataPage, palette, recRing, pageDots, bigRows, screen } from './watchscreens.js';
-import { edgePage, rectRows } from './edgescreens.js';
+import { edgePage, edgePalette, rectRows } from './edgescreens.js';
 import { demoFlow, demoTrainer, NOW } from './watchdemo.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -195,7 +195,7 @@ function paint(cv, d, a, sc, i, n) {
   const dc = new Dc({ dev: D.dev, g }), P = palette(false);
   if (a === 'trainer') { cv.dataset.fields = sc; g.save(); g.beginPath(); g.arc(W / 2, H / 2, W / 2, 0, Math.PI * 2); g.clip(); screen(dc, demoTrainer(sc), P, NOW, null, { hasTouch: true }); g.restore(); return; }
   cv.dataset.fields = sc.f.join(','); const F = demoFlow(a);
-  if (E) { edgePage(dc, F, P, sc.f, F.rec, NOW); return; }
+  if (E) { edgePage(dc, F, edgePalette(), sc.f, F.rec, NOW); return; }
   g.save(); g.beginPath(); g.arc(W / 2, H / 2, W / 2, 0, Math.PI * 2); g.clip();
   dataPage(dc, F, W, P, sc.f[0] === 'map' ? 'map' : sc.f, F.rec, NOW); recRing(dc, W, P, true); pageDots(dc, W, P, n, i); g.restore();
 }
