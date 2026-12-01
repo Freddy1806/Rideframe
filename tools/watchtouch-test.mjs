@@ -200,7 +200,7 @@ test('1.13.1 the frame time: smoothed, shown in the menu title; frames slower th
 test('1.13.1 watch-perf: the trainer chooser\'s frame costs no more than 3 x the menu\'s (text measurements, as on the watch); inputs keep the model', () => {
   const f = Object.fromEntries(CASES.map(([n, m]) => [n, frames(m, 2)]));
   for (const n of ['tpick0', 'tpick1', 'tpick2']) { assert.equal(f[n].scr, SCR.TPICK); assert.ok(f[n].nW <= 3 * f.menu.nW, `${n}: ${f[n].nW} measurements, the menu ${f.menu.nW}`); }
-  assert.equal(f['trec-target'].scr, SCR.TREC); assert.equal(f['data-page'].scr, SCR.REC);
+  assert.equal(f.pick.scr, SCR.PICK); assert.equal(f.menu.scr, SCR.MENU); assert.equal(f['trec-target'].scr, SCR.TREC); assert.equal(f['data-page'].scr, SCR.REC);
   const e = events(); assert.ok(e.down.items >= 5, 'the category with the most workouts'); for (const k of ['drag', 'anim', 'down', 'scroll']) assert.equal(e[k].scr, SCR.TPICK);
 });
 test('1.13.1 Monkey C: step mode, holds, the kept list model, the frame time, merged drag samples, taps never blocked past PRESS_MS', () => {

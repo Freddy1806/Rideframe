@@ -8,7 +8,7 @@
 // Usage: node tools/watch-perf.mjs [--json]
 import { Dc } from '../js/watchdc.js';
 import { screen, palette } from '../js/watchscreens.js';
-import { newFlow, handle, SCR, setRides, newRec, listItems } from '../js/watchflow.js';
+import { newFlow, handle, SCR, setRides, newRec, listItems, homeItems } from '../js/watchflow.js';
 import { newLink, newRide, newWk, wkAt, wkFromRide } from '../js/watchtrainer.js';
 import { TOP } from '../js/watchfields.js';
 import * as WO from '../js/workouts.js';
@@ -60,7 +60,7 @@ function dataPage() {
 /** the screens measured: [name, () => F] */
 export const CASES = [
   ['home', () => { const F = mk(); F.scr = SCR.HOME; return F; }],
-  ['pick', () => { const F = mk(); handle(F, 'item', NOW, 2); handle(F, 'start', NOW); F.sel = 5; return F; }], // Strength: Exercises: the 21 exercises
+  ['pick', () => { const F = mk(); handle(F, 'item', NOW, homeItems(F).indexOf('kraft')); for (let k = 0; k < 3 && F.scr !== SCR.PICK; k++) handle(F, 'start', NOW); F.sel = 5; return F; }], // Strength: the 21 exercises
   ['menu', () => { const F = mk(); handle(F, 'menu', NOW); return F; }],
   ['tpick0', () => tpick(0)],
   ['tpick1', () => tpick(1)],
