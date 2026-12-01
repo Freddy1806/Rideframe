@@ -180,6 +180,16 @@ everywhere but `SET`; BACK on `REC`, `TREC`, `PAUSE`); the others on the release
 | `PAUSE` list | the row | Resume | nothing | row | row | the row (dropped within 600 ms of the screen opening / changing) | rows |
 | `PAUSE` confirm | the row | Keep | nothing | row | row | the row (the same 600 ms guard) | rows |
 
+**One way to operate (1.13.3, `tools/watch-design.cjs` → `8_concept.png`).** START confirms or stops, BACK goes back (a lap while
+recording), UP / DOWN move or page, touch is optional. Where the screens still differ: `TREC` changes the watts only with UP / DOWN
+held (or a tap on − / +), BACK does nothing there and the SKIP pill is touch only; `SET` switches kg ↔ reps with START held; the
+strength menu (Undo last set, Skip exercise, Change exercise) opens with BACK held or a swipe; on `REST` only a tap skips the rest
+(buttons: BACK, exercise list); the summaries take a tap differently (`TSUM`: next page, `SUM` / `RSUM`: done).
+**Frame caches (1.13.3, `Draw.mc` `gFm`, `gPf`, `gMx`, `gPs`, `cacheFor`; `js/watchscreens.js` `FM`, `PF`, `MX`, `LC.ps`).** The font
+metrics, the fitted texts and the value / column choices (keyed by the value's shape: digits as 0) are kept between frames and emptied
+on another screen width or font size; once warm the recording pages call no font metric and 2 to 13 text widths a frame
+(`tools/watch-perf.mjs`, `garmin/tests/ZzPerfTest.mc`: a PERF line for every screen type).
+
 Events: `sample` `{ dt, v, hr, pw, cad, up }` once a second from Position / Sensor (auto lap, auto pause, NP),
 `seg` `{ k: "warn" | "live" | "end" | "none", name, len, eta, done, delta, need, time, pr, ref }` for the segment popup (result 5 s).
 Outputs: cues `start`, `stop`, `lap`, `seg` (suppressed while recording with `vib: 0`), `out` `saveAct` (save the activity),
@@ -389,7 +399,7 @@ the `(:glance)` app class so the glance does not load it. 19.11.: segments (8 ×
 kept as flat `Array<Float>` (x, y, metres along; the route also u, v), about 3 000 numbers at most; no per-second lists.
 The JSON answers (< 8 KB, < 12 KB) are dropped after they are turned into these arrays.
 
-## VERIFY items (50)
+## VERIFY items (55)
 
 `grep -rn VERIFY source manifest.xml resources`
 
@@ -404,7 +414,7 @@ The JSON answers (< 8 KB, < 12 KB) are dropped after they are turned into these 
 - **Feed.mc** (1): the `d` suffix for Double literals.
 - **Sports.mc** (1): run sub sport `SUB_SPORT_STREET` or `SUB_SPORT_GENERIC` (what the watch's Run app writes).
 - **Fields.mc** (1): `Math.pow` result type for NP.
-- **Draw.mc** (12): `isTouchScreen` is true on the fenix 8 (23.11.); the rest screen's clock font and its three XTINY set rows
+- **Draw.mc** (14): 1.13.3: `StringUtil.charArrayToString` / `Char.toNumber` in `shape` (the cache keys; the digits one width in every font); a Dictionary keyed by the font enum (`gFm`); `isTouchScreen` is true on the fenix 8 (23.11.); the rest screen's clock font and its three XTINY set rows
   fit on 260 px (23.11., 2×); `requiresBurnInProtection` tells AMOLED from MIP; `Gregorian.info(...).day_of_week` is a String with
   `FORMAT_MEDIUM`; the glyphs of `FONT_NUMBER_*` (digits, `:`, `.`, `-`; anything else uses text fonts) (2×); "PR"
   in `FONT_LARGE` may look small; the unit's vertical place next to a number; the two XTINY lines on the ready screen

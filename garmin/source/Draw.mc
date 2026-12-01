@@ -214,6 +214,7 @@ module Draw {
         return [h / 2.0 - 0.16 * a, a - h / 2.0 + 1, a - h / 2.0 + 1.1 * (h - a), h, a] as Array<Float>;
     }
     // the metrics of font f, kept (gFm; cacheFor fills it for the nine fonts, so up / dn under Draw.screen never call fmk: no deeper stack)
+    // VERIFY: a Dictionary keyed by the font (a Graphics.FontDefinition enum value) finds it again
     function fm(dc as Dc, f) as Array<Float> { var m = $.gFm[f]; if (m == null) { m = fmk(dc, f); $.gFm[f] = m; } return m as Array<Float>; }
     // 1.13.3 (js cacheFor): the caches belong to one screen width and font size (the font size setting): another empties them, the nine
     // fonts' metrics are measured once more
@@ -227,6 +228,8 @@ module Draw {
     // 1.13.3: a choice kept in gMx (full: it starts again)
     function mxPut(k as String, v) as Void { var g = $.gMx; if (g.size() >= MX_MAX) { g = {} as Dictionary; $.gMx = g; } g[k] = v; }
     // 1.13.3 (js shape): a value's shape, its digits as 0 (a clock that ticks keeps its shape)
+    // VERIFY (Toybox.StringUtil.charArrayToString, API 1.3.0; Char.toNumber, the Char literal '0'): the digits 1-9 become 0; the keys
+    // assume the digits are one width in every font (true for the preview's font data: tools/watchperf-test.mjs)
     function shape(t as String) as String {
         var a = t.toCharArray(), ch = false;
         for (var i = 0; i < a.size(); i++) { var n = a[i].toNumber(); if (n >= 49 && n <= 57) { a[i] = '0'; ch = true; } }
