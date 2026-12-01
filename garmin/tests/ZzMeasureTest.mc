@@ -53,3 +53,18 @@ function layoutCheck(logger as Logger) as Boolean {
     Test.assertEqualMessage(bad, 0, "layoutCheck: " + bad + " findings");
     return true;
 }
+// 1.13.0: the map screen's texts on this watch: NO TRACK YET (SMALL, its short form where it does not fit) at the middle, the scale bar's
+// longest length and the north mark's N inside the circle where trackPage puts them
+(:test)
+function layoutCheckMap(logger as Logger) as Boolean {
+    var dc = SmokeKit.smokeDc(), S = dc.getWidth(), c = S / 2, bad = 0, SM = Graphics.FONT_SMALL, XT = Graphics.FONT_XTINY;
+    var m = Draw.roomC(dc, c, S * 0.5, SM, "NO TRACK YET", Draw.R0), mx = (S * 0.8).toNumber(), w = m < mx ? m : mx;
+    var t = Draw.pick(dc, "NO TRACK YET|NO TRACK", SM, w, false);
+    if (dc.getTextWidthInPixels(t, SM) > w) { bad++; logger.debug("too wide: \"" + t + "\" > " + w + " px"); }
+    var ly = S * 0.8 + Draw.gap(S) + Draw.up(dc, XT), lm = Draw.roomC(dc, c, ly, XT, "50 km", Draw.R0);
+    if (dc.getTextWidthInPixels("50 km", XT) > lm) { bad++; logger.debug("the scale bar's 50 km is wider than " + lm + " px"); }
+    if (ly + Draw.dn(dc, XT, "m") > S * (0.5 + Draw.R0)) { bad++; logger.debug("the scale bar's length is below the circle"); }
+    logger.debug("screen " + S + " layoutCheckMap findings " + bad);
+    Test.assertEqualMessage(bad, 0, "layoutCheckMap: " + bad + " findings");
+    return true;
+}

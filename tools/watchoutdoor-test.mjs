@@ -204,3 +204,28 @@ test('1.12.2 the map screen\'s track: a point every 25 m from the samples\' x / 
   assert.ok(F.rec.trk.length <= TRK_MAX && F.rec.trk.length > TRK_MAX / 3, String(F.rec.trk.length)); assert.ok(F.rec.trDm > TRK_M);
   const G = riding(); secs(G, 30); assert.deepEqual(G.rec.trk, [], 'no position (indoors, no GPS): no track');
 });
+
+test('1.13.0 Monkey C port of block 2: the default config, the fields, the track, the ?v= request and the new screens are in garmin/source', async () => {
+  const { readFileSync } = await import('node:fs');
+  const rd = f => readFileSync(new URL('../garmin/' + f, import.meta.url), 'utf8');
+  const fld = rd('source/Fields.mc'), fmc = rd('source/Flow.mc'), api = rd('source/Api.mc'), dmc = rd('source/Draw.mc'), rec = rd('source/Recorder.mc'), sm = rd('tests/ZzSmokeTest.mc');
+  const { NEXT_VER, VERSION } = await import('../js/watchflow.js'); assert.equal(VERSION, NEXT_VER, 'the watch is the version the twin draws for');
+  // Fields.defaultCfg() = compact(defaults(), null, NEXT_VER): its dictionary literal read as JSON
+  const lit = fld.slice(fld.indexOf('function defaultCfg()')).match(/return (\{[\s\S]*?\}) as Dictionary;/)[1]
+    .replace(/\/\/[^\n]*/g, '').replace(/=>/g, ':').replace(/\bFUEL_DR\b/g, '15').replace(/\bFUEL_EA\b/g, '45').replace(/\bPOOL_DEF\b/g, '25');
+  const mc = JSON.parse(lit), js = compact(defaults(), null, NEXT_VER);
+  assert.deepEqual(mc, js, 'Fields.mc defaultCfg = compact(defaults(), null, NEXT_VER)');
+  // the field ids per sport (Fields.ids) = FIELDS
+  for (const sp of ['run', 'ride', 'swim', 'other']) {
+    const m = sp === 'other' ? fld.match(/\n\s*return (\["hr", "hrZone"[^\]]*\]) as Array<String>;/) : fld.match(new RegExp(`sp\\.equals\\("${sp}"\\)\\) \\{\\s*return (\\[[^\\]]*\\]) as Array<String>`));
+    assert.ok(m, sp); assert.deepEqual(JSON.parse(m[1]), Object.keys(FIELDS[sp]), `Fields.ids("${sp}")`);
+  }
+  for (const k of ['lengths', 'swDist', 'pace100', 'strokeRate', 'restT', 'map']) assert.ok(fld.includes(`id.equals("${k}")) { return "${FIELDS.swim[k] ? FIELDS.swim[k].l : FIELDS.ride[k].l}"; }`), `label ${k}`);
+  assert.ok(fld.includes('id.equals("hrBar") || id.equals("elev") || id.equals("map")'), 'isWidget: map');
+  // the track: the same constants, sent with the samples
+  assert.ok(fmc.includes(`const TRK_M = ${TRK_M}.0;`) && fmc.includes(`const TRK_MAX = ${TRK_MAX};`), 'TRK_M / TRK_MAX');
+  assert.ok(fmc.includes('trackPt(R, a["x"], a["y"])') && rec.includes('a["x"] = pj.x(lon); a["y"] = pj.y(lat);'), 'the samples carry x / y');
+  assert.ok(api.includes('"/api/watch/config?v=" + RF_VERSION'), 'the config asked for with ?v=');
+  for (const f of ['gridPage', 'widgetPage', 'niceM', 'mTxt', 'trackIn', 'northMark', 'scaleBar', 'trackPage']) assert.ok(dmc.includes(`function ${f}(`), `Draw.mc ${f}`);
+  for (const t of ['smokeWalkMap', 'smokeTrack', 'smokeCfgOld', 'swimFields']) assert.ok(sm.includes(`function ${t}(logger as Logger)`), t);
+});

@@ -328,3 +328,85 @@ function smokeWalkSkip(logger as Logger) as Boolean { // 6. trainer Skip
     SmokeKit.mustSee(seen, [S_TSCAN, S_THR, S_TREC] as Array<Number>);
     return true;
 }
+// 1.13.0 (js 1.12.2): the new watch's config form: a 6-field page, a graphic alone (HR bar, elevation), 3 fields with a graphic and the map
+// screen; a ride through all of them with GPS samples ("x" / "y"), the map screen first with the track, then with a route (the route page)
+(:test)
+module SmokeMap {
+    function mapCfg() as Dictionary {
+        var c = Fields.defaultCfg();
+        c["ride"] = { "p" => [["time", "power3s", "speed", "hr", "dist", "cadence"], ["hrBar"], ["elev"], ["power3s", "elev", "speed"], ["map"]],
+            "map" => 1, "seg" => 1, "lap" => 1, "pause" => 0, "vib" => 1, "dr" => 15, "ea" => 45 };
+        return c;
+    }
+    // home -> the power meter step (nothing found: SKIP) -> the heart rate step -> READY -> the ride
+    function toRide(F as Flow, dc as Dc, P as Palette, seen as Dictionary, now as Number) as Void {
+        SmokeKit.smokeEv(F, dc, P, seen, E_ITEM, now, F.homeItems().indexOf("ride"));
+        for (var k = 0; k < 5 && F.scr != S_REC; k++) { SmokeKit.smokeEv(F, dc, P, seen, E_START, now, null); }
+        Test.assertMessage(F.scr == S_REC, "the ride records");
+    }
+    // one second of riding at 8 m/s on a curve (m east / north of the start)
+    function ride(F as Flow, dc as Dc, P as Palette, seen as Dictionary, now as Number, i as Number, draw as Boolean) as Void {
+        var a = { "dt" => 1, "v" => 8.0, "hr" => 100 + i % 90, "cad" => 88, "pw" => 210, "dd" => 8.0, "alt" => 300.0 + (i % 200) / 2.0,
+            "x" => i * 6.0, "y" => 400.0 * Math.sin(i / 60.0) } as Dictionary;
+        if (draw) { SmokeKit.smokeEv(F, dc, P, seen, E_SAMPLE, now, a); } else { F.handle(E_SAMPLE, now, a); }
+    }
+}
+(:test)
+function smokeWalkMap(logger as Logger) as Boolean { // 7. the new layouts and the map screen
+    var dc = SmokeKit.smokeDc(), P = new Palette(), setup = SmokeKit.smokeSetup(), seen = {} as Dictionary;
+    var M = new Flow(setup, true, [], SmokeMap.mapCfg(), null, null, null, null), mn = 1700000000;
+    SmokeMap.toRide(M, dc, P, seen, mn);
+    Test.assertMessage(M.pages.size() == 5 && M.hasMapPage() && !M.hasRoutePage() && M.pageCount() == 5, "five pages, the map screen last");
+    for (var k = 0; k < 5; k++) { SmokeKit.smokeEv(M, dc, P, seen, E_DOWN, mn, null); } // every page before a track: NO TRACK YET
+    for (var i = 0; i < 240; i++) {
+        mn++;
+        SmokeMap.ride(M, dc, P, seen, mn, i, true);
+        if (i % 30 == 0) { SmokeKit.smokeEv(M, dc, P, seen, E_DOWN, mn, null); }
+    }
+    var R = M.rec as Rec;
+    Test.assertMessage(R.trX.size() >= 2 && R.trX.size() == R.trY.size() && R.trX.size() <= TRK_MAX, "the track has points");
+    R.pg = 4; SmokeKit.smokeEv(M, dc, P, seen, E_TICK, mn, System.getTimer());     // the map screen with the track
+    M.setRoute({ "name" => "Loop", "len" => 5000.0, "u" => [0.1, 0.5, 0.9, 0.6], "v" => [0.2, 0.8, 0.3, 0.1], "ta" => [800.0, 2600.0], "td" => ["L", "R"] });
+    Test.assertMessage(!M.hasRoutePage() && M.pageCount() == 5, "with a route: still five pages, the map screen shows it");
+    SmokeKit.smokeEv(M, dc, P, seen, E_TICK, mn, System.getTimer());                   // the map screen as the route page
+    for (var k = 0; k < 5; k++) { SmokeKit.smokeEv(M, dc, P, seen, E_DOWN, mn, null); }
+    logger.debug("smokeWalkMap track " + R.trX.size() + " points, step " + R.trDm);
+    SmokeKit.mustSee(seen, [S_READY, S_REC] as Array<Number>);
+    return true;
+}
+(:test)
+function smokeTrack(logger as Logger) as Boolean { // 8. the track buffer stays bounded (js TRK_MAX), the last point kept
+    var dc = SmokeKit.smokeDc(), P = new Palette(), seen = {} as Dictionary;
+    var M = new Flow(SmokeKit.smokeSetup(), true, [], SmokeMap.mapCfg(), null, null, null, null), mn = 1700000000;
+    SmokeMap.toRide(M, dc, P, seen, mn);
+    for (var i = 0; i < 4000; i++) { mn++; SmokeMap.ride(M, dc, P, seen, mn, i, false); }
+    var R = M.rec as Rec, n = R.trX.size();
+    Test.assertMessage(n <= TRK_MAX && n > TRK_MAX / 3 && R.trDm > TRK_M, "thinned: " + n + " points, step " + R.trDm);
+    Test.assertMessage(R.trX[n - 1] > R.trX[n - 2] && R.trX[n - 1] >= 3999 * 6 - R.trDm, "the newest point stays the last one");
+    SmokeKit.smokeEv(M, dc, P, seen, E_TICK, mn, System.getTimer());
+    logger.debug("smokeTrack " + n + " points, step " + R.trDm);
+    return true;
+}
+(:test)
+function smokeCfgOld(logger as Logger) as Boolean { // 9. a 1.12.1 config (no map screen, "map" on): the route page last, once a route is loaded
+    var dc = SmokeKit.smokeDc(), P = new Palette(), seen = {} as Dictionary;
+    var c = Fields.defaultCfg();
+    c["run"] = { "p" => [["pace", "dist", "time", "hr"], ["grade", "lapPace"]], "map" => 1, "seg" => 1, "lap" => 1, "pause" => 0, "vib" => 1 }; // grade: not a run field
+    var M = new Flow(SmokeKit.smokeSetup(), true, [], c, null, null, null, null), mn = 1700000000;
+    SmokeKit.smokeEv(M, dc, P, seen, E_ITEM, mn, M.homeItems().indexOf("run"));
+    M.setRoute({ "name" => "Loop", "len" => 5000.0, "u" => [0.1, 0.5, 0.9], "v" => [0.2, 0.8, 0.3], "ta" => [800.0], "td" => ["L"] });
+    SmokeKit.smokeEv(M, dc, P, seen, E_START, mn, null);
+    Test.assertMessage(M.scr == S_REC && M.pages.size() == 2 && M.pages[1].size() == 1 && M.hasRoutePage() && M.pageCount() == 3, "two data pages (grade dropped) and the route page");
+    for (var k = 0; k < 3; k++) { SmokeKit.smokeEv(M, dc, P, seen, E_DOWN, mn, null); }
+    return true;
+}
+(:test)
+function swimFields(logger as Logger) as Boolean { // 10. the pool swim's texts (js tools/watchoutdoor-test.mjs: the same numbers)
+    var R = new Rec(0);
+    R.t = 1960; R.d = 1500.0; R.lens = 60; R.strk = 28; R.restS = 25;
+    var ids = ["lengths", "swDist", "pace100", "strokeRate", "restT"] as Array<String>, want = ["60", "1,500", "2:11", "28", "0:25"] as Array<String>;
+    for (var i = 0; i < ids.size(); i++) { Test.assertEqualMessage(Fields.text(ids[i], R), want[i], ids[i]); }
+    R.restS = -1;
+    Test.assertEqualMessage(Fields.text("restT", R), "--", "swimming: no rest");
+    return true;
+}

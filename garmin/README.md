@@ -20,7 +20,7 @@ Target watches: Forerunner 265 / 265S (416 / 360 px round AMOLED, touch + 5 butt
 | `resources/settings/properties.xml` | `baseUrl` (default `https://mac-mini-von-gary.tailcde074.ts.net`), `recordActivity` (off) |
 | `resources/settings/settings.xml` | both editable in the Garmin Connect app (app settings) |
 | `source/Flow.mc` | the state machine (= `js/watchflow.js`), the recording state `Rec`, typed JSON readers (`numOf`, `strOf`, …) |
-| `source/Fields.mc` | field ids, labels, units per sport, the built-in config (= `compact(defaults())`), `fieldText` (= `js/watchfields.js`) |
+| `source/Fields.mc` | field ids, labels, units per sport, the built-in config (= `compact(defaults(), null, NEXT_VER)`), `fieldText` (= `js/watchfields.js`) |
 | `source/Sports.mc` | Strava type of a "more" sport → Garmin `Activity.SPORT_*` / `SUB_SPORT_*`, GPS or not, group name |
 | `source/Draw.mc` | every screen drawn with `dc` calls, sizes as fractions of the screen (= `DRAW` in `js/watchsim.js`, `js/watchdraw.js`) |
 | `source/FlowView.mc`, `source/FlowDelegate.mc` | one view, one BehaviorDelegate: buttons, holds, taps, swipes to flow events |
@@ -142,6 +142,11 @@ API:
   `{ v: 1, run: { p: [["pace", "dist", "time", "hr"], …], map, seg, lap, pause, vib }, ride: { … }, other: { p: [[…]] },
   more: [["Basketball", "Basketball"], …], w: [{ id, n, it: [[ex, sets, reps, kg, rest], …] }], at }` (flags 0 / 1, at = Unix s).
   Up to 4 pages per sport, 1 to 4 field ids per page (field ids per sport in `FIELDS`), up to 40 more sports, 30 workouts × 20 items.
+  1.13.0: the watch asks `GET /api/watch/config?v=1.13.0` (`RF_VERSION`); from `LAY_VER` on the server sends the screens as they are
+  (`compact(cfg, null, ver)`): up to 8 pages of 1 to 6 fields (6 = rows 1 + 2 + 2 + 1, `Draw.gridPage`), a graphic alone
+  (`widgetPage`), the map screen as `["map"]` (with a route the route page, else the track so far: `trackPage`, the track from the
+  samples' x / y, at most `TRK_MAX` points), `other` with `map` / `vib`, `swim` (kept; no swim recording on the watch yet). A cached
+  1.12.1 config (no `["map"]` page, `map: 1`) still works: its route page comes last while a route is loaded.
 - `GET /api/watch/strength/setup` also brings `workouts` (the same `w`), `top` (the 20 standard exercise ids) and `recent`
   (ids done in the last 90 days, newest first, up to 8); every id in them is described in `ex`. Plank comes as `t: "time"`:
   its `reps` are seconds (stored as seconds in the strength record).
@@ -176,7 +181,7 @@ Ported from `js/watchflow.js` / `js/watchfields.js` / `js/watchsim.js` / `js/wat
   the group name under the selected row.
 - **Config**: `GET /api/watch/config` after pairing and at every app start while `DeviceSettings.phoneConnected`, cached
   as `cfg` in Storage; until then (or when the cache is unusable) `Fields.defaultCfg()`, identical to
-  `compact(defaults())` in `js/watchfields.js`. A new config changes the pages only while nothing records.
+  `compact(defaults(), null, NEXT_VER)` in `js/watchfields.js` (tools/watchoutdoor-test.mjs compares them). A new config changes the pages only while nothing records.
 - **Run, Ride, More sports**: READY (GPS state for outdoor sports, heart rate for indoor ones, START) → REC → PAUSE
   (START resume, BACK held 3 s = save, Discard with a confirm) → RSUM. Data pages from the config with the 1 to 4 field layouts of `js/watchdraw.js`, UP /
   DOWN (and swipe up / down) switch pages, START pauses, BACK = manual lap, BACK held = nothing while recording.
