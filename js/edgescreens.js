@@ -27,6 +27,17 @@ export function rectRows(ids) {
   if (wi >= 0 && !out.some(r => isWidget(r[0]))) out.push([ids[wi]]);
   return out;
 }
+/** 1.12.3 (the owner: "colours on the Edge too"): the cell of a live value is filled in its zone's colour, the texts in ink on it, like
+ *  the zone bar: heart rate by the profile's zones (F.hrZ, else 50..100 % of the max), power by the share of the FTP (7 zones: below 55 %
+ *  grey, 75 blue, 90 green, 105 yellow, 120 orange, 150 red, above purple). Averages and everything else stay black. -1 = no colour */
+export const ZONE_HR = ['hr', 'hrZone', 'lapHr'], ZONE_PW = ['power3s', 'power', 'lapPower'];
+export function zoneCol(F, P, id, R, now) {
+  if (!R || !(ZONE_HR.includes(id) || ZONE_PW.includes(id))) return -1;
+  const v = id === 'hrZone' ? R.hr : Number(fieldText(id, R, now)); if (!(v > 0)) return -1;
+  if (ZONE_PW.includes(id)) { if (!(F.ftp > 0)) return -1; const q = v / F.ftp; return [P.dim, P.wCool, P.good, P.wWarm, P.o, P.bad, 0xAA55FF][[.55, .75, .9, 1.05, 1.2, 1.5].filter(l => q >= l).length]; }
+  const mx = R.hrMax > 0 ? R.hrMax : 190, z = F.hrZ || [T(mx * .5), T(mx * .6), T(mx * .7), T(mx * .8), T(mx * .9), mx];
+  let zi = -1; for (let i = 0; i < 5; i++) if (v >= z[i]) zi = i; return zi < 0 ? -1 : [P.dim, P.wCool, P.good, P.wWarm, P.bad][zi];
+}
 /** the status line: the clock in the middle, the battery on the right; returns its bottom */
 function status(dc, P, R, now) {
   const W = dc.getWidth(), h = T(dc.getHeight() * .065), y = h / 2, d = new Date(now * 1000);
@@ -41,16 +52,18 @@ export function edgePage(dc, F, P, ids, R, now) {
   const top = status(dc, P, R, now);
   if (ids === 'map' || ids[0] === 'map') { mapPage(dc, F, P, R, top); return; }
   const rows = rectRows(ids), wt = rows.map((r, i) => isWidget(r[0]) ? 1.2 : (i === 0 && r.length === 1 && rows.length > 2 ? 1.45 : 1)), sw = wt.reduce((a, b) => a + b, 0);
-  let y0 = top;
+  // one size for the numbers of all pairs of a screen (the owner, 1.12.1: "152 bpm" much smaller than the distance beside it looked wrong;
+  // 1.12.3: also from row to row, the 1040 with 8 and 10 fields had big and small rows)
+  const ys = []; let y0 = top; for (let i = 0; i < rows.length; i++) { const y1 = y0 + (H - top) * wt[i] / sw; ys.push([y0, y1]); y0 = y1; }
+  let pf = null;
+  rows.forEach((r, i) => { if (r.length !== 2) return; r.forEach((id, j) => { if (!isNum(fieldText(id, R, now))) return; const f = cell(dc, F, P, id, R, now, j * W / 2, (j + 1) * W / 2, ys[i][0], ys[i][1], null, false); if (pf === null || dc.getFontHeight(f) < dc.getFontHeight(pf)) pf = f; }); });
   for (let i = 0; i < rows.length; i++) {
-    const r = rows[i], y1 = y0 + (H - top) * wt[i] / sw;
+    const r = rows[i]; y0 = ys[i][0]; const y1 = ys[i][1];
     if (i > 0) hline(dc, P, 0, W, y0);
     if (isWidget(r[0])) widget(dc, F, P, r[0], R, 0, W, y0, y1);
     else if (r.length === 1) cell(dc, F, P, r[0], R, now, 0, W, y0, y1);
-    else { dc.setColor(P.line); dc.setPenWidth(2); dc.drawLine(W / 2, y0, W / 2, y1); dc.setPenWidth(1); // one size for both numbers of a pair (the owner, 1.12.1: "152 bpm" much smaller than the distance beside it looked wrong)
-      const fs = [cell(dc, F, P, r[0], R, now, 0, W / 2, y0, y1, null, false), cell(dc, F, P, r[1], R, now, W / 2, W, y0, y1, null, false)], fl = isNum(fieldText(r[0], R, now)) === isNum(fieldText(r[1], R, now)) ? [dc.getFontHeight(fs[0]) <= dc.getFontHeight(fs[1]) ? fs[0] : fs[1]] : null;
-      cell(dc, F, P, r[0], R, now, 0, W / 2, y0, y1, fl, true); cell(dc, F, P, r[1], R, now, W / 2, W, y0, y1, fl, true); }
-    y0 = y1;
+    else { dc.setColor(P.line); dc.setPenWidth(2); dc.drawLine(W / 2, y0, W / 2, y1); dc.setPenWidth(1);
+      r.forEach((id, j) => cell(dc, F, P, id, R, now, j * W / 2, (j + 1) * W / 2, y0, y1, pf && isNum(fieldText(id, R, now)) ? [pf] : null, true)); }
   }
 }
 /** one field in the box x0..x1, a..b: its label on top, the value with its unit as big as the rest of the box allows (fl: the fonts to
@@ -58,7 +71,9 @@ export function edgePage(dc, F, P, ids, R, now) {
 function cell(dc, F, P, id, R, now, x0, x1, a, b, fl = null, draw = true) {
   const W = dc.getWidth(), G2 = W * .02 > 3 ? W * .02 : 3, cw = x1 - x0 - 2 * G2, x = (x0 + x1) / 2, fd = (FIELDS[F.sp] || FIELDS.other)[id] || { l: id, u: '' };
   const lf = b - a > W * .3 ? TI : XT, ly = a + G2 / 2 + up(dc, lf), lab = fitT(dc, fd.l.toUpperCase() + '|' + shortLab(id), lf, cw);
-  if (draw) txt(dc, x, ly, lf, lab, P.lbl);
+  const zc = zoneCol(F, P, id, R, now), cf = zc < 0 ? P.fg : P.ink, cl = zc < 0 ? P.lbl : P.ink;
+  if (draw && zc >= 0) { const fx = x0 > 0 ? x0 + 1 : x0, fw = (x1 < W ? x1 - 1 : x1) - fx; dc.setColor(zc); dc.fillRoundedRectangle(fx, a + 1, fw, b - a - 1, 0); } // a band: the texts sit on it
+  if (draw) txt(dc, x, ly, lf, lab, cl);
   const v = fieldText(id, R, now), top = ly + dn(dc, lf, lab) + G2 / 2, bot = b - G2, all = isNum(v) ? [NTH, NHO, NME, NMI, LA, ME, SM, XT] : [LA, ME, SM, TI, XT], fonts = fl ? all.slice(all.indexOf(fl[0]) < 0 ? 0 : all.indexOf(fl[0])) : all;
   let f = fonts[fonts.length - 1], uw = 0;
   for (const pass of [0, 1]) {
@@ -68,8 +83,8 @@ function cell(dc, F, P, id, R, now, x0, x1, a, b, fl = null, draw = true) {
   }
   if (!draw) return f;
   const vw = tw(dc, v, f), vx = x - (vw + uw) / 2, vy = (top + bot) / 2 + (up(dc, f) - dn(dc, f, v)) / 2;
-  txt(dc, vx, vy, f, vw > cw ? fitT(dc, v, f, cw) : v, P.fg, VL);
-  if (uw > 0) { const base = vy - dc.getFontHeight(f) / 2 + dc.getFontAscent(f); txt(dc, vx + vw + 4, base - dc.getFontAscent(XT) + dc.getFontHeight(XT) / 2, XT, fd.u, P.lbl, VL); }
+  txt(dc, vx, vy, f, vw > cw ? fitT(dc, v, f, cw) : v, cf, VL);
+  if (uw > 0) { const base = vy - dc.getFontHeight(f) / 2 + dc.getFontAscent(f); txt(dc, vx + vw + 4, base - dc.getFontAscent(XT) + dc.getFontHeight(XT) / 2, XT, fd.u, cl, VL); }
 }
 /** a graphic over the whole width: the heart rate zones (the zone now full height, a marker over the heart rate) or the elevation so far */
 function widget(dc, F, P, id, R, x0, x1, a, b) {

@@ -18,6 +18,7 @@ export function demoFlow(sp, o = {}) {
   F.sp = sp; F.type = sp === 'other' ? 'Hike' : ''; F.hr = 152; F.scr = SCR.REC;
   Object.assign(R, { t, hr: 152, hrS: 148 * 4300, hrN: 4300, lhMax: 176, lapH0: 148 * 4300 - 168 * 250, lapN0: 4050, laps: [{ t: 1500, d: 12000 }, { t: 1500, d: 12000 }], batt: 78,
     alt: EL[EL.length - 1], gr: 6.5, el: EL, gain: 642, kcal: 1184, trk: DEMO_TRACK.slice() });
+  if (sp === 'ride') F.ftp = 260;
   if (sp === 'ride') Object.assign(R, { d: 38420, v: 31.6 / 3.6, cad: 89, pw: 247, p3: [244, 247, 250], pwSum: 214 * t, np4: 231 ** 4 * 10, npN: 10, lapT0: t - 252, lapD0: 36600,
     lapP0: 214 * t - 268 * 252, pmBatt: 64, drI: 900, drk: t + 340, eaI: 2700, eak: 5400 });
   else if (sp === 'run') Object.assign(R, { t: 2631, d: 8420, v: 1000 / 312, cad: 172, lapT0: 2631 - 192, lapD0: 8000, gain: 214, kcal: 612, trk: DEMO_TRACK.map(([x, y]) => [Math.round(x / 4), Math.round(y / 4)]) });
