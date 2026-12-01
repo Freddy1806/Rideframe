@@ -128,13 +128,12 @@ const DRAG_IDLE_MS = 1500;
 const TICK_MS = 200;       // RideframeApp's timer on the live screens
 const STEP_MS = 80;        // 1.13.1 (js STEP_MS): frames slower than this (RideframeApp.frameMs) turn on step mode (Flow.stepLists)
 const IDLE_MS = 1000;      // and on the others
-// the things a tap flashes (js 'row', 'done', 'minus', 'plus', 'tgt', 'resume')
+// the things a tap flashes (js 'row', 'done', 'minus', 'plus', 'tgt', 'skip'; 6 was the trainer's resume pill until 1.13.2, free)
 const PK_ROW = 1;
 const PK_DONE = 2;
 const PK_MINUS = 3;
 const PK_PLUS = 4;
 const PK_TGT = 5;
-const PK_RESUME = 6;
 const PK_SKIP = 7;          // 1.13.1: the trainer's SKIP pill (js 'skip')
 // vibration cues
 const C_SET = 1;
@@ -184,7 +183,7 @@ const PAUSE_ROWS = ["Resume", "Save", "Discard"];
 const PAUSE_CONF = ["Keep", "Discard"];
 const CONF_MS = 600;
 // js/watchflow.js VERSION: the menu title shows it
-const RF_VERSION = "1.13.2";
+const RF_VERSION = "1.13.3";
 // pairing states / sum states
 const P_ENTER = 0;
 const P_SENDING = 1;

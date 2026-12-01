@@ -272,7 +272,7 @@ function tapAt(u, v, f) {
   if (s === SCR.TREC) { if (F.tr && tPage(F) === 'skip') { if (L.kw > 0 && v > L.k0 - .02 && v < L.k1 + .02 && Math.abs(u - .5) < L.kw + .02) press('skip', -1, 'item', 3, false); return; } // 1.13.1: the SKIP pill, at once
     if (F.tr && tPage(F) !== 'target') return ev('tap'); // another page: back to the target page
     if (v > L.t0 && v < L.t1) { const z = u < .31 ? 0 : u > .69 ? 1 : 2; return press(['minus', 'plus', 'tgt'][z], -1, 'item', z, false); } // - / + (the whole side) and the target (step size): at once, flashing
-    if (v > .78 && F.tr && F.tr.st !== 'run') return press('resume', -1, 'start', null, true); return; } // the resume pill
+    return; }
   if (s === SCR.THR || s === SCR.TSCAN && !tList() || s === SCR.PSCAN && !pList()) return ev('tap');
   if (s === SCR.TODAY) { const r = rowAt(L.rows, v), n = todayList(F).length, i = r ? F.sel + r[0] : -1; return i >= 0 && i < n ? press('row', i, 'item', i, true) : ev('tap'); } // 1.12.: START / a suggestion as drawn
   if (s === SCR.TSUM) { const n = tsPages(F).length; return ev(F.sel % n === n - 1 && v > .78 ? 'done' : 'tap'); } // 27.11.4: the last page's DONE: done, else the next page

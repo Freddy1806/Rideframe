@@ -313,14 +313,13 @@ class FlowDelegate extends WatchUi.BehaviorDelegate {
             return true;
         }
         if (s == S_READY && !flow.sp.equals("other") && gRouteY > 0 && absF(v - gRouteY) < 0.04) { app.input(E_DOWN, null); return true; } // the route line as drawn
-        if (s == S_TREC) { // 23.11. (js TREC_LAY): another page: the target page; - / + (the outer thirds) and the target (step size); the resume pill
+        if (s == S_TREC) { // 23.11. (js TREC_LAY): another page: the target page; - / + (the outer thirds) and the target (step size)
             var R = flow.tr;
             if (R != null && flow.tPage().equals("skip")) { // 1.13.1: the SKIP pill as drawn (Draw gK0 .. gK1, half width gKw) skips at once; elsewhere nothing
                 if (gKw > 0 && v > gK0 - 0.02 && v < gK1 + 0.02 && absF(u - 0.5) < gKw + 0.02) { press(PK_SKIP, -1, E_ITEM, 3, false); }
             }
             else if (R != null && !flow.tPage().equals("target")) { app.input(E_TAP, null); }
             else if (v > gT0 && v < gT1) { var z = u < 0.31 ? 0 : (u > 0.69 ? 1 : 2); press(z == 0 ? PK_MINUS : (z == 1 ? PK_PLUS : PK_TGT), -1, E_ITEM, z, false); } // at once, flashing
-            else if (v > 0.78 && R != null && R.st != RS_RUN) { press(PK_RESUME, -1, E_START, null, true); }
             return true;
         }
         if (s == S_THR || (s == S_TSCAN && !tList()) || (s == S_PSCAN && !pList())) { app.input(E_TAP, null); return true; } // one trainer's / meter's state: like START

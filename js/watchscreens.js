@@ -51,26 +51,35 @@ const txtL = (dc, x, y, font, t, col) => { dc.setColor(col); dc.drawText(x, y, f
 const pill = (dc, cx, cy, w, h, col) => { dc.setColor(col); dc.fillRoundedRectangle(cx - w / 2, cy - h / 2, w, h, h / 2); };
 const pw = n => { const p = T(n); return p < 1 ? 1 : p; };
 function startHint(dc, S, P) { dc.setColor(P.acc); dc.setPenWidth(pw(S * .03)); dc.drawArc(S / 2, S / 2, S / 2 - T(S * .02), G.ARC_CLOCKWISE, 42, 18); dc.setPenWidth(1); }
-function tri(dc, x, y, s, up, col) { dc.setColor(col); const a = up ? y + s * .6 : y - s * .6, b = up ? y - s * .6 : y + s * .6; dc.fillPolygon([[x - s, a], [x + s, a], [x, b]]); }
+/** 1.13.3 (the owner's fenix 8: the runner on the start menu had no head): every icon on whole pixels (Draw.mc ri, the watch truncates a
+ *  Float), a dot's or a ring's radius at least 2 px (rr: s * 0.1 of a 15 px icon was 1.5, drawn as 1 or nothing) */
+export const ri = v => T(v + .5);
+export const rr = v => { const r = T(v + .5); return r < 2 ? 2 : r; };
+/** a line on whole pixels (an icon's stroke) */
+function ln(dc, x0, y0, x1, y1) { dc.drawLine(ri(x0), ri(y0), ri(x1), ri(y1)); }
+function tri(dc, x, y, s, up, col) { dc.setColor(col); const a = up ? y + s * .6 : y - s * .6, b = up ? y - s * .6 : y + s * .6; dc.fillPolygon([[ri(x - s), ri(a)], [ri(x + s), ri(a)], [ri(x), ri(b)]]); }
 function dumbbell(dc, x, y, s, col) {
   dc.setColor(col); dc.setPenWidth(pw(s * .13 + 1)); const k = s / 24;
-  for (const l of [[3, 9, 3, 15], [6, 7, 6, 17], [18, 7, 18, 17], [21, 9, 21, 15], [6, 12, 18, 12]]) dc.drawLine(x + (l[0] - 12) * k, y + (l[1] - 12) * k, x + (l[2] - 12) * k, y + (l[3] - 12) * k);
+  for (const l of [[3, 9, 3, 15], [6, 7, 6, 17], [18, 7, 18, 17], [21, 9, 21, 15], [6, 12, 18, 12]]) ln(dc, x + (l[0] - 12) * k, y + (l[1] - 12) * k, x + (l[2] - 12) * k, y + (l[3] - 12) * k);
   dc.setPenWidth(1);
 }
-function heart(dc, x, y, s, col) { dc.setColor(col); const r = s * .32; dc.fillCircle(x - r, y - r * .4, r); dc.fillCircle(x + r, y - r * .4, r); dc.fillPolygon([[x - 2 * r, y - r * .2], [x + 2 * r, y - r * .2], [x, y + s * .55]]); }
-function icon(dc, k, x, y, s, col) {
+export function heart(dc, x, y, s, col) {
+  dc.setColor(col); const r = s * .32, d = rr(r);
+  dc.fillCircle(ri(x - r), ri(y - r * .4), d); dc.fillCircle(ri(x + r), ri(y - r * .4), d); dc.fillPolygon([[ri(x - 2 * r), ri(y - r * .2)], [ri(x + 2 * r), ri(y - r * .2)], [ri(x), ri(y + s * .55)]]);
+}
+export function icon(dc, k, x, y, s, col) {
   if (k === 'kraft') { dumbbell(dc, x, y, s, col); return; }
   dc.setColor(col); dc.setPenWidth(pw(s * .11 + 1));
   if (k === 'run') {
-    dc.fillCircle(x + s * .12, y - s * .36, s * .1);
-    dc.drawLine(x + s * .04, y - s * .2, x - s * .08, y + s * .1); dc.drawLine(x - s * .08, y + s * .1, x + s * .14, y + s * .42); dc.drawLine(x - s * .08, y + s * .1, x - s * .3, y + s * .38);
-    dc.drawLine(x - s * .26, y - s * .08, x + s * .02, y - s * .16); dc.drawLine(x + s * .02, y - s * .16, x + s * .3, y - s * .02);
+    dc.fillCircle(ri(x + s * .12), ri(y - s * .36), rr(s * .1));
+    ln(dc, x + s * .04, y - s * .2, x - s * .08, y + s * .1); ln(dc, x - s * .08, y + s * .1, x + s * .14, y + s * .42); ln(dc, x - s * .08, y + s * .1, x - s * .3, y + s * .38);
+    ln(dc, x - s * .26, y - s * .08, x + s * .02, y - s * .16); ln(dc, x + s * .02, y - s * .16, x + s * .3, y - s * .02);
   } else if (k === 'ride') {
-    const r = s * .2; dc.drawCircle(x - s * .27, y + s * .16, r); dc.drawCircle(x + s * .27, y + s * .16, r);
-    dc.drawLine(x - s * .27, y + s * .16, x - s * .05, y - s * .16); dc.drawLine(x - s * .05, y - s * .16, x + s * .27, y + s * .16); dc.drawLine(x - s * .05, y - s * .16, x - s * .14, y - s * .3);
+    const r = rr(s * .2); dc.drawCircle(ri(x - s * .27), ri(y + s * .16), r); dc.drawCircle(ri(x + s * .27), ri(y + s * .16), r);
+    ln(dc, x - s * .27, y + s * .16, x - s * .05, y - s * .16); ln(dc, x - s * .05, y - s * .16, x + s * .27, y + s * .16); ln(dc, x - s * .05, y - s * .16, x - s * .14, y - s * .3);
   } else if (k === 'trainer') {
-    const q = s / 24; dc.drawCircle(x, y - q * 2, q * 7); dc.drawLine(x, y - q * 6, x, y - q * 2); dc.drawLine(x, y - q * 2, x + q * 3, y); dc.drawLine(x - q * 8, y + q * 8, x + q * 8, y + q * 8);
-  } else { const r = s * .09; dc.fillCircle(x - s * .3, y, r); dc.fillCircle(x, y, r); dc.fillCircle(x + s * .3, y, r); }
+    const q = s / 24; dc.drawCircle(ri(x), ri(y - q * 2), rr(q * 7)); ln(dc, x, y - q * 6, x, y - q * 2); ln(dc, x, y - q * 2, x + q * 3, y); ln(dc, x - q * 8, y + q * 8, x + q * 8, y + q * 8);
+  } else { const r = rr(s * .09); dc.fillCircle(ri(x - s * .3), ri(y), r); dc.fillCircle(ri(x), ri(y), r); dc.fillCircle(ri(x + s * .3), ri(y), r); }
   dc.setPenWidth(1);
 }
 export function isNum(t) { return t.length > 0 && [...t].every(c => '0123456789:.-'.includes(c)); }
@@ -96,18 +105,23 @@ const ARC_CW = G.ARC_CLOCKWISE, ARC_COUNTER_CW = G.ARC_COUNTER_CLOCKWISE;
 // left out (in the order given per screen), so the fenix 8's font size setting (up to 1.45) never makes texts overlap. ----
 const R0 = .47;     // texts stay inside this circle (fraction of S: 0.5 - the 0.03 S margin)
 export function gap(S) { return S * .008 > 2 ? S * .008 : 2; }
-export function hasDesc(t) { for (let i = 0; i < t.length; i++) { if ('gjpqy,;()Q'.indexOf(t[i]) >= 0) return true; } return false; }
+/** 1.13.3: one letter (the layout's 'g', '0', 'G' ...) without the walk over the letters (Draw.mc: no char array a call) */
+export function hasDesc(t) { if (t.length === 1) return 'gjpqy,;()Q'.indexOf(t) >= 0; for (let i = 0; i < t.length; i++) { if ('gjpqy,;()Q'.indexOf(t[i]) >= 0) return true; } return false; }
 const asc = (dc, f) => dc.getFontAscent(f); // Monkey C: Graphics.getFontAscent(f)
-export function up(dc, f) { return dc.getFontHeight(f) / 2 - .16 * asc(dc, f); }
-export function dn(dc, f, t) { const h = dc.getFontHeight(f), a = asc(dc, f); return hasDesc(t) ? a - h / 2 + 1.1 * (h - a) : a - h / 2 + 1; }
+/** 1.13.3 (Draw.mc fmk): a font's metrics: [up, dn without descenders, dn with them, the box height, the ascent] */
+function fmk(dc, f) { const h = dc.getFontHeight(f), a = asc(dc, f); return [h / 2 - .16 * a, a - h / 2 + 1, a - h / 2 + 1.1 * (h - a), h, a]; }
+/** the metrics of font f, kept (FM; the js twin checks the watch on every call: the phone's editor and the Edges draw without screen()) */
+function fm(dc, f) { if (FM.k !== dcKey(dc)) cacheFor(dc); let m = FM.m[f]; if (!m) m = FM.m[f] = fmk(dc, f); return m; }
+export function up(dc, f) { return fm(dc, f)[0]; }
+export function dn(dc, f, t) { const m = fm(dc, f); return hasDesc(t) ? m[2] : m[1]; }
 /** the ink height of a line with descenders */
 export function inkH(dc, f) { return up(dc, f) + dn(dc, f, 'g'); }
 /** the first font whose ink is at most h px (else the last) */
 export function byInk(dc, fonts, h) { for (let i = 0; i < fonts.length; i++) { if (inkH(dc, fonts[i]) <= h) return fonts[i]; } return fonts[fonts.length - 1]; }
 /** the first font in which t is at most w wide and whose ink is at most h (else the last) */
-export function fontIn(dc, t, fonts, w, h) { for (let i = 0; i < fonts.length; i++) { if (dc.getTextWidthInPixels(t, fonts[i]) <= w && up(dc, fonts[i]) + dn(dc, fonts[i], t) <= h) return fonts[i]; } return fonts[fonts.length - 1]; }
+export function fontIn(dc, t, fonts, w, h) { for (let i = 0; i < fonts.length; i++) { if (up(dc, fonts[i]) + dn(dc, fonts[i], t) <= h && dc.getTextWidthInPixels(t, fonts[i]) <= w) return fonts[i]; } return fonts[fonts.length - 1]; }
 /** the first font whose t sits inside a pill of height ph centred on its y (else the last) */
-export function inPill(dc, t, fonts, w, ph) { for (let i = 0; i < fonts.length; i++) { if (dc.getTextWidthInPixels(t, fonts[i]) <= w && up(dc, fonts[i]) <= ph / 2 - 1 && dn(dc, fonts[i], t) <= ph / 2 - 1) return fonts[i]; } return fonts[fonts.length - 1]; }
+export function inPill(dc, t, fonts, w, ph) { for (let i = 0; i < fonts.length; i++) { if (up(dc, fonts[i]) <= ph / 2 - 1 && dn(dc, fonts[i], t) <= ph / 2 - 1 && dc.getTextWidthInPixels(t, fonts[i]) <= w) return fonts[i]; } return fonts[fonts.length - 1]; }
 /** half the width inside the circle of radius r (fraction of S) on the rows y0 .. y1 */
 export function half(S, y0, y1, r) { const c = S / 2, R = S * r, a = y0 - c < 0 ? c - y0 : y0 - c, b = y1 - c < 0 ? c - y1 : y1 - c, d = a > b ? a : b; return d >= R ? 0 : Math.sqrt(R * R - d * d); }
 /** the width a text centred on x in font f may take inside that circle */
@@ -120,18 +134,27 @@ export function pick(dc, t, f, w, u) {
   return t;
 }
 /** t centred on (x, y) in font f, the variant that fits w and the circle r, cut to it (u: a name the user gave, may be cut) */
-function put(dc, x, y, f, t, w, col, u, r) { const m = roomC(dc, x, y, f, String(t).split('|')[0], r), mm = w < m ? w : m; txt(dc, x, y, f, fit(dc, pick(dc, t, f, mm, u), f, mm, u), col); }
+function put(dc, x, y, f, t, w, col, u, r) { const m = roomC(dc, x, y, f, String(t).split('|')[0], r), mm = w < m ? w : m; txt(dc, x, y, f, pf(dc, String(t), f, mm, u), col); }
 /** t from x on, the variant that fits w and the circle r, cut to it */
-function putL(dc, x, y, f, t, w, col, u, r) { const S = dc.getWidth(), m = T(S / 2 + half(S, y - up(dc, f), y + dn(dc, f, String(t)), r) - x), mm = w < m ? w : m; txtL(dc, x, y, f, fit(dc, pick(dc, t, f, mm, u), f, mm, u), col); }
+function putL(dc, x, y, f, t, w, col, u, r) { const S = dc.getWidth(), m = T(S / 2 + half(S, y - up(dc, f), y + dn(dc, f, String(t)), r) - x), mm = w < m ? w : m; txtL(dc, x, y, f, pf(dc, String(t), f, mm, u), col); }
+/** 1.13.3 (Draw.mc pf, gPf): fit(pick(t)), kept by text, font and width (PF): a text that stays (a label, a row, a hint) is measured once,
+ *  not every frame; the layout check's cut / name marks go with it (u: a name, may be cut) */
+function pf(dc, t, f, w, u) {
+  if (FM.k !== dcKey(dc)) cacheFor(dc);
+  const k = t + '#' + f + '#' + w + (u ? '#1' : ''); let v = PF.m.get(k);
+  if (!v) { const p = pick(dc, t, f, w, u), r = fit(dc, p, f, w, u); v = [r, r !== p ? (u ? 'user' : 'cut') : null]; if (PF.m.size >= PF_MAX) PF.m = new Map(); PF.m.set(k, v); }
+  else remark(dc, v[0], v[1]);
+  return v[0];
+}
 /** the y (at least y0) from which a line t in font f, centred, fits inside the circle r on its upper half */
 export function downTo(dc, f, t, y0, r) {
-  const S = dc.getWidth(), R = S * r, hw = dc.getTextWidthInPixels(t, f) / 2; if (hw >= R) return S / 2;
+  const S = dc.getWidth(), R = S * r, hw = twC(dc, t, f) / 2; if (hw >= R) return S / 2;
   const y = S / 2 - Math.sqrt(R * R - hw * hw) + up(dc, f); return y > y0 ? y : y0;
 }
 /** the first font in which t, as the line below ink bottom yb (and not above y0), is at most w wide inside the circle and its ink at most h */
 export function topFont(dc, t, fonts, w, h, yb, y0) {
   for (let i = 0; i < fonts.length; i++) { const f = fonts[i], y = below(dc, yb, f, y0), m = roomC(dc, dc.getWidth() / 2, y, f, t, R0);
-    if (dc.getTextWidthInPixels(t, f) <= (w < m ? w : m) && up(dc, f) + dn(dc, f, t) <= h) return f; }
+    if (up(dc, f) + dn(dc, f, t) <= h && dc.getTextWidthInPixels(t, f) <= (w < m ? w : m)) return f; }
   return fonts[fonts.length - 1];
 }
 /** a pill's height: h, or more where XTINY with descenders would not fit (font size setting) */
@@ -139,7 +162,7 @@ export function pillH(dc, h) { const k = inkH(dc, XT) + 4; return k > h ? k : h;
 /** a, or b when a is wider than w in font f */
 /** 27.11.6: the last (shortest) variant of "long|short" */
 function lastV(t) { t = String(t); let i = t.indexOf('|'); while (i >= 0) { t = t.slice(i + 1); i = t.indexOf('|'); } return t; }
-function alt(dc, a, b, f, w) { return dc.getTextWidthInPixels(a, f) <= w ? a : b; }
+function alt(dc, a, b, f, w) { return twC(dc, a, f) <= w ? a : b; }
 /** the y of a line in font f below ink bottom yb (and not above y0) */
 function below(dc, yb, f, y0) { const y = yb + gap(dc.getWidth()) + up(dc, f); return y > y0 ? y : y0; }
 /** the y of a line t in font f above ink top yt (and not below y0) */
@@ -150,14 +173,24 @@ export const LAY = { rows: [], route: 0, t0: 0, t1: 0, k0: 0, k1: 0, kw: 0 }; //
 /** 1.13.1 (Draw.mc gLt, gLc, gLf, gFit): what list() measured once and keeps per list: the title, the counter, the lines at the bottom, the
  *  rows' cut texts. The keys hold the watch and its font size (the layout check draws many watches in a row); a cut text is marked cut
  *  again on every Dc it is drawn on (the layout check reads the marks) */
-export const LC = { t: null, c: null, f: null, fit: new Map() };
+export const LC = { t: null, c: null, f: null, ps: null };
+/** 1.13.3 (the owner on the fenix 8: "much slower than Garmin's own apps"; Draw.mc gFm, gPf, gMx, cacheFor): what a frame measured is kept
+ *  for the next: the fonts' metrics (FM: up, dn; two watch calls per up / dn, hundreds a frame before), the fitted texts (PF: fit of pick
+ *  by text, font, width), valIn's and colDx's choices (MX: by the values' shape, their digits as 0: the watch fonts' digits are one width,
+ *  js/watchfontdata.js). All of it belongs to one watch at one font size: another (the layout check draws many; the watch: its font size
+ *  setting) empties them */
+export const FM = { k: '', m: {} }, PF = { m: new Map() }, MX = { m: new Map() };
+export const PF_MAX = 48, MX_MAX = 48;
+export function cacheFor(dc) { const k = dcKey(dc); if (FM.k === k) return; FM.k = k; FM.m = {}; PF.m = new Map(); MX.m = new Map(); LC.t = null; LC.c = null; LC.f = null; LC.ps = null; }
+/** the shape of a value: its digits as 0 (a clock that ticks keeps its shape) */
+export function shape(t) { let r = ''; for (let i = 0; i < t.length; i++) { const c = t[i]; r += c >= '1' && c <= '9' ? '0' : c; } return r; }
 const dcKey = dc => '@' + dc.dev + '@' + dc.k;
 const remark = (dc, t, k) => { if (k) dc[k].add(t); };
 const markOf = (dc, t) => dc.cut.has(t) ? 'cut' : (dc.user.has(t) ? 'user' : null);
 
 /** one screen: Draw.mc screen(dc, F, P, now, sum); ui = { touch (the menu's diagnostics line), wheel { c, scr, until }, hasTouch } */
 export function screen(dc, F, P, now, sum, ui = {}) {
-  const S = dc.getWidth(), s = F.scr; dc.clear();
+  const S = dc.getWidth(), s = F.scr; dc.clear(); cacheFor(dc);
   P.acc = P.cKraft; ui.now = now; LAY.rows = []; LAY.route = 0; LAY.t0 = 0; LAY.t1 = 0; LAY.k0 = 0; LAY.k1 = 0; LAY.kw = 0;
   const f = F.flash;
   if (f) { if (f.k === 'lap') lapFlash(dc, F, S, P, f); else prFlash(dc, S, P, f); return; }
@@ -189,7 +222,7 @@ export function screen(dc, F, P, now, sum, ui = {}) {
   else drawHome(dc, F, S, P, sum);
 }
 function logo(dc, S, y, col, P) {
-  const c = S / 2, wR = dc.getTextWidthInPixels('RIDE', XT), wF = dc.getTextWidthInPixels('FRAME', XT), x0 = c - (wR + wF) / 2;
+  const c = S / 2, wR = twC(dc, 'RIDE', XT), wF = twC(dc, 'FRAME', XT), x0 = c - (wR + wF) / 2;
   y = downTo(dc, XT, 'RIDEFRAME', y, R0); txtL(dc, x0, y, XT, 'RIDE', P.fg); txtL(dc, x0 + wR, y, XT, 'FRAME', col);
 }
 /** the start menu's label: "Indoor trainer" is "Trainer" where it does not fit */
@@ -285,7 +318,9 @@ function drawPick(dc, F, S, P) {
   }
   if (F.plan) { const w = workouts(F)[F.plan.w]; if (w) { title = String(w.n).toUpperCase(); tshort = null; } }
   const cnt = (F.sel + 1) + '/' + n + (k > 0 ? ', ' + plural(k, 'set', 'sets') + ' done' : '');
-  list(dc, F, S, P, items, title, tshort, false, pickSub(dc, F, S, F.sel), cnt + '|' + (F.sel + 1) + '/' + n, []);
+  // 1.13.3 (Draw.mc gPs): the sub line kept with the list model (listItems: made again after a set, a skip, new data) and the selection
+  let ps = LC.ps; if (!ps || ps[0] !== items || ps[1] !== F.sel) { ps = [items, F.sel, pickSub(dc, F, S, F.sel)]; LC.ps = ps; }
+  list(dc, F, S, P, items, title, tshort, false, ps[2], cnt + '|' + (F.sel + 1) + '/' + n, []);
 }
 // Free or a workout (the phone's, those saved on the watch, then the standard ones)
 function drawSmode(dc, F, S, P) {
@@ -321,8 +356,8 @@ function drawMore(dc, F, S, P) {
  *  pitch away (the finger's row distance, dragRow), so the rows close up towards the round edge; rows below the centre leave gb more
  *  (the centre row's sub line). Returns [[i, d, y]] for |d| < 2.5 (Draw.mc wheelRows) */
 export function wheelRows(S, pos, n, pitch, gb) {
-  const a = Math.asin(pitch / .42), out = [];
-  for (let i = 0; i < n; i++) {
+  const a = Math.asin(pitch / .42), out = [], p = T(pos), i0 = p - 3 > 0 ? p - 3 : 0, i1 = p + 3 < n - 1 ? p + 3 : n - 1; // 1.13.3: only the rows near pos (no walk over a long list)
+  for (let i = i0; i <= i1; i++) {
     const d = i - pos; if (d <= -2.5 || d >= 2.5) continue;
     const x = a * d > 1.5 ? 1.5 : (a * d < -1.5 ? -1.5 : a * d);
     out.push([i, d, S * .5 + S * .42 * Math.sin(x) + (d > 0 ? gb * (d < 1 ? d : 1) : 0)]);
@@ -344,12 +379,12 @@ function list(dc, F, S, P, items, title, tshort, isMenu, sub, count, extra) {
   // the title: a fixed one moves down until its short form fits the circle, a name is cut (1.13.1: measured once per title, LC.t)
   const tv = tshort != null ? title + '|' + tshort : title, tk = tv + dcKey(dc);
   let lt = LC.t;
-  if (!lt || lt[0] !== tk || lt[1] !== S) { lt = listTitle(dc, S, tv, tshort); lt[0] = tk; lt[5] = markOf(dc, lt[3]); LC.t = lt; LC.fit = new Map(); }
-  txt(dc, c, lt[2], XT, lt[3], P.dim); remark(dc, lt[3], lt[5]);
+  if (!lt || lt[0] !== tk || lt[1] !== S) { lt = listTitle(dc, S, tv, tshort); lt[0] = tk; lt[5] = markOf(dc, lt[3]); LC.t = lt; }
+  remark(dc, lt[3], lt[5]); txt(dc, c, lt[2], XT, lt[3], P.dim); // the mark before the text: drawText reads it
   const tb = lt[4];
   // the lines at the bottom (listFoot, kept in LC.f while they stay)
   const ft = listFoot(dc, S, extra), ne = ft[2], et = ft[4], lines = ft[5];
-  for (let k = 0; k < ne; k++) { txt(dc, c, footY(S, k, ne, ft[3], inkH(dc, XT) + G), XT, lines[k], extra[k][1]); remark(dc, lines[k], ft[6][k]); }
+  for (let k = 0; k < ne; k++) { remark(dc, lines[k], ft[6][k]); txt(dc, c, footY(S, k, ne, ft[3], inkH(dc, XT) + G), XT, lines[k], extra[k][1]); }
   if (n === 0) { const f = byInk(dc, [SM, XT], S * .12); put(dc, c, c, f, 'Nothing yet', T(S * .74), P.dim, false, R0); startHint(dc, S, P); return; }
   const ph = S * .14, side = byInk(dc, [TI, XT], S * .11), gb = !isMenu && typeof sub === 'string' ? inkH(dc, XT) + G : 0;
   let st = et, k0 = -1, ky = 0, kf = XT, nt = et;
@@ -368,7 +403,7 @@ function list(dc, F, S, P, items, title, tshort, isMenu, sub, count, extra) {
   if (gb > 0 && k0 === sel && Math.abs(k0 - pos) < .3) { const y = below(dc, ky + dn(dc, kf, items[k0]), XT, 0); if (y + dn(dc, XT, sub) + G <= nt) put(dc, c, y, XT, sub, T(S * .7), P.acc, false, R0); }
   if (!isMenu) {
     const lc = listCount(dc, S, count != null ? count : (sel + 1) + '/' + n, tb);
-    if (lc[1] + dn(dc, XT, lc[2]) <= st - G) { txt(dc, c, lc[1], XT, lc[3], P.dim); remark(dc, lc[3], lc[4]); }
+    if (lc[1] + dn(dc, XT, lc[2]) <= st - G) { remark(dc, lc[3], lc[4]); txt(dc, c, lc[1], XT, lc[3], P.dim); }
   }
   scrollArc(dc, S, P, pos, n);
   startHint(dc, S, P);
@@ -414,14 +449,9 @@ function listFoot(dc, S, extra) {
   }
   return (LC.f = [key, S, ne, lf, et, tx, mk]);
 }
-/** 1.13.1 (Draw.mc putC): put() for a list row (a name: never split into variants), its cut text kept in LC.fit (a cut name measured letter
- *  by letter every frame was the most expensive part of a list's frame) */
-function putC(dc, x, y, f, t, w, col) {
-  const m = roomC(dc, x, y, f, String(t).split('|')[0], R0), mm = w < m ? w : m, k = t + '|' + f + '|' + mm + dcKey(dc), g = LC.fit;
-  let v = g.get(k);
-  if (!v) { const r = fit(dc, t, f, mm, true); v = [r, markOf(dc, r)]; if (g.size > 40) LC.fit = new Map(); LC.fit.set(k, v); }
-  txt(dc, x, y, f, v[0], col); remark(dc, v[0], v[1]);
-}
+/** 1.13.1 (Draw.mc putC): put() for a list row (a name: never split into variants), its cut text kept (1.13.3: in PF, pf; a cut name
+ *  measured letter by letter every frame was the most expensive part of a list's frame) */
+function putC(dc, x, y, f, t, w, col) { const m = roomC(dc, x, y, f, String(t).split('|')[0], R0), mm = w < m ? w : m; txt(dc, x, y, f, pf(dc, String(t), f, mm, true), col); }
 // the heart rate (and the session clock) on one line, centred at y; the clock goes where there is no room for both
 function hrClock(dc, F, S, P, y, now, f, withClock) {
   const c = S / 2, h = F.hr > 0 ? String(F.hr) : '--', ck = clock(now - F.start - F.pauseT), hs = S * .045, G = gap(S);
@@ -490,6 +520,12 @@ function drawSet(dc, F, S, P, now, ui) {
 }
 /** the first number font in which every v[i] (centred on x[i]) is at most w[i] wide (and inside the circle r) and whose digits fit the rows top..bot */
 function numIn(dc, v, fonts, w, x, top, bot, r) {
+  let key = 'n#' + fonts[0] + '#' + fonts.length + '#' + top + '#' + bot + '#' + r; // 1.13.3: kept by the numbers' shape (MX)
+  for (let k = 0; k < v.length; k++) key = key + '#' + shape(v[k]) + '#' + w[k] + '#' + x[k];
+  const q = MX.m.get(key); if (q != null) return q;
+  const f = numPick(dc, v, fonts, w, x, top, bot, r); if (MX.m.size >= MX_MAX) MX.m = new Map(); MX.m.set(key, f); return f;
+}
+function numPick(dc, v, fonts, w, x, top, bot, r) {
   for (let i = 0; i < fonts.length; i++) {
     const f = fonts[i], y = numY(dc, f, top, bot); let ok = up(dc, f) + dn(dc, f, '0') <= bot - top;
     for (let k = 0; k < v.length && ok; k++) { const m = roomC(dc, x[k], y, f, '0', r), ww = w[k] < m ? w[k] : m; if (dc.getTextWidthInPixels(v[k], f) > ww) ok = false; }
@@ -716,10 +752,10 @@ export function drawPage(dc, S, P, sp, ids, R, now) {
     const ct = (i === 0 ? 0 : (k === 4 && i === 3 ? .615 : (k === 4 ? .355 : (k === 1 ? 0 : (k === 2 ? .5 : .48))))) * S, cbt = cb[i] * S;
     const auto = R && R.auto && i === 0, lt = auto ? 'AUTO PAUSE|PAUSED' : fd.l.toUpperCase() + '|' + shortLab(id);
     const ly = row[2] * S > ct + G + up(dc, XT) + (ct === 0 ? S * .06 : 0) ? row[2] * S : ct + G + up(dc, XT) + (ct === 0 ? S * .06 : 0);
-    const lm = roomC(dc, x, ly, XT, 'A', R0) - (hrt ? T(S * .05) : 0), lw = mw - (hrt ? T(S * .05) : 0) < lm ? mw - (hrt ? T(S * .05) : 0) : lm, lab = fit(dc, pick(dc, lt, XT, lw, false), XT, lw, false), lx = x + (hrt ? S * .022 : 0);
-    if (auto) { pill(dc, lx, ly, dc.getTextWidthInPixels(lab, XT) + S * .06, inkH(dc, XT) + 4, P.acc); txt(dc, lx, ly, XT, lab, P.ink); }
+    const lm = roomC(dc, x, ly, XT, 'A', R0) - (hrt ? T(S * .05) : 0), lw = mw - (hrt ? T(S * .05) : 0) < lm ? mw - (hrt ? T(S * .05) : 0) : lm, lab = pf(dc, lt, XT, lw, false), lx = x + (hrt ? S * .022 : 0);
+    if (auto) { pill(dc, lx, ly, twC(dc, lab, XT) + S * .06, inkH(dc, XT) + 4, P.acc); txt(dc, lx, ly, XT, lab, P.ink); }
     else txt(dc, lx, ly, XT, lab, P.lbl);
-    if (hrt) heart(dc, lx - dc.getTextWidthInPixels(lab, XT) / 2 - S * .035, ly, S * .034, P.hr);
+    if (hrt) heart(dc, lx - twC(dc, lab, XT) / 2 - S * .035, ly, S * .034, P.hr);
     const top = ly + dn(dc, XT, lab) + G, bot = cbt - G - (cb[i] === 1 ? S * .06 : 0);
     valUnit(dc, x, row[1] * S, R ? fieldText(id, R, now) : FS[id] ? FS[id].demo : '--', small && k > 1 ? '' : fd.u, px, mw, top, bot, P);
   }
@@ -736,8 +772,14 @@ export function shortLab(id) {
 // shrinks, the unit goes first; the unit on the value's baseline
 function valUnit(dc, x, y, v, u, px, max, top, bot, P) { valIn(dc, x, y, v, u, valFonts(px, isNum(v)).concat([LA, ME, SM, XT]), max, top, bot, P, true); }
 /** 1.12.1: valUnit with the fonts given (big to small); draw false = only the font it would take (bigPair: two numbers in one size) */
+/** 1.13.3 (Draw.mc gMx): the choice (font, line, the unit's room, the value's width) kept by the value's shape, the unit, the fonts and
+ *  the room (MX): a value whose digits change costs one measurement (its width in the font kept: another width = chosen again) */
 function valIn(dc, x, y, v, u, fonts, max, top, bot, P, draw) {
-  const uf = XT;
+  const uf = XT, key = 'v#' + shape(v) + '#' + u + '#' + fonts[0] + '#' + fonts.length + '#' + x + '#' + y + '#' + max + '#' + top + '#' + bot;
+  if (FM.k !== dcKey(dc)) cacheFor(dc);
+  let q = MX.m.get(key);
+  if (q && dc.getTextWidthInPixels(v, q[0]) !== q[3]) q = null;
+  if (q) { if (!draw) return q[0]; valDraw(dc, x, v, u, q, P); return q[0]; }
   let uw = u.length > 0 ? dc.getTextWidthInPixels(u, uf) + 4 : 0, f = fonts[fonts.length - 1], vw = 0, found = false, yy = y;
   for (let pass = 0; pass < 2 && !found; pass++) {
     if (pass === 1) uw = 0;
@@ -749,11 +791,15 @@ function valIn(dc, x, y, v, u, fonts, max, top, bot, P, draw) {
     }
   }
   if (!found) { uw = 0; f = fonts[fonts.length - 1]; vw = dc.getTextWidthInPixels(v, f); yy = (top + bot) / 2; }
-  if (!draw) return f;
-  const x0 = x - (vw + uw) / 2;
-  txtL(dc, x0, yy, f, fit(dc, v, f, T(vw), false), P.fg);
-  if (uw > 0) { const base = yy - dc.getFontHeight(f) / 2 + asc(dc, f); txtL(dc, x0 + vw + 4, base - asc(dc, uf) + dc.getFontHeight(uf) / 2, uf, u, P.lbl); }
+  q = [f, yy, uw, vw]; if (MX.m.size >= MX_MAX) MX.m = new Map(); MX.m.set(key, q);
+  if (draw) valDraw(dc, x, v, u, q, P);
   return f;
+}
+/** valIn's drawing: the value in q's font on its line ([font, y, the unit's room, the value's width]), the unit small on its baseline */
+function valDraw(dc, x, v, u, q, P) {
+  const f = q[0], yy = q[1], uw = q[2], vw = q[3], x0 = x - (vw + uw) / 2;
+  txtL(dc, x0, yy, f, v, P.fg);
+  if (uw > 0) { const m = fm(dc, f), n = fm(dc, XT), base = yy - m[3] / 2 + m[4]; txtL(dc, x0 + vw + 4, base - n[4] + n[3] / 2, XT, u, P.lbl); }
 }
 // page dots on the left edge, where the UP / DOWN buttons are, the first page on top
 export function pageDots(dc, S, P, n, i) {
@@ -786,11 +832,15 @@ function cols(dc, S, P, v, l, yb, y0, bot, fonts, draw) {
 /** the distance of three columns (0.23 S, more where wide texts need it) with the values v in font f at y and the labels l at ly: the outer ones inside the
  *  circle, none touching the next; -1 when they do not fit */
 export function colDx(dc, S, v, l, f, y, ly, pad) {
+  const key = 'c#' + shape(v[0]) + '#' + shape(v[1]) + '#' + shape(v[2]) + '#' + l[0] + '#' + l[1] + '#' + l[2] + '#' + f + '#' + y + '#' + ly + '#' + pad, q = MX.m.get(key); // 1.13.3: kept (MX)
+  if (q != null) return q;
   let w = 0;
   for (let j = 0; j < 3; j++) { const a = dc.getTextWidthInPixels(v[j], f), b = dc.getTextWidthInPixels(l[j], XT); if (a > w) w = a; if (b > w) w = b; }
   const h1 = half(S, y - up(dc, f), y + dn(dc, f, '0'), R0), h2 = half(S, ly - up(dc, XT), ly + dn(dc, XT, 'G'), R0), hw = h1 < h2 ? h1 : h2;
   const need = w + gap(S) + pad, want = S * .23 > need ? S * .23 : need; let dx = hw - w / 2; if (dx > want) dx = want;
-  return dx < need ? -1 : dx;
+  if (dx < need) dx = -1;
+  if (MX.m.size >= MX_MAX) MX.m = new Map(); MX.m.set(key, dx);
+  return dx;
 }
 function drawRsum(dc, F, S, P) {
   const s = F.rsum, c = S / 2, G = gap(S); if (!s) return;
@@ -927,9 +977,11 @@ function trRing(dc, F, S, P, n, whole) {
 // 28.11.: a small - / + button (the owner: "too big, write the step inside"): a faint pill w x h with the step in it ("-5", "+25") in the
 // largest font that fits it; where none does (font size setting) the drawn sign (the fonts may have no minus sign, the hyphen they have)
 function trBtn(dc, S, P, x, y, t, plus, on) {
-  const w = S * .16, h = S * .11, tp = '+' + t.substring(1), f = inPill(dc, tp, [SM, XT], w - 6, h); // both buttons in the font the wider "+25" fits
+  const w = S * .16, h = S * .11, tp = '+' + t.substring(1), key = 'b#' + tp + '#' + w; // both buttons in the font the wider "+25" fits (1.13.3: kept, MX)
+  let q = MX.m.get(key);
+  if (!q) { const f = inPill(dc, tp, [SM, XT], w - 6, h); q = [f, up(dc, f) <= h / 2 - 1 && dn(dc, f, tp) <= h / 2 - 1 && dc.getTextWidthInPixels(tp, f) <= w - 6]; if (MX.m.size >= MX_MAX) MX.m = new Map(); MX.m.set(key, q); }
   pill(dc, x, y, w, h, on ? P.acc : P.faint); // 27.11.6: a tap flashes it orange
-  if (dc.getTextWidthInPixels(tp, f) <= w - 6 && up(dc, f) <= h / 2 - 1 && dn(dc, f, tp) <= h / 2 - 1) { txt(dc, x, y, f, t, on ? P.ink : P.fg); return; }
+  if (q[1]) { txt(dc, x, y, q[0], t, on ? P.ink : P.fg); return; }
   const k = S * .025; dc.setColor(on ? P.ink : P.fg); dc.setPenWidth(pw(S * .014)); dc.drawLine(x - k, y, x + k, y); if (plus) dc.drawLine(x, y - k, x, y + k); dc.setPenWidth(1);
 }
 // the target page, the overview (the owner: "one sheet with everything"): the time left in the step (a free ride: the ride's time) with the
@@ -937,19 +989,18 @@ function trBtn(dc, S, P, x, y, t, plus, on) {
 // (only when there is one), the trainer's power, cadence and heart rate, the next step (a free ride: the average). gT0 .. gT1: the target's
 // zone (the taps on - / + / the target, the wheel)
 function trTarget(dc, F, S, P, now, ui) {
-  const R = F.tr, L = F.link, v = shown(L), paused = R.st !== 'run', c = S / 2, G = gap(S), W = F.wk;
+  const R = F.tr, L = F.link, v = shown(L), c = S / 2, G = gap(S), W = F.wk; // 1.13.3: never paused here (START opens the pause list)
   // 27.11.: in a workout the time left in the step (orange in a hard one), its label / counter, the offset, the next step and the time left
   const ct = clock(W ? wkLeft(W, R.t) : R.t), tf = fontIn(dc, ct, [NMI, ME, SM, XT], T(S * .5), S * .1), ty = S * .13 > up(dc, tf) + S * .075 ? S * .13 : up(dc, tf) + S * .075;
   put(dc, c, ty, tf, ct, S, W && W.hard[W.i] ? P.acc : P.fg, false, R0);
-  const warn = v === 'lost' ? 'LOST, RECONNECTING|LOST' : (v === 'refused' ? 'NO CONTROL, OTHER APP|NO CONTROL' : (v === 'off' ? 'NO TRAINER, NO ERG|NO TRAINER' : (!L.ctl ? 'POWER ONLY, NO ERG|NO ERG' : (paused ? 'PAUSED' : ''))));
+  const warn = v === 'lost' ? 'LOST, RECONNECTING|LOST' : (v === 'refused' ? 'NO CONTROL, OTHER APP|NO CONTROL' : (v === 'off' ? 'NO TRAINER, NO ERG|NO TRAINER' : (!L.ctl ? 'POWER ONLY, NO ERG|NO ERG' : '')));
   const done = !W && F.wkDone > now, lab = W ? wkShown(W) : (done ? 'WORKOUT DONE' : 'TARGET W');
-  const wc = warn.length === 0 ? (done ? P.good : (W ? P.fg : P.lbl)) : (paused && L.ctl && v !== 'lost' && v !== 'refused' ? P.acc : P.bad);
+  const wc = warn.length === 0 ? (done ? P.good : (W ? P.fg : P.lbl)) : P.bad;
   const wh = wheelOn(F, 0, ui), ly = below(dc, ty + dn(dc, tf, '0'), XT, S * .205), lp = (warn.length > 0 ? warn : lab).split('|'), lm = roomC(dc, c, ly, XT, 'W', R0);
   if (!wh) put(dc, c, ly, XT, lp.length > 1 ? alt(dc, lp[0], lp[1], XT, lm) : lp[0], S, wc, warn.length === 0 && W != null, R0);
-  // the bottom: AVG / the resume pill (a workout: the time left, the next step above it), the three numbers with labels, the separator
+  // the bottom: AVG (a workout: the time left, the next step above it), the three numbers with labels, the separator
   const by = S * .85; let bt = 0;
-  if (paused) { const ph = S * .1; pill(dc, c, by, S * .44, ph, prOn(F, 'resume') ? P.fg : P.acc); put(dc, c, by, inPill(dc, 'START', [XT], S * .4, ph), 'START resume|Resume', S * .4, P.ink, false, R0); bt = by - ph / 2 - G; }
-  else if (W) {
+  if (W) {
     const tl = clock(wkTotLeft(W, R.t)), nw = wkNextW(W), nx = nw < 0 ? 'LAST STEP' : 'NEXT ' + nw + ' W, ' + clock(W.dur[W.i + 1]) + '|' + nw + ' W, ' + clock(W.dur[W.i + 1]) + '|' + nw + ' W';
     // the time left goes where the font size setting leaves no room for two lines
     if (inkH(dc, XT) <= S * .08) { put(dc, c, by, XT, tl + ' LEFT|' + tl, S, P.lbl, false, R0); const ny = above(dc, by - up(dc, XT), XT, 'g', S); put(dc, c, ny, XT, nx, S, P.fg, false, R0); bt = ny - up(dc, XT) - G; }
@@ -983,7 +1034,7 @@ function trTarget(dc, F, S, P, now, ui) {
   const aj = W ? wkAdj(W) : 0, t = String(R.tgt), top = (wh ? ty + dn(dc, tf, '0') : ly + dn(dc, XT, 'W')) + G, sf = XT, rp = W ? wkRamp(W) : null;
   const ajt = (aj > 0 ? '+' : '-') + Math.abs(aj) + ' W', ut = rp ? rp[0] + ' TO ' + rp[1] + ' W' + (aj !== 0 ? ', ' + ajt + '|' + rp[0] + ' TO ' + rp[1] + ' W' : '') : (aj !== 0 ? ajt : '');
   const room = sep - G - top - (wh || ut.length === 0 ? 0 : inkH(dc, sf) + G), gf = numIn(dc, [t], [NTH, NHO, NME, NMI], [T(S * .44)], [c], top, top + room, R0), gy = numY(dc, gf, top, top + room);
-  txt(dc, c, gy, gf, t, prOn(F, 'tgt') ? P.fg : (paused ? P.dim : P.acc)); LAY.t0 = top / S; LAY.t1 = sep / S;
+  txt(dc, c, gy, gf, t, prOn(F, 'tgt') ? P.fg : P.acc); LAY.t0 = top / S; LAY.t1 = sep / S;
   const xs = [.16, .84];
   for (let i = 0; i < 2; i++) trBtn(dc, S, P, S * xs[i], gy, (i === 0 ? '-' : '+') + R.step, i === 1, prOn(F, i === 0 ? 'minus' : 'plus'));
   if (wh) { for (let dd = -1; dd <= 1; dd += 2) { const w = W ? R.tgt + dd * R.step : nextTarget(R, dd, false); if (w === R.tgt) continue; const yy = dd < 0 ? above(dc, gy - up(dc, gf), XT, '0', S) : below(dc, gy + dn(dc, gf, '0'), XT, 0);
@@ -1416,8 +1467,8 @@ function routePage(dc, F, S, P) {
 const c0 = S => S / 2;
 export function turnArrow(dc, x, y, s, left, col) {
   const k = left ? -1 : 1; dc.setColor(col); dc.setPenWidth(pw(s * .3));
-  dc.drawLine(x - k * s * .3, y + s * .9, x - k * s * .3, y - s * .1); dc.drawLine(x - k * s * .3, y - s * .1, x - k * s * .05, y - s * .4); dc.drawLine(x - k * s * .05, y - s * .4, x + k * s * .2, y - s * .4);
-  dc.setPenWidth(1); dc.fillPolygon([[x + k * s * .8, y - s * .4], [x + k * s * .2, y - s * .95], [x + k * s * .2, y + s * .15]]);
+  ln(dc, x - k * s * .3, y + s * .9, x - k * s * .3, y - s * .1); ln(dc, x - k * s * .3, y - s * .1, x - k * s * .05, y - s * .4); ln(dc, x - k * s * .05, y - s * .4, x + k * s * .2, y - s * .4);
+  dc.setPenWidth(1); dc.fillPolygon([[ri(x + k * s * .8), ri(y - s * .4)], [ri(x + k * s * .2), ri(y - s * .95)], [ri(x + k * s * .2), ri(y + s * .15)]]);
 }
 /** the glance loop as the watch face shows it: neighbours dimmed, ours in the middle; the middle row's texts as Glance.mc draws them in
  *  its own dc (here a 0.6 x 0.26 S box from x 0.33 S) */
@@ -1452,7 +1503,7 @@ function skipPill(dc, S, P, t) {
 }
 // a power meter: a lightning bolt (power)
 function pmIcon(dc, x, y, s, col) {
-  dc.setColor(col); dc.fillPolygon([[x + s * .12, y - s * .46], [x - s * .26, y + s * .06], [x - s * .02, y + s * .06], [x - s * .12, y + s * .46], [x + s * .26, y - s * .06], [x + s * .02, y - s * .06]]);
+  dc.setColor(col); dc.fillPolygon([[ri(x + s * .12), ri(y - s * .46)], [ri(x - s * .26), ri(y + s * .06)], [ri(x - s * .02), ri(y + s * .06)], [ri(x - s * .12), ri(y + s * .46)], [ri(x + s * .26), ri(y - s * .06)], [ri(x + s * .02), ri(y - s * .06)]]);
 }
 const spIcon = sp => sp === 'kraft' ? 'kraft' : (sp === 'trainer' ? 'trainer' : (sp === 'run' ? 'run' : 'ride'));
 /** an entry's line under its name: "58 min, Trainer" (a suggestion: its reason first where it fits) */
@@ -1594,29 +1645,52 @@ function bigPage(dc, F, S, P, ids, R, now) {
 // them, where the numbers do not either one under the other as "2345 m" lines, the last resort only the first
 function bigPair(dc, F, S, P, r, R, now, a, b) {
   const c = S / 2, G = gap(S), hw = half(S, a, a + (b - a) * .7, R0), w = T(hw - 2 * G), FS = FIELDS[F.sp] || FIELDS.other, v = [fieldText(r[0], R, now), fieldText(r[1], R, now)];
-  const lab = j => { const fd = FS[r[j]] || { l: r[j] }; return pick(dc, fd.l.toUpperCase() + '|' + shortLab(r[j]), XT, w - (r[j] === 'hr' ? T(S * .05) : 0), false); };
-  const vOk = (j, h) => { const y = b - h / 2, m = roomC(dc, c + (j === 0 ? -hw / 2 : hw / 2), y, XT, v[j], R0); return dc.getTextWidthInPixels(v[j], XT) <= (w < m ? w : m) && up(dc, XT) + dn(dc, XT, v[j]) <= h; };
-  const ly = a + up(dc, XT), lb = ly + dn(dc, XT, 'L') + G, lOk = j => dc.getTextWidthInPixels(lab(j), XT) <= w && dc.getTextWidthInPixels(lab(j), XT) <= roomC(dc, c + (j === 0 ? -hw / 2 : hw / 2), ly, XT, lab(j), R0);
-  const side = vOk(0, b - a) && vOk(1, b - a), labs = side && lOk(0) && lOk(1) && vOk(0, b - lb) && vOk(1, b - lb);
+  const xs = [c - hw / 2, c + hw / 2], lb = [0, 1].map(j => { const fd = FS[r[j]] || { l: r[j] }; return pickC(dc, fd.l.toUpperCase() + '|' + shortLab(r[j]), XT, w - (r[j] === 'hr' ? T(S * .05) : 0)); });
+  const ly = a + up(dc, XT), lt = ly + dn(dc, XT, 'L') + G;
+  const side = pairOk(dc, xs[0], v[0], w, b, b - a) && pairOk(dc, xs[1], v[1], w, b, b - a);
+  const labs = side && pairLab(dc, xs[0], ly, lb[0], w) && pairLab(dc, xs[1], ly, lb[1], w) && pairOk(dc, xs[0], v[0], w, b, b - lt) && pairOk(dc, xs[1], v[1], w, b, b - lt);
   if (side) {
     dc.setColor(P.line); dc.setPenWidth(pw(S * .006 > 2 ? S * .006 : 2)); dc.drawLine(c, a, c, b); dc.setPenWidth(1);
     // 1.12.1 (the owner: "152 bpm" was much smaller than the distance beside it): both numbers in one size, the smaller of the fonts
     // each number alone would take; its unit small beside it where it fits, else it goes (valIn's second pass; the label says it)
     const fs = [0, 1].map(j => { const x = c + (j === 0 ? -hw / 2 : hw / 2); return labs ? bigCell(dc, F, S, P, r[j], R, now, x, w, a, b, .15, null, false) : valIn(dc, x, (a + b) / 2, v[j], '', valFonts(.15, isNum(v[j])).concat([LA, ME, SM, XT]), w, a, b, P, false); });
-    const f = dc.getFontHeight(fs[0]) <= dc.getFontHeight(fs[1]) ? fs[0] : fs[1], fl = isNum(v[0]) === isNum(v[1]) ? [f] : null; // digits and letters: each its own (number fonts)
+    const f = fm(dc, fs[0])[3] <= fm(dc, fs[1])[3] ? fs[0] : fs[1], fl = isNum(v[0]) === isNum(v[1]) ? [f] : null; // digits and letters: each its own (number fonts)
     for (let j = 0; j < 2; j++) { const x = c + (j === 0 ? -hw / 2 : hw / 2); if (labs) bigCell(dc, F, S, P, r[j], R, now, x, w, a, b, .15, fl, true); else valIn(dc, x, (a + b) / 2, v[j], (FS[r[j]] || { u: '' }).u, fl || [fs[j]], w, a, b, P, true); }
     return;
   }
   const ln = [0, 1].map(j => v[j] + ((FS[r[j]] || { u: '' }).u ? ' ' + FS[r[j]].u : '')), lh = inkH(dc, XT) + G, k = 2 * lh - G <= b - a ? 2 : 1;
   for (let j = 0; j < k; j++) { const y = (a + b) / 2 - (k - 1) * lh / 2 + j * lh + (up(dc, XT) - dn(dc, XT, 'g')) / 2; put(dc, c, y, XT, ln[j], T(S * .8), P.fg, false, R0); }
 }
+/** bigPair: the number t centred on x fits w, the circle and the height h above b (Draw.mc pairOk; 1.13.3: kept by its shape, MX) */
+function pairOk(dc, x, t, w, b, h) {
+  const key = 'o#' + shape(t) + '#' + x + '#' + w + '#' + b + '#' + h, q = MX.m.get(key); if (q != null) return q;
+  const y = b - h / 2, m = roomC(dc, x, y, XT, t, R0), ok = up(dc, XT) + dn(dc, XT, t) <= h && dc.getTextWidthInPixels(t, XT) <= (w < m ? w : m);
+  if (MX.m.size >= MX_MAX) MX.m = new Map(); MX.m.set(key, ok); return ok;
+}
+/** bigPair: the label t centred on x at ly fits w and the circle (Draw.mc pairLab; 1.13.3: kept, MX) */
+function pairLab(dc, x, ly, t, w) {
+  const key = 'l#' + t + '#' + x + '#' + ly + '#' + w, q = MX.m.get(key); if (q != null) return q;
+  const tw = dc.getTextWidthInPixels(t, XT), ok = tw <= w && tw <= roomC(dc, x, ly, XT, t, R0);
+  if (MX.m.size >= MX_MAX) MX.m = new Map(); MX.m.set(key, ok); return ok;
+}
+/** 1.13.3 (Draw.mc twC): the width of a text, kept by its shape (MX: the digits are one width) */
+function twC(dc, t, f) {
+  if (FM.k !== dcKey(dc)) cacheFor(dc);
+  const key = 'w#' + shape(t) + '#' + f, q = MX.m.get(key); if (q != null) return q;
+  const r = dc.getTextWidthInPixels(t, f); if (MX.m.size >= MX_MAX) MX.m = new Map(); MX.m.set(key, r); return r;
+}
+/** 1.13.3 (Draw.mc pickC): pick of a fixed text (a label's long or short form), kept (MX) */
+function pickC(dc, t, f, w) {
+  const key = 'p#' + t + '#' + f + '#' + w, q = MX.m.get(key); if (q != null) return q;
+  const r = pick(dc, t, f, w, false); if (MX.m.size >= MX_MAX) MX.m = new Map(); MX.m.set(key, r); return r;
+}
 // one number of bigPage: the label (short where the long does not fit; the heart rate with the heart) and the value in a..b
 // (1.12.1: fl = the fonts for the value, null = valUnit's for px; draw false = nothing drawn, only the value's font returned)
 function bigCell(dc, F, S, P, id, R, now, x, mw, a, b, px, fl, draw) {
   const FS = FIELDS[F.sp] || FIELDS.other, fd = FS[id] || { l: id, u: '' }, hrt = id === 'hr', hs = hrt ? T(S * .05) : 0, ly = a + up(dc, XT);
-  const lm = roomC(dc, x, ly, XT, 'A', R0) - hs, lw = mw - hs < lm ? mw - hs : lm, lab = fit(dc, pick(dc, fd.l.toUpperCase() + '|' + shortLab(id), XT, lw, false), XT, lw, false);
+  const lm = roomC(dc, x, ly, XT, 'A', R0) - hs, lw = mw - hs < lm ? mw - hs : lm, lab = pf(dc, fd.l.toUpperCase() + '|' + shortLab(id), XT, lw, false);
   if (draw) txt(dc, x + (hrt ? S * .022 : 0), ly, XT, lab, P.lbl);
-  if (draw && hrt) heart(dc, x + S * .022 - dc.getTextWidthInPixels(lab, XT) / 2 - S * .035, ly, S * .034, P.hr);
+  if (draw && hrt) heart(dc, x + S * .022 - twC(dc, lab, XT) / 2 - S * .035, ly, S * .034, P.hr);
   const v = fieldText(id, R, now), vt = ly + dn(dc, XT, lab) + gap(S);
   return valIn(dc, x, (vt + b) / 2, v, px < .2 && v.length > 4 || !draw ? '' : fd.u, fl || valFonts(px, isNum(v)).concat([LA, ME, SM, XT]), mw, vt, b, P, draw); // measured without the unit
 }

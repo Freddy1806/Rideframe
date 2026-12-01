@@ -51,7 +51,7 @@ function trainer(st, o = {}) {
 }
 function ride(o = {}) {
   const F = trainer('ready', o); const R = F.tr = newRide(NOW - 5025, 1000);
-  Object.assign(R, { t: 5025, tgt: o.tgt || 1000, step: 25, pg: o.pg || 0, st: o.paused ? 'pause' : 'run', pwSum: 1250 * 5025, pwMax: 1888, kj: 6281, np4: 1250 ** 4 * 10, npN: 10, cadSum: 120 * 5025, cadN: 5025, hrSum: 188 * 5025, hrN: 5025, hrMax: 199, bT0: 25, bSum: 1250 * 5000, bN: 5000 });
+  Object.assign(R, { t: 5025, tgt: o.tgt || 1000, step: 25, pg: o.pg || 0, st: 'run', pwSum: 1250 * 5025, pwMax: 1888, kj: 6281, np4: 1250 ** 4 * 10, npN: 10, cadSum: 120 * 5025, cadN: 5025, hrSum: 188 * 5025, hrN: 5025, hrMax: 199, bT0: 25, bSum: 1250 * 5000, bN: 5000 });
   F.scr = SCR.TREC; return F;
 }
 const W = (c, scr) => ({ wheel: { c, scr, until: Infinity } });
@@ -197,7 +197,7 @@ export const SCENES = [
   ['tscan-refused', 'Trainer: refuses control', () => ({ F: trainer('refused') })],
   ['tscan-lost', 'Trainer: lost', () => ({ F: trainer('lost', { ever: true }) })],
   ['trec', 'Trainer ride: 1000 W target', () => ({ F: ride() })],
-  ['trec-paused', 'Trainer ride: paused, no ERG', () => ({ F: ride({ paused: true, ctl: false }) })],
+  ['trec-noerg', 'Trainer ride: power only, no ERG', () => ({ F: ride({ ctl: false }) })],
   ['trec-wheel', 'Trainer ride: wheel on the target', () => { const F = ride({ tgt: 975 }); return { F, ui: W(0, SCR.TREC) }; }],
   ['trec-body', 'Trainer ride: body page (free ride: page 2 of 3)', () => ({ F: ride({ pg: 1 }) })],
   ['trec-stats', 'Trainer ride: stats page (the last)', () => ({ F: ride({ pg: 2 }) })],
@@ -239,7 +239,6 @@ export const SCENES = [
   ['trec-wk-hard', 'Workout: 13/13, SET 3, 1275 W, +25 W, next 1125 W', () => ({ F: wkRide() })],
   ['trec-wk-easy', 'Workout: recovery, -150 W, 1:23:45 left', () => { const F = wkRide({ at: 3000 + 600 + 1, ea: -150, tgt: 975 }); F.wk.tot = 5025 + 3601; return { F }; }],
   ['trec-wk-last', 'Workout: the last step', () => ({ F: wkRide({ last: true, tgt: 1000 }) })],
-  ['trec-wk-paused', 'Workout: paused', () => ({ F: wkRide({ paused: true }) })],
   ['trec-wk-wheel', 'Workout: wheel on the target', () => { const F = wkRide(); return { F, ui: W(0, SCR.TREC) }; }],
   ['trec-wk-done', 'Workout done, free ERG', () => { const F = ride({ tgt: 100 }); F.wkDone = NOW + 20; return { F }; }],
   ['trec-wk-ramp', 'Workout: the warm-up ramp, a long label above, "100 TO 250 W" under the target', () => { const F = wkRide({ at: 1500, tgt: 1175 }); F.wk.lab[0] = 'Long warm-up ramp'; return { F }; }],
@@ -249,7 +248,6 @@ export const SCENES = [
   ['trec-wk-page-ramp', 'Workout page: in the warm-up ramp (first step)', () => ({ F: wkRide({ pg: 1, at: 1000, tgt: 150 }) })],
   ['trec-wk-page-easy', 'Workout page: recovery, 1:23:45 left', () => { const F = wkRide({ pg: 1, at: 3000 + 600 + 1, ea: -150, tgt: 975 }); F.wk.tot = 5025 + 3601; return { F }; }],
   ['trec-wk-page-last', 'Workout page: the last step (cool-down ramp)', () => ({ F: wkRide({ pg: 1, last: true, tgt: 1000 }) })],
-  ['trec-wk-page-paused', 'Workout page: paused', () => ({ F: wkRide({ pg: 1, paused: true }) })],
   ['trec-wk-body', 'Workout: body page', () => ({ F: wkRide({ pg: 3 }) })],
   ['trec-wk-stats', 'Workout: stats page (page 5 of 5)', () => ({ F: wkRide({ pg: 4 }) })],
   // 1.13.1: the SKIP page (pg 2 after the workout page): the step now and its time left, the SKIP pill, the next step with its watts
@@ -257,7 +255,6 @@ export const SCENES = [
   ['trec-wk-skip-long', 'SKIP page: long labels, a 1:23:45 step, 4-digit watts', () => { const F = wkRide({ pg: 2, at: 1 }); const W = F.wk; W.dur[0] = 5026; W.lab[0] = 'Very long warm-up step label'; W.lab[1] = 'Long over-under block name'; return { F }; }],
   ['trec-wk-skip-easy', 'SKIP page: in the recovery, next 30/15', () => ({ F: wkRide({ pg: 2, at: 3000 + 600 + 1, tgt: 1125 }) })],
   ['trec-wk-skip-press', 'SKIP page: the pill tapped (flashing)', () => { const F = wkRide({ pg: 2 }); F.pr = { k: 'skip', i: -1, scr: SCR.TREC, at: 0, ev: null, arg: 3 }; return { F }; }],
-  ['trec-wk-skip-paused', 'SKIP page: paused', () => ({ F: wkRide({ pg: 2, paused: true }) })],
   ['trec-wk-skip-last', 'SKIP page: the last step (no pill, "Last step")', () => ({ F: wkRide({ pg: 2, last: true, tgt: 1000 }) })],
   ['trec-fb-page', 'Built-in 30/15: workout page in the openers', () => { const F = ride(); const W = F.wk = newWk(wkFallback(250)); const t = 480 + 180 + 120 + 30 + 20; wkAt(W, t); F.tr.t = t; F.tr.tgt = 130; F.tr.pg = 1; return { F }; }],
   ['trec-fb-build', 'Built-in 30/15: the build ramp on the target page', () => { const F = ride(); const W = F.wk = newWk(wkFallback(250)); const t = 480 + 90; wkAt(W, t); F.tr.t = t; F.tr.tgt = 213; F.tr.step = 5; return { F }; }],

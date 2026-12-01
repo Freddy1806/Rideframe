@@ -29,10 +29,10 @@ function layoutCheck(logger as Logger) as Boolean {
     var dc = SmokeKit.smokeDc(), S = dc.getWidth(), c = S / 2, bad = 0;
     var XT = Graphics.FONT_XTINY, SM = Graphics.FONT_SMALL, ME = Graphics.FONT_MEDIUM;
     // fixed texts with their variants, as the screens use them, at the row they take in the worst case (0.845 S: the far list row)
-    var fixed = ["Sends when the phone is near|Waiting for the phone|Not sent yet", "Searching, START connects|Searching", "Hold to finish|Hold to end|Hold",
+    var fixed = ["Sends when the phone is near|Waiting for the phone|Not sent yet", "Searching, START connects|Searching",
         "Choose sports in the app:|Choose in the app:|In the app:", "Another app controls it.|Another app has it.|App in use", "NO CONTROL, OTHER APP|NO CONTROL",
-        "Close it, or ride without ERG|Or ride without ERG|Or ride, no ERG", "TO FINISH|TO GO", "START resume|Resume"] as Array<String>;
-    var ys = [0.15, 0.5, 0.82, 0.62, 0.61, 0.205, 0.675, 0.885, 0.85] as Array<Float>;
+        "Close it, or ride without ERG|Or ride without ERG|Or ride, no ERG", "TO FINISH|TO GO"] as Array<String>; // 1.13.3: the hold pill's and the resume pill's texts are gone
+    var ys = [0.15, 0.5, 0.62, 0.61, 0.205, 0.675, 0.885] as Array<Float>;
     for (var i = 0; i < fixed.size(); i++) {
         var y = S * ys[i], m = Draw.roomC(dc, c, y, XT, Draw.first(fixed[i]), Draw.R0), t = Draw.pick(dc, fixed[i], XT, m, false), w = dc.getTextWidthInPixels(t, XT);
         if (w > m) { bad++; logger.debug("too wide: \"" + t + "\" " + w + " > " + m + " px at " + ys[i]); }

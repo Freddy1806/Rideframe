@@ -53,7 +53,7 @@ export function setHrZones(F, z) { F.hrZ = hrZones(z); }
 /** 23.11.: the strength list: the exercises (free), then the saved workouts (the phone's and those saved on the watch) */
 export const FREE = 'Free';
 /** shown in the menu title on the watch and in the preview, so the user can tell which file is on the watch; raise it with every watch file (garmin/source/Flow.mc VERSION) */
-export const VERSION = '1.13.2';
+export const VERSION = '1.13.3';
 /** BACK from the exercise list once sets are logged: nothing is lost without a second step */
 export const END_ROWS = ['Keep training', 'Finish & save', 'Discard'];
 /** 23.11.: every list in screen fractions (watchsim list / tapAt, garmin Draw.list / FlowDelegate.onTap): title, counter, rows [offset, y]
@@ -235,7 +235,7 @@ function wheel(F, now, arg) {
 export const listPos = F => F.lmode && F.lscr === F.scr ? F.lpos : F.sel;
 /** 27.11.6: the list row a tap flashes right now (Flow.prRow), -1 none */
 export const prRow = F => F.pr && F.pr.k === 'row' && F.pr.scr === F.scr ? F.pr.i : -1;
-/** 27.11.6: a tapped button (k: done, minus, plus, tgt, resume) flashes right now (Flow.prOn) */
+/** 27.11.6: a tapped button (k: done, minus, plus, tgt, skip) flashes right now (Flow.prOn) */
 export const prOn = (F, k) => !!F.pr && F.pr.k === k && F.pr.scr === F.scr;
 export const dragRow = s => s === SCR.HOME ? HOME_LAY.dy : [SCR.MENU, SCR.END, SCR.SAVEQ, SCR.PAUSE].includes(s) ? DRAG_MENU : DRAG_ROW;
 /* ---- 27.11.6 (the owner: "like the first touch phone, medieval"): lists follow the finger. Every list (the wheel, js/watchscreens.js
@@ -292,7 +292,7 @@ export function frameDone(F, ms, auto = true) {
 }
 /** 1.13.1 (RideframeApp.retime): the timer's period p, never faster than about 1.5 frames (in steps of 50 ms) */
 export const tickMs = (p, frameMs) => Math.max(p, Math.trunc((Math.trunc(frameMs * 3 / 2) + 49) / 50) * 50);
-/** a tap on a row / button: a = [k ('row', 'done', 'minus', 'plus', 'tgt', 'resume'), row, ev, arg, ms, later (the action after the flash)] */
+/** a tap on a row / button: a = [k ('row', 'done', 'minus', 'plus', 'tgt', 'skip'), row, ev, arg, ms, later (the action after the flash)] */
 /** true: the action runs now (handle() steps it, a button that acts while it flashes); false: after the flash, or none */
 function press(F, a) {
   const [k, i, ev, arg, ms, later] = a;

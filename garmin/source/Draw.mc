@@ -7,6 +7,7 @@
 import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.Math;
+import Toybox.StringUtil;
 import Toybox.System;
 import Toybox.Time;
 import Toybox.Time.Gregorian;
@@ -63,7 +64,18 @@ var gKw as Float = 0.0;
 var gLt as Array or Null = null;
 var gLc as Array or Null = null;
 var gLf as Array or Null = null;
-var gFit as Dictionary = {} as Dictionary;
+// 1.13.3 (the owner on the fenix 8: "much slower than Garmin's own apps"; js FM, PF, MX, LC.ps, cacheFor): what a frame measured is kept for
+// the next: the fonts' metrics (gFm: font -> [up, dn without / with descenders, height, ascent]; up / dn asked the watch twice each, hundreds
+// of calls a frame), the fitted texts (gPf: fit of pick by text, font, width; it replaces 1.13.1's gFit), valIn's, colDx's, numIn's ...
+// choices (gMx, by the values' shape: their digits as 0, the system fonts' digits are one width), the exercise list's sub line (gPs: [the
+// list model, the selection, the line]). All of it belongs to one screen width and font size (gFmS, gFmH: the font size setting may change
+// while the app runs): another empties them (cacheFor)
+var gFm as Dictionary = {} as Dictionary;
+var gPf as Dictionary = {} as Dictionary;
+var gMx as Dictionary = {} as Dictionary;
+var gPs as Array or Null = null;
+var gFmS as Number = 0;
+var gFmH as Number = 0;
 
 // The screen constants (S_START ...) are globals from Flow.mc.
 module Draw {
@@ -79,6 +91,8 @@ module Draw {
     const NHO = Graphics.FONT_NUMBER_HOT;
     const NTH = Graphics.FONT_NUMBER_THAI_HOT;
     const R0 = 0.47;     // texts stay inside this circle (fraction of S: 0.5 - the 0.03 S margin)
+    const PF_MAX = 48;   // 1.13.3: the most texts gPf keeps, the most choices gMx keeps (then they start again)
+    const MX_MAX = 48;
 
     function clock(s as Number) as String {
         if (s < 0) { s = 0; }
@@ -114,47 +128,54 @@ module Draw {
         dc.drawArc(S / 2, S / 2, S / 2 - (S * 0.02).toNumber(), Graphics.ARC_CLOCKWISE, 42, 18);
         dc.setPenWidth(1);
     }
+    // 1.13.3 (the owner's fenix 8: the runner on the start menu had no head; js ri, rr): every icon on whole pixels (a Float coordinate or
+    // radius is truncated by the watch), a dot's or a ring's radius at least 2 px (s * 0.1 of a 15 px icon was 1.5: drawn as 1 or nothing)
+    function ri(v) as Number { return (v + 0.5).toNumber(); }
+    function rr(v) as Number { var r = (v + 0.5).toNumber(); return r < 2 ? 2 : r; }
+    // a line on whole pixels (an icon's stroke)
+    function ln(dc as Dc, x0, y0, x1, y1) as Void { dc.drawLine(ri(x0), ri(y0), ri(x1), ri(y1)); }
     function tri(dc as Dc, x, y, s, up as Boolean, col as Number) as Void {
         dc.setColor(col, Graphics.COLOR_TRANSPARENT);
         var a = up ? y + s * 0.6 : y - s * 0.6, b = up ? y - s * 0.6 : y + s * 0.6;
-        dc.fillPolygon([[x - s, a], [x + s, a], [x, b]]);
+        dc.fillPolygon([[ri(x - s), ri(a)], [ri(x + s), ri(a)], [ri(x), ri(b)]]);
     }
     function dumbbell(dc as Dc, x, y, s, col as Number) as Void {
         dc.setColor(col, Graphics.COLOR_TRANSPARENT); dc.setPenWidth(pw(s * 0.13 + 1));
         var k = s / 24.0, L = [[3, 9, 3, 15], [6, 7, 6, 17], [18, 7, 18, 17], [21, 9, 21, 15], [6, 12, 18, 12]] as Array<Array<Number>>;
-        for (var i = 0; i < L.size(); i++) { var l = L[i]; dc.drawLine(x + (l[0] - 12) * k, y + (l[1] - 12) * k, x + (l[2] - 12) * k, y + (l[3] - 12) * k); }
+        for (var i = 0; i < L.size(); i++) { var l = L[i]; ln(dc, x + (l[0] - 12) * k, y + (l[1] - 12) * k, x + (l[2] - 12) * k, y + (l[3] - 12) * k); }
         dc.setPenWidth(1);
     }
     function heart(dc as Dc, x, y, s, col as Number) as Void {
         dc.setColor(col, Graphics.COLOR_TRANSPARENT);
-        var r = s * 0.32; dc.fillCircle(x - r, y - r * 0.4, r); dc.fillCircle(x + r, y - r * 0.4, r);
-        dc.fillPolygon([[x - 2 * r, y - r * 0.2], [x + 2 * r, y - r * 0.2], [x, y + s * 0.55]]);
+        var r = s * 0.32, d = rr(r);
+        dc.fillCircle(ri(x - r), ri(y - r * 0.4), d); dc.fillCircle(ri(x + r), ri(y - r * 0.4), d);
+        dc.fillPolygon([[ri(x - 2 * r), ri(y - r * 0.2)], [ri(x + 2 * r), ri(y - r * 0.2)], [ri(x), ri(y + s * 0.55)]]);
     }
     // the sport icons of the start menu, drawn with lines
     function icon(dc as Dc, k as String, x, y, s, col as Number) as Void {
         if (k.equals("kraft")) { dumbbell(dc, x, y, s, col); return; }
         dc.setColor(col, Graphics.COLOR_TRANSPARENT); dc.setPenWidth(pw(s * 0.11 + 1));
         if (k.equals("run")) {
-            dc.fillCircle(x + s * 0.12, y - s * 0.36, s * 0.1);
-            dc.drawLine(x + s * 0.04, y - s * 0.2, x - s * 0.08, y + s * 0.1);
-            dc.drawLine(x - s * 0.08, y + s * 0.1, x + s * 0.14, y + s * 0.42);
-            dc.drawLine(x - s * 0.08, y + s * 0.1, x - s * 0.3, y + s * 0.38);
-            dc.drawLine(x - s * 0.26, y - s * 0.08, x + s * 0.02, y - s * 0.16);
-            dc.drawLine(x + s * 0.02, y - s * 0.16, x + s * 0.3, y - s * 0.02);
+            dc.fillCircle(ri(x + s * 0.12), ri(y - s * 0.36), rr(s * 0.1));
+            ln(dc, x + s * 0.04, y - s * 0.2, x - s * 0.08, y + s * 0.1);
+            ln(dc, x - s * 0.08, y + s * 0.1, x + s * 0.14, y + s * 0.42);
+            ln(dc, x - s * 0.08, y + s * 0.1, x - s * 0.3, y + s * 0.38);
+            ln(dc, x - s * 0.26, y - s * 0.08, x + s * 0.02, y - s * 0.16);
+            ln(dc, x + s * 0.02, y - s * 0.16, x + s * 0.3, y - s * 0.02);
         } else if (k.equals("ride")) {
-            var r = s * 0.2;
-            dc.drawCircle(x - s * 0.27, y + s * 0.16, r); dc.drawCircle(x + s * 0.27, y + s * 0.16, r);
-            dc.drawLine(x - s * 0.27, y + s * 0.16, x - s * 0.05, y - s * 0.16);
-            dc.drawLine(x - s * 0.05, y - s * 0.16, x + s * 0.27, y + s * 0.16);
-            dc.drawLine(x - s * 0.05, y - s * 0.16, x - s * 0.14, y - s * 0.3);
+            var r = rr(s * 0.2);
+            dc.drawCircle(ri(x - s * 0.27), ri(y + s * 0.16), r); dc.drawCircle(ri(x + s * 0.27), ri(y + s * 0.16), r);
+            ln(dc, x - s * 0.27, y + s * 0.16, x - s * 0.05, y - s * 0.16);
+            ln(dc, x - s * 0.05, y - s * 0.16, x + s * 0.27, y + s * 0.16);
+            ln(dc, x - s * 0.05, y - s * 0.16, x - s * 0.14, y - s * 0.3);
         } else if (k.equals("trainer")) {
             var q = s / 24.0;
-            dc.drawCircle(x, y - q * 2, q * 7);
-            dc.drawLine(x, y - q * 6, x, y - q * 2); dc.drawLine(x, y - q * 2, x + q * 3, y);
-            dc.drawLine(x - q * 8, y + q * 8, x + q * 8, y + q * 8);
+            dc.drawCircle(ri(x), ri(y - q * 2), rr(q * 7));
+            ln(dc, x, y - q * 6, x, y - q * 2); ln(dc, x, y - q * 2, x + q * 3, y);
+            ln(dc, x - q * 8, y + q * 8, x + q * 8, y + q * 8);
         } else {
-            var r = s * 0.09;
-            dc.fillCircle(x - s * 0.3, y, r); dc.fillCircle(x, y, r); dc.fillCircle(x + s * 0.3, y, r);
+            var r = rr(s * 0.09);
+            dc.fillCircle(ri(x - s * 0.3), ri(y), r); dc.fillCircle(ri(x), ri(y), r); dc.fillCircle(ri(x + s * 0.3), ri(y), r);
         }
         dc.setPenWidth(1);
     }
@@ -180,17 +201,44 @@ module Draw {
     // ---- 23.11.8: the layout from the watch's own fonts (js/watchscreens.js, same names) ----
     function gap(S) as Float { return S * 0.008 > 2 ? S * 0.008 : 2.0; }
     function hasDesc(t as String) as Boolean {
+        if (t.length() == 1) { return "gjpqy,;()Q".find(t) != null; } // 1.13.3: one letter (the layout's "g", "0", "G" ...) without a char array
         var a = t.toCharArray();
         for (var i = 0; i < a.size(); i++) { if ("gjpqy,;()Q".find(a[i].toString()) != null) { return true; } }
         return false;
     }
     // VERIFY (Toybox.Graphics.getFontAscent, API 3.? / 1.?): the font's ascent in pixels, at the user's font size setting
     function asc(f) as Float { return Graphics.getFontAscent(f).toFloat(); }
-    // the ink above the y of a VCENTER text (caps) and below it (descenders, else the baseline)
-    function up(dc as Dc, f) as Float { return dc.getFontHeight(f) / 2.0 - 0.16 * Graphics.getFontAscent(f).toFloat(); } // no asc() call: one stack frame less (1.12.1 overflow)
-    function dn(dc as Dc, f, t as String) as Float {
+    // 1.13.3 (js fmk): a font's metrics: [up, dn without descenders, dn with them, the box height, the ascent]
+    function fmk(dc as Dc, f) as Array<Float> {
         var h = dc.getFontHeight(f).toFloat(), a = Graphics.getFontAscent(f).toFloat();
-        return hasDesc(t) ? a - h / 2.0 + 1.1 * (h - a) : a - h / 2.0 + 1;
+        return [h / 2.0 - 0.16 * a, a - h / 2.0 + 1, a - h / 2.0 + 1.1 * (h - a), h, a] as Array<Float>;
+    }
+    // the metrics of font f, kept (gFm; cacheFor fills it for the nine fonts, so up / dn under Draw.screen never call fmk: no deeper stack)
+    function fm(dc as Dc, f) as Array<Float> { var m = $.gFm[f]; if (m == null) { m = fmk(dc, f); $.gFm[f] = m; } return m as Array<Float>; }
+    // 1.13.3 (js cacheFor): the caches belong to one screen width and font size (the font size setting): another empties them, the nine
+    // fonts' metrics are measured once more
+    function cacheFor(dc as Dc) as Void {
+        var S = dc.getWidth(), h = dc.getFontHeight(XT);
+        if (S == $.gFmS && h == $.gFmH) { return; }
+        $.gFmS = S; $.gFmH = h; $.gFm = {} as Dictionary; $.gPf = {} as Dictionary; $.gMx = {} as Dictionary; $.gLt = null; $.gLc = null; $.gLf = null; $.gPs = null;
+        var fs = [XT, TI, SM, ME, LA, NMI, NME, NHO, NTH] as Array;
+        for (var i = 0; i < fs.size(); i++) { $.gFm[fs[i]] = fmk(dc, fs[i]); }
+    }
+    // 1.13.3: a choice kept in gMx (full: it starts again)
+    function mxPut(k as String, v) as Void { var g = $.gMx; if (g.size() >= MX_MAX) { g = {} as Dictionary; $.gMx = g; } g[k] = v; }
+    // 1.13.3 (js shape): a value's shape, its digits as 0 (a clock that ticks keeps its shape)
+    function shape(t as String) as String {
+        var a = t.toCharArray(), ch = false;
+        for (var i = 0; i < a.size(); i++) { var n = a[i].toNumber(); if (n >= 49 && n <= 57) { a[i] = '0'; ch = true; } }
+        return ch ? StringUtil.charArrayToString(a) : t;
+    }
+    // the ink above the y of a VCENTER text (caps) and below it (descenders, else the baseline); 1.13.3: from gFm (no watch call; fm inline:
+    // one stack frame less, 1.12.1 overflow)
+    function up(dc as Dc, f) as Float { var m = $.gFm[f]; if (m == null) { m = fmk(dc, f); $.gFm[f] = m; } return (m as Array<Float>)[0]; }
+    function dn(dc as Dc, f, t as String) as Float {
+        var m = $.gFm[f];
+        if (m == null) { m = fmk(dc, f); $.gFm[f] = m; }
+        return hasDesc(t) ? (m as Array<Float>)[2] : (m as Array<Float>)[1];
     }
     // the ink height of a line with descenders
     function inkH(dc as Dc, f) as Float { return up(dc, f) + dn(dc, f, "g"); }
@@ -201,12 +249,12 @@ module Draw {
     }
     // the first font in which t is at most w wide and whose ink is at most h (else the last)
     function fontIn(dc as Dc, t as String, fonts as Array, w, h) {
-        for (var i = 0; i < fonts.size(); i++) { if (dc.getTextWidthInPixels(t, fonts[i]) <= w && up(dc, fonts[i]) + dn(dc, fonts[i], t) <= h) { return fonts[i]; } }
+        for (var i = 0; i < fonts.size(); i++) { if (up(dc, fonts[i]) + dn(dc, fonts[i], t) <= h && dc.getTextWidthInPixels(t, fonts[i]) <= w) { return fonts[i]; } }
         return fonts[fonts.size() - 1];
     }
     // the first font whose t sits inside a pill of height ph centred on its y (else the last)
     function inPill(dc as Dc, t as String, fonts as Array, w, ph) {
-        for (var i = 0; i < fonts.size(); i++) { if (dc.getTextWidthInPixels(t, fonts[i]) <= w && up(dc, fonts[i]) <= ph / 2.0 - 1 && dn(dc, fonts[i], t) <= ph / 2.0 - 1) { return fonts[i]; } }
+        for (var i = 0; i < fonts.size(); i++) { if (up(dc, fonts[i]) <= ph / 2.0 - 1 && dn(dc, fonts[i], t) <= ph / 2.0 - 1 && dc.getTextWidthInPixels(t, fonts[i]) <= w) { return fonts[i]; } }
         return fonts[fonts.size() - 1];
     }
     // half the width inside the circle of radius r (fraction of S) on the rows y0 .. y1
@@ -235,16 +283,35 @@ module Draw {
     // t centred on (x, y) in font f, the variant that fits w and the circle r, cut to it (u: a name the user gave, may be cut)
     function put(dc as Dc, x, y, f, t as String, w, col as Number, u as Boolean, r) as Void {
         var m = roomC(dc, x, y, f, first(t), r), mm = w < m ? w : m;
-        txt(dc, x, y, f, fit(dc, pick(dc, t, f, mm, u), f, mm), col);
+        txt(dc, x, y, f, pf(dc, t, f, mm, u), col);
     }
     // t from x on, the variant that fits w and the circle r, cut to it
     function putL(dc as Dc, x, y, f, t as String, w, col as Number, u as Boolean, r) as Void {
         var S = dc.getWidth(), m = (S / 2.0 + half(S, y - up(dc, f), y + dn(dc, f, t), r) - x).toNumber(), mm = w < m ? w : m;
-        txtL(dc, x, y, f, fit(dc, pick(dc, t, f, mm, u), f, mm), col);
+        txtL(dc, x, y, f, pf(dc, t, f, mm, u), col);
+    }
+    // 1.13.3 (js pf): fit(pick(t)), kept in gPf by text, font and width: a text that stays (a label, a row, a hint) is measured once, not
+    // every frame
+    function pf(dc as Dc, t as String, f, w, u as Boolean) as String {
+        var k = t + "#" + f.toString() + "#" + w.toString() + (u ? "#1" : ""), g = $.gPf, v = g[k];
+        if (v == null) { v = fit(dc, pick(dc, t, f, w, u), f, w); if (g.size() >= PF_MAX) { g = {} as Dictionary; $.gPf = g; } g[k] = v; }
+        return v as String;
+    }
+    // 1.13.3 (js twC): the width of a text, kept by its shape (gMx: the digits are one width)
+    function twC(dc as Dc, t as String, f) as Number {
+        var k = "w#" + shape(t) + "#" + f.toString(), q = $.gMx[k];
+        if (q != null) { return q as Number; }
+        var r = dc.getTextWidthInPixels(t, f); mxPut(k, r); return r;
+    }
+    // 1.13.3 (js pickC): pick of a fixed text (a label's long or short form), kept (gMx)
+    function pickC(dc as Dc, t as String, f, w) as String {
+        var k = "p#" + t + "#" + f.toString() + "#" + w.toString(), q = $.gMx[k];
+        if (q != null) { return q as String; }
+        var r = pick(dc, t, f, w, false); mxPut(k, r); return r;
     }
     // the y (at least y0) from which a line t in font f, centred, fits inside the circle r on its upper half
     function downTo(dc as Dc, f, t as String, y0, r) as Float {
-        var S = dc.getWidth(), R = S * r, hw = dc.getTextWidthInPixels(t, f) / 2.0;
+        var S = dc.getWidth(), R = S * r, hw = twC(dc, t, f) / 2.0;
         if (hw >= R) { return S / 2.0; }
         var y = S / 2.0 - Math.sqrt(R * R - hw * hw) + up(dc, f);
         return y > y0 ? y.toFloat() : y0.toFloat();
@@ -253,14 +320,14 @@ module Draw {
     function topFont(dc as Dc, t as String, fonts as Array, w, h, yb, y0) {
         for (var i = 0; i < fonts.size(); i++) {
             var f = fonts[i], y = below(dc, yb, f, y0), m = roomC(dc, dc.getWidth() / 2.0, y, f, t, R0);
-            if (dc.getTextWidthInPixels(t, f) <= (w < m ? w : m) && up(dc, f) + dn(dc, f, t) <= h) { return f; }
+            if (up(dc, f) + dn(dc, f, t) <= h && dc.getTextWidthInPixels(t, f) <= (w < m ? w : m)) { return f; }
         }
         return fonts[fonts.size() - 1];
     }
     // a pill's height: h, or more where XTINY with descenders would not fit (font size setting)
     function pillH(dc as Dc, h) as Float { var k = inkH(dc, XT) + 4; return k > h ? k : h.toFloat(); }
     // a, or b when a is wider than w in font f
-    function alt(dc as Dc, a as String, b as String, f, w) as String { return dc.getTextWidthInPixels(a, f) <= w ? a : b; }
+    function alt(dc as Dc, a as String, b as String, f, w) as String { return twC(dc, a, f) <= w ? a : b; }
     // the y of a line in font f below ink bottom yb (and not above y0)
     function below(dc as Dc, yb, f, y0) as Float { var y = yb + gap(dc.getWidth()) + up(dc, f); return y > y0 ? y : y0.toFloat(); }
     // the y of a line t in font f above ink top yt (and not below y0)
@@ -269,7 +336,7 @@ module Draw {
     // ---- one function per screen ----
     function screen(dc as Dc, F as Flow, P as Palette, now as Number, sum) as Void {
         var S = dc.getWidth();
-        dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_BLACK); dc.clear();
+        dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_BLACK); dc.clear(); cacheFor(dc);
         var s = F.scr;
         P.acc = P.cKraft;
         $.gRows = [] as Array; $.gRouteY = 0.0; $.gT0 = 0.0; $.gT1 = 0.0; $.gK0 = 0.0; $.gK1 = 0.0; $.gKw = 0.0;
@@ -305,7 +372,7 @@ module Draw {
     }
     // RIDE in white, FRAME in the accent, moved down until it fits the circle
     function logo(dc as Dc, S as Number, y, col as Number, P as Palette) as Void {
-        var c = S / 2, wR = dc.getTextWidthInPixels("RIDE", XT), wF = dc.getTextWidthInPixels("FRAME", XT), x0 = c - (wR + wF) / 2.0;
+        var c = S / 2, wR = twC(dc, "RIDE", XT), wF = twC(dc, "FRAME", XT), x0 = c - (wR + wF) / 2.0;
         var yy = downTo(dc, XT, "RIDEFRAME", y, R0);
         txtL(dc, x0, yy, XT, "RIDE", P.fg); txtL(dc, x0 + wR, yy, XT, "FRAME", col);
     }
@@ -425,7 +492,10 @@ module Draw {
         }
         if (p != null) { if (p[0] >= 0 && p[0] < ws.size()) { title = strOf(ws[p[0]]["n"]).toUpper(); tshort = null; } }
         var nn = (F.sel + 1).toString() + "/" + n.toString(), cnt = nn + (k > 0 ? ", " + plural(k, "set", "sets") + " done" : "");
-        list(dc, F, S, P, items, title, tshort, false, pickSub(dc, F, S, F.sel), cnt + "|" + nn, []);
+        // 1.13.3 (js LC.ps): the sub line kept with the list model (Flow.listItems: made again after a set, a skip, new data) and the selection
+        var ps = $.gPs;
+        if (ps == null || ps[0] != items || ps[1] != F.sel) { ps = [items, F.sel, pickSub(dc, F, S, F.sel)] as Array; $.gPs = ps; }
+        list(dc, F, S, P, items, title, tshort, false, ps[2] as String, cnt + "|" + nn, []);
     }
     // Free or a workout (the phone's, those saved on the watch, then the standard ones)
     function drawSmode(dc as Dc, F as Flow, S as Number, P as Palette) as Void {
@@ -468,8 +538,8 @@ module Draw {
     // distance, Flow.dragRow) and the rows close up towards the round edge; rows below the centre leave gb more (the centre row's sub
     // line). Returns [[i, d, y]] for |d| < 2.5
     function wheelRows(S as Number, pos as Float, n as Number, pitch as Float, gb as Float) as Array {
-        var a = Math.asin(pitch / 0.42).toFloat(), out = [] as Array;
-        for (var i = 0; i < n; i++) {
+        var a = Math.asin(pitch / 0.42).toFloat(), out = [] as Array, p = pos.toNumber(), i0 = p - 3 > 0 ? p - 3 : 0, i1 = p + 3 < n - 1 ? p + 3 : n - 1; // 1.13.3: only the rows near pos (no walk over a long list)
+        for (var i = i0; i <= i1; i++) {
             var d = i.toFloat() - pos;
             if (d <= -2.5 || d >= 2.5) { continue; }
             var x = a * d > 1.5 ? 1.5 : (a * d < -1.5 ? -1.5 : a * d);
@@ -497,7 +567,7 @@ module Draw {
         var n = items.size(), c = S / 2, sel = F.sel, G = gap(S), pos = F.listPos(), pr = F.prRow();
         // the title: a fixed one moves down until its short form fits the circle, a name is cut (1.13.1: measured once per title, gLt)
         var tv = tshort != null ? title + "|" + tshort : title, lt = $.gLt;
-        if (lt == null || !(lt[0] as String).equals(tv) || lt[1] != S) { lt = listTitle(dc, S, tv, tshort); $.gLt = lt; $.gFit = {} as Dictionary; }
+        if (lt == null || !(lt[0] as String).equals(tv) || lt[1] != S) { lt = listTitle(dc, S, tv, tshort); $.gLt = lt; }
         txt(dc, c, lt[2], XT, lt[3], P.dim);
         var tb = lt[4] as Float;
         // the lines at the bottom (listFoot, kept in gLf while they stay)
@@ -578,12 +648,11 @@ module Draw {
         $.gLf = l;
         return l;
     }
-    // 1.13.1 (js putC): put() for a list row (a name: never split into variants), its cut text kept in gFit (a cut name measured letter by
-    // letter every frame was the most expensive part of a list's frame)
+    // 1.13.1 (js putC): put() for a list row (a name: never split into variants), its cut text kept (1.13.3: in gPf, pf; a cut name measured
+    // letter by letter every frame was the most expensive part of a list's frame)
     function putC(dc as Dc, x, y, f, t as String, w, col as Number) as Void {
-        var m = roomC(dc, x, y, f, first(t), R0), mm = w < m ? w : m, k = t + "|" + f.toString() + "|" + mm.toString(), g = $.gFit, v = g[k];
-        if (v == null) { v = fit(dc, t, f, mm); if (g.size() > 40) { g = {} as Dictionary; $.gFit = g; } g[k] = v; }
-        txt(dc, x, y, f, v, col);
+        var m = roomC(dc, x, y, f, first(t), R0), mm = w < m ? w : m;
+        txt(dc, x, y, f, pf(dc, t, f, mm, true), col);
     }
     // the heart rate (and the session clock) on one line, centred at y; the clock goes where there is no room for both
     function hrClock(dc as Dc, F as Flow, S as Number, P as Palette, y, now as Number, f, withClock as Boolean) as Void {
@@ -658,7 +727,17 @@ module Draw {
         }
     }
     // the first number font in which every v[i] (centred on x[i]) is at most w[i] wide (and inside the circle r) and whose digits fit the rows top..bot
+    // (1.13.3: kept in gMx by the numbers' shape)
     function numIn(dc as Dc, v as Array, fonts as Array, w as Array, x as Array, top, bot, r) {
+        var key = "n#" + fonts[0].toString() + "#" + fonts.size().toString() + "#" + top.toString() + "#" + bot.toString() + "#" + r.toString();
+        for (var k = 0; k < v.size(); k++) { key = key + "#" + shape(v[k] as String) + "#" + w[k].toString() + "#" + x[k].toString(); }
+        var q = $.gMx[key];
+        if (q != null) { return q; }
+        var f = numPick(dc, v, fonts, w, x, top, bot, r);
+        mxPut(key, f);
+        return f;
+    }
+    function numPick(dc as Dc, v as Array, fonts as Array, w as Array, x as Array, top, bot, r) {
         for (var i = 0; i < fonts.size(); i++) {
             var f = fonts[i], y = numY(dc, f, top, bot), ok = up(dc, f) + dn(dc, f, "0") <= bot - top;
             for (var k = 0; k < v.size() && ok; k++) { var m = roomC(dc, x[k], y, f, "0", r), ww = w[k] < m ? w[k] : m; if (dc.getTextWidthInPixels(v[k] as String, f) > ww) { ok = false; } }
@@ -939,10 +1018,10 @@ module Draw {
             var auto = R.auto && i == 0, lt = auto ? "AUTO PAUSE|PAUSED" : Fields.label(id).toUpper() + "|" + shortLab(id);
             var ly = row[2] * S > ct + G + up(dc, XT) + (ct == 0 ? S * 0.06 : 0) ? row[2] * S : ct + G + up(dc, XT) + (ct == 0 ? S * 0.06 : 0);
             var lm = roomC(dc, x, ly, XT, "A", R0) - (hrt ? (S * 0.05).toNumber() : 0), lw = mw - (hrt ? (S * 0.05).toNumber() : 0) < lm ? mw - (hrt ? (S * 0.05).toNumber() : 0) : lm;
-            var lab = fit(dc, pick(dc, lt, XT, lw, false), XT, lw), lx = x + (hrt ? S * 0.022 : 0);
-            if (auto) { pill(dc, lx, ly, dc.getTextWidthInPixels(lab, XT) + S * 0.06, inkH(dc, XT) + 4, P.acc); txt(dc, lx, ly, XT, lab, P.ink); }
+            var lab = pf(dc, lt, XT, lw, false), lx = x + (hrt ? S * 0.022 : 0);
+            if (auto) { pill(dc, lx, ly, twC(dc, lab, XT) + S * 0.06, inkH(dc, XT) + 4, P.acc); txt(dc, lx, ly, XT, lab, P.ink); }
             else { txt(dc, lx, ly, XT, lab, P.lbl); }
-            if (hrt) { heart(dc, lx - dc.getTextWidthInPixels(lab, XT) / 2.0 - S * 0.035, ly, S * 0.034, P.hr); }
+            if (hrt) { heart(dc, lx - twC(dc, lab, XT) / 2.0 - S * 0.035, ly, S * 0.034, P.hr); }
             var top = ly + dn(dc, XT, lab) + G, bot = cbt - G - (cb[i] == 1.0 ? S * 0.06 : 0);
             valUnit(dc, x, row[1] * S, Fields.text(id, R), small && k > 1 ? "" : Fields.unit(sp, id), px, mw, top, bot, P);
         }
@@ -966,8 +1045,13 @@ module Draw {
         valIn(dc, x, y, v, u, fonts, max, top, bot, P, true);
     }
     // 1.12.1: valUnit with the fonts given (big to small); draw false = only the font it would take (bigPair: two numbers in one size)
+    // 1.13.3 (js valIn): the choice (font, line, the unit's room, the value's width) kept in gMx by the value's shape, the unit, the fonts and
+    // the room: a value whose digits change costs one measurement (its width in the font kept; another width: chosen again)
     function valIn(dc as Dc, x, y, v as String, u as String, fonts as Array, max as Number, top, bot, P as Palette, draw as Boolean) {
-        var uf = XT;
+        var uf = XT, key = "v#" + shape(v) + "#" + u + "#" + fonts[0].toString() + "#" + fonts.size().toString() + "#" + x.toString() + "#" + y.toString() + "#" + max.toString() + "#" + top.toString() + "#" + bot.toString();
+        var q = $.gMx[key];
+        if (q != null) { if (dc.getTextWidthInPixels(v, (q as Array)[0]) != (q as Array)[3]) { q = null; } }
+        if (q != null) { if (draw) { valDraw(dc, x, v, u, q as Array, P); } return (q as Array)[0]; }
         var uw = u.length() > 0 ? dc.getTextWidthInPixels(u, uf) + 4 : 0, f = fonts[fonts.size() - 1], vw = 0, found = false, yy = y;
         for (var pass = 0; pass < 2 && !found; pass++) {
             if (pass == 1) { uw = 0; }
@@ -982,11 +1066,15 @@ module Draw {
             }
         }
         if (!found) { uw = 0; f = fonts[fonts.size() - 1]; vw = dc.getTextWidthInPixels(v, f); yy = (top + bot) / 2.0; }
-        if (!draw) { return f; }
-        var x0 = x - (vw + uw) / 2.0;
-        txtL(dc, x0, yy, f, fit(dc, v, f, vw), P.fg);
-        if (uw > 0) { var base = yy - dc.getFontHeight(f) / 2.0 + asc(f); txtL(dc, x0 + vw + 4, base - asc(uf) + dc.getFontHeight(uf) / 2.0, uf, u, P.lbl); }
+        q = [f, yy, uw, vw] as Array; mxPut(key, q);
+        if (draw) { valDraw(dc, x, v, u, q as Array, P); }
         return f;
+    }
+    // valIn's drawing: the value in q's font on its line ([font, y, the unit's room, the value's width]), the unit small on its baseline
+    function valDraw(dc as Dc, x, v as String, u as String, q as Array, P as Palette) as Void {
+        var f = q[0], yy = q[1], uw = q[2], vw = q[3], x0 = x - (vw + uw) / 2.0;
+        txtL(dc, x0, yy, f, v, P.fg);
+        if (uw > 0) { var m = fm(dc, f), n = fm(dc, XT), base = yy - m[3] / 2.0 + m[4]; txtL(dc, x0 + vw + 4, base - n[4] + n[3] / 2.0, XT, u, P.lbl); }
     }
     // page dots on the left edge, where the UP / DOWN buttons are, the first page on top
     function pageDots(dc as Dc, S as Number, P as Palette, n as Number, i as Number) as Void {
@@ -1029,12 +1117,16 @@ module Draw {
     // the distance of three columns (0.23 S, more where wide texts need it) with the values v in font f at y and the labels l at ly: the
     // outer ones inside the circle, none touching the next; -1 when they do not fit
     function colDx(dc as Dc, S as Number, v as Array<String>, l as Array<String>, f, y, ly, pad) as Float {
+        var key = "c#" + shape(v[0]) + "#" + shape(v[1]) + "#" + shape(v[2]) + "#" + l[0] + "#" + l[1] + "#" + l[2] + "#" + f.toString() + "#" + y.toString() + "#" + ly.toString() + "#" + pad.toString(), q = $.gMx[key]; // 1.13.3: kept (gMx)
+        if (q != null) { return q as Float; }
         var w = 0;
         for (var j = 0; j < 3; j++) { var a = dc.getTextWidthInPixels(v[j], f), b = dc.getTextWidthInPixels(l[j], XT); if (a > w) { w = a; } if (b > w) { w = b; } }
         var h1 = half(S, y - up(dc, f), y + dn(dc, f, "0"), R0), h2 = half(S, ly - up(dc, XT), ly + dn(dc, XT, "G"), R0), hw = h1 < h2 ? h1 : h2;
         var need = w + gap(S) + pad, want = S * 0.23 > need ? S * 0.23 : need, dx = hw - w / 2.0;
         if (dx > want) { dx = want; }
-        return dx < need ? -1.0 : dx.toFloat();
+        var r = dx < need ? -1.0 : dx.toFloat();
+        mxPut(key, r);
+        return r;
     }
     function drawRsum(dc as Dc, F as Flow, S as Number, P as Palette) as Void {
         var s = F.rsum, c = S / 2;
@@ -1178,9 +1270,11 @@ module Draw {
     // 28.11.: a small - / + button (the owner: "too big, write the step inside"): a faint pill w x h with the step in it ("-5", "+25") in the
     // largest font that fits it; where none does (font size setting) the drawn sign (the fonts may have no minus sign, the hyphen they have)
     function trBtn(dc as Dc, S as Number, P as Palette, x, y, t as String, plus as Boolean, on as Boolean) as Void {
-        var w = S * 0.16, h = S * 0.11, tp = "+" + (t.substring(1, t.length()) as String), f = inPill(dc, tp, [SM, XT], w - 6, h); // both buttons in the font the wider "+25" fits
+        var w = S * 0.16, h = S * 0.11, tp = "+" + (t.substring(1, t.length()) as String), key = "b#" + tp + "#" + w.toString(); // both buttons in the font the wider "+25" fits (1.13.3: kept, gMx)
+        var q = $.gMx[key];
+        if (q == null) { var f = inPill(dc, tp, [SM, XT], w - 6, h); q = [f, up(dc, f) <= h / 2 - 1 && dn(dc, f, tp) <= h / 2 - 1 && dc.getTextWidthInPixels(tp, f) <= w - 6] as Array; mxPut(key, q); }
         pill(dc, x, y, w, h, on ? P.acc : P.faint); // 27.11.6: a tap flashes it orange
-        if (dc.getTextWidthInPixels(tp, f) <= w - 6 && up(dc, f) <= h / 2 - 1 && dn(dc, f, tp) <= h / 2 - 1) { txt(dc, x, y, f, t, on ? P.ink : P.fg); return; }
+        if ((q as Array)[1] == true) { txt(dc, x, y, (q as Array)[0], t, on ? P.ink : P.fg); return; }
         var k = S * 0.025; dc.setColor(on ? P.ink : P.fg, Graphics.COLOR_TRANSPARENT); dc.setPenWidth(pw(S * 0.014)); dc.drawLine(x - k, y, x + k, y); if (plus) { dc.drawLine(x, y - k, x, y + k); } dc.setPenWidth(1);
     }
     // the target page, the overview (the owner: "one sheet with everything"): the time left in the step (a free ride: the ride's time) with
@@ -1190,20 +1284,19 @@ module Draw {
     function trTarget(dc as Dc, F as Flow, S as Number, P as Palette, now as Number) as Void {
         var R = F.tr;
         if (R == null) { return; }
-        var L = F.link, v = L.shown(), paused = R.st != RS_RUN, c = S / 2, G = gap(S), W = F.wk;
+        var L = F.link, v = L.shown(), c = S / 2, G = gap(S), W = F.wk; // 1.13.3: never paused here (START opens the pause list)
         // 27.11.: in a workout the time left in the step (orange in a hard one), its label / counter, the offset, the next step and the time left
         var ct = clock(W != null ? W.left(R.t) : R.t), tf = fontIn(dc, ct, [NMI, ME, SM, XT], (S * 0.5).toNumber(), S * 0.1), ty = S * 0.13 > up(dc, tf) + S * 0.075 ? S * 0.13 : up(dc, tf) + S * 0.075;
         put(dc, c, ty, tf, ct, S, W != null && W.isHard() ? P.acc : P.fg, false, R0);
-        var warn = v == TL_LOST ? "LOST, RECONNECTING|LOST" : (v == TL_REFUSED ? "NO CONTROL, OTHER APP|NO CONTROL" : (v == TL_OFF ? "NO TRAINER, NO ERG|NO TRAINER" : (!L.ctl ? "POWER ONLY, NO ERG|NO ERG" : (paused ? "PAUSED" : ""))));
+        var warn = v == TL_LOST ? "LOST, RECONNECTING|LOST" : (v == TL_REFUSED ? "NO CONTROL, OTHER APP|NO CONTROL" : (v == TL_OFF ? "NO TRAINER, NO ERG|NO TRAINER" : (!L.ctl ? "POWER ONLY, NO ERG|NO ERG" : "")));
         var done = W == null && F.wkDone > now, lab = done ? "WORKOUT DONE" : "TARGET W";
         if (W != null) { lab = W.shown(); }
-        var wc = warn.length() == 0 ? (done ? P.good : (W != null ? P.fg : P.lbl)) : (paused && L.ctl && v != TL_LOST && v != TL_REFUSED ? P.acc : P.bad);
+        var wc = warn.length() == 0 ? (done ? P.good : (W != null ? P.fg : P.lbl)) : P.bad;
         var wh = wheelOn(F, 0), ly = below(dc, ty + dn(dc, tf, "0"), XT, S * 0.205), lp = warn.length() > 0 ? warn : lab, lm = roomC(dc, c, ly, XT, "W", R0);
         if (!wh) { put(dc, c, ly, XT, warn.length() == 0 && W != null ? lp : alt(dc, first(lp), pick(dc, lp, XT, 0, false), XT, lm), S, wc, warn.length() == 0 && W != null, R0); }
-        // the bottom: AVG / the resume pill (a workout: the time left, the next step above it), the three numbers with labels, the separator
+        // the bottom: AVG (a workout: the time left, the next step above it), the three numbers with labels, the separator
         var by = S * 0.85, bt = 0.0;
-        if (paused) { var ph = S * 0.1; pill(dc, c, by, S * 0.44, ph, F.prOn(PK_RESUME) ? P.fg : P.acc); put(dc, c, by, inPill(dc, "START", [XT], S * 0.4, ph), "START resume|Resume", S * 0.4, P.ink, false, R0); bt = by - ph / 2.0 - G; }
-        else if (W != null) {
+        if (W != null) {
             var tl = clock(W.totLeft(R.t)), nw = W.nextW(), nx = "LAST STEP";
             if (nw >= 0) { var nd = clock(W.dur[W.i + 1]), ns = nw.toString() + " W"; nx = "NEXT " + ns + ", " + nd + "|" + ns + ", " + nd + "|" + ns; }
             // the time left goes where the font size setting leaves no room for two lines
@@ -1229,7 +1322,7 @@ module Draw {
         for (var i = 0; i < 3; i++) {
             var x = c + (i - 1) * dx;
             txt(dc, x, vy, vf, vals[i], P.fg);
-            if (i == 2 && hOn) { heart(dc, x - dc.getTextWidthInPixels("BPM", XT) / 2.0 - S * 0.02, vl, S * 0.03, P.hr); }
+            if (i == 2 && hOn) { heart(dc, x - twC(dc, "BPM", XT) / 2.0 - S * 0.02, vl, S * 0.03, P.hr); }
             txt(dc, x + (i == 2 && hOn ? S * 0.015 : 0), vl, XT, labs[i], P.lbl);
         }
         dc.setColor(P.line, Graphics.COLOR_TRANSPARENT); dc.setPenWidth(pw(S * 0.006 > 2 ? S * 0.006 : 2)); dc.drawLine(S * 0.12, sep, S * 0.88, sep); dc.setPenWidth(1);
@@ -1240,7 +1333,7 @@ module Draw {
         var rp = W != null ? W.ramp() : null, ajt = (aj > 0 ? "+" : "-") + (aj > 0 ? aj : -aj).toString() + " W", ut = aj != 0 ? ajt : "";
         if (rp != null) { var ra = rp[0].toString() + " TO " + rp[1].toString() + " W"; ut = aj != 0 ? ra + ", " + ajt + "|" + ra : ra; }
         var room = sep - G - top - (wh || ut.length() == 0 ? 0 : inkH(dc, sf) + G), gf = numIn(dc, [t], [NTH, NHO, NME, NMI], [(S * 0.44).toNumber()], [c], top, top + room, R0), gy = numY(dc, gf, top, top + room);
-        txt(dc, c, gy, gf, t, F.prOn(PK_TGT) ? P.fg : (paused ? P.dim : P.acc)); $.gT0 = top / S; $.gT1 = sep / S;
+        txt(dc, c, gy, gf, t, F.prOn(PK_TGT) ? P.fg : P.acc); $.gT0 = top / S; $.gT1 = sep / S;
         var xs = [0.16, 0.84] as Array<Float>;
         for (var i = 0; i < 2; i++) { trBtn(dc, S, P, S * xs[i], gy, (i == 0 ? "-" : "+") + R.step.toString(), i == 1, F.prOn(i == 0 ? PK_MINUS : PK_PLUS)); }
         if (wh) {
@@ -1774,11 +1867,11 @@ module Draw {
     function turnArrow(dc as Dc, x, y, s, left as Boolean, col as Number) as Void {
         var k = left ? -1 : 1;
         dc.setColor(col, Graphics.COLOR_TRANSPARENT); dc.setPenWidth(pw(s * 0.3));
-        dc.drawLine(x - k * s * 0.3, y + s * 0.9, x - k * s * 0.3, y - s * 0.1);
-        dc.drawLine(x - k * s * 0.3, y - s * 0.1, x - k * s * 0.05, y - s * 0.4);
-        dc.drawLine(x - k * s * 0.05, y - s * 0.4, x + k * s * 0.2, y - s * 0.4);
+        ln(dc, x - k * s * 0.3, y + s * 0.9, x - k * s * 0.3, y - s * 0.1);
+        ln(dc, x - k * s * 0.3, y - s * 0.1, x - k * s * 0.05, y - s * 0.4);
+        ln(dc, x - k * s * 0.05, y - s * 0.4, x + k * s * 0.2, y - s * 0.4);
         dc.setPenWidth(1);
-        dc.fillPolygon([[x + k * s * 0.8, y - s * 0.4], [x + k * s * 0.2, y - s * 0.95], [x + k * s * 0.2, y + s * 0.15]]);
+        dc.fillPolygon([[ri(x + k * s * 0.8), ri(y - s * 0.4)], [ri(x + k * s * 0.2), ri(y - s * 0.95)], [ri(x + k * s * 0.2), ri(y + s * 0.15)]]);
     }
 
     /* ---- 1.12.: the new screens (js/watchscreens.js, same names and numbers): the TODAY card and screen, the outdoor ride's power meter
@@ -1792,7 +1885,7 @@ module Draw {
     // a power meter: a lightning bolt (power)
     function pmIcon(dc as Dc, x, y, s, col as Number) as Void {
         dc.setColor(col, Graphics.COLOR_TRANSPARENT);
-        dc.fillPolygon([[x + s * 0.12, y - s * 0.46], [x - s * 0.26, y + s * 0.06], [x - s * 0.02, y + s * 0.06], [x - s * 0.12, y + s * 0.46], [x + s * 0.26, y - s * 0.06], [x + s * 0.02, y - s * 0.06]]);
+        dc.fillPolygon([[ri(x + s * 0.12), ri(y - s * 0.46)], [ri(x - s * 0.26), ri(y + s * 0.06)], [ri(x - s * 0.02), ri(y + s * 0.06)], [ri(x - s * 0.12), ri(y + s * 0.46)], [ri(x + s * 0.26), ri(y - s * 0.06)], [ri(x + s * 0.02), ri(y - s * 0.06)]]);
     }
     // an entry's sport as a start menu icon
     function spIcon(sp as String) as String { return sp.equals("kraft") ? "kraft" : (sp.equals("trainer") ? "trainer" : (sp.equals("run") ? "run" : "ride")); }
@@ -1980,7 +2073,7 @@ module Draw {
     function bigPair(dc as Dc, F as Flow, S as Number, P as Palette, r as Array<String>, R as Rec, now as Number, a, b) as Void {
         var c = S / 2, G = gap(S), hw = half(S, a, a + (b - a) * 0.7, R0), w = (hw - 2 * G).toNumber(), sp = F.sp;
         var v = [Fields.text(r[0], R), Fields.text(r[1], R)] as Array<String>, xs = [c - hw / 2, c + hw / 2] as Array<Float>, lb = [] as Array<String>;
-        for (var j = 0; j < 2; j++) { lb.add(pick(dc, Fields.label(r[j]).toUpper() + "|" + shortLab(r[j]), XT, w - (r[j].equals("hr") ? (S * 0.05).toNumber() : 0), false)); }
+        for (var j = 0; j < 2; j++) { lb.add(pickC(dc, Fields.label(r[j]).toUpper() + "|" + shortLab(r[j]), XT, w - (r[j].equals("hr") ? (S * 0.05).toNumber() : 0))); }
         var ly = a + up(dc, XT), lt = ly + dn(dc, XT, "L") + G;
         var side = pairOk(dc, xs[0], v[0], w, b, b - a) && pairOk(dc, xs[1], v[1], w, b, b - a);
         var labs = side && pairLab(dc, xs[0], ly, lb[0], w) && pairLab(dc, xs[1], ly, lb[1], w) && pairOk(dc, xs[0], v[0], w, b, b - lt) && pairOk(dc, xs[1], v[1], w, b, b - lt);
@@ -1995,7 +2088,7 @@ module Draw {
                 if (labs) { var q0 = cellPrep(dc, F, S, P, r[j], R, xs[j], w, a, b, 0.15, null, false); fs.add(valIn(dc, xs[j], q0[0], q0[1] as String, q0[2] as String, q0[3] as Array, w, q0[4], b, P, false)); }
                 else { fs.add(valIn(dc, xs[j], (a + b) / 2, v[j], "", vf, w, a, b, P, false)); }
             }
-            var f = dc.getFontHeight(fs[0]) <= dc.getFontHeight(fs[1]) ? fs[0] : fs[1], same = isNum(v[0]) == isNum(v[1]); // digits and letters: each its own (number fonts)
+            var f = fm(dc, fs[0])[3] <= fm(dc, fs[1])[3] ? fs[0] : fs[1], same = isNum(v[0]) == isNum(v[1]); // digits and letters: each its own (number fonts)
             for (var j = 0; j < 2; j++) {
                 if (labs) { var q2 = cellPrep(dc, F, S, P, r[j], R, xs[j], w, a, b, 0.15, same ? [f] as Array : null, true); valIn(dc, xs[j], q2[0], q2[1] as String, q2[2] as String, q2[3] as Array, w, q2[4], b, P, true); }
                 else { valIn(dc, xs[j], (a + b) / 2, v[j], Fields.unit(sp, r[j]), [same ? f : fs[j]] as Array, w, a, b, P, true); }
@@ -2008,14 +2101,21 @@ module Draw {
         for (var j = 0; j < k; j++) { var y = (a + b) / 2 - (k - 1) * lh / 2 + j * lh + (up(dc, XT) - dn(dc, XT, "g")) / 2; put(dc, c, y, XT, ln[j], (S * 0.8).toNumber(), P.fg, false, R0); }
     }
     // bigPair: the number t centred on x fits w, the circle and the height h above b (js vOk)
+    // (1.13.3: kept by its shape, gMx)
     function pairOk(dc as Dc, x, t as String, w as Number, b, h) as Boolean {
-        var y = b - h / 2, m = roomC(dc, x, y, XT, t, R0);
-        return dc.getTextWidthInPixels(t, XT) <= (w < m ? w : m) && up(dc, XT) + dn(dc, XT, t) <= h;
+        var key = "o#" + shape(t) + "#" + x.toString() + "#" + w.toString() + "#" + b.toString() + "#" + h.toString(), q = $.gMx[key];
+        if (q != null) { return q as Boolean; }
+        var y = b - h / 2, m = roomC(dc, x, y, XT, t, R0), ok = up(dc, XT) + dn(dc, XT, t) <= h && dc.getTextWidthInPixels(t, XT) <= (w < m ? w : m);
+        mxPut(key, ok);
+        return ok;
     }
-    // bigPair: the label t centred on x at ly fits w and the circle (js lOk)
+    // bigPair: the label t centred on x at ly fits w and the circle (js pairLab; 1.13.3: kept, gMx)
     function pairLab(dc as Dc, x, ly, t as String, w as Number) as Boolean {
-        var tw = dc.getTextWidthInPixels(t, XT);
-        return tw <= w && tw <= roomC(dc, x, ly, XT, t, R0);
+        var key = "l#" + t + "#" + x.toString() + "#" + ly.toString() + "#" + w.toString(), q = $.gMx[key];
+        if (q != null) { return q as Boolean; }
+        var tw = dc.getTextWidthInPixels(t, XT), ok = tw <= w && tw <= roomC(dc, x, ly, XT, t, R0);
+        mxPut(key, ok);
+        return ok;
     }
     // one number of bigPage: the label (short where the long does not fit; the heart rate with the heart) drawn, and what valIn needs for
     // the value in a..b returned: [y, value, unit, fonts, top]. 1.12.1: the Mac's simulator ran out of stack in drawRec > bigPage > bigPair >
@@ -2023,9 +2123,9 @@ module Draw {
     // valUnit's for px; draw false = nothing drawn, measured without the unit)
     function cellPrep(dc as Dc, F as Flow, S as Number, P as Palette, id as String, R as Rec, x, mw as Number, a, b, px as Float, fl, draw as Boolean) as Array {
         var hrt = id.equals("hr"), hs = hrt ? (S * 0.05).toNumber() : 0, ly = a + up(dc, XT);
-        var lm = roomC(dc, x, ly, XT, "A", R0) - hs, lw = mw - hs < lm ? mw - hs : lm, lab = fit(dc, pick(dc, Fields.label(id).toUpper() + "|" + shortLab(id), XT, lw, false), XT, lw);
+        var lm = roomC(dc, x, ly, XT, "A", R0) - hs, lw = mw - hs < lm ? mw - hs : lm, lab = pf(dc, Fields.label(id).toUpper() + "|" + shortLab(id), XT, lw, false);
         if (draw) { txt(dc, x + (hrt ? S * 0.022 : 0), ly, XT, lab, P.lbl); }
-        if (draw && hrt) { heart(dc, x + S * 0.022 - dc.getTextWidthInPixels(lab, XT) / 2.0 - S * 0.035, ly, S * 0.034, P.hr); }
+        if (draw && hrt) { heart(dc, x + S * 0.022 - twC(dc, lab, XT) / 2.0 - S * 0.035, ly, S * 0.034, P.hr); }
         var v = Fields.text(id, R), vt = ly + dn(dc, XT, lab) + gap(S), fonts = [] as Array;
         if (fl instanceof Array) { fonts = fl as Array; } else { fonts = valFonts(px, isNum(v)); fonts.addAll([LA, ME, SM, XT]); }
         return [(vt + b) / 2, v, px < 0.2 && v.length() > 4 || !draw ? "" : Fields.unit(F.sp, id), fonts, vt] as Array;
