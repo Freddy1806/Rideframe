@@ -176,9 +176,9 @@ module Draw {
     // VERIFY (Toybox.Graphics.getFontAscent, API 3.? / 1.?): the font's ascent in pixels, at the user's font size setting
     function asc(f) as Float { return Graphics.getFontAscent(f).toFloat(); }
     // the ink above the y of a VCENTER text (caps) and below it (descenders, else the baseline)
-    function up(dc as Dc, f) as Float { return dc.getFontHeight(f) / 2.0 - 0.16 * asc(f); }
+    function up(dc as Dc, f) as Float { return dc.getFontHeight(f) / 2.0 - 0.16 * Graphics.getFontAscent(f).toFloat(); } // no asc() call: one stack frame less (1.12.1 overflow)
     function dn(dc as Dc, f, t as String) as Float {
-        var h = dc.getFontHeight(f).toFloat(), a = asc(f);
+        var h = dc.getFontHeight(f).toFloat(), a = Graphics.getFontAscent(f).toFloat();
         return hasDesc(t) ? a - h / 2.0 + 1.1 * (h - a) : a - h / 2.0 + 1;
     }
     // the ink height of a line with descenders
@@ -1948,7 +1948,7 @@ module Draw {
         for (var i = 0; i < rows.size(); i++) {
             var r = rows[i], y1 = y0 + (bot - top) * wt[i] / sw, a = y0 + G, b = y1 - G;
             if (Fields.isWidget(r[0])) { if (r[0].equals("hrBar")) { hrBarW(dc, F, S, P, Rv, a, b); } else { elevW(dc, S, P, Rv, a, b); } }
-            else if (r.size() == 1) { bigCell(dc, F, S, P, r[0], Rv, now, c, (S * 0.8).toNumber(), a, b, i == 0 ? 0.3 : 0.2, null, true); }
+            else if (r.size() == 1) { var mw = (S * 0.8).toNumber(), q1 = cellPrep(dc, F, S, P, r[0], Rv, c, mw, a, b, i == 0 ? 0.3 : 0.2, null, true); valIn(dc, c, q1[0], q1[1] as String, q1[2] as String, q1[3] as Array, mw, q1[4], b, P, true); }
             else { bigPair(dc, F, S, P, r, Rv, now, a, b); }
             y0 = y1;
         }
@@ -1970,11 +1970,12 @@ module Draw {
             for (var j = 0; j < 2; j++) {
                 var vf = valFonts(0.15, isNum(v[j]));
                 vf.addAll([LA, ME, SM, XT]);
-                fs.add(labs ? bigCell(dc, F, S, P, r[j], R, now, xs[j], w, a, b, 0.15, null, false) : valIn(dc, xs[j], (a + b) / 2, v[j], "", vf, w, a, b, P, false));
+                if (labs) { var q0 = cellPrep(dc, F, S, P, r[j], R, xs[j], w, a, b, 0.15, null, false); fs.add(valIn(dc, xs[j], q0[0], q0[1] as String, q0[2] as String, q0[3] as Array, w, q0[4], b, P, false)); }
+                else { fs.add(valIn(dc, xs[j], (a + b) / 2, v[j], "", vf, w, a, b, P, false)); }
             }
             var f = dc.getFontHeight(fs[0]) <= dc.getFontHeight(fs[1]) ? fs[0] : fs[1], same = isNum(v[0]) == isNum(v[1]); // digits and letters: each its own (number fonts)
             for (var j = 0; j < 2; j++) {
-                if (labs) { bigCell(dc, F, S, P, r[j], R, now, xs[j], w, a, b, 0.15, same ? [f] as Array : null, true); }
+                if (labs) { var q2 = cellPrep(dc, F, S, P, r[j], R, xs[j], w, a, b, 0.15, same ? [f] as Array : null, true); valIn(dc, xs[j], q2[0], q2[1] as String, q2[2] as String, q2[3] as Array, w, q2[4], b, P, true); }
                 else { valIn(dc, xs[j], (a + b) / 2, v[j], Fields.unit(sp, r[j]), [same ? f : fs[j]] as Array, w, a, b, P, true); }
             }
             return;
@@ -1994,16 +1995,18 @@ module Draw {
         var tw = dc.getTextWidthInPixels(t, XT);
         return tw <= w && tw <= roomC(dc, x, ly, XT, t, R0);
     }
-    // one number of bigPage: the label (short where the long does not fit; the heart rate with the heart) and the value in a..b
-    // (1.12.1: fl = the fonts for the value, null = valUnit's for px; draw false = nothing drawn, only the value's font returned)
-    function bigCell(dc as Dc, F as Flow, S as Number, P as Palette, id as String, R as Rec, now as Number, x, mw as Number, a, b, px as Float, fl, draw as Boolean) {
+    // one number of bigPage: the label (short where the long does not fit; the heart rate with the heart) drawn, and what valIn needs for
+    // the value in a..b returned: [y, value, unit, fonts, top]. 1.12.1: the Mac's simulator ran out of stack in drawRec > bigPage > bigPair >
+    // bigCell > valIn > up, so the js bigCell is split here: cellPrep returns before valIn is called (fl = the fonts for the value, null =
+    // valUnit's for px; draw false = nothing drawn, measured without the unit)
+    function cellPrep(dc as Dc, F as Flow, S as Number, P as Palette, id as String, R as Rec, x, mw as Number, a, b, px as Float, fl, draw as Boolean) as Array {
         var hrt = id.equals("hr"), hs = hrt ? (S * 0.05).toNumber() : 0, ly = a + up(dc, XT);
         var lm = roomC(dc, x, ly, XT, "A", R0) - hs, lw = mw - hs < lm ? mw - hs : lm, lab = fit(dc, pick(dc, Fields.label(id).toUpper() + "|" + shortLab(id), XT, lw, false), XT, lw);
         if (draw) { txt(dc, x + (hrt ? S * 0.022 : 0), ly, XT, lab, P.lbl); }
         if (draw && hrt) { heart(dc, x + S * 0.022 - dc.getTextWidthInPixels(lab, XT) / 2.0 - S * 0.035, ly, S * 0.034, P.hr); }
         var v = Fields.text(id, R), vt = ly + dn(dc, XT, lab) + gap(S), fonts = [] as Array;
         if (fl instanceof Array) { fonts = fl as Array; } else { fonts = valFonts(px, isNum(v)); fonts.addAll([LA, ME, SM, XT]); }
-        return valIn(dc, x, (vt + b) / 2, v, px < 0.2 && v.length() > 4 || !draw ? "" : Fields.unit(F.sp, id), fonts, mw, vt, b, P, draw); // measured without the unit
+        return [(vt + b) / 2, v, px < 0.2 && v.length() > 4 || !draw ? "" : Fields.unit(F.sp, id), fonts, vt] as Array;
     }
     // the heart rate zone bar: the heart rate and its zone (the zone's colour) on top, the five zones as a bar under it, the zone now full
     // height, the others thin, a marker over the heart rate's place (the profile's zones F.hrZ, else 50..100 % of the max)
