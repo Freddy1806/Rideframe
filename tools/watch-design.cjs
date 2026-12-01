@@ -19,12 +19,21 @@ import { Dc } from '/js/watchdc.js'; import { screen, palette } from '/js/watchs
 window.sheets = async (dev, k, z, note) => {
   await document.fonts.load('700 20px "RFW RCB"'); await document.fonts.load('600 20px "RFW Bionic"'); await document.fonts.load('400 20px "RFW Roboto"'); await document.fonts.load('700 20px Archivo'); await document.fonts.ready;
   const S = (await import('/js/watchfontdata.js')).DEV[dev].S, W = S * z, out = [];
-  for (const [file, title, list] of DESIGN) {
-    const cols = 4, rows = Math.ceil(list.length / cols), pad = 28, cap = 70, head = 64, cv = document.createElement('canvas');
+  for (const [file, title, list, opt] of DESIGN) {
+    // 1.13.3 (8_concept.png, opt.concept): one row, the RIDEFRAME colours (ink, paper, grey, orange the only accent), under each screen
+    // its name and what START / BACK / UP-DOWN / a tap do there (sc[3])
+    const cc = !!(opt && opt.concept), INK = '#0b0b0b', PAPER = '#f4f4ef', GREY = '#8b8b85', ORANGE = '#ff5a1f';
+    const cols = cc ? list.length : 4, rows = Math.ceil(list.length / cols), pad = cc ? 40 : 28, cap = cc ? 210 : 70, head = cc ? 96 : 64, cv = document.createElement('canvas');
     cv.width = cols * (W + pad) + pad; cv.height = head + rows * (W + cap + pad); const g = cv.getContext('2d');
-    g.fillStyle = '#161616'; g.fillRect(0, 0, cv.width, cv.height);
-    g.fillStyle = '#fff'; g.font = '700 30px system-ui'; g.fillText(title, pad, 40); g.fillStyle = '#888'; g.font = '18px system-ui';
-    g.fillText('fenix 8 Solar 47 mm, 260 px MIP, font size 1 · ' + note + ' · RIDEFRAME watch design 1.12.', pad + g.measureText(title).width * 1.75 + 24, 40);
+    g.fillStyle = cc ? INK : '#161616'; g.fillRect(0, 0, cv.width, cv.height);
+    if (cc) {
+      g.fillStyle = PAPER; g.font = '700 40px Archivo, system-ui'; g.fillText(title, pad, 58); const tw = g.measureText(title).width;
+      g.fillStyle = ORANGE; g.fillRect(pad, 72, 56, 5);
+      g.fillStyle = GREY; g.font = '22px Archivo, system-ui'; g.fillText('START confirms or stops · BACK goes back, a lap while recording · UP / DOWN move or page · touch optional', pad + tw + 40, 58);
+    } else {
+      g.fillStyle = '#fff'; g.font = '700 30px system-ui'; g.fillText(title, pad, 40); g.fillStyle = '#888'; g.font = '18px system-ui';
+      g.fillText('fenix 8 Solar 47 mm, 260 px MIP, font size 1 · ' + note + ' · RIDEFRAME watch design 1.12.', pad + g.measureText(title).width * 1.75 + 24, 40);
+    }
     const bad = [];
     list.forEach((sc, i) => {
       const o = sc[2](), c = document.createElement('canvas'); c.width = c.height = W; const cg = c.getContext('2d'); cg.scale(z, z);
@@ -33,7 +42,16 @@ window.sheets = async (dev, k, z, note) => {
       for (const f of check(dc)) bad.push(sc[0] + ': ' + f.kind + ': ' + f.msg);
       const x = pad + (i % cols) * (W + pad), y = head + Math.floor(i / cols) * (W + cap + pad);
       g.fillStyle = '#000'; g.beginPath(); g.arc(x + W / 2, y + W / 2, W / 2 + 6, 0, Math.PI * 2); g.fill(); g.drawImage(c, x, y);
-      g.strokeStyle = '#3a3a3a'; g.lineWidth = 6; g.beginPath(); g.arc(x + W / 2, y + W / 2, W / 2 + 3, 0, Math.PI * 2); g.stroke();
+      g.strokeStyle = cc ? '#2a2a28' : '#3a3a3a'; g.lineWidth = 6; g.beginPath(); g.arc(x + W / 2, y + W / 2, W / 2 + 3, 0, Math.PI * 2); g.stroke();
+      if (cc) {
+        g.fillStyle = PAPER; g.font = '700 26px Archivo, system-ui'; g.fillText(sc[1], x, y + W + 44);
+        (sc[3] || []).forEach(([key, act], j) => {
+          const ly = y + W + 86 + j * 34;
+          g.fillStyle = key === 'START' ? ORANGE : GREY; g.font = '700 19px Archivo, system-ui'; g.fillText(key, x, ly);
+          g.fillStyle = PAPER; g.font = '21px Archivo, system-ui'; g.fillText(act, x + 128, ly);
+        });
+        return;
+      }
       g.fillStyle = '#eee'; g.font = '600 19px system-ui'; const words = sc[1].split(' '); let ln = '', ly = y + W + 30;
       for (const w of words) { if (g.measureText(ln + ' ' + w).width > W && ln) { g.fillText(ln, x, ly); ln = w; ly += 24; } else ln = ln ? ln + ' ' + w : w; }
       if (ln) g.fillText(ln, x, ly);

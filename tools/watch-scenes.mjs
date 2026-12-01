@@ -448,6 +448,16 @@ export const DESIGN = [
     ['d-stop-tlist', '5 Trainer: the same list', () => ({ F: go(dTRide(0), ['start']) })],
     ['d-stop-skip', '6 SKIP STEP page stays (UP / DOWN: pages)', () => ({ F: dTRide(2) })],
   ]],
+  // 1.13.3: one way to operate, the key screens in a row; sc[3]: what START / BACK / UP-DOWN / a tap do there (js/watchflow.js handle),
+  // the sheet drawn in the RIDEFRAME colours (tools/watch-design.cjs, the 4th entry { concept })
+  ['8_concept.png', 'One way to operate', [
+    ['d-c-home', 'Home', () => dHome(D_TODAY, D_SUG), [['START', 'open'], ['BACK', 'exit'], ['UP / DOWN', 'move'], ['tap', 'open']]],
+    ['d-c-sport', 'Sport pick', () => { const F = mk(); F.cfg = { ...F.cfg, more: [['Walk', 'Walk'], ['Yoga', 'Yoga'], ['StandUpPaddling', 'Stand up paddling'], ['HighIntensityIntervalTraining', 'High intensity interval training']] }; F.scr = SCR.MORE; F.sel = 1; return { F }; }, [['START', 'choose'], ['BACK', 'home'], ['UP / DOWN', 'move'], ['tap', 'choose']]],
+    ['d-c-rec', 'Recording', () => ({ F: dRide(0) }), [['START', 'stop'], ['BACK', 'lap'], ['UP / DOWN', 'pages'], ['tap', 'close banner']]],
+    ['d-c-pause', 'Pause list', () => ({ F: go(dRide(0), ['start']) }), [['START', 'do row'], ['BACK', 'resume'], ['UP / DOWN', 'move'], ['tap', 'do row']]],
+    ['d-c-trec', 'Trainer target', () => ({ F: dTRide(0) }), [['START', 'stop'], ['BACK', '(no laps)'], ['UP / DOWN', 'pages · hold: watts'], ['tap', '- / + watts']]],
+    ['d-c-set', 'Strength set', () => ({ F: onSet('bench', { kg: 80, reps: 8, logged: 2 }) }), [['START', 'kg, reps, log'], ['BACK', 'exercise list'], ['UP / DOWN', '- / + value'], ['tap', 'kg / reps, DONE']]],
+  ], { concept: true }],
 ];
 
 /* ---- 1.12.2: the Edge screens of the phone's editor (js/edgescreens.js), worst case: [id, caption, () => { F, ids }] ---- */
