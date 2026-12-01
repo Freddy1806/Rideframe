@@ -24,6 +24,9 @@
 // a second; else pm, a second TLink with its own scan list and Skip) -> S_THR (hrTo "ready") -> S_READY -> S_REC with the new pages
 // (Fields.mc: lap fields, gradient, batteries, the fuel reminder with its banner fuel, the lap page for LAP_SECS after a lap). S_TSCAN
 // got a Skip too (a ride without a trainer, tnone). E_PBLE carries the power meter's radio, O_PM keeps its name (Storage "pm").
+// 1.13.0 (js 1.12.2, the configurator): the config comes in the new watch's form (GET /api/watch/config?v=RF_VERSION): pages of 1 to 6
+// fields, a map screen ["map"] (with a route the route page, else the track so far: trackPt, a point every TRK_M metres from the samples'
+// "x" / "y", Recorder.mc), a graphic alone; an older config without a map screen keeps its route page ("map" on) last.
 import Toybox.Lang;
 import Toybox.Math;
 
@@ -172,7 +175,7 @@ const TEND_RESUME = "Resume";
 // workout: its offset), the menu stays open for the next press
 const TEND_W = 5;
 // js/watchflow.js VERSION: the menu title shows it
-const RF_VERSION = "1.12.1";
+const RF_VERSION = "1.13.0";
 // pairing states / sum states
 const P_ENTER = 0;
 const P_SENDING = 1;
@@ -216,6 +219,9 @@ const FUEL_S = 10;
 const SKIP_ROW = "Skip";
 const SUG_MAX = 2;
 const SPW_S = 5;
+// 1.13.0 (js TRK_M, TRK_MAX): the map screen's track: a point each TRK_M metres, at most TRK_MAX (then every other one goes, the step doubles)
+const TRK_M = 25.0;
+const TRK_MAX = 120;
 
 // ---- small typed readers for JSON values (Dictionary / Array elements are untyped) ----
 function numOf(v) as Number {
@@ -383,6 +389,15 @@ class Rec {
     var drk as Number = 0;
     var eaI as Number = 0;
     var eak as Number = 0;
+    // 1.13.0 (js trk, trD, trDm): the track for the map screen as two flat lists (m east / north of the start), a point every trDm metres
+    // from trD on; the pool swim's values (js lens, strk, restS; no swim recording on the watch yet)
+    var trX as Array<Number> = [] as Array<Number>;
+    var trY as Array<Number> = [] as Array<Number>;
+    var trD as Float = 0.0;
+    var trDm as Float = TRK_M;
+    var lens as Number = 0;
+    var strk as Number = 0;
+    var restS as Number = -1;
 
     function initialize(now as Number) {
         start = now;
@@ -1108,19 +1123,27 @@ class Flow {
         if (c instanceof Dictionary && (c as Dictionary).hasKey(k)) { var v = (c as Dictionary)[k]; return v == true || numOf(v) != 0; }
         return "other".equals(sp) && "vib".equals(k);
     }
-    // js: recPages(F) without the route page: the data pages of the sport, only known field ids
+    // js: recPages(F) without the route page: the data pages of the sport, only known field ids (none left: no page); 1.13.0 a map
+    // screen (a page whose first id is "map") as ["map"] (drawn as the route page with a route, else the track)
     function dataPages() as Array<Array<String>> {
         var c = cfg[sp], r = [] as Array<Array<String>>;
         var p = c instanceof Dictionary ? arrOf((c as Dictionary)["p"]) : [] as Array;
         for (var i = 0; i < p.size(); i++) {
             var pg = arrOf(p[i]), f = [] as Array<String>;
-            for (var j = 0; j < pg.size(); j++) { var id = pg[j]; if (id instanceof String && Fields.known(sp, id as String)) { f.add(id as String); } }
-            r.add(f);
+            if (pg.size() > 0 && "map".equals(pg[0])) { r.add(["map"] as Array<String>); continue; }
+            for (var j = 0; j < pg.size(); j++) { var id = pg[j]; if (id instanceof String && !"map".equals(id) && Fields.known(sp, id as String)) { f.add(id as String); } }
+            if (f.size() > 0) { r.add(f); }
         }
         if (r.size() == 0) { r.add(["time"] as Array<String>); } // never no page (js would divide by 0)
         return r;
     }
-    function hasRoutePage() as Boolean { return route != null && flag("map"); }
+    // 1.13.0: the config has a map screen (js recPages(F).includes('map'))
+    function hasMapPage() as Boolean {
+        for (var i = 0; i < pages.size(); i++) { if (pages[i].size() == 1 && "map".equals(pages[i][0])) { return true; } }
+        return false;
+    }
+    // js recPages: the route page last only for an older config (no map screen) with "map" on and a route loaded
+    function hasRoutePage() as Boolean { return route != null && flag("map") && !hasMapPage(); }
     function pageCount() as Number { return pages.size() + (hasRoutePage() ? 1 : 0); }
     function lapM() as Float { return "ride".equals(sp) ? 5000.0 : 1000.0; } // js: LAP_M
     // js: elevPt(R) (1.12.): the elevation profile's point every elDm metres, the gradient over the last GRADE_M metres
@@ -1138,6 +1161,20 @@ class Flow {
         R.gq = q;
         var dd = R.d - q[0][0];
         R.gr = dd >= GRADE_MIN ? (a - q[0][1]) / dd * 100.0 : null;
+    }
+    // js: trackPt(R, x, y) (1.13.0): the map screen's track, a point every trDm metres; more than TRK_MAX: every other one goes (the
+    // last one stays) and the step doubles
+    function trackPt(R as Rec, x, y) as Void {
+        if (x == null || y == null) { return; }
+        if (R.d < R.trD && R.trX.size() > 0) { return; }
+        R.trX.add(rnd(fltOf(x))); R.trY.add(rnd(fltOf(y))); R.trD = R.d + R.trDm;
+        var n = R.trX.size();
+        if (n > TRK_MAX) {
+            var hx = [] as Array<Number>, hy = [] as Array<Number>;
+            for (var i = 0; i < n; i += 2) { hx.add(R.trX[i]); hy.add(R.trY[i]); }
+            if ((n - 1) % 2 != 0) { hx.add(R.trX[n - 1]); hy.add(R.trY[n - 1]); }
+            R.trX = hx; R.trY = hy; R.trDm = R.trDm * 2.0;
+        }
     }
     // js: fuelChk(F, now) (1.12.): the ride time is on: a drink / eat reminder due = the banner (fuel, FUEL_S s, a tap or BACK closes it), C_FUEL
     function fuelChk(now as Number) as Void {
@@ -1165,6 +1202,7 @@ class Flow {
         V.lapN = R.lapN - 1; V.done = true;
         V.st = R.st; V.v = R.v; V.hr = R.hr; V.hrMax = R.hrMax; V.cad = R.cad; V.pw = R.pw; V.kcal = R.kcal; V.gain = R.gain; V.auto = R.auto; V.pg = R.pg;
         V.alt = R.alt; V.gr = R.gr; V.el = R.el; V.batt = R.batt; V.pmBatt = R.pmBatt; V.drI = R.drI; V.drk = R.drk; V.eaI = R.eaI; V.eak = R.eak;
+        V.trX = R.trX; V.trY = R.trY; V.lens = R.lens; V.strk = R.strk; V.restS = R.restS; // 1.13.0 (js { ...R })
         return V;
     }
     function cue(k as Number) as Void { if (rec == null || flag("vib")) { cues.add(k); } }
@@ -1252,7 +1290,8 @@ class Flow {
     }
     // js: sample(F, now, a): one second of movement { "dt", "v" (m/s), "hr", "pw" (W), "cad", "up" (m climbed) }.
     // The watch adds "dd" (metres of the native session this second) and "kcal" (its calories); without them the JS estimates count.
-    // 1.12.: "batt" (the watch's battery, %), "alt" (m); a ride with the own power meter ready takes its power and cadence
+    // 1.12.: "batt" (the watch's battery, %), "alt" (m); a ride with the own power meter ready takes its power and cadence; 1.13.0: "x" / "y"
+    // (m east / north of the recording's first fix, Recorder.mc; none without a fix) for the map screen's track
     function sample(now as Number, a as Dictionary) as Void {
         var R = rec;
         if (R == null) { return; }
@@ -1275,7 +1314,7 @@ class Flow {
         R.pwSum = R.pwSum + R.pw * dt;
         var up = fltOf(a["up"]); if (up > 0.0) { R.gain = R.gain + up; }
         if (R.hr > 0) { R.hrS = R.hrS + R.hr * dt; R.hrN = R.hrN + dt; if (R.hr > R.lhMax) { R.lhMax = R.hr; } }
-        elevPt(R); fuelChk(now);
+        elevPt(R); trackPt(R, a["x"], a["y"]); fuelChk(now);
         var kc = numOf(a["kcal"]);
         if (kc > 0) { R.kcal = kc.toFloat(); }
         else if ("ride".equals(sp)) { R.kcal = R.kcal + R.pw * dt / 1000.0; }                // kJ ~ kcal

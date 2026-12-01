@@ -39,8 +39,9 @@ class Api {
     function today(done as Method) as Void { add(Communications.HTTP_REQUEST_METHOD_GET, "/api/watch/today", null, done); }
     // GET /api/watch/summary -> { pts, prev, delta, sessions, strength, streak }
     function summary(done as Method) as Void { add(Communications.HTTP_REQUEST_METHOD_GET, "/api/watch/summary", null, done); }
-    // GET /api/watch/config -> { v, run, ride, other, more, w, at } (js/watchfields.js compact)
-    function config(done as Method) as Void { add(Communications.HTTP_REQUEST_METHOD_GET, "/api/watch/config", null, done); }
+    // GET /api/watch/config?v=<RF_VERSION> -> { v, run, ride, other, swim?, more, w, at } (js/watchfields.js compact(cfg, null, ver)): 1.13.0
+    // sends its version, so the server sends the screens as they are (6 fields, the map screen ["map"], swim); without it only 1.12.1's form
+    function config(done as Method) as Void { add(Communications.HTTP_REQUEST_METHOD_GET, "/api/watch/config?v=" + RF_VERSION, null, done); }
     // POST /api/watch/strength { id, start, duration, sets: [{ ex, kg, reps, t }], hr? } -> { ok, id, prs, dup? }
     function session(s as Dictionary, done as Method) as Void { add(Communications.HTTP_REQUEST_METHOD_POST, "/api/watch/strength", s, done); }
     // 23.11.: POST /api/watch/workout { id, n, it: [[ex, sets, reps, kg, rest]] } -> { ok, id, new }: a workout saved on the watch (the same id = replaced)

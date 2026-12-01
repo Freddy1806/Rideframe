@@ -1,6 +1,8 @@
 // RIDEFRAME on a Garmin watch: the data fields of run / ride / other (js/watchfields.js FIELDS), the built-in config
-// (= compact(defaults()) in js/watchfields.js, used until GET /api/watch/config answered once) and the text of a field
+// (= compact(defaults(), null, NEXT_VER) in js/watchfields.js, used until GET /api/watch/config answered once) and the text of a field
 // during a recording (js/watchfields.js fieldText). Keep in step with the JS.
+// 1.13.0 (js 1.12.2, the configurator): run and the other sports got the graphics and more fields, "map" (the map screen, a page of its
+// own: ["map"]), the pool swim's fields (the twin has no swim recording yet: only their texts and labels are here)
 import Toybox.Lang;
 import Toybox.Math;
 import Toybox.System;
@@ -8,20 +10,22 @@ import Toybox.System;
 // 1.12. (js FUEL_DEF): the fuel reminder's default minutes (drink, eat; 0 = off), the ride config's "dr" / "ea"
 const FUEL_DR = 15;
 const FUEL_EA = 45;
+const POOL_DEF = 25;   // 1.13.0 (js POOL_DEF): the pool's length, the swim config's "pool"
 
 module Fields {
     // js: FIELDS[sp]: the field ids each sport can show
     function ids(sp as String) as Array<String> {
-        if (sp.equals("run")) { return ["pace", "lapPace", "avgPace", "dist", "lapDist", "time", "lapTime", "hr", "hrZone", "cadence", "kcal", "clock", "climb"] as Array<String>; }
+        if (sp.equals("run")) { return ["pace", "lapPace", "avgPace", "dist", "lapDist", "time", "lapTime", "hr", "hrZone", "cadence", "kcal", "clock", "climb", "hrBar", "elev", "map"] as Array<String>; }
         if (sp.equals("ride")) {
             return ["power3s", "power", "avgPower", "speed", "avgSpeed", "dist", "time", "hr", "hrZone", "cadence", "climb", "kcal", "clock", "np",
-                    "lapPower", "lapTime", "lapDist", "lapHrMax", "lapHr", "lapNo", "grade", "batt", "pmBatt", "fuel", "hrBar", "elev"] as Array<String>;
+                    "lapPower", "lapTime", "lapDist", "lapHrMax", "lapHr", "lapNo", "grade", "batt", "pmBatt", "fuel", "hrBar", "elev", "map"] as Array<String>;
         }
-        return ["hr", "hrZone", "time", "clock", "kcal", "dist"] as Array<String>;
+        if (sp.equals("swim")) { return ["lengths", "swDist", "time", "pace100", "strokeRate", "hr", "restT", "clock", "lapTime", "kcal"] as Array<String>; } // 1.13.0
+        return ["hr", "hrZone", "time", "clock", "kcal", "dist", "speed", "avgSpeed", "pace", "climb", "lapTime", "lapDist", "cadence", "hrBar", "elev", "map"] as Array<String>;
     }
     function known(sp as String, id as String) as Boolean { return ids(sp).indexOf(id) >= 0; }
-    // js: isWidget(id) (1.12.): hrBar (the heart rate zones as a bar) and elev (the elevation profile) draw no number
-    function isWidget(id as String) as Boolean { return id.equals("hrBar") || id.equals("elev"); }
+    // js: isWidget(id) (1.12.): hrBar (the heart rate zones as a bar) and elev (the elevation profile) draw no number; 1.13.0 map (a page of its own)
+    function isWidget(id as String) as Boolean { return id.equals("hrBar") || id.equals("elev") || id.equals("map"); }
     // js: FIELDS[sp][id].l
     function label(id as String) as String {
         if (id.equals("pace")) { return "Pace"; }
@@ -53,6 +57,12 @@ module Fields {
         if (id.equals("fuel")) { return "Fuel"; }
         if (id.equals("hrBar")) { return "HR zones"; }
         if (id.equals("elev")) { return "Elevation"; }
+        if (id.equals("map")) { return "Map"; } // 1.13.0: the map screen, the pool swim
+        if (id.equals("lengths")) { return "Lengths"; }
+        if (id.equals("swDist")) { return "Distance"; }
+        if (id.equals("pace100")) { return "Pace"; }
+        if (id.equals("strokeRate")) { return "Stroke rate"; }
+        if (id.equals("restT")) { return "Rest"; }
         return id;
     }
     // js: FIELDS[sp][id].u
@@ -66,19 +76,24 @@ module Fields {
         if (id.equals("power3s") || id.equals("power") || id.equals("avgPower") || id.equals("np") || id.equals("lapPower")) { return "W"; }
         if (id.equals("grade") || id.equals("batt") || id.equals("pmBatt")) { return "%"; }
         if (id.equals("speed") || id.equals("avgSpeed")) { return "km/h"; }
+        if (id.equals("swDist")) { return "m"; } // 1.13.0: the pool swim
+        if (id.equals("pace100")) { return "/100m"; }
+        if (id.equals("strokeRate")) { return "spm"; }
         return "";
     }
 
-    // js: compact(defaults()) - must stay identical (tools/watchflow-test.mjs checks the JS side)
+    // js: compact(defaults(), null, NEXT_VER) - must stay identical (tools/watchoutdoor-test.mjs compares it). 1.13.0: the map screen
+    // (["map"]) last for run and ride, other with map / vib, the pool swim (kept; the watch has no swim recording yet)
     function defaultCfg() as Dictionary {
         return {
             "v" => 1,
-            "run" => { "p" => [["pace", "dist", "time", "hr"], ["lapPace", "lapDist", "avgPace", "hrZone"]], "map" => 1, "seg" => 1, "lap" => 1, "pause" => 0, "vib" => 1 },
+            "run" => { "p" => [["pace", "dist", "time", "hr"], ["lapPace", "lapDist", "avgPace", "hrZone"], ["map"]], "map" => 1, "seg" => 1, "lap" => 1, "pause" => 0, "vib" => 1 },
             // 1.12. (js RIDE_PAGES): main, training, terrain, overview, the lap page; the fuel reminder's minutes
             "ride" => { "p" => [["time", "power3s", "speed", "hr", "dist"], ["lapPower", "hrBar", "lapTime", "cadence"], ["grade", "elev", "climb", "dist"],
-                                ["clock", "fuel", "kcal", "batt", "pmBatt"], ["lapNo", "lapPower", "lapTime", "lapHrMax", "lapHr"]],
+                                ["clock", "fuel", "kcal", "batt", "pmBatt"], ["lapNo", "lapPower", "lapTime", "lapHrMax", "lapHr"], ["map"]],
                         "map" => 1, "seg" => 1, "lap" => 1, "pause" => 1, "vib" => 1, "dr" => FUEL_DR, "ea" => FUEL_EA },
-            "other" => { "p" => [["hr", "time", "clock", "kcal"]] },
+            "other" => { "p" => [["hr", "time", "clock", "kcal"]], "map" => 0, "vib" => 1 },
+            "swim" => { "p" => [["time", "swDist", "pace100", "lengths"], ["restT", "hr", "strokeRate", "clock"]], "vib" => 1, "pool" => POOL_DEF },
             "more" => [["Walk", "Walk"], ["Hike", "Hike"], ["Yoga", "Yoga"], ["Workout", "Workout"]],
             "w" => [],
             "tp" => ["wk", "body", "stats"]  // 28.11.: the trainer's pages after the target page (js TRAINER_DEF)
@@ -167,6 +182,12 @@ module Fields {
         if (id.equals("pmBatt")) { return R.pmBatt >= 0 ? R.pmBatt.toString() : "--"; }
         if (id.equals("fuel")) { return fuelTxt(R); }
         if (id.equals("elev")) { var al = R.alt; return al == null ? "--" : rnd(al as Float).toString(); }
+        // 1.13.0 (js 1.12.2), the pool swim: R.lens = lengths, R.d = metres, R.strk = strokes a minute, R.restS = seconds at the wall (-1 = swimming)
+        if (id.equals("lengths")) { return R.lens.toString(); }
+        if (id.equals("swDist")) { return thousands(rnd(R.d)); }
+        if (id.equals("pace100")) { return pace(R.t.toFloat(), R.d * 10.0); } // pace() is per km: 100 m at a tenth of the speed
+        if (id.equals("strokeRate")) { return R.strk > 0 ? R.strk.toString() : "--"; }
+        if (id.equals("restT")) { return R.restS >= 0 ? hms(R.restS) : "--"; }
         return "--";
     }
 }

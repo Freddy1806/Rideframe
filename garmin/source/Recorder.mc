@@ -14,6 +14,8 @@
 // written once a second from the flow's sample (which takes the meter's values); a meter paired in the watch's own Sensors menu is
 // recorded by the session itself (VERIFY: the docs do not say that a session records the watch's paired sensors). The samples carry the
 // watch's battery (System.getSystemStats().battery) and the altitude (Activity.Info.altitude) for the ride's pages.
+// 1.13.0: the samples carry "x" / "y", the last good fix in metres east / north of the recording's first one (Feed.mc Proj), for the map
+// screen's track (Flow.trackPt keeps at most TRK_MAX points: a bounded buffer, no growing list).
 import Toybox.Activity;
 import Toybox.ActivityRecording;
 import Toybox.FitContributor;
@@ -56,6 +58,7 @@ class Recorder {
     var fCad = null;
     var fTgt = null;
     var pmFit as Boolean = false;             // 1.12.: fPw / fCad carry the own power meter's values (an outdoor ride)
+    var trProj as Proj or Null = null;        // 1.13.0: the track's origin (the recording's first good fix), null = none yet
 
     function initialize(f as Flow) { flow = f; feed = new SegFeed(); }
 
@@ -97,7 +100,7 @@ class Recorder {
         // "ActivityRecording.Sport or Activity.Sport"); the 4.1.6 constants in Sports.mc compile for the API 5.2 targets
         session = ActivityRecording.createSession({ :name => name(), :sport => Sports.sport(flow.sp, flow.type), :subSport => Sports.sub(flow.sp, flow.type) });
         laps = 0; lastAsc = -1; lastDist = -1.0; lastMs = System.getTimer();
-        segD = -1.0; segNext = 0; feed.clear(); trainer = false; pmFit = false; fPw = null; fCad = null; fTgt = null;
+        segD = -1.0; segNext = 0; feed.clear(); trainer = false; pmFit = false; fPw = null; fCad = null; fTgt = null; trProj = null;
         // 1.12.: the own power meter (a ride, its link on): power and cadence as the record's own fields, like the trainer's
         if ("ride".equals(flow.sp) && flow.pm.st != TL_OFF) {
             var s = session;
@@ -252,12 +255,20 @@ class Recorder {
             var kc = info.calories; if (kc != null) { a["kcal"] = kc; }
             var al = info.altitude; if (al != null) { a["alt"] = al; } // 1.12.: the gradient and the elevation profile (VERIFY: barometric where the watch has it)
         }
+        trackXY(a);
         if (DEMO_FEED) { demoSeg(R, now); }
         flow.handle(E_SAMPLE, now, a);
         if (pmFit) { pmSec(); }
         follow(now);
     }
 
+    // 1.13.0: the last good fix as "x" / "y" (m east / north of the recording's first good fix) into the sample; no fix: none (no point)
+    function trackXY(a as Dictionary) as Void {
+        if (!fix) { return; }
+        var pj = trProj;
+        if (pj == null) { pj = new Proj(lat, lon); trProj = pj; }
+        a["x"] = pj.x(lon); a["y"] = pj.y(lat);
+    }
     // 1.12.: once a second while the ride with the own power meter records: the sample's power and cadence (the meter's) into the FIT record
     function pmSec() as Void {
         var R = flow.rec, a = fPw, b = fCad;
