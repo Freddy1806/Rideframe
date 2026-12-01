@@ -160,7 +160,7 @@ function scrView(body, d, a, hx) {
     <div class="wcc ${kind}" id="wcCards">${L.map((x, i) => `<div class="wccard" data-card="${i}"><canvas class="wccv ${kind}" data-i="${i}" aria-label="Screen ${i + 1}"></canvas></div>`).join('')}
       ${canAdd ? `<div class="wccard wcplus" data-card="${n}"><button id="wcAdd" class="${kind}" aria-label="Add a screen">+</button></div>` : ''}</div>
     <div class="wcdots">${L.map((x, i) => `<i class="${i === cur ? 'on' : ''}"></i>`).join('')}${canAdd ? `<i class="add${isAdd ? ' on' : ''}">+</i>` : ''}</div>
-    <div class="wcbar2">${isAdd || tr ? '' : `<div class="wclays" role="group" aria-label="Layout">${lays.map(k => `<button data-lay="${k}" class="${sc.lay === k ? 'on' : ''}">${k}</button>`).join('')}</div>`}
+    <div class="wcbar2">${isAdd || tr ? '' : `<div class="wclays${lays.length > 6 ? ' two' : ''}" role="group" aria-label="Layout">${lays.map(k => `<button data-lay="${k}" class="${sc.lay === k ? 'on' : ''}">${k}</button>`).join('')}</div>`}
       ${isAdd ? '' : `<div class="wcmove"><button data-mv="-1" aria-label="Move left" ${cur <= (tr ? 1 : 0) || tr && cur === 0 ? 'disabled' : ''}>${I_L}</button><button data-mv="1" aria-label="Move right" ${cur >= n - 1 || tr && cur === 0 ? 'disabled' : ''}>${I_R}</button>
         <button id="wcDel" aria-label="Delete screen" ${n <= 1 || tr && cur === 0 ? 'disabled' : ''}>${I_BIN}</button></div>`}</div>
     ${tr ? '' : `<button class="hrow hlink wcopt" id="wcOpts"><div><b>Options</b><small>${optSub(a)}</small></div><i>›</i></button>`}

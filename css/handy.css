@@ -104,6 +104,7 @@ button.wcrow { width: 100%; text-align: left; color: inherit; }
 .wcdots i.on { background: var(--accent); transform: scale(1.3); } .wcdots i.add { width: auto; height: auto; background: none; font-style: normal; font-size: 13px; font-weight: 900; color: var(--muted); line-height: 1; } .wcdots i.add.on { color: var(--accent); transform: none; }
 .wcbar2 { display: flex; flex-direction: column; gap: 10px; align-items: stretch; }
 .wclays { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; } .wclays button { flex: 1 1 0; min-width: 30px; max-width: 52px; height: 42px; border-radius: 10px; border: 1px solid var(--line-2); font-weight: 900; font-size: 16px; color: var(--paper); }
+.wclays.two { display: grid; grid-template-columns: repeat(5, minmax(0, 52px)); } .wclays.two button { max-width: none; } /* the Edge's 1-10: two rows of five, never a 10 squeezed */
 .wclays button.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .wcmove { display: flex; justify-content: center; gap: 10px; } .wcmove button { width: 52px; height: 42px; display: grid; place-items: center; border-radius: 10px; border: 1px solid var(--line-2); color: var(--paper); }
 .wcmove button svg { width: 20px; height: 20px; } .wcmove button:disabled { opacity: .3; } .wcmove #wcDel { color: var(--muted); }

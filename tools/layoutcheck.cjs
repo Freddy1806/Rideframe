@@ -64,6 +64,8 @@ const liveFake = (sel = '.live.on .lvcard', act = null) => async p => {
   await p.reload(); await p.waitForSelector(sel, { timeout: 15000 }); await p.waitForTimeout(600);
   if (act) { await p.evaluate(s => document.querySelector(s).click(), act); await p.waitForTimeout(500); } // the strip redraws with the beat; a plain click is enough here
 };
+/** the watch configurator: the watch, then activity a (null: the activity list) */
+const w = a => async p => { await p.click('#wcSheet [data-dev="watch"]'); if (a) await p.click(`#wcSheet [data-act="${a}"]`); };
 const SCREENS = [
   ['handy-fahren-gerade', '/handy.html', liveFake()],
   ['app-strecken-live-handy', '/?desktop&noprofile', liveFake()],
@@ -86,11 +88,13 @@ const SCREENS = [
     await p.click('#hSet'); await p.waitForSelector('#wPair', { timeout: 15000 }); await p.click('#wPair'); await p.waitForSelector('.wcode'); await p.waitForTimeout(300); await p.locator('#tWatch').scrollIntoViewIfNeeded(); }],
   ['menu-einstellungen-uhr-abgemeldet', '/handy.html', async p => { await p.evaluate(() => localStorage.removeItem('rf_account')); await p.reload(); await p.waitForTimeout(500); await p.click('#hSet'); await p.waitForSelector('#wIn'); await p.locator('#tWatch').scrollIntoViewIfNeeded(); }],
   // Settings -> Devices -> Watch screens & workouts (js/watchcfg.js): signed in, the account's watch config faked with long names (regex routes)
-  ...[['uhr-setup-laufen', null], ['uhr-setup-rad', p => p.click('#wcSheet [data-tab="ride"]')], ['uhr-setup-feld', p => p.click('#wcSheet [data-slot="0"]')],
-    ['uhr-setup-kraft', p => p.click('#wcSheet [data-tab="kraft"]')], ['uhr-setup-workout', async p => { await p.click('#wcSheet [data-tab="kraft"]'); await p.click('[data-w="0"]'); await p.waitForSelector('#wcWork'); }],
-    ['uhr-setup-uebung', async p => { await p.click('#wcSheet [data-tab="kraft"]'); await p.click('[data-w="0"]'); await p.click('#wcWork [data-it="1"]'); await p.waitForSelector('#wcItem'); }],
-    ['uhr-setup-uebungen', async p => { await p.click('#wcSheet [data-tab="kraft"]'); await p.click('[data-w="0"]'); await p.click('#wcAddEx'); await p.waitForSelector('#wcEx'); }],
-    ['uhr-setup-mehr', p => p.click('#wcSheet [data-tab="more"]')]].map(([nm, act]) => [nm, '/handy.html', async p => {
+  ...[['uhr-setup-geraete', null], ['uhr-setup-sport', w(null)], ['uhr-setup-laufen', w('run')], ['uhr-setup-rad', w('ride')],
+    ['uhr-setup-feld', async p => { await w('run')(p); const bb = await p.locator('#wcCards canvas').first().boundingBox(); await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height * .4); await p.waitForSelector('#wcPick'); }],
+    ['uhr-setup-optionen', async p => { await w('ride')(p); await p.click('#wcOpts'); }], ['uhr-setup-edge', async p => { await p.click('#wcSheet [data-dev="edge"]'); await p.click('#wcSheet [data-act="ride"]'); }],
+    ['uhr-setup-kraft', w('kraft')], ['uhr-setup-workout', async p => { await w('kraft')(p); await p.click('[data-w="0"]'); await p.waitForSelector('#wcWork'); }],
+    ['uhr-setup-uebung', async p => { await w('kraft')(p); await p.click('[data-w="0"]'); await p.click('#wcWork [data-it="1"]'); await p.waitForSelector('#wcItem'); }],
+    ['uhr-setup-uebungen', async p => { await w('kraft')(p); await p.click('[data-w="0"]'); await p.click('#wcAddEx'); await p.waitForSelector('#wcEx'); }],
+    ['uhr-setup-mehr', async p => { await w('other')(p); await p.click('#wcSports'); }]].map(([nm, act]) => [nm, '/handy.html', async p => {
     const W = { id: 'wl', name: 'Oberkörper schwer und lang benannt xx', items: [{ ex: 'bench', sets: 10, reps: 100, kg: 487.75, rest: 600 }, { ex: 'my_x', sets: 4, reps: 12, kg: 140, rest: 150 }, { ex: 'plank', sets: 3, reps: 95, kg: 0, rest: 45 }] };
     const cfg = { v: 1, sports: { run: { pages: [{ fields: ['lapPace', 'avgPace', 'lapDist', 'hrZone'] }, { fields: ['pace'] }, { fields: ['kcal', 'climb'] }, { fields: ['clock', 'cadence', 'lapTime'] }], map: true, segWarn: true, autoLap: true, autoPause: false, vibrate: true },
       ride: { pages: [{ fields: ['power3s', 'avgSpeed', 'avgPower', 'time'] }], map: false, segWarn: true, autoLap: false, autoPause: true, vibrate: true }, other: { pages: [{ fields: ['hr', 'time', 'clock', 'kcal'] }] } },
@@ -98,6 +102,7 @@ const SCREENS = [
     await p.route(/\/api\/watch\/config$/, r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ config: cfg, at: Date.now(), stored: true }) }));
     await p.route(/\/api\/watch\/devices$/, r => r.fulfill({ status: 200, contentType: 'application/json', body: '{"watches":[]}' }));
     await p.route(/\/api\/account\/kraft/, r => r.fulfill({ status: 200, contentType: 'application/json', body: '{"ids":[]}' })); // the strength sync must not sign the fake login out
+    await p.route(/\/api\/(account\/(?!kraft)|live\/)/, r => r.fulfill({ status: 401, contentType: 'application/json', body: '{"error":"fake","keep":true}' })); // nor the home cards and the rest (account.js keeps the login on keep)
     await p.evaluate(async n => { localStorage.setItem('rf_account', JSON.stringify({ token: 'x', name: n })); const { db } = await import('/js/db.js'); await db.kvDel('watchCfg'); }, NAME); await p.reload(); await p.waitForTimeout(500);
     await p.click('#hSet'); await p.waitForSelector('#wcOpen', { timeout: 15000 }); await p.click('#wcOpen'); await p.waitForFunction(() => /Saved/.test(document.querySelector('#wcState')?.textContent || ''), null, { timeout: 15000 });
     if (act) await act(p); }]),
@@ -194,7 +199,7 @@ function measure(minGap) { // runs in the page
   if (document.documentElement.scrollWidth > innerWidth + 1) bad.push(`Seite scrollt seitlich (${document.documentElement.scrollWidth} > ${innerWidth})`);
   // a box that scrolls sideways hides its content just like a page that scrolls (only the tab rows may do that on purpose)
   for (const e of document.querySelectorAll('body *')) { const s = getComputedStyle(e);
-    if (/auto|scroll|hidden/.test(s.overflowX) && e.scrollWidth > e.clientWidth + 2 && e.clientWidth > 40 && vis(e) && !e.closest('.tabs, .leaflet-container, .ptabs, .kseg, .kmseg') && !(s.textOverflow === 'ellipsis'))
+    if (/auto|scroll|hidden/.test(s.overflowX) && e.scrollWidth > e.clientWidth + 2 && e.clientWidth > 40 && vis(e) && !e.closest('.tabs, .leaflet-container, .ptabs, .kseg, .kmseg, #wcCards') && !(s.textOverflow === 'ellipsis'))
       bad.push(`Inhalt läuft seitlich aus ${name(e)} (${e.scrollWidth} > ${e.clientWidth})`); }
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let n; (n = walker.nextNode());) {
