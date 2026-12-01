@@ -166,7 +166,7 @@ test('config: phone needs a login, defaults until saved, saved per account with 
   assert.equal((await call('GET', '/api/watch/config', { token: 'nope' })).status, 401);
   const d = await call('GET', '/api/watch/config', { token: C }); assert.equal(d.status, 200); assert.equal(d.j.stored, false);
   assert.deepEqual(d.j.config.sports.run.pages.map(p => p.fields), [['pace', 'dist', 'time', 'hr'], ['lapPace', 'lapDist', 'avgPace', 'hrZone']]);
-  assert.deepEqual(d.j.config.sports.ride.pages.map(p => p.fields), [['power3s', 'speed', 'hr', 'time'], ['dist', 'climb', 'avgPower', 'cadence']]);
+  assert.deepEqual(d.j.config.sports.ride.pages.map(p => p.fields), [['time', 'power3s', 'speed', 'hr', 'dist'], ['lapPower', 'hrBar', 'lapTime', 'cadence'], ['grade', 'elev', 'climb', 'dist'], ['clock', 'fuel', 'kcal', 'batt', 'pmBatt'], ['lapNo', 'lapPower', 'lapTime', 'lapHrMax', 'lapHr']], '1.12.: the outdoor ride\'s five pages');
   assert.deepEqual(d.j.config.sports.other.pages[0].fields, ['hr', 'time', 'clock', 'kcal']); assert.deepEqual(d.j.config.workouts, []);
   const p = await call('PUT', '/api/watch/config', { token: C, body: CFG() }); assert.equal(p.status, 200, JSON.stringify(p.j)); assert.ok(p.j.at > 0);
   const g = await call('GET', '/api/watch/config', { token: C }); assert.equal(g.j.stored, true); assert.deepEqual(g.j.config, CFG()); assert.equal(g.j.at, p.j.at);
@@ -178,8 +178,8 @@ test('config: strict validation, limits, unknown keys, size', async () => {
   const C = await register('Config Checker'), put = b => call('PUT', '/api/watch/config', { token: C, body: b }), page = f => ({ fields: f });
   const run = x => { const c = CFG(); Object.assign(c.sports.run, x); return c; }, W = (n, items = 1) => [...Array(n)].map((_, i) => ({ id: 'w' + i, name: 'W ' + i, items: [...Array(items)].map(() => ({ ex: 'bench', sets: 3, reps: 8, kg: 60, rest: 90 })) }));
   const bad = [[null, /object/], [{ ...CFG(), v: 2 }, /v: 1/], [{ ...CFG(), extra: 1 }, /unknown key "extra"/], [{ ...CFG(), sports: { ...CFG().sports, swim: {} } }, /unknown key "swim"/],
-    [run({ pages: [] }), /1 to 4 pages/], [run({ pages: [page(['hr']), page(['hr']), page(['hr']), page(['hr']), page(['hr'])] }), /1 to 4 pages/], [run({ pages: [page([])] }), /1 to 4 fields/],
-    [run({ pages: [page(['pace', 'hr', 'dist', 'time', 'clock'])] }), /1 to 4 fields/], [run({ pages: [page(['power'])] }), /not a run field/], [run({ pages: [page(['hr', 'hr'])] }), /twice/],
+    [run({ pages: [] }), /1 to 6 pages/], [run({ pages: [...Array(7)].map(() => page(['hr'])) }), /1 to 6 pages/], [run({ pages: [page([])] }), /1 to 5 fields/],
+    [run({ pages: [page(['pace', 'hr', 'dist', 'time', 'clock', 'kcal'])] }), /1 to 5 fields/], [run({ pages: [page(['power'])] }), /not a run field/], [run({ pages: [page(['hr', 'hr'])] }), /twice/],
     [run({ pages: [{ fields: ['hr'], big: 1 }] }), /unknown key "big"/], [run({ autoLap: 'yes' }), /true or false/], [run({ color: 'red' }), /unknown key/],
     [{ ...CFG(), sports: { other: { pages: [page(['hr'])], map: true } } }, /unknown key "map"/], [{ ...CFG(), more: ['Run'] }, /not a sport/], [{ ...CFG(), more: Array(41).fill('Yoga') }, /up to 40/],
     [{ ...CFG(), workouts: W(31) }, /up to 30/], [{ ...CFG(), workouts: W(1, 21) }, /up to 20 exercises/], [{ ...CFG(), workouts: [...W(1), ...W(1)] }, /unique/], [{ ...CFG(), workouts: [{ ...W(1)[0], name: ' ' }] }, /name: 1 to 40/],
@@ -193,7 +193,7 @@ test('config: strict validation, limits, unknown keys, size', async () => {
   const full = { ...CFG(), more: (await import('../js/watchfields.js')).MORE.slice(0, 40), workouts: W(30, 20).map(w => ({ ...w, name: 'Upper body heavy and long name x' })) };
   const r = await put(full); assert.equal(r.status, 200, r.j.error); assert.equal(r.j.config.workouts.length, 30);
   const tidy = await put({ ...CFG(), sports: { run: CFG().sports.run }, more: ['Yoga', 'Yoga'], workouts: [{ id: 'a', name: '  Leg   day <3 ', items: [] }] });
-  assert.equal(tidy.status, 200); assert.deepEqual(tidy.j.config.more, ['Yoga']); assert.equal(tidy.j.config.workouts[0].name, 'Leg day 3'); assert.deepEqual(tidy.j.config.sports.ride.pages[0].fields, ['power3s', 'speed', 'hr', 'time'], 'a missing sport gets the defaults');
+  assert.equal(tidy.status, 200); assert.deepEqual(tidy.j.config.more, ['Yoga']); assert.equal(tidy.j.config.workouts[0].name, 'Leg day 3'); assert.deepEqual(tidy.j.config.sports.ride.pages[0].fields, ['time', 'power3s', 'speed', 'hr', 'dist'], 'a missing sport gets the defaults');
 });
 test('config: the watch gets the compact form with its token, the strength setup brings workouts, top 20 and recent', async () => {
   const C = await register('Config Watch'), t = await pairWith(C);

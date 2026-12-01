@@ -1,7 +1,7 @@
 // 23.11.8: every screen and state of the watch app with worst-case content (kg 102.5 and BW, 100 reps, "Incline bench press", a long
 // workout name, heart rate 188, 1:23:45, 4-digit power, pace 12:34 ...), as js/watchflow.js states for js/watchscreens.js.
 // Used by tools/watch-layout.mjs (the layout check on all five watches) and tools/watch-sheets.cjs (the contact sheets).
-import { newFlow, handle, SCR, setRoutes, setRoute, startPlan, newRec, saveOffer, END_ROWS, tsPages as tsPagesOf } from '../js/watchflow.js';
+import { newFlow, handle, SCR, setRoutes, setRoute, startPlan, newRec, saveOffer, END_ROWS, tsPages as tsPagesOf, setToday, recPages, lapPage, lap, FUEL_S } from '../js/watchflow.js';
 import { newLink, newRide, newWk, wkAt, wkFallback, rideSec, rideSum, wkRec, wkClose, wkTarget, rideReport, hrZones, REC_NONE } from '../js/watchtrainer.js';
 
 export const NOW = 1700000000;
@@ -53,6 +53,26 @@ function ride(o = {}) {
   F.scr = SCR.TREC; return F;
 }
 const W = (c, scr) => ({ wheel: { c, scr, until: Infinity } });
+/* ---- 1.12.: today, the power meter, the outdoor ride's pages ---- */
+const W_TODAY_RIDE = { id: 'th48', n: '4 x 8 min Threshold over-unders long', c: 't', s: [[600, 120, 200, 0, 'Warm-up'], [4, [[480, 260, null, 1, 'Threshold'], [240, 130]], 1], [600, 150, 110, 0, 'Cool-down']] };
+const W_TODAY = { id: 'th48', n: W_TODAY_RIDE.n, sp: 'trainer', min: 188 };
+const W_SUG = [{ id: 'z2', n: 'Endurance with a very long name', sp: 'ride', min: 188, why: 'Fresh legs today' }, { id: 'rec', n: 'Recovery spin 30 min', sp: 'trainer', min: 30, why: 'Hard week' }];
+const PMS = [{ name: 'Assioma DUO 1A2B power', ftms: false }, { name: 'Favero 4C', ftms: false }];
+/** the power meter step: link state st, the meters found, the battery (-1 unknown), worst-case 1250 W */
+function pmFlow(st, list, batt) {
+  const F = mk({ last: 'ride' }); F.sp = 'ride'; F.scr = SCR.PSCAN; F.sel = 0; const L = F.pm = newLink('', true);
+  L.list = list.slice(); L.st = st; L.name = list.length ? list[0].name : ''; L.pw = 1250; L.at = NOW; L.batt = batt; L.ever = st === 'ready';
+  return F;
+}
+/** an outdoor ride on the default pages, page pg, worst case (1250 W, 188 bpm, 1:23:45, lap 188), the elevation so far */
+function oRide(pg) {
+  const F = rec('ride', { pg }), R = F.rec;
+  Object.assign(R, { hrS: 199 * 4000, hrN: 4000, lapT0: 4800, lapD0: 120000, lapP0: 1250 * 4800, lapH0: 199 * 3800, lapN0: 3800, lhMax: 199, laps: new Array(187).fill({ t: 25, d: 600 }),
+    alt: 2345, gr: -12.5, el: Array.from({ length: 64 }, (x, i) => Math.round(1200 + 1100 * Math.sin(i / 9) + 40 * Math.sin(i))), batt: 100, pmBatt: 100, drI: 900, drk: 5400, eaI: 2700, eak: 5400 });
+  return F;
+}
+/** the lap page right after a lap (the lap just finished shown, LAP_SECS) */
+function oLap() { const F = oRide(0); F.cues = []; lap(F, NOW); return F; }
 // 27.11.: a trainer workout with worst-case text: 13 x 3 hard 1250 W (4 digits), the 13th of set 3, +25 W, a long label, 1:23:45 left
 const LONG_RIDE = 'Threshold over-unders XL';
 const WKDEF0 = { id: 'wx', n: LONG_RIDE, s: [[3000, 100, 250, 0, 'Warm-up'], [3, [[13, [[600, 1250, null, 1, '30/15'], [600, 1125, null, 0, 'Recovery spin']], 1], [600, 130, null, 0, 'Rest']], 1], [600, 1250, 999, 0, 'Cool-down']] };
@@ -127,7 +147,7 @@ export const SCENES = [
   ['menu', 'Menu with version', () => { const F = onSet('incline', { kg: 102.5, reps: 100, logged: 3, plan: true }); go(F, ['menu']); F.sel = 1; return { F }; }],
   ['pair', 'Pair, wrong code', () => { const F = mk({ paired: false }); F.pair = { d: [8, 8, 8, 8, 8, 8], i: 5, st: 'fail' }; return { F }; }],
   ['ready-search', 'Run ready, GPS search, long route', () => { const F = mk({ last: 'run' }); go(F, ['start']); setRoutes(F, ROUTES); F.routeId = 'r1'; setRoute(F, routeOf()); F.gps = 0; F.hr = 188; return { F }; }],
-  ['ready-weak', 'Ride ready, GPS weak', () => { const F = mk({ last: 'ride' }); go(F, ['start']); setRoutes(F, ROUTES); F.gps = 1; return { F }; }],
+  ['ready-weak', 'Ride ready, GPS weak', () => { const F = mk({ last: 'ride' }); F.sp = 'ride'; F.scr = SCR.READY; setRoutes(F, ROUTES); F.gps = 1; return { F }; }],
   ['ready-other', 'More sport ready (heart rate)', () => { const F = mk(); F.sp = 'other'; F.type = 'HighIntensityIntervalTraining'; F.scr = SCR.READY; F.hr = 188; return { F }; }],
   ['rpick', 'Route pick', () => { const F = mk({ last: 'run' }); go(F, ['start']); setRoutes(F, ROUTES); F.scr = SCR.RPICK; F.sel = 1; return { F }; }],
   ['rpick-empty', 'Route pick, no routes', () => { const F = mk({ last: 'run' }); go(F, ['start']); setRoutes(F, []); F.scr = SCR.RPICK; F.sel = 0; return { F }; }],
@@ -139,8 +159,8 @@ export const SCENES = [
   ['ride-2', 'Ride, 2 fields', () => { const F = rec('ride'); F.cfg = { ...F.cfg, ride: { ...F.cfg.ride, p: [['time', 'hr']] } }; return { F }; }],
   ['ride-1', 'Ride, 1 field', () => { const F = rec('ride'); F.cfg = { ...F.cfg, ride: { ...F.cfg.ride, p: [['time']] } }; return { F }; }],
   ['other-p1', 'More sport page', () => ({ F: rec('other', { type: 'Yoga' }) })],
-  ['route', 'Route page, next turn', () => { const F = rec('ride'); setRoute(F, routeOf()); F.rec.d = 23456; F.rec.pg = 2; return { F }; }],
-  ['route-off', 'Route page, off route', () => { const F = rec('ride'); setRoute(F, routeOf()); F.nav = { along: 23456, off: 1234 }; F.rec.pg = 2; return { F }; }],
+  ['route', 'Route page, next turn', () => { const F = rec('ride'); setRoute(F, routeOf()); F.rec.d = 23456; F.rec.pg = recPages(F).indexOf('route'); return { F }; }],
+  ['route-off', 'Route page, off route', () => { const F = rec('ride'); setRoute(F, routeOf()); F.nav = { along: 23456, off: 1234 }; F.rec.pg = recPages(F).indexOf('route'); return { F }; }],
   ['seg-warn', 'Segment in', () => { const F = rec('ride'); F.seg = { k: 'warn', name: 'Col de la Croix de Fer climb', len: 12345, eta: 5025, pr: 5025 }; return { F }; }],
   ['seg-live', 'Segment live', () => { const F = rec('run'); F.seg = { k: 'live', name: 'Col de la Croix de Fer climb', len: 12345, done: 1000, delta: 3725, need: 1.326, ref: 'KOM' }; return { F }; }],
   ['seg-live-none', 'Segment live, nothing to beat', () => { const F = rec('run'); F.seg = { k: 'live', name: 'Riverside sprint', len: 800, done: 100, delta: 0, time: 5025, ref: '' }; return { F }; }],
@@ -239,6 +259,35 @@ export const SCENES = [
   ['pr-flash', 'New record flash', () => { const F = onSet('incline', { kg: 102.5, reps: 100 }); F.flash = { k: 'pr', until: NOW + 3, kg: 102.5, reps: 100, t: 'w' }; return { F }; }],
   ['lap-flash', 'Lap flash', () => { const F = rec('run'); F.flash = { k: 'lap', n: 188, t: 5025, d: 1000, until: NOW + 5 }; return { F }; }],
   ['glance', 'Glance', () => { const F = mk(); F.scr = SCR.GLANCE; return { F, sum: SUM }; }],
+  /* ---- 1.12. DESIGN STEP: today, the outdoor ride's power meter step, its new pages (worst case; DESIGN below: plausible numbers) ---- */
+  ['home-today', 'Start menu: TODAY card (long name)', () => { const F = mk({ last: 'ride' }); setToday(F, W_TODAY, W_SUG); return { F, sum: SUM }; }],
+  ['home-today-drag', 'Start menu: TODAY card mid-drag', () => { const F = mk({ last: 'ride' }); setToday(F, W_TODAY, W_SUG); return drag(F, .45, { sum: SUM }); }],
+  ['home-today-off', 'Start menu: TODAY card off the centre', () => { const F = mk({ last: 'ride' }); setToday(F, W_TODAY, W_SUG); F.sel = 1; return { F, sum: SUM }; }],
+  ['home-sug', 'Start menu: SUGGESTED card', () => { const F = mk({ last: 'run' }); setToday(F, null, W_SUG); return { F, sum: SUM }; }],
+  ['today', 'TODAY: planned + 2 suggestions, START', () => { const F = mk(); setToday(F, W_TODAY, W_SUG); F.rides = [W_TODAY_RIDE]; F.scr = SCR.TODAY; return { F }; }],
+  ['today-row', 'TODAY: the 2nd suggestion selected (its reason)', () => { const F = mk(); setToday(F, W_TODAY, W_SUG); F.rides = [W_TODAY_RIDE]; F.scr = SCR.TODAY; F.sel = 2; return { F }; }],
+  ['today-sug', 'SUGGESTED: suggestions only', () => { const F = mk(); setToday(F, null, W_SUG); F.scr = SCR.TODAY; return { F }; }],
+  ['today-run', 'TODAY: a run, no chart, no suggestions', () => { const F = mk(); setToday(F, { id: 'r', n: 'Easy run with strides', sp: 'run', min: 45 }, []); F.scr = SCR.TODAY; return { F }; }],
+  ['pscan-search', 'Power meter: searching, SKIP', () => ({ F: pmFlow('scan', [], -1) })],
+  ['pscan-list', 'Power meter: 2 found', () => ({ F: pmFlow('scan', PMS, -1) })],
+  ['pscan-skip', 'Power meter: Skip selected', () => { const F = pmFlow('scan', PMS, -1); F.sel = 2; return { F }; }],
+  ['pscan-conn', 'Power meter: connecting', () => ({ F: pmFlow('conn', PMS, -1) })],
+  ['pscan-ready', 'Power meter: connected, watts, battery, NEXT', () => ({ F: pmFlow('ready', PMS, 64) })],
+  ['thr-ride', 'Ride: heart rate step', () => { const F = pmFlow('ready', PMS, 64); F.hr = 188; F.hrAt = NOW; F.hrTo = 'ready'; F.scr = SCR.THR; return { F }; }],
+  ['rp-main', 'Ride page 1: header time, 3s power, speed, HR, distance', () => ({ F: oRide(0) })],
+  ['rp-train', 'Ride page 2: lap power, HR zone bar, lap time, cadence', () => ({ F: oRide(1) })],
+  ['rp-train-nohr', 'Ride page 2: no heart rate', () => { const F = oRide(1); F.rec.hr = 0; return { F }; }],
+  ['rp-train-zones', 'Ride page 2: the profile\'s zones, zone 5', () => { const F = oRide(1); F.hrZ = [100, 130, 150, 165, 180, 199]; return { F }; }],
+  ['rp-terrain', 'Ride page 3: grade, elevation profile, climb, distance', () => ({ F: oRide(2) })],
+  ['rp-terrain-none', 'Ride page 3: no altitude yet', () => { const F = oRide(2); Object.assign(F.rec, { alt: null, el: [], gr: null }); return { F }; }],
+  ['rp-over', 'Ride page 4: clock, fuel, kcal, batteries', () => ({ F: oRide(3) })],
+  ['rp-lap', 'Ride page 5: the lap now', () => ({ F: oRide(4) })],
+  ['rp-lap-done', 'Ride page 5 right after a lap (LAP 3 DONE)', () => ({ F: oLap() })],
+  ['rp-drink', 'DRINK banner over page 1', () => { const F = oRide(0); F.fuel = { k: 'drink', until: NOW + FUEL_S }; return { F }; }],
+  ['rp-both', 'EAT & DRINK banner over page 3', () => { const F = oRide(2); F.fuel = { k: 'both', until: NOW + FUEL_S }; return { F }; }],
+  ['rp-route', 'Ride: the route page after the five', () => { const F = oRide(0); setRoute(F, routeOf()); F.rec.d = 23456; F.rec.pg = recPages(F).indexOf('route'); return { F }; }],
+  ['tscan-skip', 'Trainer: list, Skip selected', () => { const F = trainer('scan'); F.sel = 3; return { F }; }],
+  ['trec-none', 'Trainer ride without a trainer (skipped)', () => { const F = ride(); F.link = newLink(''); F.tnone = true; return { F }; }],
 ];
 export { END_ROWS, saveOffer };
 
@@ -280,4 +329,69 @@ export const STORE = [
   ['intervals', 'Summary: the intervals set by set', () => stSum('iv')],
   ['heartrate', 'Summary: heart rate zones and recovery', () => stSum('hr')],
   ['strength', 'Strength: a set of bench press', () => { const F = onSet('bench', { kg: 80, reps: 8, logged: 2 }); F.hr = 128; F.start = NOW - 1520; return { F }; }],
+];
+
+/* ---- 1.12. DESIGN STEP: the pictures for the owner (tools/watch-design.cjs), plausible numbers, in the order of the three sheets:
+ *      [file, title, [[id, caption, () => { F, now?, sum? }]]]. tools/watchoutdoor-test.mjs runs the layout check over them too. ---- */
+const D_RIDE = { id: 'th48', n: '4 x 8 min Threshold', c: 't', s: [[600, 120, 200, 0, 'Warm-up'], [4, [[480, 260, null, 1, 'Threshold'], [240, 130]], 1], [600, 150, 110, 0, 'Cool-down']] };
+const D_TODAY = { id: 'th48', n: D_RIDE.n, sp: 'trainer', min: 58 };
+const D_SUG = [{ id: 'z2', n: 'Endurance 60 min', sp: 'ride', min: 60, why: 'Fresh legs', s: [[3600, 160]] }, { id: 'rc', n: 'Recovery 30 min', sp: 'trainer', min: 30, why: 'Hard week', s: [[300, 100, 130, 0, 'Warm-up'], [1500, 130]] }];
+const D_SUM = { pts: 1840, delta: 215 };
+const dHome = (today, sug, o = {}) => { const F = mk({ last: o.last || 'ride' }); setToday(F, today, sug); F.rides = [D_RIDE]; if (o.sel) F.sel = o.sel; return { F, sum: D_SUM }; };
+const dToday = (today, sug, sel = 0) => { const F = mk(); setToday(F, today, sug); F.rides = [D_RIDE]; F.scr = SCR.TODAY; F.sel = sel; return { F }; };
+/** the trainer as today's workout gets it: connected, the workout waiting (F.twd) */
+function dTrainer() { const F = trainer('ready'); F.rides = [D_RIDE]; F.twd = 2; L_pl(F.link); F.hr = 0; return F; } // twd 2: rides(F) has the built-in 30/15 first
+const L_pl = L => { L.pw = 182; L.cad = 88; L.list = [{ name: 'KICKR CORE 2 5A1F', ftms: true }, { name: 'Tacx Neo 2T', ftms: true }]; };
+const D_PMS = [{ name: 'Assioma DUO', ftms: false }, { name: 'Favero 4C', ftms: false }];
+function dPm(st, list = D_PMS, batt = 64) { const F = pmFlow(st, list, batt); F.pm.pw = 212; return F; }
+/** an outdoor ride, 1:12:34 in, plausible numbers on every page */
+function dRide(pg, o = {}) {
+  const F = mk({ last: 'ride' }); F.sp = 'ride'; F.hr = 152; const R = newRec(NOW - 4354), t = 4354;
+  const el = Array.from({ length: 58 }, (x, i) => Math.round(420 + 180 * Math.sin(i / 11) + 120 * Math.sin(i / 4.3) + i * 4));
+  Object.assign(R, { t, d: 38420, v: 31.6 / 3.6, hr: 152, cad: 89, pw: 247, p3: [244, 247, 250], pwSum: 214 * t, np4: 231 ** 4 * 10, npN: 10, gain: 642, kcal: 1184, pg,
+    hrS: 148 * 4300, hrN: 4300, lapT0: t - 252, lapD0: 36600, lapP0: 214 * t - 268 * 252, lapH0: 148 * 4300 - 168 * 250, lapN0: 4050, lhMax: 176, laps: [{ t: 1500, d: 12000 }, { t: 1500, d: 12000 }],
+    alt: el[el.length - 1], gr: 6.5, el, batt: 78, pmBatt: 64, drI: 900, drk: t + 340, eaI: 2700, eak: 5400 });
+  F.rec = R; F.scr = SCR.REC; if (o.hrZ) F.hrZ = o.hrZ;
+  return F;
+}
+function dLap() { const F = dRide(1); F.cues = []; lap(F, NOW); return F; }
+export const DESIGN = [
+  ['1_start_today.png', 'Start: the training of today', [
+    ['d-home-today', '1 Start menu: TODAY card on top (plan has a workout)', () => dHome(D_TODAY, D_SUG)],
+    ['d-home-off', '2 Scrolled down: the card is a row "Today"', () => dHome(D_TODAY, D_SUG, { sel: 1 })],
+    ['d-home-sug', '3 No workout planned: SUGGESTED', () => dHome(null, D_SUG, { last: 'run' })],
+    ['d-today', '4 START on the card: TODAY, blocks, 2 suggestions', () => dToday(D_TODAY, D_SUG)],
+    ['d-today-row', '5 DOWN: a suggestion selected, its reason', () => dToday(D_TODAY, D_SUG, 1)],
+    ['d-today-sug', '6 No plan: the suggestions only', () => dToday(null, D_SUG)],
+    ['d-today-run', '7 A planned run (no blocks: the sport)', () => dToday({ id: 'r', n: 'Easy run + strides', sp: 'run', min: 45 }, [])],
+    ['d-today-tscan', '8 START: trainer step, the workout waits', () => ({ F: dTrainer() })],
+    ['d-today-thr', '9 Heart rate step (NEXT), no chooser after it', () => { const F = dTrainer(); F.hr = 138; F.hrAt = NOW; F.scr = SCR.THR; return { F }; }],
+    ['d-today-trec', '10 The workout starts at once', () => { const F = ride({ tgt: 120 }); L_pl(F.link); F.link.pw = 121; F.rides = [D_RIDE]; const W = F.wk = newWk(D_RIDE); wkAt(W, 20); Object.assign(F.tr, { t: 20, tgt: 123, step: 5, pwSum: 120 * 20, kj: 2.4, bT0: 0, bSum: 0, bN: 0 }); F.hr = 112; return { F }; }],
+  ]],
+  ['2_rad_start_sensoren.png', 'Outdoor ride start: power meter, heart rate, ready', [
+    ['d-home-ride', '1 Start menu: Ride', () => { const F = mk({ last: 'ride' }); return { F, sum: D_SUM }; }],
+    ['d-pm-search', '2 Power meter: searching (START = SKIP)', () => ({ F: dPm('scan', []) })],
+    ['d-pm-list', '3 Two found: START connects the row', () => ({ F: dPm('scan') })],
+    ['d-pm-skip', '4 Last row: Skip (ride without)', () => { const F = dPm('scan'); F.sel = 2; return { F }; }],
+    ['d-pm-conn', '5 Connecting (START = SKIP)', () => ({ F: dPm('conn') })],
+    ['d-pm-ready', '6 Remembered meter: Connected, watts, NEXT', () => ({ F: dPm('ready') })],
+    ['d-hr', '7 Heart rate found: NEXT (goes on by itself)', () => { const F = dPm('ready'); F.hr = 96; F.hrAt = NOW; F.hrTo = 'ready'; F.scr = SCR.THR; return { F }; }],
+    ['d-hr-none', '8 No heart rate: SKIP', () => { const F = dPm('ready'); F.hr = 0; F.hrTo = 'ready'; F.scr = SCR.THR; return { F }; }],
+    ['d-ready', '9 READY as today (5 pages)', () => { const F = mk({ last: 'ride' }); F.sp = 'ride'; F.scr = SCR.READY; setRoutes(F, ROUTES); F.gps = 2; return { F }; }],
+    ['d-tscan-skip', '10 Indoor trainer list: new Skip row (D)', () => { const F = trainer('scan'); L_pl(F.link); F.sel = 2; return { F }; }],
+    ['d-tscan-search', '11 Indoor trainer searching: new SKIP (D)', () => ({ F: trainer('scan', { empty: true }) })],
+    ['d-trec-none', '12 Trainer skipped: ride without ERG (D)', () => { const F = ride({ tgt: 150 }); F.link = newLink(''); F.tnone = true; F.hr = 131; Object.assign(F.tr, { t: 754, pwSum: 0, kj: 0, step: 5 }); return { F }; }],
+  ]],
+  ['3_rad_seiten.png', 'Outdoor ride pages', [
+    ['d-p1', '1 Main: 3 s power, speed, HR, distance', () => ({ F: dRide(0) })],
+    ['d-p2', '2 Training: lap power, HR zone bar, lap time, cadence', () => ({ F: dRide(1) })],
+    ['d-p2-nohr', '2 Training, no heart rate: the bar waits', () => { const F = dRide(1); F.hr = 0; F.rec.hr = 0; return { F }; }],
+    ['d-p3', '3 Terrain: gradient, elevation profile, ascent, distance', () => ({ F: dRide(2) })],
+    ['d-p4', '4 Overview: clock, fuel, kcal, batteries', () => ({ F: dRide(3) })],
+    ['d-p5', '5 Lap page (the lap running)', () => ({ F: dRide(4) })],
+    ['d-lap', '5 Right after a lap (BACK): the finished lap 3 for 5 s', () => ({ F: dLap() })],
+    ['d-drink', 'DRINK banner (10 s, BACK closes)', () => { const F = dRide(0); F.rec.drk = F.rec.t + 900; F.fuel = { k: 'drink', until: NOW + FUEL_S }; return { F }; }],
+    ['d-eat', 'EAT banner over page 3', () => { const F = dRide(2); F.rec.eak = F.rec.t + 2700; F.fuel = { k: 'eat', until: NOW + FUEL_S }; return { F }; }],
+    ['d-route', '6 With a route: the route page last', () => { const F = dRide(0); setRoute(F, routeOf()); F.rec.d = 23456; F.rec.pg = recPages(F).indexOf('route'); return { F }; }],
+  ]],
 ];

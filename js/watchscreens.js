@@ -4,9 +4,10 @@
 // tools/watch-layout-test.mjs compares the numbers of both files function by function.
 import { G } from './watchdc.js';
 import { SCR, HOME, curEx, setNo, restLeft, clock, homeItems, homeTop, listItems, workouts, planItem, pickRows, doneOf, prefillOf, lastSet, lastTxt, recPages, routeInfo,
-  holdPart, pausedTime, stepOf, HOME_FIT, VERSION, loading, rides, hrOn, tPages, tsPages, listPos, prRow, prOn, dragRow, tCats, catOf, catName, tRows } from './watchflow.js';
-import { FIELDS, fieldText, labelOf } from './watchfields.js';
-import { shown, live as tLive, hasCad, nextTarget, wkLeft, wkTotLeft, wkShown, wkNextW, wkAdj, wkDur, wkRamp, wkPlat, REC_NONE } from './watchtrainer.js';
+  holdPart, pausedTime, stepOf, HOME_FIT, VERSION, loading, rides, hrOn, tPages, tsPages, listPos, prRow, prOn, dragRow, tCats, catOf, catName, tRows,
+  todayList, todaySteps, TODAY_SPN, lapView } from './watchflow.js';
+import { FIELDS, fieldText, labelOf, isWidget } from './watchfields.js';
+import { shown, live as tLive, hasCad, nextTarget, wkLeft, wkTotLeft, wkShown, wkNextW, wkAdj, wkDur, wkRamp, wkPlat, newWk, REC_NONE } from './watchtrainer.js';
 import { groupOf } from './sports.js';
 
 const VC = G.TEXT_JUSTIFY_CENTER | G.TEXT_JUSTIFY_VCENTER, VL = G.TEXT_JUSTIFY_LEFT | G.TEXT_JUSTIFY_VCENTER;
@@ -175,6 +176,8 @@ export function screen(dc, F, P, now, sum, ui = {}) {
   else if (s === SCR.TPICK) drawTPick(dc, F, S, P);
   else if (s === SCR.THR) drawTHr(dc, F, S, P, now);
   else if (s === SCR.GLANCE) drawGlance(dc, S, P, sum);
+  else if (s === SCR.TODAY) todayScr(dc, F, S, P); // 1.12. design step: not in Draw.mc yet
+  else if (s === SCR.PSCAN) pscanScr(dc, F, S, P, now);
   else drawHome(dc, F, S, P, sum);
 }
 function logo(dc, S, y, col, P) {
@@ -187,6 +190,7 @@ function homeLab(dc, k, f, w) { return k === 'trainer' ? alt(dc, HOME[k], 'Train
 // centre in the orange pill (MEDIUM, else the next font that fits it), the others smaller and dimmer towards the edge; the week points
 // below; the rows as drawn go to the tap table ([offset to the selection, y / S], FlowDelegate.onTap)
 function drawHome(dc, F, S, P, sum) {
+  if (homeItems(F)[0] === 'today') { homeCard(dc, F, S, P, sum); return; } // 1.12.: the start menu with the TODAY card (homeCard; Draw.mc not yet)
   const items = homeItems(F), n = items.length, c = S / 2, G = gap(S), ph = S * .14, w = T(S * .52), pos = listPos(F), pr = prRow(F);
   logo(dc, S, S * .12, P.cKraft, P);
   const tb = downTo(dc, XT, 'RIDEFRAME', S * .12, R0) + dn(dc, XT, 'R'), pts = !!sum && sum.pts != null, et = pts ? S * .86 - up(dc, SM) : S * (.5 + R0);
@@ -671,7 +675,9 @@ function drawRec(dc, F, S, P, now) {
   const R = F.rec; if (!R) return;
   const g = F.seg; if (g && !g.hide) { segScreen(dc, F, S, P, g); return; }
   const pages = recPages(F), n = pages.length, i = R.pg % n;
-  if (pages[i] === 'route') routePage(dc, F, S, P); else drawPage(dc, S, P, F.sp, pages[i], R, now);
+  // 1.12.: the fuel banner over the page; a page with 5 fields or a widget = the big-number page (bigPage; Draw.mc not yet)
+  if (F.fuel && now < F.fuel.until) fuelBanner(dc, F, S, P, pages[i] === 'route' ? [] : pages[i], R, now);
+  else if (pages[i] === 'route') routePage(dc, F, S, P); else if (bigOn(pages[i])) bigPage(dc, F, S, P, pages[i], R, now); else drawPage(dc, S, P, F.sp, pages[i], R, now);
   recRing(dc, S, P, !R.auto); pageDots(dc, S, P, n, i);
 }
 // a data page: [x, value y, label y, value size, max width] per field for 1 to 4 fields between the separators (h rows, v the middle
@@ -702,8 +708,8 @@ export function drawPage(dc, S, P, sp, ids, R, now) {
 }
 /** a data field's short label (where the long one does not fit) */
 export function shortLab(id) {
-  const k = ['lapPace', 'avgPace', 'dist', 'lapDist', 'lapTime', 'hr', 'hrZone', 'cadence', 'power3s', 'power', 'avgPower', 'speed', 'avgSpeed'],
-    v = ['LAP', 'AVG', 'DIST', 'LAP', 'LAP', 'HR', 'ZONE', 'CAD', '3S', 'PWR', 'AVG', 'SPD', 'AVG'];
+  const k = ['lapPace', 'avgPace', 'dist', 'lapDist', 'lapTime', 'hr', 'hrZone', 'cadence', 'power3s', 'power', 'avgPower', 'speed', 'avgSpeed', 'lapPower', 'lapHrMax', 'lapHr', 'lapNo', 'grade', 'batt', 'pmBatt', 'fuel', 'kcal', 'climb'],
+    v = ['LAP', 'AVG', 'DIST', 'LAP', 'LAP', 'HR', 'ZONE', 'CAD', '3S', 'PWR', 'AVG', 'SPD', 'AVG', 'LAP W', 'MAX HR', 'AVG HR', 'LAP', 'GRADE', 'BATT', 'PM', 'FUEL', 'KCAL', 'UP'];
   const i = k.indexOf(id); return i >= 0 ? v[i] : (FIELDS.run[id] || FIELDS.ride[id] || FIELDS.other[id] || { l: id }).l.toUpperCase();
 }
 // a value with its unit after it, centred on x, its digits in the rows top..bot (near y), kept inside max and the circle: the value
@@ -793,21 +799,22 @@ function drawTScan(dc, F, S, P) {
   const L = F.link, v = shown(L), c = S / 2, G = gap(S);
   if (v === 'scan' || v === 'off') {
     const n = L.list.length;
-    if (n > 0) { const sub = F.sel < n && L.list[F.sel].ftms ? 'Smart trainer, ERG|Smart trainer' : 'Power only, no ERG|Power only'; list(dc, F, S, P, listItems(F), 'INDOOR TRAINER', 'TRAINER', false, sub, 'Searching, START connects|Searching', []); return; }
+    if (n > 0) { const sub = F.sel >= n ? 'Ride without a trainer|No trainer' : (L.list[F.sel].ftms ? 'Smart trainer, ERG|Smart trainer' : 'Power only, no ERG|Power only'); list(dc, F, S, P, listItems(F), 'INDOOR TRAINER', 'TRAINER', false, sub, 'Searching, START connects|Searching', []); return; }
     const tt = alt(dc, 'INDOOR TRAINER', 'TRAINER', XT, roomC(dc, c, S * .12, XT, 'I', R0)); put(dc, c, S * .12, XT, tt, S, P.dim, false, R0);
     dc.setColor(P.acc); dc.fillCircle(c, S * .3, S * .07); icon(dc, 'trainer', c, S * .3, S * .085, P.ink);
     const f = byInk(dc, [ME, SM, XT], S * .12), y = below(dc, S * .37, f, S * .45); put(dc, c, y, f, 'Searching', S, P.fg, false, R0);
     const y1 = below(dc, y + dn(dc, f, 'g'), XT, S * .56); put(dc, c, y1, XT, 'Pedal a few turns', S, P.lbl, false, R0);
     const y2 = below(dc, y1 + dn(dc, XT, 'P'), XT, S * .62), m = roomC(dc, c, y2, XT, 'k', R0);
     put(dc, c, y2, XT, alt(dc, 'to wake the trainer', 'to wake it up', XT, m), S, P.lbl, false, R0);
+    skipPill(dc, S, P, 'SKIP'); // 1.12.: START = a ride without a trainer
     return;
   }
   dc.setColor(P.acc); dc.fillCircle(c, S * .24, S * .1); icon(dc, 'trainer', c, S * .24, S * .12, P.ink);
   let a = '', col = P.fg, b = '', d = '';
   if (v === 'conn') { a = 'Connecting'; b = 'Taking control'; }
   else if (v === 'ready') { a = 'Connected'; col = P.good; b = L.ctl ? 'ERG ready' : 'Power only, no ERG|Power only'; }
-  const nm = F.tw >= 0 && (v === 'conn' || v === 'ready'); // 27.11.: the choice made while connecting (TPICK), START rides it
-  if (nm) d = F.tw > 0 && F.tw <= rides(F).length ? rides(F)[F.tw - 1].n : 'Free ride (ERG)';
+  const tw = F.tw >= 0 ? F.tw : F.twd, nm = tw >= 0 && (v === 'conn' || v === 'ready'); // 27.11.: the choice made while connecting (TPICK), START rides it; 1.12.: today's workout
+  if (nm) d = tw > 0 && tw <= rides(F).length ? rides(F)[tw - 1].n : 'Free ride (ERG)';
   else if (v === 'refused') { a = 'Refuses control'; col = P.bad; b = 'Another app controls it.|Another app has it.|App in use'; d = 'Close it, or ride without ERG|Or ride without ERG|Or ride, no ERG'; }
   else if (v === 'lost') { a = 'Lost, reconnecting|Lost'; col = P.bad; b = 'Keeps trying'; }
   const start = v === 'ready' || v === 'refused', py = S * .81, ph = S * .13;
@@ -909,7 +916,7 @@ function trTarget(dc, F, S, P, now, ui) {
   // 27.11.: in a workout the time left in the step (orange in a hard one), its label / counter, the offset, the next step and the time left
   const ct = clock(W ? wkLeft(W, R.t) : R.t), tf = fontIn(dc, ct, [NMI, ME, SM, XT], T(S * .5), S * .1), ty = S * .13 > up(dc, tf) + S * .075 ? S * .13 : up(dc, tf) + S * .075;
   put(dc, c, ty, tf, ct, S, W && W.hard[W.i] ? P.acc : P.fg, false, R0);
-  const warn = v === 'lost' ? 'LOST, RECONNECTING|LOST' : (v === 'refused' ? 'NO CONTROL, OTHER APP|NO CONTROL' : (!L.ctl ? 'POWER ONLY, NO ERG|NO ERG' : (paused ? 'PAUSED' : '')));
+  const warn = v === 'lost' ? 'LOST, RECONNECTING|LOST' : (v === 'refused' ? 'NO CONTROL, OTHER APP|NO CONTROL' : (v === 'off' ? 'NO TRAINER, NO ERG|NO TRAINER' : (!L.ctl ? 'POWER ONLY, NO ERG|NO ERG' : (paused ? 'PAUSED' : ''))));
   const done = !W && F.wkDone > now, lab = W ? wkShown(W) : (done ? 'WORKOUT DONE' : 'TARGET W');
   const wc = warn.length === 0 ? (done ? P.good : (W ? P.fg : P.lbl)) : (paused && L.ctl && v !== 'lost' && v !== 'refused' ? P.acc : P.bad);
   const wh = wheelOn(F, 0, ui), ly = below(dc, ty + dn(dc, tf, '0'), XT, S * .205), lp = (warn.length > 0 ? warn : lab).split('|'), lm = roomC(dc, c, ly, XT, 'W', R0);
@@ -1036,7 +1043,7 @@ function trBody(dc, F, S, P, now) {
 }
 // 27.11.: the trainer's choice: a free ride (one target) or a workout (its length under it); while connecting it says so
 function drawTPick(dc, F, S, P) {
-  const l = rides(F), v = shown(F.link), it = listItems(F), ex = v === 'ready' || v === 'refused' ? [] : [['Still connecting|Connecting|Wait', P.lbl, false]];
+  const l = rides(F), v = shown(F.link), it = listItems(F), ex = v === 'ready' || v === 'refused' || F.tnone ? [] : [['Still connecting|Connecting|Wait', P.lbl, false]];
   // 27.11.6: three steps: Free ride / Training (the number of workouts), the categories (theirs), a category's workouts (their length)
   let sub = 'One target, + / - change it|One target', ti = 'INDOOR TRAINER', ts = 'TRAINER';
   if (F.tlev === 0 && F.sel === 1) sub = plural(l.length, 'workout', 'workouts');
@@ -1390,4 +1397,212 @@ export function glance(dc, x, y, w, h, P, sum) {
   if (dc.getTextWidthInPixels(dt, XT) > room) return;
   dc.setColor(P.acc); dc.fillPolygon(d >= 0 ? [[x1, vy + t], [x1 + 2 * t, vy + t], [x1 + t, vy - t]] : [[x1, vy - t], [x1 + 2 * t, vy - t], [x1 + t, vy + t]]);
   dc.drawText(x1 + 2 * t + 4, vy, XT, dt, VL);
+}
+
+/* ---- 1.12. DESIGN STEP (the owner: "design first, then function"): the new screens, in js only. Draw.mc gets them with the port
+ *      (homeCard, todayScr, wkBlocks, pscanScr, skipPill, bigOn, bigPage, bigRows, bigHead, bigCell, hrBarW, elevW, fuelBanner, pmIcon). ---- */
+// a pill at the bottom with t in it (SKIP / NEXT / START): the one START presses
+function skipPill(dc, S, P, t) {
+  const c = S / 2, py = S * .81, ph = S * .13; startHint(dc, S, P);
+  pill(dc, c, py, S * .42, ph, P.acc); put(dc, c, py, inPill(dc, t, [SM, XT], S * .38, ph), t, S, P.ink, false, R0);
+  return py - ph / 2 - gap(S);
+}
+// a power meter: a lightning bolt (power)
+function pmIcon(dc, x, y, s, col) {
+  dc.setColor(col); dc.fillPolygon([[x + s * .12, y - s * .46], [x - s * .26, y + s * .06], [x - s * .02, y + s * .06], [x - s * .12, y + s * .46], [x + s * .26, y - s * .06], [x + s * .02, y - s * .06]]);
+}
+const spIcon = sp => sp === 'kraft' ? 'kraft' : (sp === 'trainer' ? 'trainer' : (sp === 'run' ? 'run' : 'ride'));
+/** an entry's line under its name: "58 min, Trainer" (a suggestion: its reason first where it fits) */
+function dayInfo(e, why) { const b = e.min + ' min, ' + TODAY_SPN[e.sp]; return why && e.why ? e.why + ', ' + b + '|' + b + '|' + e.min + ' min' : b + '|' + e.min + ' min'; }
+// the start menu with the TODAY card on top: drawHome's wheel, the first row is the plan's workout (or the first suggestion): centred,
+// TODAY (SUGGESTED) above the pill, the name in the pill, "58 min, Trainer" under it (the rows below move down for it); off the centre
+// "Today" / "Suggested" like a sport
+function homeCard(dc, F, S, P, sum) {
+  const items = homeItems(F), n = items.length, c = S / 2, G = gap(S), ph = S * .14, w = T(S * .52), pos = listPos(F), pr = prRow(F), e = todayList(F)[0];
+  logo(dc, S, S * .12, P.cKraft, P);
+  const tb = downTo(dc, XT, 'RIDEFRAME', S * .12, R0) + dn(dc, XT, 'R'), pts = !!sum && sum.pts != null, et = pts ? S * .86 - up(dc, SM) : S * (.5 + R0);
+  const k0 = pos < 0 ? 1 + pos : 1 - pos, gb = k0 > 0 ? (inkH(dc, XT) + G) * (k0 > 1 ? 1 : k0) : 0; // the card's line under it, while it is near the centre
+  for (const [i, d, y] of wheelRows(S, pos, n, HOME_DY, gb)) {
+    const k = items[i], b = wheelBand(d), on = b === 0;
+    if (i === 0 && on) {
+      const nf = inPill(dc, e.n, [ME, SM, XT], S * .66, ph), lt = F.today ? 'TODAY' : 'SUGGESTED', ly = above(dc, y - ph / 2, XT, lt, S);
+      if (y - ph / 2 < tb + G || y + ph / 2 > et) continue;
+      pill(dc, c, y, S * .74, ph, pr === i ? P.fg : P.acc); put(dc, c, y, nf, e.n, T(S * .66), P.ink, true, R0);
+      if (ly - up(dc, XT) >= tb + G) put(dc, c, ly, XT, lt, S, P.acc, false, R0);
+      const sy = below(dc, y + ph / 2, XT, 0), st = dayInfo(e, !F.today);
+      if (sy + dn(dc, XT, 'g') <= et && k0 > .7) put(dc, c, sy, XT, st, T(S * .7), P.fg, false, R0);
+      LAY.rows.push([i - F.sel, y / S]); continue;
+    }
+    const f = b > 1 ? XT : (b > 0 ? byInk(dc, [TI, XT], S * HOME_DY - 2 * G - S * .01) : inPill(dc, 'Ag', [ME, SM, XT], S, ph)), lab = i === 0 ? (F.today ? 'Today' : 'Suggested') : homeLab(dc, k, f, w);
+    if (y - up(dc, f) < tb + G || y + dn(dc, f, lab) > et) continue;
+    if (on) pill(dc, c, y, S * .74, ph, pr === i ? P.fg : P.acc);
+    icon(dc, i === 0 ? spIcon(e.sp) : k, S * .25, y, S * (b > 1 ? .06 : (b > 0 ? .075 : .085)), on ? P.ink : (b > 1 ? P.far : P.acc));
+    putL(dc, S * .33, y, f, lab, w, on ? P.ink : (pr === i ? P.acc : (b > 1 ? P.far : (b > 0 ? P.dim : P.fg))), false, R0);
+    LAY.rows.push([i - F.sel, y / S]);
+  }
+  if (pts) points(dc, S, P, sum, 0);
+  if (n > HOME_FIT) scrollArc(dc, S, P, pos, n);
+  startHint(dc, S, P);
+}
+// a workout as blocks (the workout page's look, trWork): every step, its width its length, its height its watts, ramps as slopes, the
+// step kinds' colours; in the box x0..x1, top..bot
+function wkBlocks(dc, S, P, st, x0, x1, top, bot, ref) {
+  const W = newWk({ id: 'x', n: '', s: st }), n = W.dur.length; if (!n || W.tot <= 0) return;
+  let mx = ref > 0 ? ref : 1; // the full height: at least ref watts (an easy ride stays low) for (let k = 0; k < n; k++) { const a = wkPlat(W, k, 0), b = wkPlat(W, k, W.dur[k]); if (a > mx) mx = a; if (b > mx) mx = b; }
+  let t = 0; const g = n > 40 ? 0 : 1;
+  for (let k = 0; k < n; k++) {
+    const xa = x0 + (x1 - x0) * t / W.tot, xb = x0 + (x1 - x0) * (t + W.dur[k]) / W.tot - g; t += W.dur[k];
+    if (xb - xa < .5) continue;
+    dc.setColor(kindCol(P, W.kd[k])); dc.fillPolygon([[xa, bot], [xa, bot - trH(top, bot, wkPlat(W, k, 0), mx)], [xb, bot - trH(top, bot, wkPlat(W, k, W.dur[k]), mx)], [xb, bot]]);
+  }
+}
+// TODAY: the title (TODAY / SUGGESTED), the workout's name, "58 min, Trainer", the block chart (a ride workout), START; under it SUGGESTED
+// and the suggestions as rows (the selected one orange, its reason with it where it fits). Where the room runs out (font size setting)
+// the chart goes first, then the second row, then the first, then the line under the name. Rows as drawn go to LAY.rows (0 = START).
+function todayScr(dc, F, S, P) {
+  const l = todayList(F), c = S / 2, G = gap(S); if (!l.length) { put(dc, c, c, byInk(dc, [SM, XT], S * .12), 'Nothing planned', T(S * .74), P.dim, false, R0); return; }
+  const e = l[0], rows = l.slice(1), sel = F.sel, tt = F.today ? 'TODAY' : 'SUGGESTED', ty = downTo(dc, XT, tt, S * .12, R0);
+  put(dc, c, ty, XT, tt, S, P.acc, false, R0);
+  const nf = topFont(dc, e.n, [ME, SM, XT], T(S * .8), S * .12, ty + dn(dc, XT, tt), 0), ny = below(dc, ty + dn(dc, XT, tt), nf, 0), lh = inkH(dc, XT) + G, ph = pillH(dc, S * .11), st = todaySteps(F, e);
+  for (let lvl = 0; lvl < 4; lvl++) {
+    const kk = lvl === 0 ? 2 : (lvl === 1 ? 1 : 0), k = rows.length < kk ? rows.length : kk, info = lvl < 3;
+    const iy = below(dc, ny + dn(dc, nf, e.n), XT, 0), ib = info ? iy + dn(dc, XT, 'g') : ny + dn(dc, nf, e.n);
+    const y1 = S * .85, ly = y1 - k * lh, py = k > 0 ? ly - up(dc, XT) - G - ph / 2 : S * .8;
+    if (py - ph / 2 - G < ib && lvl < 3) continue;
+    if (k > 0 && ly + dn(dc, XT, 'G') > S * (.5 + R0)) continue;
+    put(dc, c, ny, nf, e.n, T(S * .8), P.fg, true, R0);
+    if (info) put(dc, c, iy, XT, dayInfo(e, !F.today), T(S * .8), P.lbl, false, R0);
+    const ct = ib + 3 * G, cb = py - ph / 2 - 3 * G, hw = half(S, ct, cb, R0) - S * .04;
+    if (!st && cb - ct >= S * .16) { const r = (cb - ct) * .4 < S * .09 ? (cb - ct) * .4 : S * .09; dc.setColor(P.acc); dc.fillCircle(c, (ct + cb) / 2, r); icon(dc, spIcon(e.sp), c, (ct + cb) / 2, r * 1.2, P.ink); } // no chart: the sport
+    if (st && cb - ct >= S * .06 && hw > S * .15) wkBlocks(dc, S, P, st, c - (hw < S * .34 ? hw : S * .34), c + (hw < S * .34 ? hw : S * .34), ct, cb, F.ftp > 0 ? F.ftp * 1.2 : 300);
+    pill(dc, c, py, S * .44, ph, sel === 0 ? P.acc : P.faint); put(dc, c, py, inPill(dc, 'START', [SM, XT], S * .4, ph), 'START', S, sel === 0 ? P.ink : P.fg, false, R0); LAY.rows.push([0 - sel, py / S]);
+    if (sel === 0) startHint(dc, S, P);
+    if (k > 0) put(dc, c, ly, XT, F.today ? 'SUGGESTED' : 'OR', S, P.dim, false, R0);
+    for (let j = 0; j < k; j++) {
+      const y = y1 - (k - 1 - j) * lh, x = rows[j], on = sel === j + 1, m = roomC(dc, c, y, XT, 'g', R0);
+      const mw = m < T(S * .8) ? m : T(S * .8), rt = on && x.why ? alt(dc, x.n + ', ' + x.why, x.n, XT, mw) : x.n; // the reason where it fits
+      put(dc, c, y, XT, rt, mw, on ? P.acc : P.fg, true, R0); LAY.rows.push([j + 1 - sel, y / S]);
+    }
+    return;
+  }
+}
+// 1.12.: the outdoor ride's power meter step (TSCAN's look): the meters found (wheel list, Skip last), nothing yet: Searching and SKIP;
+// the meter chosen: Connecting (SKIP), Connected with its watts and battery (NEXT)
+function pscanScr(dc, F, S, P, now) {
+  const L = F.pm, v = shown(L), c = S / 2, G = gap(S), n = L.list.length;
+  if ((v === 'scan' || v === 'off') && n > 0) { list(dc, F, S, P, listItems(F), 'POWER METER', 'POWER', false, F.sel >= n ? 'Ride without power|No power' : 'Power meter, START connects|Power meter', 'Searching, START connects|Searching', []); return; }
+  const tt = alt(dc, 'POWER METER', 'POWER', XT, roomC(dc, c, S * .12, XT, 'P', R0)); put(dc, c, S * .12, XT, tt, S, P.dim, false, R0);
+  const on = v === 'ready', bt = skipPill(dc, S, P, on ? 'NEXT' : 'SKIP');
+  dc.setColor(on ? P.acc : P.faint); dc.fillCircle(c, S * .29, S * .08); pmIcon(dc, c, S * .29, S * .1, on ? P.ink : P.fg);
+  const f = byInk(dc, [ME, SM, XT], S * .12), a = on ? 'Connected' : (v === 'conn' ? 'Connecting' : (v === 'lost' ? 'Lost' : 'Searching')), y = below(dc, S * .37, f, S * .45);
+  put(dc, c, y, f, a, S, on ? P.good : P.fg, false, R0); let yb = y + dn(dc, f, 'g');
+  const lines = on ? [[L.name, P.fg, true], [String(tLive(L, now).pw) + ' W' + (L.batt >= 0 ? ', battery ' + L.batt + ' %|' + String(tLive(L, now).pw) + ' W, ' + L.batt + ' %|' + String(tLive(L, now).pw) + ' W' : ''), P.lbl, false]]
+    : (v === 'scan' || v === 'off' ? [['Turn the cranks to wake it|Turn the cranks', P.lbl, false], ['or ride without', P.lbl, false]] : [[L.name, P.fg, true]]);
+  for (let i = 0; i < lines.length; i++) {
+    const yy = below(dc, yb, XT, 0), m = roomC(dc, c, yy, XT, 'g', R0), t = pick(dc, lines[i][0], XT, m < T(S * .74) ? m : T(S * .74), lines[i][2]);
+    if (yy + dn(dc, XT, t) > bt) break;
+    put(dc, c, yy, XT, t, T(S * .74), lines[i][1], lines[i][2], R0); yb = yy + dn(dc, XT, t);
+  }
+}
+/** a page drawn by bigPage: more than four fields, or a widget */
+const bigOn = ids => Array.isArray(ids) && (ids.length > 4 || ids.some(isWidget));
+/** bigPage's rows: the first field alone (big), a widget alone, the other numbers in pairs (an odd one alone before them) */
+export function bigRows(ids) {
+  const out = []; let pend = [];
+  const flush = () => { if (pend.length % 2) out.push([pend.shift()]); while (pend.length) out.push(pend.splice(0, 2)); };
+  for (let i = 0; i < ids.length; i++) { if (i === 0 || isWidget(ids[i])) { flush(); out.push([ids[i]]); } else pend.push(ids[i]); }
+  flush(); return out;
+}
+// the header line of a 5-field page (its first field): "TIME 1:24:10", the clock, "LAP 3" (the lap just finished: "LAP 3 DONE" in an
+// orange pill); returns its ink bottom
+function bigHead(dc, S, P, id, R, now) {
+  const c = S / 2, v = fieldText(id, R, now), lap = id === 'lapNo', done = lap && R.done;
+  const t = lap ? 'LAP ' + v + (done ? ' DONE|LAP ' + v : '') : (id === 'clock' ? v : shortLab(id) + ' ' + v + '|' + v), t0 = t.split('|')[0], t1 = lastV(t);
+  let f = XT, y = S * .1, tt = t1;
+  for (const g of [SM, XT]) { // the long form in SMALL, the short one, then XTINY: the first whose line stays above 0.19 S
+    for (const u of [t0, t1]) { f = g; tt = u; y = downTo(dc, g, u, S * .1 > up(dc, g) + S * .05 ? S * .1 : up(dc, g) + S * .05, done ? R0 - .04 : R0 - .01); if (y + dn(dc, g, u) <= S * .19) break; }
+    if (y + dn(dc, f, tt) <= S * .19) break;
+  }
+  if (done && tt === t0) { const h = inkH(dc, f) + 6; pill(dc, c, y, dc.getTextWidthInPixels(tt, f) + S * .08, h, P.acc); txt(dc, c, y, f, tt, P.ink); return y + h / 2; }
+  put(dc, c, y, f, tt, T(S * .7), lap ? P.acc : P.fg, false, R0); return y + dn(dc, f, tt);
+}
+// 1.12. (the owner: big numbers, at most 4-5 values a page): a header line (5 fields), then the rows of bigRows between separators: the
+// first row about half again as high (its number as big as it fits), a widget lower; a cell = its label on top, the value with its unit
+// under it (valUnit). The lap page (lapNo) shows the lap just finished for LAP_SECS after a lap (lapView).
+function bigPage(dc, F, S, P, ids, R, now) {
+  const c = S / 2, G = gap(S), Rv = ids.includes('lapNo') ? lapView(R, now) : R, five = ids.length > 4;
+  const top = five ? bigHead(dc, S, P, ids[0], Rv, now) + G : S * .08, bot = S * .91, rows = bigRows(five ? ids.slice(1) : ids);
+  let sw = 0; const wt = rows.map((r, i) => isWidget(r[0]) ? .8 : (i === 0 ? 1.45 : 1)); for (let i = 0; i < wt.length; i++) sw += wt[i];
+  let y0 = top;
+  dc.setColor(P.line); dc.setPenWidth(pw(S * .006 > 2 ? S * .006 : 2));
+  for (let i = 0; i < rows.length - 1; i++) { y0 += (bot - top) * wt[i] / sw; const q = .25 - (y0 / S - .5) * (y0 / S - .5), hw = Math.sqrt(q > 0 ? q : 0) * S - S * .05; dc.drawLine(c - hw, y0, c + hw, y0); }
+  dc.setPenWidth(1); y0 = top;
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i], y1 = y0 + (bot - top) * wt[i] / sw, a = y0 + G, b = y1 - G;
+    if (isWidget(r[0])) { if (r[0] === 'hrBar') hrBarW(dc, F, S, P, Rv, a, b); else elevW(dc, S, P, Rv, a, b); }
+    else if (r.length === 1) bigCell(dc, F, S, P, r[0], Rv, now, c, T(S * .8), a, b, i === 0 ? .3 : .2);
+    else bigPair(dc, F, S, P, r, Rv, now, a, b);
+    y0 = y1;
+  }
+}
+// two numbers side by side (the separator between them) with their labels; where the labels do not fit (font size setting) without
+// them, where the numbers do not either one under the other as "2345 m" lines, the last resort only the first
+function bigPair(dc, F, S, P, r, R, now, a, b) {
+  const c = S / 2, G = gap(S), hw = half(S, a, a + (b - a) * .7, R0), w = T(hw - 2 * G), FS = FIELDS[F.sp] || FIELDS.other, v = [fieldText(r[0], R, now), fieldText(r[1], R, now)];
+  const lab = j => { const fd = FS[r[j]] || { l: r[j] }; return pick(dc, fd.l.toUpperCase() + '|' + shortLab(r[j]), XT, w - (r[j] === 'hr' ? T(S * .05) : 0), false); };
+  const vOk = (j, h) => { const y = b - h / 2, m = roomC(dc, c + (j === 0 ? -hw / 2 : hw / 2), y, XT, v[j], R0); return dc.getTextWidthInPixels(v[j], XT) <= (w < m ? w : m) && up(dc, XT) + dn(dc, XT, v[j]) <= h; };
+  const ly = a + up(dc, XT), lb = ly + dn(dc, XT, 'L') + G, lOk = j => dc.getTextWidthInPixels(lab(j), XT) <= w && dc.getTextWidthInPixels(lab(j), XT) <= roomC(dc, c + (j === 0 ? -hw / 2 : hw / 2), ly, XT, lab(j), R0);
+  const side = vOk(0, b - a) && vOk(1, b - a), labs = side && lOk(0) && lOk(1) && vOk(0, b - lb) && vOk(1, b - lb);
+  if (side) {
+    dc.setColor(P.line); dc.setPenWidth(pw(S * .006 > 2 ? S * .006 : 2)); dc.drawLine(c, a, c, b); dc.setPenWidth(1);
+    for (let j = 0; j < 2; j++) { const x = c + (j === 0 ? -hw / 2 : hw / 2); if (labs) bigCell(dc, F, S, P, r[j], R, now, x, w, a, b, .15); else valUnit(dc, x, (a + b) / 2, v[j], (FS[r[j]] || { u: '' }).u, .15, w, a, b, P); }
+    return;
+  }
+  const ln = [0, 1].map(j => v[j] + ((FS[r[j]] || { u: '' }).u ? ' ' + FS[r[j]].u : '')), lh = inkH(dc, XT) + G, k = 2 * lh - G <= b - a ? 2 : 1;
+  for (let j = 0; j < k; j++) { const y = (a + b) / 2 - (k - 1) * lh / 2 + j * lh + (up(dc, XT) - dn(dc, XT, 'g')) / 2; put(dc, c, y, XT, ln[j], T(S * .8), P.fg, false, R0); }
+}
+// one number of bigPage: the label (short where the long does not fit; the heart rate with the heart) and the value in a..b
+function bigCell(dc, F, S, P, id, R, now, x, mw, a, b, px) {
+  const FS = FIELDS[F.sp] || FIELDS.other, fd = FS[id] || { l: id, u: '' }, hrt = id === 'hr', hs = hrt ? T(S * .05) : 0, ly = a + up(dc, XT);
+  const lm = roomC(dc, x, ly, XT, 'A', R0) - hs, lw = mw - hs < lm ? mw - hs : lm, lab = fit(dc, pick(dc, fd.l.toUpperCase() + '|' + shortLab(id), XT, lw, false), XT, lw, false);
+  txt(dc, x + (hrt ? S * .022 : 0), ly, XT, lab, P.lbl);
+  if (hrt) heart(dc, x + S * .022 - dc.getTextWidthInPixels(lab, XT) / 2 - S * .035, ly, S * .034, P.hr);
+  const v = fieldText(id, R, now), vt = ly + dn(dc, XT, lab) + gap(S);
+  valUnit(dc, x, (vt + b) / 2, v, px < .2 && v.length > 4 ? '' : fd.u, px, mw, vt, b, P);
+}
+// the heart rate zone bar: the heart rate and its zone (the zone's colour) on top, the five zones as a bar under it, the zone now full
+// height, the others thin, a marker over the heart rate's place (the profile's zones F.hrZ, else 50..100 % of the max)
+function hrBarW(dc, F, S, P, R, a, b) {
+  const c = S / 2, G = gap(S), hr = R.hr > 0 ? R.hr : 0, mx = R.hrMax > 0 ? R.hrMax : 190, z = F.hrZ || [T(mx * .5), T(mx * .6), T(mx * .7), T(mx * .8), T(mx * .9), mx];
+  const zc = [P.dim, P.wCool, P.good, P.wWarm, P.bad]; let zi = -1; for (let i = 0; i < 5; i++) if (hr >= z[i]) zi = i;
+  const bh = S * .035 > 5 ? S * .035 : 5, mk = S * .022, by = b - bh, t = hr > 0 ? 'Z' + (zi + 1) + '  ' + hr : 'ZONE --|--', tb = by - mk * 2 - G;
+  const f = fontIn(dc, t.split('|')[0], [SM, XT], T(S * .6), tb - a), ty = (a + tb) / 2 + (up(dc, f) - dn(dc, f, t)) / 2;
+  if (ty - up(dc, f) >= a - G) {
+    const tw = dc.getTextWidthInPixels(t.split('|')[0], f), hs = S * .045, x0 = c - (tw + hs + G) / 2;
+    heart(dc, x0 + hs / 2, ty, hs, hr > 0 ? P.hr : P.dim); txtL(dc, x0 + hs + G, ty, f, t.split('|')[0], hr > 0 && zi >= 0 ? zc[zi] : P.fg);
+  }
+  const hw = half(S, by - mk * 2, b, R0) - S * .06, x0 = c - hw, sw = 2 * hw / 5;
+  for (let i = 0; i < 5; i++) { const on = i === zi, h = on ? bh : bh / 2; dc.setColor(zc[i]); dc.fillRectangle(x0 + i * sw + 1, by + (bh - h) / 2, sw - 2, h); }
+  if (zi >= 0) { const lo = z[zi], hi = zi < 4 ? z[zi + 1] : z[5], p = hi > lo ? (hr - lo) / (hi - lo) : 0; tri(dc, x0 + zi * sw + sw * (p < 0 ? 0 : (p > 1 ? 1 : p)), by - mk, mk, false, P.fg); }
+}
+// the elevation profile of the ride so far (R.el, a point every R.elDm metres) as grey columns, the last (now) orange, the altitude above it
+function elevW(dc, S, P, R, a, b) {
+  const c = S / 2, G = gap(S), t = R.alt == null ? 'ELEVATION --|ALT --' : 'ELEVATION ' + Math.round(R.alt) + ' M|ALT ' + Math.round(R.alt) + ' M', ly = a + up(dc, XT);
+  put(dc, c, ly, XT, t, T(S * .7), P.lbl, false, R0);
+  const top = ly + dn(dc, XT, 'L') + G, el = R.el || [], n = el.length; if (n < 2 || b - top < S * .04) return;
+  const hw = half(S, top, b, R0) - S * .05, x0 = c - hw, cw = 2 * hw / n; let lo = el[0], hi = el[0];
+  for (let i = 1; i < n; i++) { if (el[i] < lo) lo = el[i]; if (el[i] > hi) hi = el[i]; }
+  if (hi - lo < 20) { const m = (hi + lo) / 2; lo = m - 10; hi = m + 10; }
+  for (let i = 0; i < n; i++) { const h = 2 + (b - top - 2) * (el[i] - lo) / (hi - lo); dc.setColor(i === n - 1 ? P.acc : P.dim); dc.fillRectangle(x0 + i * cw, b - h, cw > 2 ? cw - 1 : cw, h); }
+}
+// 1.12.: DRINK / EAT over the page for FUEL_S seconds (a tap or BACK closes it): the page's header line, an orange band with the word and
+// when the next one is due, "BACK: ok" under it
+function fuelBanner(dc, F, S, P, ids, R, now) {
+  const c = S / 2, G = gap(S), k = F.fuel.k, w = k === 'eat' ? 'EAT' : (k === 'both' ? 'EAT & DRINK|EAT + DRINK|FUEL' : 'DRINK');
+  if (Array.isArray(ids) && ids.length > 4) bigHead(dc, S, P, ids[0], R, now);
+  const by = S * .5, bh = S * .34, bw = 2 * half(S, by - bh / 2, by + bh / 2, R0) - S * .12; pill(dc, c, by, bw, bh, P.acc); // clear of the page dots
+  const nx = k === 'drink' ? R.drk - R.t : R.eak - R.t, nt = 'Next in ' + T((nx + 59) / 60) + ' min', nf = XT, ny = by + bh / 2 - 3 * G - dn(dc, nf, nt); // clear of the pill's round ends
+  const wf = fontIn(dc, w.split('|')[0], [LA, ME, SM], T(bw - S * .08), ny - up(dc, nf) - G - (by - bh / 2 + G)), wy = (by - bh / 2 + G + ny - up(dc, nf) - G) / 2 + (up(dc, wf) - dn(dc, wf, 'D')) / 2;
+  put(dc, c, wy, wf, w, T(bw - S * .08), P.ink, false, R0); put(dc, c, ny, nf, nt, T(bw - S * .08), P.ink, false, R0);
+  const hy = below(dc, by + bh / 2, XT, 0); if (hy + dn(dc, XT, 'B') <= S * .9) put(dc, c, hy, XT, 'BACK: ok', S, P.lbl, false, R0);
 }

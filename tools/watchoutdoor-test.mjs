@@ -1,0 +1,160 @@
+// 1.12. DESIGN STEP (js twin only, garmin/source follows): the training of today on the start menu (setToday, TODAY), the outdoor ride's
+// power meter step (PSCAN, a second link of js/watchtrainer.js against the pretend meter of js/watchkickr.js) and heart rate step, its new
+// pages (js/watchfields.js RIDE_PAGES: lap power / max heart rate reset on a lap, the lap page for LAP_SECS, gradient and elevation, the
+// fuel reminder and its banner), the trainer's SKIP; old configs stay valid; the design scenes have no layout finding.
+// Usage: node --test tools/watchoutdoor-test.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { newFlow, handle, SCR, homeItems, listItems, setToday, todayList, recPages, lapPage, lapView, LAP_SECS, FUEL_S, SKIP } from '../js/watchflow.js';
+import { defaults, validate, compact, fieldText, fuelTxt, isWidget, RIDE_PAGES, MAX_PAGES, MAX_FIELDS, FIELDS } from '../js/watchfields.js';
+import { shown, OP_S } from '../js/watchtrainer.js';
+import { fakeKickr } from '../js/watchkickr.js';
+import { bigRows } from '../js/watchscreens.js';
+import { DESIGN } from './watch-scenes.mjs';
+import { RUNS, check, render } from './watch-layout.mjs';
+
+let n = 0;
+const SETUP = { v: 1, rest: 90, ex: [{ id: 'bench', n: 'Bench press', t: 'w', s: [[80, 8]] }], workouts: [{ id: 'w-push', n: 'Push', it: [['bench', 2, 8, 80, 90]] }] };
+const fl = (o = {}) => newFlow(structuredClone(SETUP), { id: () => 'o' + (++n), cfg: compact(defaults()), ...o });
+/** the radios: the trainer's actions to K, the power meter's to M, their answers back as 'ble' / 'pble' until nothing is left */
+function radio(F, K, M, now) {
+  for (let i = 0; i < 100 && (F.link.act.length || F.pm.act.length); i++) {
+    for (const a of F.link.act.splice(0)) for (const e of K ? K.handle(a) : []) handle(F, 'ble', now, e);
+    for (const a of F.pm.act.splice(0)) for (const e of M ? M.handle(a) : []) handle(F, 'pble', now, e);
+  }
+}
+const ev = (F, K, M, now, ...evs) => { for (const e of evs) { if (Array.isArray(e)) handle(F, e[0], now, e[1]); else handle(F, e, now); radio(F, K, M, now); } return F; };
+const TODAY = { id: 'th48', n: '4 x 8 min Threshold', sp: 'trainer', min: 58, s: [[600, 120, 200, 0, 'Warm-up'], [4, [[480, 260, null, 1, 'Threshold'], [240, 130]], 1], [600, 150, 110, 0, 'Cool-down']] };
+const SUG = [{ id: 'z2', n: 'Endurance 60 min', sp: 'ride', min: 60, why: 'Fresh legs' }, { id: 'rec', n: 'Recovery 30 min', sp: 'trainer', min: 30, why: 'Hard week' }, { id: 'x', n: 'Third', sp: 'run', min: 20, why: 'x' }];
+const pmK = () => fakeKickr({ name: 'Assioma DUO 1A2B', ftms: false, others: [{ name: 'Favero 4C', cps: true, rssi: -80 }, { name: 'KICKR CORE', ftms: true, rssi: -40 }] });
+
+test('today: the card is the first row only with a plan or suggestions; setToday keeps clean entries, two suggestions at most', () => {
+  const F = fl({ last: 'ride' }); assert.equal(homeItems(F)[0], 'ride', 'nothing today: the start menu as it was');
+  setToday(F, TODAY, SUG); assert.deepEqual(homeItems(F).slice(0, 2), ['today', 'ride']); assert.equal(listItems(F)[0], 'Today');
+  assert.equal(F.sug.length, 2, 'two suggestions at most'); assert.deepEqual(todayList(F).map(e => e.id), ['th48', 'z2', 'rec']); assert.equal(F.sug[0].why, 'Fresh legs');
+  setToday(F, null, SUG.slice(0, 1)); assert.equal(homeItems(F)[0], 'today'); assert.equal(listItems(F)[0], 'Suggested', 'no plan: SUGGESTED');
+  setToday(F, { id: 'a', n: 'Bad', sp: 'swim', min: 30 }, [{ id: 'b', n: '', sp: 'ride', min: 10 }, { id: 'c', n: 'C', sp: 'run', min: 0 }, 'x']);
+  assert.equal(F.today, null); assert.deepEqual(F.sug, [], 'unknown sport, no name, no minutes: left out'); assert.equal(homeItems(F)[0], 'ride');
+  setToday(F, TODAY, []); ev(F, null, null, 1000, 'start'); assert.equal(F.scr, SCR.TODAY, 'START on the card: TODAY'); ev(F, null, null, 1000, 'back'); assert.equal(F.scr, SCR.HOME);
+});
+
+test('today: a trainer workout goes trainer -> heart rate -> the ride with this workout, no chooser', () => {
+  const K = fakeKickr(), F = fl({ trainer: 'KICKR CORE 2 5A1F' }); setToday(F, TODAY, SUG); const seen = new Set();
+  ev(F, K, null, 1000, 'start'); assert.equal(F.scr, SCR.TODAY); ev(F, K, null, 1000, 'start'); assert.equal(F.scr, SCR.TSCAN); assert.ok(['conn', 'ready'].includes(shown(F.link)));
+  handle(F, 'tick', 1000 + OP_S + .5); radio(F, K, null, 1000 + OP_S + .5); assert.equal(shown(F.link), 'ready', 'the trainer used last, connected');
+  for (const e of ['start', 'start']) { ev(F, K, null, 1005, e); seen.add(F.scr); }
+  assert.ok(seen.has(SCR.THR), 'the heart rate step'); assert.ok(!seen.has(SCR.TPICK), 'no Free ride / Training chooser'); assert.equal(F.scr, SCR.TREC);
+  assert.ok(F.wk, 'the workout runs'); assert.equal(F.tr.tgt, 120, 'its first target (the warm-up ramp from 120 W)'); assert.equal(F.twd, -1);
+  // a heart rate there: the step moves on by itself into the ride
+  const G = fl({ trainer: 'KICKR CORE 2 5A1F' }); setToday(G, TODAY, SUG); const K2 = fakeKickr(); handle(G, 'hr', 999, 140);
+  ev(G, K2, null, 1000, 'start', 'start'); handle(G, 'tick', 1000 + OP_S + .5); radio(G, K2, null, 1000 + OP_S + .5); handle(G, 'hr', 1004, 141);
+  ev(G, K2, null, 1004, 'start'); assert.equal(G.scr, SCR.THR); handle(G, 'tick', 1004); handle(G, 'tick', 1006); assert.equal(G.scr, SCR.TREC); assert.ok(G.wk);
+  // a suggestion row: the second (Recovery, trainer, not in the list, no steps) = a free ride after the steps
+  const H = fl({ trainer: 'KICKR CORE 2 5A1F' }); setToday(H, TODAY, SUG); const K3 = fakeKickr();
+  ev(H, K3, null, 1000, 'start', ['item', 2]); handle(H, 'tick', 1000 + OP_S + .5); radio(H, K3, null, 1000 + OP_S + .5); ev(H, K3, null, 1005, 'start', 'start');
+  assert.equal(H.scr, SCR.TREC); assert.equal(H.wk, null, 'no steps: free ERG');
+});
+
+test('today: a ride goes to the power meter step, a run to READY, strength to its workout', () => {
+  const F = fl(); setToday(F, null, SUG); ev(F, null, null, 1000, 'start', 'start'); assert.equal(F.scr, SCR.PSCAN); assert.equal(F.sp, 'ride');
+  const G = fl(); setToday(G, { id: 'r', n: 'Easy run', sp: 'run', min: 40 }, []); ev(G, null, null, 1000, 'start', 'start'); assert.equal(G.scr, SCR.READY); assert.equal(G.sp, 'run');
+  const H = fl(); setToday(H, { id: 'w-push', n: 'Push', sp: 'kraft', min: 45 }, []); ev(H, null, null, 1000, 'start', 'start'); assert.equal(H.scr, SCR.SET); assert.ok(H.plan, 'the saved workout runs');
+  const D = fl(); setToday(D, TODAY, SUG); ev(D, null, null, 1000, 'start', 'down', 'down', 'down'); assert.equal(D.sel, 0, 'UP / DOWN wrap over START and the rows');
+});
+
+test('power meter step: the one used last connects (NEXT), the heart rate step, READY; its power and battery in the ride', () => {
+  const M = pmK(), F = fl({ last: 'ride', pm: 'Assioma DUO 1A2B' });
+  ev(F, null, M, 1000, 'start'); assert.equal(F.scr, SCR.PSCAN); assert.equal(shown(F.pm), 'ready', 'seen in the scan: connected');
+  assert.deepEqual(M.sub, { bat: 1, cpm: 1 }, 'battery and Cycling Power notified, nothing written'); assert.deepEqual(M.writes, []);
+  handle(F, 'pble', 1000, { k: 'ind', ch: 'bat', v: [64] }); assert.equal(F.pm.batt, 64);
+  ev(F, null, M, 1001, 'start'); assert.equal(F.scr, SCR.THR); assert.equal(F.hrTo, 'ready');
+  ev(F, null, M, 1001, 'back'); assert.equal(F.scr, SCR.PSCAN, 'BACK: the power meter again'); assert.equal(shown(F.pm), 'ready', 'still connected');
+  ev(F, null, M, 1001, 'start', 'start'); assert.equal(F.scr, SCR.READY); assert.equal(F.sp, 'ride');
+  ev(F, null, M, 1001, 'back'); assert.equal(F.scr, SCR.PSCAN, 'BACK on READY: the power meter step'); ev(F, null, M, 1001, 'start', 'start', 'start'); assert.equal(F.scr, SCR.REC);
+  handle(F, 'pble', 1002, M.data(275, 92)); handle(F, 'sample', 1002, { dt: 1, v: 9, hr: 150, pw: 0, cad: 0, batt: 81, alt: 400 });
+  assert.equal(F.rec.pw, 275, 'the power meter\'s power over the sample\'s'); assert.equal(fieldText('pmBatt', F.rec, 1002), '64'); assert.equal(fieldText('batt', F.rec, 1002), '81');
+  handle(F, 'start', 1003); handle(F, 'holdStart', 1003); handle(F, 'tick', 1006); assert.equal(F.scr, SCR.RSUM); assert.equal(shown(F.pm), 'off', 'saved: the meter is let go');
+});
+
+test('power meter step: the meters found + Skip, SKIP while nothing is found, the name kept', () => {
+  const M = pmK(), F = fl({ last: 'ride' }); ev(F, null, M, 1000, 'start');
+  assert.deepEqual(listItems(F), ['Assioma DUO 1A2B', 'Favero 4C', SKIP], 'Cycling Power only (no trainer), Skip last');
+  ev(F, null, M, 1000, 'up'); assert.equal(F.sel, 2, 'wraps onto Skip'); ev(F, null, M, 1000, 'start'); assert.equal(F.scr, SCR.THR); assert.equal(shown(F.pm), 'off', 'skipped: the scan stops');
+  ev(F, null, M, 1000, 'back'); assert.equal(F.scr, SCR.PSCAN); assert.equal(shown(F.pm), 'scan', 'BACK on the heart rate step: searching again');
+  ev(F, null, M, 1001, ['item', 1]); assert.equal(F.pm.name, 'Favero 4C'); assert.equal(shown(F.pm), 'conn', 'a row connects'); M.name = 'Favero 4C';
+  const G = fl({ last: 'ride' }); ev(G, null, null, 1000, 'start'); assert.deepEqual(listItems(G), [], 'nothing found'); ev(G, null, null, 1000, 'start'); assert.equal(G.scr, SCR.THR, 'START = SKIP');
+  ev(G, null, null, 1000, 'start'); assert.equal(G.scr, SCR.READY);
+  const H = fl({ last: 'ride' }), M2 = pmK(); ev(H, null, M2, 1000, 'start', 'start'); assert.equal(shown(H.pm), 'ready'); assert.ok(H.out.some(o => o.k === 'pm'), 'out pm: the name is kept'); assert.equal(H.pm.want, 'Assioma DUO 1A2B');
+  ev(H, null, M2, 1000, 'back'); assert.equal(shown(H.pm), 'scan', 'BACK on connected: the list, let go'); ev(H, null, M2, 1000, 'back'); assert.equal(H.scr, SCR.HOME); assert.equal(shown(H.pm), 'off');
+});
+
+/** a ride on the default pages, recording from t = 2000 */
+function riding(o = {}) { const F = fl({ last: 'ride', ...o }); ev(F, null, null, 1000, 'start', 'start', 'start', 'start'); assert.equal(F.scr, SCR.REC); return F; }
+const secs = (F, k, x = {}, t0 = 2000) => { for (let i = 0; i < k; i++) handle(F, 'sample', t0 + i, { v: 9, hr: 150, pw: 200, cad: 90, ...x }); return t0 + k; };
+
+test('lap fields: lap power, lap max and average heart rate start again on a lap; the lap page opens for LAP_SECS with the lap just done', () => {
+  const F = riding(); assert.deepEqual(recPages(F), RIDE_PAGES); assert.equal(lapPage(F), 4);
+  let t = secs(F, 60, { pw: 300, hr: 170 }); t = secs(F, 60, { pw: 100, hr: 120 }, t); const R = F.rec;
+  assert.equal(fieldText('lapPower', R, t), '200'); assert.equal(fieldText('lapHrMax', R, t), '170'); assert.equal(fieldText('lapHr', R, t), '145'); assert.equal(fieldText('lapNo', R, t), '1');
+  F.rec.pg = 1; F.cues = []; handle(F, 'back', t); assert.equal(R.laps.length, 1, 'BACK = lap'); assert.equal(F.flash, null, 'a lap page: no flash'); assert.equal(R.pg, 4, 'the lap page opens'); assert.deepEqual(F.cues, ['lap']);
+  assert.equal(fieldText('lapPower', R, t), '--', 'the new lap: nothing yet'); assert.equal(fieldText('lapHrMax', R, t), '--'); assert.equal(fieldText('lapNo', R, t), '2');
+  const V = lapView(R, t); assert.ok(V.done); assert.deepEqual(['lapNo', 'lapPower', 'lapTime', 'lapHrMax', 'lapHr'].map(k => fieldText(k, V, t)), ['1', '200', '2:00', '170', '145'], 'the lap page shows the lap just done');
+  t = secs(F, 3, { pw: 400, hr: 180 }, t); assert.equal(fieldText('lapPower', R, t), '400'); assert.equal(fieldText('lapHrMax', R, t), '180');
+  handle(F, 'tick', t - 3 + LAP_SECS - .1); assert.equal(R.pg, 4); handle(F, 'tick', t - 3 + LAP_SECS); assert.equal(R.pg, 1, 'after LAP_SECS: the page before'); assert.equal(lapView(R, t + 10), R);
+  handle(F, 'back', t + 10); handle(F, 'down', t + 10); handle(F, 'tick', t + 20); assert.equal(R.pg, 0, 'paged on meanwhile: stays where the rider went');
+  // an older config without a lap page: the orange lap flash as before
+  const G = fl({ last: 'ride', cfg: { ...compact(defaults()), ride: { ...compact(defaults()).ride, p: [['power3s', 'speed', 'hr', 'time']] } } }); ev(G, null, null, 1000, 'start', 'start', 'start', 'start');
+  secs(G, 10); handle(G, 'back', 2010); assert.equal(G.flash.k, 'lap'); assert.equal(lapPage(G), -1);
+});
+
+test('fuel reminder: drink every 15 min, eat every 45 (both at once), the banner FUEL_S, BACK closes it (no lap); off with 0', () => {
+  const F = riding(), R = F.rec; assert.equal(fieldText('fuel', R, 0), 'Drink in 15 min');
+  let t = secs(F, 9 * 60); assert.equal(fieldText('fuel', R, t), 'Drink in 6 min'); F.cues = [];
+  t = secs(F, 6 * 60, {}, t); assert.deepEqual(F.fuel, { k: 'drink', until: t - 1 + FUEL_S }); assert.deepEqual(F.cues.filter(c => c !== 'lap'), ['fuel'], 'the fuel cue (an auto lap may fall in these 15 min)'); assert.equal(fieldText('fuel', R, t), 'Drink in 15 min');
+  const nl = R.laps.length; handle(F, 'back', t); assert.equal(F.fuel, null, 'BACK closes the banner'); assert.equal(R.laps.length, nl, 'and takes no lap');
+  t = secs(F, 9 * 60, {}, t); assert.equal(fieldText('fuel', R, t), 'Drink in 6 min'); t = secs(F, 6 * 60, {}, t); assert.equal(F.fuel.k, 'drink');
+  handle(F, 'tick', t - 1 + FUEL_S); assert.equal(F.fuel, null, 'gone after FUEL_S');
+  t = secs(F, 14 * 60, {}, t); assert.equal(fieldText('fuel', R, t), 'Eat in 1 min', 'both due at 45 min: eat'); t = secs(F, 60, {}, t); assert.equal(F.fuel.k, 'both');
+  t = secs(F, 20, { v: .2 }, t); assert.equal(R.t, 2700, 'auto pause: the reminder waits with the ride time');
+  assert.equal(fuelTxt({ t: 0, drI: 0, eaI: 2700, eak: 2700 }), 'Eat in 45 min'); assert.equal(fuelTxt({ t: 0, drI: 0, eaI: 0 }), '--');
+  const off = defaults(); off.sports.ride.drink = 0; off.sports.ride.eat = 0; const G = riding({ cfg: compact(off) }); secs(G, 3000); assert.equal(G.fuel, null); assert.equal(fieldText('fuel', G.rec, 0), '--');
+  const old = compact(defaults()); delete old.ride.dr; delete old.ride.ea; const H = riding({ cfg: old }); assert.equal(H.rec.drI, 900, 'a cached config without them: 15 / 45 min'); assert.equal(H.rec.eaI, 2700);
+});
+
+test('terrain: the elevation profile (a point every 50 m, halved when full) and the gradient over the last 100 m', () => {
+  const F = riding(), R = F.rec; assert.equal(fieldText('grade', R, 0), '--'); let t = 2000;
+  for (let i = 0; i < 30; i++) { handle(F, 'sample', t++, { v: 10, hr: 150, pw: 200, alt: 100 + i * .5 }); } // 10 m a second, 5 % up
+  assert.equal(fieldText('grade', R, t), '5.0'); assert.equal(fieldText('elev', R, t), '115'); assert.equal(R.el.length, 6, 'a point each 50 m');
+  for (let i = 0; i < 700; i++) handle(F, 'sample', t++, { v: 10, hr: 150, pw: 200, alt: 115 - i * .3 });
+  assert.equal(fieldText('grade', R, t), '-3.0'); assert.ok(R.el.length <= 64 && R.el.length > 32, 'at most 64 points'); assert.ok(R.elDm >= 100, 'the step doubled');
+});
+
+test('trainer: SKIP on its list (a ride without a trainer): the heart rate step, the chooser, a ride without ERG', () => {
+  const K = fakeKickr(), F = fl(); ev(F, K, null, 1000, ['item', homeItems(F).indexOf('trainer')]); assert.deepEqual(listItems(F), ['KICKR CORE 2 5A1F', SKIP]);
+  ev(F, K, null, 1000, ['item', 1]); assert.equal(F.scr, SCR.THR); assert.ok(F.tnone); assert.ok(!K.scanning, 'the scan stops');
+  ev(F, K, null, 1000, 'start', 'start'); assert.equal(F.scr, SCR.TREC, 'Free ride without a trainer'); assert.equal(shown(F.link), 'off'); assert.deepEqual(K.writes, [], 'nothing sent');
+  const G = fl(); ev(G, null, null, 1000, ['item', homeItems(G).indexOf('trainer')]); assert.deepEqual(listItems(G), []); ev(G, null, null, 1000, 'start'); assert.equal(G.scr, SCR.THR, 'nothing found: START = SKIP');
+  ev(G, null, null, 1000, 'back'); assert.equal(G.scr, SCR.TSCAN); assert.equal(shown(G.link), 'scan', 'BACK: searching again'); assert.ok(!G.tnone);
+});
+
+test('config: the new fields and widgets, 6 pages / 5 fields, one widget a page, not the header; an older config stays valid as it was', () => {
+  assert.equal(MAX_PAGES, 6); assert.equal(MAX_FIELDS, 5); assert.ok(isWidget('hrBar') && isWidget('elev') && !isWidget('grade')); assert.ok(FIELDS.ride.hrBar.w && !FIELDS.ride.grade.w);
+  for (const k of ['lapPower', 'lapTime', 'lapDist', 'lapHrMax', 'lapHr', 'grade', 'batt', 'pmBatt', 'fuel', 'hrBar', 'elev']) assert.ok(FIELDS.ride[k], k);
+  assert.deepEqual(validate(defaults()).cfg, defaults());
+  const old = { v: 1, sports: { run: { pages: [{ fields: ['pace', 'dist', 'time', 'hr'] }], map: true, segWarn: true, autoLap: true, autoPause: false, vibrate: true },
+    ride: { pages: [{ fields: ['power3s', 'speed', 'hr', 'time'] }, { fields: ['dist', 'climb', 'avgPower', 'cadence'] }], map: true, segWarn: true, autoLap: true, autoPause: true, vibrate: true },
+    other: { pages: [{ fields: ['hr', 'time', 'clock', 'kcal'] }] } }, more: ['Walk'], workouts: [], trainer: { pages: ['wk', 'body', 'stats'] } };
+  const v = validate(old); assert.ok(v.cfg, v.error); assert.deepEqual(v.cfg, old, 'a 27.11. config comes back unchanged'); assert.deepEqual([compact(old).ride.dr, compact(old).ride.ea], [15, 45]);
+  const ride = (p, x = {}) => { const c = defaults(); c.sports.ride = { ...c.sports.ride, pages: p.map(fields => ({ fields })), ...x }; return validate(c).error || ''; };
+  assert.match(ride([['hrBar', 'elev']]), /one widget/); assert.match(ride([['hrBar', 'power3s', 'speed', 'hr', 'dist']]), /header line/); assert.equal(ride([['power3s', 'hrBar']]), '');
+  assert.match(ride([['grade']], { drink: 121 }), /drink: 0 to 120/); assert.match(ride([['grade']], { eat: 2.5 }), /eat/); assert.match(ride([['grade']], { lunch: 1 }), /unknown key "lunch"/);
+  const run = defaults(); run.sports.run.pages = [{ fields: ['hrBar'] }]; assert.match(validate(run).error, /not a run field/); const o2 = defaults(); o2.sports.other.drink = 5; assert.match(validate(o2).error, /unknown key "drink"/);
+  assert.deepEqual(bigRows(RIDE_PAGES[0].slice(1)), [['power3s'], ['speed'], ['hr', 'dist']]); assert.deepEqual(bigRows(RIDE_PAGES[1]), [['lapPower'], ['hrBar'], ['lapTime', 'cadence']]);
+  assert.deepEqual(bigRows(RIDE_PAGES[3].slice(1)), [['fuel'], ['kcal'], ['batt', 'pmBatt']]);
+});
+
+test('the design scenes (plausible numbers, the pictures) have no layout finding on any watch', () => {
+  const out = [], all = DESIGN.flatMap(g => g[2]); assert.ok(all.length >= 20);
+  for (const sc of all) for (const [dev, k] of RUNS) for (const f of check(render(sc, dev, k))) out.push(`${sc[0]} ${dev}@${k}: ${f.kind}: ${f.msg}`);
+  assert.deepEqual(out, []);
+});

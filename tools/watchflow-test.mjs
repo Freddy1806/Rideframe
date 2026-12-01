@@ -13,6 +13,8 @@ const SETUP = { v: 1, unit: 'kg', rest: 90, ex: [
   { id: 'curl', n: 'Biceps curls', t: 'w' } ] };
 let n = 0; const mk = (o = {}) => newFlow(structuredClone(SETUP), { id: () => 'sess' + (++n), scr: SCR.HOME, last: 'kraft', ...o }); // 24.11.: on the start menu, Strength on top (START = Strength)
 const go = (F, evs, t = 1000) => { for (const e of evs) Array.isArray(e) ? handle(F, e[0], t, e[1]) : handle(F, e, t); return F; };
+/** 1.12.: HOME (ride on top) -> START: the power meter step (nothing found: START = SKIP) -> the heart rate step (none: START) -> READY -> START: riding */
+const RIDE_GO = ['start', 'start', 'start', 'start'];
 
 test('start -> picker -> set screen, prefilled from last session', () => {
   const F = mk(); assert.equal(F.scr, SCR.HOME);
@@ -186,7 +188,7 @@ test('pause, resume, save by holding BACK, discard; auto pause stops the clock o
   handle(F, 'tick', 3000 + HOLD_S); assert.equal(F.scr, SCR.RSUM, 'held 3 s: saved'); assert.equal(F.rsum.t, 60); assert.equal(Math.round(F.rsum.d), 180); assert.equal(F.out.at(-1).k, 'saveAct'); assert.equal(F.rec, null); assert.equal(F.cues.at(-1), 'done');
   handle(F, 'holdEnd', 3003.2); assert.equal(F.scr, SCR.RSUM, 'the release after the save changes nothing');
   go(F, ['start']); assert.equal(F.scr, SCR.HOME);
-  const G = fl({ last: 'ride' }); go(G, ['start', 'start']); assert.equal(G.sp, 'ride'); assert.deepEqual(recPages(G)[0], ['power3s', 'speed', 'hr', 'time']);
+  const G = fl({ last: 'ride' }); go(G, RIDE_GO); assert.equal(G.sp, 'ride'); assert.deepEqual(recPages(G)[0], ['time', 'power3s', 'speed', 'hr', 'dist'], '1.12.: the new main page');
   move(G, 40, 9); move(G, 20, .3, {}, 2040); assert.equal(G.rec.t, 40, 'auto pause below 0.7 m/s'); assert.ok(G.rec.auto); assert.equal(G.scr, SCR.REC, 'auto pause is not the pause screen'); move(G, 1, 9, {}, 2060); assert.equal(G.rec.t, 41);
   assert.equal(fieldText('speed', G.rec, 0), '32.4'); assert.equal(fieldText('power3s', G.rec, 0), '240'); assert.equal(fieldText('np', G.rec, 0), '240'); assert.equal(fieldText('avgPower', G.rec, 0), '240');
   go(G, ['start', 'down', 'start']); assert.equal(G.scr, SCR.PAUSE, 'Discard asks first'); assert.ok(G.pz.conf); go(G, ['back']); assert.ok(!G.pz.conf, 'BACK: no'); assert.ok(G.rec);
@@ -195,7 +197,7 @@ test('pause, resume, save by holding BACK, discard; auto pause stops the clock o
 /** the four recording modes on the watch, each brought to its recording state; returns [flow, what resumes] */
 const MODES4 = {
   run: () => { const F = fl(); go(F, ['start', 'start']); move(F, 30, 3); return [F, SCR.REC]; },
-  ride: () => { const F = fl({ last: 'ride' }); go(F, ['start', 'start']); move(F, 30, 9); return [F, SCR.REC]; },
+  ride: () => { const F = fl({ last: 'ride' }); go(F, RIDE_GO); move(F, 30, 9); return [F, SCR.REC]; },
   more: () => { const F = fl({ last: 'more' }); go(F, ['start', 'start', 'start']); assert.equal(F.sp, 'other'); move(F, 30, 0); return [F, SCR.REC]; },
   strength: () => { const F = fl({ last: 'kraft' }); go(F, ['start', 'start', 'start']); assert.equal(F.scr, SCR.SET); go(F, ['done']); assert.equal(F.scr, SCR.REST); return [F, SCR.REST]; },
   workout: () => { const F = fl({ last: 'kraft' }); go(F, ['start', 'down', 'start']); assert.ok(F.plan); go(F, ['done']); assert.equal(F.scr, SCR.REST); return [F, SCR.REST]; },
@@ -227,7 +229,7 @@ test('route page: only with a route and the switch on; position, distance left, 
   const G = fl(); setConfig(G, compact({ ...defaults(), sports: { ...defaults().sports, run: { ...defaults().sports.run, map: false } } })); setRoute(G, F.route); go(G, ['start', 'start']); assert.equal(recPages(G).length, 2, 'switched off');
 });
 test('segment popup: warning, live delta, result for 5 s; BACK closes it first; switched off = nothing', () => {
-  const F = fl({ last: 'ride' }); go(F, ['start', 'start']); F.cues = [];
+  const F = fl({ last: 'ride' }); go(F, RIDE_GO); F.cues = [];
   handle(F, 'seg', 3000, { k: 'warn', name: 'Col climb', len: 2400, eta: 30 }); assert.equal(F.seg.k, 'warn'); assert.deepEqual(F.cues, ['seg']);
   handle(F, 'seg', 3005, { k: 'warn', name: 'Col climb', len: 2400, eta: 25 }); assert.equal(F.seg.eta, 25); assert.deepEqual(F.cues, ['seg'], 'one cue per stage');
   handle(F, 'seg', 3030, { k: 'live', name: 'Col climb', len: 2400, done: 300, delta: -4, need: 10.6 }); assert.equal(F.seg.k, 'live'); assert.equal(F.cues.length, 2);

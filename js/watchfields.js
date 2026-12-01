@@ -10,16 +10,27 @@ const F = {
   time: ['Time', '', '43:51'], lapTime: ['Lap time', '', '3:12'], hr: ['Heart rate', 'bpm', '148'], hrZone: ['HR zone', '', 'Z3'], cadence: ['Cadence', 'spm', '172'],
   kcal: ['Calories', 'kcal', '612'], clock: ['Clock', '', '18:42'], climb: ['Climb', 'm', '214'],
   power3s: ['Power 3s', 'W', '248'], power: ['Power', 'W', '252'], avgPower: ['Avg power', 'W', '221'], speed: ['Speed', 'km/h', '32.4'], avgSpeed: ['Avg speed', 'km/h', '29.8'], np: ['NP', 'W', '236'],
+  // 1.12. (the outdoor ride's new pages): the lap's power and heart rate (VO2max intervals outdoors: BACK = lap), the lap's number (a
+  // 5-field page's header), the gradient, the watch's and the power meter's battery, the fuel reminder; widgets (WIDGETS) draw no number
+  lapPower: ['Lap power', 'W', '262'], lapHrMax: ['Lap max HR', 'bpm', '176'], lapHr: ['Lap HR', 'bpm', '168'], lapNo: ['Lap', '', '3'], grade: ['Grade', '%', '4.5'],
+  batt: ['Battery', '%', '78'], pmBatt: ['PM battery', '%', '64'], fuel: ['Fuel', '', 'Drink in 6 min'],
+  hrBar: ['HR zones', '', 'Z3'], elev: ['Elevation', 'm', '412'],
 };
-const pick = (ids, over = {}) => Object.fromEntries(ids.map(k => { const [l, u, demo] = { ...F, ...over }[k]; return [k, { l, u, demo }]; }));
+/** 1.12.: the ids that are widgets, not numbers: hrBar (the heart rate zones as a coloured bar, the zone now marked), elev (the ride's
+ *  elevation profile so far). A page holds at most one, a 5-field page's first field (its header line) is never one. */
+export const WIDGETS = ['hrBar', 'elev'];
+export const isWidget = id => WIDGETS.includes(id);
+const pick = (ids, over = {}) => Object.fromEntries(ids.map(k => { const [l, u, demo] = { ...F, ...over }[k]; return [k, isWidget(k) ? { l, u, demo, w: true } : { l, u, demo }]; }));
 /** the fields each sport can show, in the order of the phone's picker */
 export const FIELDS = {
   run: pick(['pace', 'lapPace', 'avgPace', 'dist', 'lapDist', 'time', 'lapTime', 'hr', 'hrZone', 'cadence', 'kcal', 'clock', 'climb']),
-  ride: pick(['power3s', 'power', 'avgPower', 'speed', 'avgSpeed', 'dist', 'time', 'hr', 'hrZone', 'cadence', 'climb', 'kcal', 'clock', 'np'], { cadence: ['Cadence', 'rpm', '88'], dist: ['Distance', 'km', '42.7'], time: ['Time', '', '1:24:10'], kcal: ['Calories', 'kcal', '1,048'] }),
+  ride: pick(['power3s', 'power', 'avgPower', 'speed', 'avgSpeed', 'dist', 'time', 'hr', 'hrZone', 'cadence', 'climb', 'kcal', 'clock', 'np',
+    'lapPower', 'lapTime', 'lapDist', 'lapHrMax', 'lapHr', 'lapNo', 'grade', 'batt', 'pmBatt', 'fuel', 'hrBar', 'elev'], { lapDist: ['Lap dist', 'km', '4.21'], lapTime: ['Lap time', '', '4:12'], cadence: ['Cadence', 'rpm', '88'], dist: ['Distance', 'km', '42.7'], time: ['Time', '', '1:24:10'], kcal: ['Calories', 'kcal', '1,048'] }),
   other: pick(['hr', 'hrZone', 'time', 'clock', 'kcal', 'dist'], { time: ['Time', '', '52:30'], kcal: ['Calories', 'kcal', '486'], dist: ['Distance', 'km', '3.10'] }),
 };
 export const SPORTS = ['run', 'ride', 'other'];
-export const MAX_PAGES = 4, MAX_FIELDS = 4, MAX_WORKOUTS = 30, MAX_ITEMS = 20, MAX_MORE = 40, MAX_BYTES = 48e3;
+/** 1.12.: 6 pages (the five default ride pages and one more; the route page comes on top), 5 fields (the first of five = the header line) */
+export const MAX_PAGES = 6, MAX_FIELDS = 5, MAX_WORKOUTS = 30, MAX_ITEMS = 20, MAX_MORE = 40, MAX_BYTES = 48e3;
 export const LIM = { sets: [1, 10], reps: [1, 100], kg: [0, 500], rest: [0, 600] };
 
 /** sports for "More" on the watch: every Strava type outside the four with their own screens (ride, run, strength, swim) */
@@ -39,10 +50,18 @@ export const TRAINER_PAGES = { wk: ['Workout', 'Where am I in the workout, what 
   body: ['Body', 'How is my body doing: heart rate big, its average and max, cadence, average power, kJ, ride time'],
   stats: ['Stats', 'How did this block and the whole ride go: time and average at this target, ride averages, max, NP'] };
 export const TRAINER_DEF = ['wk', 'body', 'stats'];
-const sport = (pages, x = {}) => ({ pages: pages.map(fields => ({ fields })), map: true, segWarn: true, autoLap: true, autoPause: false, vibrate: true, ...x });
+const sport = (pages, x = {}) => ({ pages: pages.map(fields => ({ fields: fields.slice() })), map: true, segWarn: true, autoLap: true, autoPause: false, vibrate: true, ...x });
+/** 1.12. (the owner: big numbers, at most 4-5 values a page): the outdoor ride's pages. 1 main: ride time in the header, 3 s power big,
+ *  speed, heart rate, distance; 2 training: lap power big, the heart rate zone bar, lap time, cadence; 3 terrain: gradient big, the
+ *  elevation profile, ascent, distance; 4 overview: the clock in the header, the fuel reminder, calories, watch and power meter battery;
+ *  5 lap (opens for LAP_SECS after a lap): LAP n in the header, lap power big, lap time, the lap's max and average heart rate */
+export const RIDE_PAGES = [['time', 'power3s', 'speed', 'hr', 'dist'], ['lapPower', 'hrBar', 'lapTime', 'cadence'], ['grade', 'elev', 'climb', 'dist'],
+  ['clock', 'fuel', 'kcal', 'batt', 'pmBatt'], ['lapNo', 'lapPower', 'lapTime', 'lapHrMax', 'lapHr']];
+/** 1.12.: the fuel reminder's default minutes (drink, eat; 0 = off), a ride's flags drink / eat */
+export const FUEL_DEF = { drink: 15, eat: 45 }, FUEL_MAX = 120;
 /** what the watch uses while nothing is stored */
 export function defaults() {
-  return { v: 1, sports: { run: sport([['pace', 'dist', 'time', 'hr'], ['lapPace', 'lapDist', 'avgPace', 'hrZone']]), ride: sport([['power3s', 'speed', 'hr', 'time'], ['dist', 'climb', 'avgPower', 'cadence']], { autoPause: true }),
+  return { v: 1, sports: { run: sport([['pace', 'dist', 'time', 'hr'], ['lapPace', 'lapDist', 'avgPace', 'hrZone']]), ride: sport(RIDE_PAGES, { autoPause: true, ...FUEL_DEF }),
     other: { pages: [{ fields: ['hr', 'time', 'clock', 'kcal'] }] } }, more: ['Walk', 'Hike', 'Yoga', 'Workout'], workouts: [], trainer: { pages: TRAINER_DEF.slice() } };
 }
 
@@ -58,6 +77,8 @@ function pages(v, sp, where) {
     if (!Array.isArray(p.fields) || !p.fields.length || p.fields.length > MAX_FIELDS) throw new Error(`${w}.fields: 1 to ${MAX_FIELDS} fields.`);
     for (const f of p.fields) if (typeof f !== 'string' || !Object.hasOwn(FIELDS[sp], f)) throw new Error(`${w}.fields: "${String(f).slice(0, 20)}" is not a ${sp} field.`);
     if (new Set(p.fields).size !== p.fields.length) throw new Error(`${w}.fields: a field twice.`);
+    if (p.fields.filter(isWidget).length > 1) throw new Error(`${w}.fields: one widget a page.`);
+    if (p.fields.length === MAX_FIELDS && isWidget(p.fields[0])) throw new Error(`${w}.fields: the first of ${MAX_FIELDS} is the header line, not a widget.`);
     return { fields: p.fields.slice() }; });
 }
 /** checks a whole config from the phone; returns { cfg } (a clean copy) or { error } */
@@ -71,10 +92,11 @@ export function validate(c) {
     for (const sp of SPORTS) {
       const s = c.sports[sp]; if (s === undefined) { out.sports[sp] = D.sports[sp]; continue; }
       const w = 'sports.' + sp; if (!isObj(s)) throw new Error(`${w}: an object.`);
-      const flags = sp === 'other' ? [] : ['map', 'segWarn', 'autoLap', 'autoPause', 'vibrate'];
-      keysOk(s, ['pages', ...flags], w);
+      const flags = sp === 'other' ? [] : ['map', 'segWarn', 'autoLap', 'autoPause', 'vibrate'], mins = sp === 'ride' ? ['drink', 'eat'] : [];
+      keysOk(s, ['pages', ...flags, ...mins], w);
       const o = { pages: pages(s.pages, sp, w) };
       for (const f of flags) o[f] = s[f] === undefined ? D.sports[sp][f] : bool(s[f], `${w}.${f}`);
+      for (const f of mins) if (s[f] !== undefined) o[f] = int(s[f], [0, FUEL_MAX], `${w}.${f}`); // 1.12.: minutes, 0 = off (an older config without them stays as it was)
       out.sports[sp] = o;
     }
     if (c.more !== undefined) { if (!Array.isArray(c.more) || c.more.length > MAX_MORE) throw new Error(`more: up to ${MAX_MORE} sports.`);
@@ -107,7 +129,7 @@ export function validate(c) {
  *  names = exercise id -> short name, for the workouts (the watch also gets them with the strength setup) */
 export function compact(cfg, names = null) {
   const c = validate(cfg).cfg || defaults(), b = v => v ? 1 : 0, sp = s => ({ p: s.pages.map(p => p.fields), map: b(s.map), seg: b(s.segWarn), lap: b(s.autoLap), pause: b(s.autoPause), vib: b(s.vibrate) });
-  return { v: 1, run: sp(c.sports.run), ride: sp(c.sports.ride), other: { p: c.sports.other.pages.map(p => p.fields) }, more: c.more.map(t => [t, labelOf(t)]), tp: (c.trainer ? c.trainer.pages : TRAINER_DEF).slice(),
+  return { v: 1, run: sp(c.sports.run), ride: { ...sp(c.sports.ride), dr: c.sports.ride.drink ?? FUEL_DEF.drink, ea: c.sports.ride.eat ?? FUEL_DEF.eat }, other: { p: c.sports.other.pages.map(p => p.fields) }, more: c.more.map(t => [t, labelOf(t)]), tp: (c.trainer ? c.trainer.pages : TRAINER_DEF).slice(),
     w: c.workouts.filter(w => w.items.length).map(w => ({ id: w.id, n: w.name, it: w.items.map(i => names ? [i.ex, i.sets, i.reps, i.kg, i.rest, names(i.ex)] : [i.ex, i.sets, i.reps, i.kg, i.rest]) })) };
 }
 
@@ -118,6 +140,13 @@ const pace = (sec, m) => !(m > 5) || !(sec > 0) || sec / m * 1000 > 3600 ? '--:-
 const km = m => (m / 1000).toFixed(m < 100000 ? 2 : 1);
 export const ZONES = [.6, .7, .8, .9]; // of the max heart rate: below 60 % zone 1 … above 90 % zone 5
 export const zoneOf = (hr, max = 190) => hr > 0 ? 1 + ZONES.filter(z => hr >= z * max).length : 0;
+/** 1.12.: the next fuel reminder, "Drink in 6 min" / "Eat in 21 min" (the sooner one; both at once: eat), "--" when both are off.
+ *  R.drI / R.eaI = the intervals (s of ride time, 0 = off), R.drk / R.eak = the ride time they are due next (js/watchflow.js fuelChk) */
+export function fuelTxt(R) {
+  const a = R.drI > 0 ? R.drk - R.t : -1, b = R.eaI > 0 ? R.eak - R.t : -1; if (a < 0 && b < 0) return '--';
+  const eat = b >= 0 && (a < 0 || b <= a), m = Math.max(1, Math.ceil((eat ? b : a) / 60));
+  return (eat ? 'Eat' : 'Drink') + ' in ' + m + ' min';
+}
 /** the text for field id (no unit; the unit comes from FIELDS) */
 export function fieldText(id, R, now) {
   const lapT = R.t - R.lapT0, lapD = R.d - R.lapD0;
@@ -141,6 +170,16 @@ export function fieldText(id, R, now) {
     case 'speed': return (R.v * 3.6).toFixed(1);
     case 'avgSpeed': return R.t > 0 ? (R.d / R.t * 3.6).toFixed(1) : '0.0';
     case 'np': return R.npN ? String(Math.round(Math.pow(R.np4 / R.npN, .25))) : '--';
+    // 1.12.: the lap's power and heart rate (R.lapP0 / lapH0 / lapN0 = the sums at its start), the gradient, the batteries, the fuel reminder
+    case 'lapPower': return lapT > 0 ? String(Math.round((R.pwSum - R.lapP0) / lapT)) : '--';
+    case 'lapHrMax': return R.lhMax > 0 ? String(R.lhMax) : '--';
+    case 'lapHr': return R.hrN - R.lapN0 > 0 ? String(Math.round((R.hrS - R.lapH0) / (R.hrN - R.lapN0))) : '--';
+    case 'lapNo': return String(R.laps.length + 1);
+    case 'grade': return R.gr == null ? '--' : (Math.round(R.gr * 10) / 10).toFixed(1);
+    case 'batt': return R.batt >= 0 ? String(R.batt) : '--';
+    case 'pmBatt': return R.pmBatt >= 0 ? String(R.pmBatt) : '--';
+    case 'fuel': return fuelTxt(R);
+    case 'elev': return R.alt == null ? '--' : String(Math.round(R.alt));
   }
   return '--';
 }

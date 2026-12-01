@@ -20,9 +20,10 @@ export const LST = { OFF: 'off', SCAN: 'scan', CONN: 'conn', SETUP: 'setup', REA
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const le = w => [w & 255, (w >> 8) & 255];
 
-/** a fresh link; want = the trainer used last (its advertised name): connected by itself when the scan sees it */
-export function newLink(want = '') {
-  return { st: LST.OFF, list: [], name: '', want: want || '', mode: '', ever: false, q: [], op: null, opAt: 0, erg: false, tgt: W_START, sent: -1, ctl: false,
+/** a fresh link; want = the trainer used last (its advertised name): connected by itself when the scan sees it. 1.12.: pm = a power
+ *  meter for the outdoor ride (js/watchflow.js PSCAN): only Cycling Power devices, never controlled, its battery (Battery Level 0x2A19) */
+export function newLink(want = '', pm = false) {
+  return { st: LST.OFF, list: [], name: '', want: want || '', pm: !!pm, batt: -1, mode: '', ever: false, q: [], op: null, opAt: 0, erg: false, tgt: W_START, sent: -1, ctl: false,
     pw: 0, cad: 0, at: -1e9, crank: null, cadAt: -1e9, icAt: -1e9, ccAt: -1e9, t0: 0, setAt: 0, lostAt: 0, ctlAt: 0, act: [] };
 }
 function act(L, a) { L.act.push(a); }
@@ -34,7 +35,7 @@ export function connect(L, name, now) { act(L, { k: 'scan', on: false }); act(L,
 export function stop(L) {
   if (L.st === LST.SCAN || L.st === LST.LOST) act(L, { k: 'scan', on: false });
   if (L.st !== LST.OFF && L.st !== LST.SCAN) act(L, { k: 'unpair' });
-  L.st = LST.OFF; L.q = []; L.op = null; L.erg = false; L.sent = -1; L.ctl = false; L.ever = false; L.pw = 0; L.cad = 0; L.list = [];
+  L.st = LST.OFF; L.q = []; L.op = null; L.erg = false; L.sent = -1; L.ctl = false; L.ever = false; L.pw = 0; L.cad = 0; L.list = []; L.batt = -1;
 }
 /** the rider's target (the flow keeps it inside 30..1000 W, pause sends W_PAUSE): goes out when the line is free, the newest wins.
  *  Nothing is sent before the first target (connected on the list = no ERG yet). */
@@ -64,12 +65,12 @@ const step = (k, ch, v) => ({ k, ch, v });
 /** connected: subscribe, take control, start; the target goes out again by itself (sent = -1) */
 function setup(L, e, now) {
   L.st = LST.SETUP; L.setAt = now; L.sent = -1; L.ctl = false; L.op = null; L.crank = null;
-  L.mode = e.ftms ? 'ftms' : e.wahoo ? 'wahoo' : 'pm';
+  L.mode = L.pm ? 'pm' : e.ftms ? 'ftms' : e.wahoo ? 'wahoo' : 'pm';
   // 28.11.: an FTMS trainer that also has Cycling Power: its measurement too (after control), for the crank revolutions: a KICKR may send
   // no cadence (or 0) in Indoor Bike Data and the cadence only there; a failed subscription is no data from it, the ride goes on
   if (L.mode === 'ftms') { L.q = [step('cccd', 'ibd', [1, 0]), step('cccd', 'fcp', [2, 0]), step('write', 'fcp', [0x00]), step('write', 'fcp', [0x07])]; if (e.cps) L.q.push(step('cccd', 'cpm', [1, 0])); }
   else if (L.mode === 'wahoo') L.q = [step('cccd', 'cpm', [1, 0]), step('cccd', 'wcp', [2, 0]), step('write', 'wcp', [0x20, 0xee, 0xfc])];
-  else L.q = [step('cccd', 'cpm', [1, 0])];
+  else L.q = L.pm ? [step('cccd', 'bat', [1, 0]), step('cccd', 'cpm', [1, 0])] : [step('cccd', 'cpm', [1, 0])]; // 1.12.: a power meter's battery first (the last step must work: then ready)
   pump(L, now);
 }
 function ready(L) { L.st = LST.READY; L.ever = true; L.want = L.name; }
@@ -88,7 +89,7 @@ export function bleEv(L, now, e) {
   if (e.k === 'found') {
     if (L.st !== LST.SCAN && L.st !== LST.LOST) return;
     for (const d of e.list || []) {
-      if (!d || !d.name || !(d.ftms || d.cps)) continue;
+      if (!d || !d.name || !(L.pm ? d.cps : d.ftms || d.cps)) continue;
       const o = L.list.find(x => x.name === d.name); if (o) { o.rssi = d.rssi; o.ftms = o.ftms || !!d.ftms; } else L.list.push({ name: d.name, ftms: !!d.ftms, rssi: d.rssi | 0 });
     }
     L.list.sort((a, b) => b.ftms - a.ftms || b.rssi - a.rssi);
@@ -107,6 +108,7 @@ export function bleEv(L, now, e) {
       pump(L, now);
     } else if (e.ch === 'ibd') ibd(L, v, now);
     else if (e.ch === 'cpm') cpm(L, v, now);
+    else if (e.ch === 'bat' && v.length > 0 && v[0] <= 100) L.batt = v[0] | 0; // 1.12.: the power meter's battery, %
   }
 }
 /** the operation under way is over; a failed one: a target or the control request = refused, a subscription = no data from it */
