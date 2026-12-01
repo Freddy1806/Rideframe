@@ -4,7 +4,8 @@
 // Every watch call sends "Authorization: Bearer <token>". Sessions land as normal strength records (users/<id>/kraft/),
 // so the phone app shows them after its next sync, marked source: 'watch'. Stored in <data>/watches.json.
 // 18.11.: the watch config (data pages per sport, "more" sports, workouts, js/watchfields.js) is edited on the phone
-// (GET / PUT /api/watch/config with the login), kept in users/<id>/watch.json and served to the watch in a compact form.
+// (GET / PUT /api/watch/config with the login), kept in users/<id>/watch.json and served to the watch in a compact form
+// (1.12.2: v 2 screens; a stored v 1 config is migrated on read; the watch's ?v= decides which screens it gets).
 import { randomBytes, randomInt } from 'node:crypto';
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -318,7 +319,8 @@ export async function watchApi(req, res, path) {
     if (op === 'summary' && M === 'GET') return send(res, 200, await summaryOf(w.u));
     if (op === 'rides' && M === 'GET') return send(res, 200, await ridesFor(w.u.id)); // 27.11.: the trainer's workouts in watts
     if (op === 'today' && M === 'GET') { const T = await import('./watch-today.mjs'); return send(res, 200, await T.todayFor(w.u.id, await ridesFor(w.u.id))); } // 1.12.1: the plan's workout of today + suggestions
-    if (op === 'config' && M === 'GET') { const c = await configOf(w.u.id); return send(res, 200, { ...(await WFM()).compact(c.cfg), at: Math.round(c.at / 1000) }); }
+    // 1.12.2: ?v=<the watch app's version> (from 1.13 on): the screens as they are; without it (1.12.1, 27.11.x) only what that watch draws
+    if (op === 'config' && M === 'GET') { const c = await configOf(w.u.id), v = new URL(req.url, 'http://x').searchParams.get('v'); return send(res, 200, { ...(await WFM()).compact(c.cfg, null, v), at: Math.round(c.at / 1000) }); }
     if (op === 'strength' && M === 'POST') {
       let b; try { b = await body(req, 32e3); } catch (e) { return send(res, e.message === 'too large' ? 413 : 400, { error: e.message === 'too large' ? 'Session too large.' : 'Body must be JSON.' }); }
       const v = validate(b); if (v.error) return send(res, 400, { error: v.error });

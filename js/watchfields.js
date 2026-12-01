@@ -1,10 +1,11 @@
 // What the watch shows and does, set up on the phone (18.11., step 1 of the watch concept): the data fields per sport with
-// label, unit and a demo value, the default pages, the 20 standard exercises, the "more" sports, the config's strict check
-// and the compact form the watch caches. Pure, no DOM: used by the server (tools/watch-api.mjs), the phone editor
+// label, unit and a demo value, the default screens (1.12.2: v 2, screens { lay, f } for round and rectangular devices; v 1 is
+// migrated on read), the 20 standard exercises, the "more" sports, the config's strict check and the compact form the watch caches
+// (by the watch's version: an older one gets only what it can draw). Pure, no DOM: used by the server (tools/watch-api.mjs), the phone editor
 // (js/watchcfg.js), the preview (js/watchsim.js, js/watchflow.js) and the Node tests. garmin/ will carry the same tables.
 import { STRAVA, labelOf } from './sports.js';
 
-/** field id -> [label, unit, demo value]; short labels, they sit above a number on a 280 px round screen */
+/** field id -> [label, unit, demo value]; short labels, they sit above a number on a 260 px round screen */
 const F = {
   pace: ['Pace', '/km', '5:12'], lapPace: ['Lap pace', '/km', '5:08'], avgPace: ['Avg pace', '/km', '5:15'], dist: ['Distance', 'km', '8.42'], lapDist: ['Lap dist', 'km', '0.62'],
   time: ['Time', '', '43:51'], lapTime: ['Lap time', '', '3:12'], hr: ['Heart rate', 'bpm', '148'], hrZone: ['HR zone', '', 'Z3'], cadence: ['Cadence', 'spm', '172'],
@@ -15,23 +16,40 @@ const F = {
   lapPower: ['Lap power', 'W', '262'], lapHrMax: ['Lap max HR', 'bpm', '176'], lapHr: ['Lap HR', 'bpm', '168'], lapNo: ['Lap', '', '3'], grade: ['Grade', '%', '4.5'],
   batt: ['Battery', '%', '78'], pmBatt: ['PM battery', '%', '64'], fuel: ['Fuel', '', 'Drink in 6 min'],
   hrBar: ['HR zones', '', 'Z3'], elev: ['Elevation', 'm', '412'],
+  // 1.12.2 (the configurator): the map page (a screen of its own: the track so far, with a route the line, the next turn, the km left),
+  // the pool swim's values (lengths, metres, pace per 100 m, strokes a minute, the rest at the wall)
+  map: ['Map', '', ''], lengths: ['Lengths', '', '42'], swDist: ['Distance', 'm', '1,050'], pace100: ['Pace', '/100m', '1:52'], strokeRate: ['Stroke rate', 'spm', '28'], restT: ['Rest', '', '0:25'],
 };
 /** 1.12.: the ids that are widgets, not numbers: hrBar (the heart rate zones as a coloured bar, the zone now marked), elev (the ride's
- *  elevation profile so far). A page holds at most one, a 5-field page's first field (its header line) is never one. */
-export const WIDGETS = ['hrBar', 'elev'];
+ *  elevation profile so far), 1.12.2 map (the whole screen: a screen with it has no other field). A screen holds at most one; on a round
+ *  screen the first field (the narrow top; of 5 the header line) is never one, a 6-field screen (2 x 3 small cells) has none. */
+export const WIDGETS = ['hrBar', 'elev', 'map'];
 export const isWidget = id => WIDGETS.includes(id);
 const pick = (ids, over = {}) => Object.fromEntries(ids.map(k => { const [l, u, demo] = { ...F, ...over }[k]; return [k, isWidget(k) ? { l, u, demo, w: true } : { l, u, demo }]; }));
-/** the fields each sport can show, in the order of the phone's picker */
+/** the fields each sport can show, in the order of the phone's picker (1.12.2: run and the other sports got the graphics, swim its own set) */
 export const FIELDS = {
-  run: pick(['pace', 'lapPace', 'avgPace', 'dist', 'lapDist', 'time', 'lapTime', 'hr', 'hrZone', 'cadence', 'kcal', 'clock', 'climb']),
+  run: pick(['pace', 'lapPace', 'avgPace', 'dist', 'lapDist', 'time', 'lapTime', 'hr', 'hrZone', 'cadence', 'kcal', 'clock', 'climb', 'hrBar', 'elev', 'map']),
   ride: pick(['power3s', 'power', 'avgPower', 'speed', 'avgSpeed', 'dist', 'time', 'hr', 'hrZone', 'cadence', 'climb', 'kcal', 'clock', 'np',
-    'lapPower', 'lapTime', 'lapDist', 'lapHrMax', 'lapHr', 'lapNo', 'grade', 'batt', 'pmBatt', 'fuel', 'hrBar', 'elev'], { lapDist: ['Lap dist', 'km', '4.21'], lapTime: ['Lap time', '', '4:12'], cadence: ['Cadence', 'rpm', '88'], dist: ['Distance', 'km', '42.7'], time: ['Time', '', '1:24:10'], kcal: ['Calories', 'kcal', '1,048'] }),
-  other: pick(['hr', 'hrZone', 'time', 'clock', 'kcal', 'dist'], { time: ['Time', '', '52:30'], kcal: ['Calories', 'kcal', '486'], dist: ['Distance', 'km', '3.10'] }),
+    'lapPower', 'lapTime', 'lapDist', 'lapHrMax', 'lapHr', 'lapNo', 'grade', 'batt', 'pmBatt', 'fuel', 'hrBar', 'elev', 'map'], { lapDist: ['Lap dist', 'km', '4.21'], lapTime: ['Lap time', '', '4:12'], cadence: ['Cadence', 'rpm', '88'], dist: ['Distance', 'km', '42.7'], time: ['Time', '', '1:24:10'], kcal: ['Calories', 'kcal', '1,048'] }),
+  swim: pick(['lengths', 'swDist', 'time', 'pace100', 'strokeRate', 'hr', 'restT', 'clock', 'lapTime', 'kcal'], { time: ['Time', '', '32:40'], kcal: ['Calories', 'kcal', '402'], lapTime: ['Lap time', '', '1:54'] }),
+  other: pick(['hr', 'hrZone', 'time', 'clock', 'kcal', 'dist', 'speed', 'avgSpeed', 'pace', 'climb', 'lapTime', 'lapDist', 'cadence', 'hrBar', 'elev', 'map'],
+    { time: ['Time', '', '52:30'], kcal: ['Calories', 'kcal', '486'], dist: ['Distance', 'km', '3.10'], speed: ['Speed', 'km/h', '5.4'], avgSpeed: ['Avg speed', 'km/h', '4.9'] }),
 };
-export const SPORTS = ['run', 'ride', 'other'];
-/** 1.12.: 6 pages (the five default ride pages and one more; the route page comes on top), 5 fields (the first of five = the header line) */
-export const MAX_PAGES = 6, MAX_FIELDS = 5, MAX_WORKOUTS = 30, MAX_ITEMS = 20, MAX_MORE = 40, MAX_BYTES = 48e3;
+export const SPORTS = ['run', 'ride', 'swim', 'other'];
+/** 1.12.2: the value sheet's groups, in this order (a field in none: "Body & other") */
+export const GROUPS = [['Power', ['power3s', 'power', 'avgPower', 'np']], ['Heart rate', ['hr', 'hrZone']],
+  ['Speed & distance', ['speed', 'avgSpeed', 'pace', 'avgPace', 'pace100', 'dist', 'swDist', 'lengths']], ['Time', ['time', 'clock', 'restT']],
+  ['Lap', ['lapTime', 'lapDist', 'lapPace', 'lapPower', 'lapHr', 'lapHrMax', 'lapNo']], ['Terrain', ['climb', 'grade']],
+  ['Body & other', ['cadence', 'strokeRate', 'kcal', 'fuel', 'batt', 'pmBatt']], ['Graphics', ['hrBar', 'elev', 'map']]];
+export const groupOf = id => (GROUPS.find(g => g[1].includes(id)) || GROUPS[6])[0];
+/** 1.12.2: a screen = { lay: the layout (its number of fields), f: the field ids }; round devices (the watch) 1 to 6 fields, rectangular
+ *  ones (an Edge) 1 to 10. Up to 8 screens an activity (the map screen counts) */
+export const LAYS = { round: [1, 2, 3, 4, 5, 6], rect: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] };
+export const MAX_PAGES = 8, MAX_FIELDS = 6, MAX_RECT = 10, MAX_WORKOUTS = 30, MAX_ITEMS = 20, MAX_MORE = 40, MAX_BYTES = 48e3;
 export const LIM = { sets: [1, 10], reps: [1, 100], kg: [0, 500], rest: [0, 600] };
+/** the options of each activity (switches; ride's drink / eat and swim's pool in numbers) */
+export const OPTS = { run: ['segWarn', 'autoLap', 'autoPause', 'vibrate'], ride: ['segWarn', 'autoLap', 'autoPause', 'vibrate'], swim: ['vibrate'], other: ['vibrate'] };
+export const NUMS = { ride: { drink: [0, 120], eat: [0, 120] }, swim: { pool: [10, 100] } };
 
 /** sports for "More" on the watch: every Strava type outside the four with their own screens (ride, run, strength, swim) */
 export const MORE = Object.keys(STRAVA).filter(k => !['ride', 'trainer', 'run', 'kraft', 'swim'].includes(STRAVA[k][0]));
@@ -50,19 +68,24 @@ export const TRAINER_PAGES = { wk: ['Workout', 'Where am I in the workout, what 
   body: ['Body', 'How is my body doing: heart rate big, its average and max, cadence, average power, kJ, ride time'],
   stats: ['Stats', 'How did this block and the whole ride go: time and average at this target, ride averages, max, NP'] };
 export const TRAINER_DEF = ['wk', 'body', 'stats'];
-const sport = (pages, x = {}) => ({ pages: pages.map(fields => ({ fields: fields.slice() })), map: true, segWarn: true, autoLap: true, autoPause: false, vibrate: true, ...x });
+const scr = l => l.map(f => ({ lay: f.length, f: f.slice() }));
+const MAP = ['map'];
 /** 1.12. (the owner: big numbers, at most 4-5 values a page): the outdoor ride's pages. 1 main: ride time in the header, 3 s power big,
  *  speed, heart rate, distance; 2 training: lap power big, the heart rate zone bar, lap time, cadence; 3 terrain: gradient big, the
  *  elevation profile, ascent, distance; 4 overview: the clock in the header, the fuel reminder, calories, watch and power meter battery;
  *  5 lap (opens for LAP_SECS after a lap): LAP n in the header, lap power big, lap time, the lap's max and average heart rate */
 export const RIDE_PAGES = [['time', 'power3s', 'speed', 'hr', 'dist'], ['lapPower', 'hrBar', 'lapTime', 'cadence'], ['grade', 'elev', 'climb', 'dist'],
   ['clock', 'fuel', 'kcal', 'batt', 'pmBatt'], ['lapNo', 'lapPower', 'lapTime', 'lapHrMax', 'lapHr']];
-/** 1.12.: the fuel reminder's default minutes (drink, eat; 0 = off), a ride's flags drink / eat */
-export const FUEL_DEF = { drink: 15, eat: 45 }, FUEL_MAX = 120;
-/** what the watch uses while nothing is stored */
+/** 1.12.: the fuel reminder's default minutes (drink, eat; 0 = off), a ride's flags drink / eat; 1.12.2 the pool's length */
+export const FUEL_DEF = { drink: 15, eat: 45 }, FUEL_MAX = 120, POOL_DEF = 25;
+/** what the watch uses while nothing is stored (v 2, 1.12.2: screens { lay, f }; the map is a screen of its own, last) */
 export function defaults() {
-  return { v: 1, sports: { run: sport([['pace', 'dist', 'time', 'hr'], ['lapPace', 'lapDist', 'avgPace', 'hrZone']]), ride: sport(RIDE_PAGES, { autoPause: true, ...FUEL_DEF }),
-    other: { pages: [{ fields: ['hr', 'time', 'clock', 'kcal'] }] } }, more: ['Walk', 'Hike', 'Yoga', 'Workout'], workouts: [], trainer: { pages: TRAINER_DEF.slice() } };
+  const o = { segWarn: true, autoLap: true, autoPause: false, vibrate: true };
+  return { v: 2, sports: { run: { scr: scr([['pace', 'dist', 'time', 'hr'], ['lapPace', 'lapDist', 'avgPace', 'hrZone'], MAP]), ...o },
+    ride: { scr: scr([...RIDE_PAGES, MAP]), ...o, autoPause: true, ...FUEL_DEF },
+    swim: { scr: scr([['time', 'swDist', 'pace100', 'lengths'], ['restT', 'hr', 'strokeRate', 'clock']]), vibrate: true, pool: POOL_DEF },
+    other: { scr: scr([['hr', 'time', 'clock', 'kcal']]), vibrate: true } },
+    more: ['Walk', 'Hike', 'Yoga', 'Workout'], workouts: [], trainer: { pages: TRAINER_DEF.slice() } };
 }
 
 /* ---- the strict check: everything the phone may PUT, nothing else ---- */
@@ -71,32 +94,61 @@ const keysOk = (o, allowed, where) => { for (const k of Object.keys(o)) if (!all
 const int = (v, [lo, hi], where, step = 1) => { const n = +v; if (typeof v !== 'number' || !Number.isFinite(n) || n < lo || n > hi || Math.round(n / step) * step !== n) throw new Error(`${where}: ${lo} to ${hi}.`); return n; };
 const bool = (v, where) => { if (typeof v !== 'boolean') throw new Error(`${where}: true or false.`); return v; };
 const text = (v, max, where) => { if (typeof v !== 'string') throw new Error(`${where}: text.`); const s = v.replace(/[\u0000-\u001f<>]/g, '').trim().replace(/\s+/g, ' '); if (!s || s.length > max) throw new Error(`${where}: 1 to ${max} characters.`); return s; };
-function pages(v, sp, where) {
-  if (!Array.isArray(v) || !v.length || v.length > MAX_PAGES) throw new Error(`${where}.pages: 1 to ${MAX_PAGES} pages.`);
-  return v.map((p, i) => { const w = `${where}.pages[${i}]`; if (!isObj(p)) throw new Error(`${w}: an object.`); keysOk(p, ['fields'], w);
-    if (!Array.isArray(p.fields) || !p.fields.length || p.fields.length > MAX_FIELDS) throw new Error(`${w}.fields: 1 to ${MAX_FIELDS} fields.`);
-    for (const f of p.fields) if (typeof f !== 'string' || !Object.hasOwn(FIELDS[sp], f)) throw new Error(`${w}.fields: "${String(f).slice(0, 20)}" is not a ${sp} field.`);
-    if (new Set(p.fields).size !== p.fields.length) throw new Error(`${w}.fields: a field twice.`);
-    if (p.fields.filter(isWidget).length > 1) throw new Error(`${w}.fields: one widget a page.`);
-    if (p.fields.length === MAX_FIELDS && isWidget(p.fields[0])) throw new Error(`${w}.fields: the first of ${MAX_FIELDS} is the header line, not a widget.`);
-    return { fields: p.fields.slice() }; });
+/** one screen's fields: known to the sport, none twice, at most one widget (a map alone, none on 6 round cells, never a 5's header line) */
+function fieldsOk(f, sp, kind, w) {
+  const max = kind === 'rect' ? MAX_RECT : MAX_FIELDS;
+  if (!Array.isArray(f) || !f.length || f.length > max) throw new Error(`${w}: 1 to ${max} fields.`);
+  for (const x of f) if (typeof x !== 'string' || !Object.hasOwn(FIELDS[sp], x)) throw new Error(`${w}: "${String(x).slice(0, 20)}" is not a ${sp} field.`);
+  if (new Set(f).size !== f.length) throw new Error(`${w}: a field twice.`);
+  if (f.filter(isWidget).length > 1) throw new Error(`${w}: one graphic a screen.`);
+  if (f.includes('map') && f.length > 1) throw new Error(`${w}: the map is a screen of its own.`);
+  if (kind === 'round' && f.length > 1 && isWidget(f[0])) throw new Error(`${w}: the top field is a number, not a graphic.`); // round: the narrow top (5: the header line)
+  if (kind === 'round' && f.length === 6 && f.some(isWidget)) throw new Error(`${w}: no graphic on 6 fields.`);
+  return f.slice();
 }
-/** checks a whole config from the phone; returns { cfg } (a clean copy) or { error } */
+function screens(v, sp, kind, where) {
+  if (!Array.isArray(v) || !v.length || v.length > MAX_PAGES) throw new Error(`${where}: 1 to ${MAX_PAGES} screens.`);
+  return v.map((p, i) => { const w = `${where}[${i}]`; if (!isObj(p)) throw new Error(`${w}: an object.`); keysOk(p, ['lay', 'f'], w);
+    int(p.lay, [1, kind === 'rect' ? MAX_RECT : MAX_FIELDS], `${w}.lay`); const f = fieldsOk(p.f, sp, kind, `${w}.f`);
+    if (f.length !== p.lay) throw new Error(`${w}: ${p.lay} fields for layout ${p.lay}.`);
+    return { lay: p.lay, f }; });
+}
+/** v 1 (18.11. to 1.12.1: { pages: [{ fields }], map }) -> v 2: the pages as screens, the route page (map: true) as the map screen at the end */
+function fromV1(c) {
+  if (!isObj(c.sports)) throw new Error('sports: an object.'); keysOk(c.sports, ['run', 'ride', 'other'], 'sports');
+  const s = {};
+  for (const [sp, o] of Object.entries(c.sports)) {
+    const w = 'sports.' + sp; if (!isObj(o)) throw new Error(`${w}: an object.`);
+    keysOk(o, sp === 'other' ? ['pages'] : ['pages', 'map', 'segWarn', 'autoLap', 'autoPause', 'vibrate', ...(sp === 'ride' ? ['drink', 'eat'] : [])], w);
+    const P = o.pages; if (!Array.isArray(P) || !P.length || P.length > 6) throw new Error(`${w}.pages: 1 to 6 pages.`);
+    const sc = P.map((p, i) => { const pw = `${w}.pages[${i}]`; if (!isObj(p)) throw new Error(`${pw}: an object.`); keysOk(p, ['fields'], pw);
+      if (!Array.isArray(p.fields) || !p.fields.length || p.fields.length > 5) throw new Error(`${pw}.fields: 1 to 5 fields.`);
+      if (p.fields.includes('map')) throw new Error(`${pw}.fields: "map" is not a ${sp} field.`);
+      const f = p.fields.slice(); if (f.length > 1 && isWidget(f[0])) [f[0], f[1]] = [f[1], f[0]]; // v 1 allowed a graphic on top of 2 to 4
+      return { lay: f.length, f }; });
+    const { pages, map, ...rest } = o, mp = map === undefined ? sp !== 'other' : map;
+    if (map !== undefined) bool(map, `${w}.map`);
+    s[sp] = { scr: mp && sc.length < MAX_PAGES ? [...sc, { lay: 1, f: MAP.slice() }] : sc, ...rest };
+  }
+  const { v, sports, ...top } = c; return { ...top, v: 2, sports: s };
+}
+/** checks a whole config from the phone (v 2, or a v 1 one of an older phone / a stored one: migrated); returns { cfg } (a clean v 2 copy) or { error } */
 export function validate(c) {
   try {
     if (!isObj(c)) throw new Error('Config must be an object.');
     keysOk(c, ['v', 'sports', 'more', 'workouts', 'trainer'], 'config');
-    if (c.v !== 1) throw new Error('v: 1.');
+    if (c.v === 1) c = fromV1(c); else if (c.v !== 2) throw new Error('v: 2.');
     if (!isObj(c.sports)) throw new Error('sports: an object.'); keysOk(c.sports, SPORTS, 'sports');
-    const out = { v: 1, sports: {}, more: [], workouts: [] }, D = defaults();
+    const out = { v: 2, sports: {}, more: [], workouts: [] }, D = defaults();
     for (const sp of SPORTS) {
       const s = c.sports[sp]; if (s === undefined) { out.sports[sp] = D.sports[sp]; continue; }
       const w = 'sports.' + sp; if (!isObj(s)) throw new Error(`${w}: an object.`);
-      const flags = sp === 'other' ? [] : ['map', 'segWarn', 'autoLap', 'autoPause', 'vibrate'], mins = sp === 'ride' ? ['drink', 'eat'] : [];
-      keysOk(s, ['pages', ...flags, ...mins], w);
-      const o = { pages: pages(s.pages, sp, w) };
+      const flags = OPTS[sp], nums = NUMS[sp] || {};
+      keysOk(s, ['scr', 'rect', ...flags, ...Object.keys(nums)], w);
+      const o = { scr: screens(s.scr, sp, 'round', w + '.scr') };
+      if (s.rect !== undefined) o.rect = screens(s.rect, sp, 'rect', w + '.rect'); // an Edge's own screens; none = the watch's, laid out again
       for (const f of flags) o[f] = s[f] === undefined ? D.sports[sp][f] : bool(s[f], `${w}.${f}`);
-      for (const f of mins) if (s[f] !== undefined) o[f] = int(s[f], [0, FUEL_MAX], `${w}.${f}`); // 1.12.: minutes, 0 = off (an older config without them stays as it was)
+      for (const [f, r] of Object.entries(nums)) if (s[f] !== undefined) o[f] = int(s[f], r, `${w}.${f}`); // 1.12.: minutes, 0 = off (an older config without them stays as it was)
       out.sports[sp] = o;
     }
     if (c.more !== undefined) { if (!Array.isArray(c.more) || c.more.length > MAX_MORE) throw new Error(`more: up to ${MAX_MORE} sports.`);
@@ -125,13 +177,42 @@ export function validate(c) {
   } catch (e) { return { error: e.message }; }
 }
 
+/* ---- the watch's form ---- */
+/** 1.12.2: the watch app version from which on it draws the 6-field screen, the map screen, swim and the new fields of run / other
+ *  (GET /api/watch/config?v=<RF_VERSION>); an older one (no v, or the date versions 27.11.x) gets only what 1.12.1 knows */
+export const LAY_VER = [1, 13, 0];
+export function watchKnows(ver) {
+  const m = /^(\d{1,3})\.(\d{1,3})(?:\.(\d{1,3}))?$/.exec(String(ver ?? '').trim()); if (!m) return false;
+  const v = [+m[1], +m[2], +(m[3] || 0)]; if (v[0] >= 20) return false; // 27.11.7 & co.: the date versions before 1.12
+  for (let i = 0; i < 3; i++) if (v[i] !== LAY_VER[i]) return v[i] > LAY_VER[i];
+  return true;
+}
+/** the fields of 1.12.1 (garmin/source/Fields.mc): what an older watch draws; it drops any other id, a page of none stays blank */
+const OLD = { run: ['pace', 'lapPace', 'avgPace', 'dist', 'lapDist', 'time', 'lapTime', 'hr', 'hrZone', 'cadence', 'kcal', 'clock', 'climb'],
+  ride: ['power3s', 'power', 'avgPower', 'speed', 'avgSpeed', 'dist', 'time', 'hr', 'hrZone', 'cadence', 'climb', 'kcal', 'clock', 'np',
+    'lapPower', 'lapTime', 'lapDist', 'lapHrMax', 'lapHr', 'lapNo', 'grade', 'batt', 'pmBatt', 'fuel', 'hrBar', 'elev'], other: ['hr', 'hrZone', 'time', 'clock', 'kcal', 'dist'] };
+/** an older watch's pages: no map screen (its route page comes with "map"), a 6-field screen as two of 3, only the fields it knows,
+ *  no empty page (none left: the default ones) */
+function oldPages(scr, sp) {
+  const out = [];
+  for (const s of scr) { if (s.f[0] === 'map') continue; const f = s.f.filter(x => OLD[sp].includes(x));
+    if (f.length === 6) out.push(f.slice(0, 3), f.slice(3)); else if (f.length) out.push(f.length === 5 && isWidget(f[0]) ? f.slice(1) : f); }
+  return out.length ? out : oldPages(defaults().sports[sp].scr, sp);
+}
 /** the form the watch caches (GET /api/watch/config): short keys, flags as 0 / 1, pages as plain id lists, sport labels resolved.
- *  names = exercise id -> short name, for the workouts (the watch also gets them with the strength setup) */
-export function compact(cfg, names = null) {
-  const c = validate(cfg).cfg || defaults(), b = v => v ? 1 : 0, sp = s => ({ p: s.pages.map(p => p.fields), map: b(s.map), seg: b(s.segWarn), lap: b(s.autoLap), pause: b(s.autoPause), vib: b(s.vibrate) });
-  return { v: 1, run: sp(c.sports.run), ride: { ...sp(c.sports.ride), dr: c.sports.ride.drink ?? FUEL_DEF.drink, ea: c.sports.ride.eat ?? FUEL_DEF.eat }, other: { p: c.sports.other.pages.map(p => p.fields) }, more: c.more.map(t => [t, labelOf(t)]), tp: (c.trainer ? c.trainer.pages : TRAINER_DEF).slice(),
+ *  names = exercise id -> short name, for the workouts (the watch also gets them with the strength setup); ver = the watch app's
+ *  version (watchKnows: the screens as they are, a map screen as ["map"]; else oldPages). "map" = there is a map screen. */
+export function compact(cfg, names = null, ver = null) {
+  const c = validate(cfg).cfg || defaults(), b = v => v ? 1 : 0, nw = watchKnows(ver), S = c.sports;
+  const pg = sp => nw ? S[sp].scr.map(s => s.f.slice()) : oldPages(S[sp].scr, sp), mp = sp => b(S[sp].scr.some(s => s.f[0] === 'map'));
+  const sp = k => { const s = S[k]; return { p: pg(k), map: mp(k), seg: b(s.segWarn), lap: b(s.autoLap), pause: b(s.autoPause), vib: b(s.vibrate) }; };
+  return { v: 1, run: sp('run'), ride: { ...sp('ride'), dr: S.ride.drink ?? FUEL_DEF.drink, ea: S.ride.eat ?? FUEL_DEF.eat }, other: { p: pg('other'), ...(nw ? { map: mp('other'), vib: b(S.other.vibrate) } : {}) },
+    ...(nw ? { swim: { p: pg('swim'), vib: b(S.swim.vibrate), pool: S.swim.pool ?? POOL_DEF } } : {}),
+    more: c.more.map(t => [t, labelOf(t)]), tp: (c.trainer ? c.trainer.pages : TRAINER_DEF).slice(),
     w: c.workouts.filter(w => w.items.length).map(w => ({ id: w.id, n: w.name, it: w.items.map(i => names ? [i.ex, i.sets, i.reps, i.kg, i.rest, names(i.ex)] : [i.ex, i.sets, i.reps, i.kg, i.rest]) })) };
 }
+/** 1.12.2: the screens of a rectangular device (an Edge): its own, else the watch's laid out again (a 6 stays 6, the map stays a map) */
+export const rectOf = s => s.rect || s.scr.map(x => ({ lay: x.lay, f: x.f.slice() }));
 
 /* ---- what a field shows during a recording: R = the flow's recording state (js/watchflow.js), now = Unix seconds ---- */
 const two = n => String(n).padStart(2, '0');
@@ -180,6 +261,12 @@ export function fieldText(id, R, now) {
     case 'pmBatt': return R.pmBatt >= 0 ? String(R.pmBatt) : '--';
     case 'fuel': return fuelTxt(R);
     case 'elev': return R.alt == null ? '--' : String(Math.round(R.alt));
+    // 1.12.2, the pool swim: R.lens = lengths, R.d = metres (lengths x pool), R.strk = strokes a minute, R.restS = seconds at the wall now (-1 = swimming)
+    case 'lengths': return String(R.lens | 0);
+    case 'swDist': return String(Math.round(R.d)).replace(/\B(?=(\d{3})+$)/g, ',');
+    case 'pace100': return pace(R.t, R.d * 10); // pace() is per km: the time of 100 m is that of 1000 m at a tenth of the speed
+    case 'strokeRate': return R.strk > 0 ? String(Math.round(R.strk)) : '--';
+    case 'restT': return R.restS >= 0 ? hms(R.restS) : '--';
   }
   return '--';
 }
