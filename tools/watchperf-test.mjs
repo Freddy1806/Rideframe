@@ -104,3 +104,7 @@ test('1.13.3 Monkey C: the same caches, the icons on whole pixels, the resume pi
   const js = readFileSync(new URL('../js/watchscreens.js', import.meta.url), 'utf8'), sim = readFileSync(new URL('../js/watchsim.js', import.meta.url), 'utf8');
   assert.ok(!js.includes('START resume') && !sim.includes("'resume'"), 'js: no resume pill');
 });
+test('1.13.3 garmin/tests/ZzPerfTest.mc has a PERF line for every screen of tools/watch-perf.mjs', () => {
+  const z = rd('tests/ZzPerfTest.mc');
+  for (const [n] of CASES) assert.ok(z.includes('"' + n + '")'), 'ZzPerfTest.mc: ' + n);
+});
