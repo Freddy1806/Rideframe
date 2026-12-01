@@ -258,6 +258,20 @@ test('27.11. GET /api/watch/rides: the trainer workouts in watts with the rider\
   assert.deepEqual(r1.rides[1].s, [[600, 180, 240, 0, 'Up'], [1200, 255, null, 0, 'Tempo']], 'a ramp: watts to watts');
   assert.equal(WT.newWk(r1.rides.find(w => w.id === 'c_30_15_3x13')).w[0], 120, '40 % of 300');
 });
+test('1.12.1 GET /api/watch/today: the plan\'s workout of today (a known ride workout = trainer) and up to two suggestions, ≤ 3 words why', async () => {
+  assert.equal((await call('GET', '/api/watch/today')).status, 401, 'only for a paired watch');
+  const T = await register('Today Toni'), t = await pairWith(T, 'fenix 8');
+  const r0 = await call('GET', '/api/watch/today', { bearer: t }); assert.equal(r0.status, 200);
+  assert.equal(r0.j.today, null, 'nothing planned'); assert.deepEqual(r0.j.sug.map(x => x.id), ['z2_60', 'rec30'], 'no readiness data: endurance + recovery');
+  for (const x of r0.j.sug) { assert.equal(x.sp, 'trainer'); assert.ok(x.min > 0); assert.ok(x.why && x.why.split(' ').length <= 3, x.why); }
+  const pad = n => String(n).padStart(2, '0'), d = new Date(), day = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const p = await call('POST', '/api/account/plan', { token: T, body: { day, kind: 'ride', title: 'Threshold day', ref: 'thr2x20' } }); assert.equal(p.status, 200, JSON.stringify(p.j));
+  const r1 = (await call('GET', '/api/watch/today', { bearer: t })).j;
+  assert.deepEqual([r1.today.id, r1.today.n, r1.today.sp], ['thr2x20', 'Threshold day', 'trainer']); assert.ok(r1.today.min > 60);
+  const rides = (await call('GET', '/api/watch/rides', { bearer: t })).j.rides;
+  assert.ok(rides.some(w => w.id === 'thr2x20') ? !r1.today.s : Array.isArray(r1.today.s), 'steps only when the watch\'s list does not have it');
+  assert.ok(JSON.stringify(r1).length < 2000, `small: ${JSON.stringify(r1).length} bytes`);
+});
 test('limits: codes per account, pair tries per address, wrong codes for everyone', async () => {
   const C = await register('Code Spammer');
   for (let i = 0; i < 10; i++) assert.equal((await call('POST', '/api/watch/code', { token: C })).status, 200);

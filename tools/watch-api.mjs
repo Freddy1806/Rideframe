@@ -310,13 +310,14 @@ export async function watchApi(req, res, path) {
         await writeJSON(WF, W); return send(res, 200, { token, name: u.name, label });
       });
     }
-    if (!['strength/setup', 'strength', 'summary', 'me', 'config', 'activity', 'segments', 'routes', 'route', 'workout', 'health', 'rides'].includes(op)) return send(res, 404, { error: 'unknown' });
+    if (!['strength/setup', 'strength', 'summary', 'me', 'config', 'activity', 'segments', 'routes', 'route', 'workout', 'health', 'rides', 'today'].includes(op)) return send(res, 404, { error: 'unknown' });
     const w = await watchOf(req); if (!w) return send(res, 401, { error: 'Not paired.' });
     if (limited('wcall:' + w.h, 120, 10 * 60e3)) return send(res, 429, { error: 'Too many requests.' });
     if (op === 'me') return send(res, 200, { name: w.u.name, label: w.d.label });
     if (op === 'strength/setup' && M === 'GET') return send(res, 200, await setup(w.u));
     if (op === 'summary' && M === 'GET') return send(res, 200, await summaryOf(w.u));
     if (op === 'rides' && M === 'GET') return send(res, 200, await ridesFor(w.u.id)); // 27.11.: the trainer's workouts in watts
+    if (op === 'today' && M === 'GET') { const T = await import('./watch-today.mjs'); return send(res, 200, await T.todayFor(w.u.id, await ridesFor(w.u.id))); } // 1.12.1: the plan's workout of today + suggestions
     if (op === 'config' && M === 'GET') { const c = await configOf(w.u.id); return send(res, 200, { ...(await WFM()).compact(c.cfg), at: Math.round(c.at / 1000) }); }
     if (op === 'strength' && M === 'POST') {
       let b; try { b = await body(req, 32e3); } catch (e) { return send(res, e.message === 'too large' ? 413 : 400, { error: e.message === 'too large' ? 'Session too large.' : 'Body must be JSON.' }); }
