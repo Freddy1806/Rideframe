@@ -45,13 +45,16 @@ let fails = 0; const ok = (c, m) => { console.log(`${c ? '✓' : '✗'} ${m}`); 
     // edit the run page: slot 2 -> avg pace, remove heart rate, add climb, add a page and remove it again
     await P.click('[data-slot="1"]'); await P.waitForSelector('#wcPick'); await P.click('#wcPick [data-f="avgPace"]'); ok((await fieldsShown())[1] === 'Avg pace', 'tap a slot, pick a value');
     await P.click('[data-rm="3"]'); ok((await fieldsShown()).length === 3 && await prev() === 'pace,avgPace,time', 'remove a field: 3 left, the preview follows');
-    await P.click('#wcAddF'); await P.click('#wcPick [data-f="climb"]'); ok(await prev() === 'pace,avgPace,time,climb', 'add a field (up to 4)'); ok(!(await P.locator('#wcAddF').count()), 'no fifth field');
+    await P.click('#wcAddF'); await P.click('#wcPick [data-f="climb"]'); ok(await prev() === 'pace,avgPace,time,climb', 'add a field'); // 1.12.: up to 5 (the first of five = the header line)
+    await P.click('#wcAddF'); await P.click('#wcPick [data-f="kcal"]'); ok(await prev() === 'pace,avgPace,time,climb,kcal', 'a fifth field (1.12.)'); ok(/Header line/.test(await P.textContent('[data-slot="0"]')), 'five: the first is the header line');
+    ok(!(await P.locator('#wcAddF').count()), 'no sixth field'); await P.click('[data-rm="4"]');
     await P.click('[data-slot="0"]'); await P.click('#wcPick [data-f="time"]'); ok(await prev() === 'time,avgPace,pace,climb', 'a value already on the page swaps places');
     await P.click('[data-addpg]'); ok(await P.locator('[data-pg]').count() === 3, 'add a page'); await P.click('#wcDelPg'); ok(await P.locator('[data-pg]').count() === 2, 'remove it again');
     await P.click('[data-pg="0"]'); await P.check('[data-sw="autoPause"]'); await P.uncheck('[data-sw="map"]'); ok(!(await P.locator('.wcfixed').count()), 'route page switched off');
     await saved(); ok(true, 'saved by itself');
     for (const w of [320, 390]) ok(!(await sideways(w)), `run editor: no sideways scroll at ${w} px`);
-    await P.click('[data-tab="ride"]'); ok(await prev() === 'power3s,speed,hr,time', 'ride page 1: power 3s, speed, heart rate, time'); await P.click('[data-face="1"]'); await P.waitForTimeout(100);
+    await P.click('[data-tab="ride"]'); ok(await prev() === 'time,power3s,speed,hr,dist', 'ride page 1 (1.12.): time header, power 3s, speed, heart rate, distance');
+    await P.click('[data-pg="1"]'); ok(await prev() === 'lapPower,hrBar,lapTime,cadence', 'ride page 2: the heart rate zone widget shows as a labelled box'); ok(/HR zones/.test(await P.textContent('.wcfields')), 'its label'); await P.click('[data-pg="0"]'); await P.click('[data-face="1"]'); await P.waitForTimeout(100);
     ok(await P.getAttribute('#wcCv', 'class') === 'mip', 'fenix preview: 280 px MIP'); await shot('ride'); await P.click('[data-face="0"]');
     for (const w of [320, 390]) ok(!(await sideways(w)), `ride editor: no sideways scroll at ${w} px`);
     // 28.11.: the indoor trainer's pages: Target fixed first, Stats switched off, Body moved above Workout

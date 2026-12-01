@@ -5,7 +5,7 @@
 // Usage: node --test tools/watchoutdoor-test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newFlow, handle, SCR, homeItems, listItems, setToday, todayList, recPages, lapPage, lapView, LAP_SECS, FUEL_S, SKIP } from '../js/watchflow.js';
+import { newFlow, handle, SCR, homeItems, listItems, setToday, todayList, recPages, lapPage, lapView, LAP_SECS, FUEL_S, SKIP, spwOn, SPW_S } from '../js/watchflow.js';
 import { defaults, validate, compact, fieldText, fuelTxt, isWidget, RIDE_PAGES, MAX_PAGES, MAX_FIELDS, FIELDS } from '../js/watchfields.js';
 import { shown, OP_S } from '../js/watchtrainer.js';
 import { fakeKickr } from '../js/watchkickr.js';
@@ -88,6 +88,22 @@ test('power meter step: the meters found + Skip, SKIP while nothing is found, th
   ev(H, null, M2, 1000, 'back'); assert.equal(shown(H.pm), 'scan', 'BACK on connected: the list, let go'); ev(H, null, M2, 1000, 'back'); assert.equal(H.scr, SCR.HOME); assert.equal(shown(H.pm), 'off');
 });
 
+test('1.12.1 power meter from the watch\'s own Sensors menu (spw): preferred, the own link let go, NEXT; gone: the own scan', () => {
+  const M = pmK(), F = fl({ last: 'ride', pm: 'Assioma DUO 1A2B' });
+  handle(F, 'spw', 999, 231); ev(F, null, M, 1000, 'start'); assert.equal(F.scr, SCR.PSCAN); assert.ok(spwOn(F, 1000)); assert.equal(shown(F.pm), 'off', 'no own scan while the watch has a power');
+  assert.ok(!M.scanning); assert.equal(listItems(F).length, 0);
+  ev(F, null, M, 1001, 'start'); assert.equal(F.scr, SCR.THR, 'NEXT'); ev(F, null, M, 1001, 'back'); assert.equal(F.scr, SCR.PSCAN); assert.equal(shown(F.pm), 'off', 'BACK: still the watch\'s');
+  ev(F, null, M, 1001, 'start', 'start'); assert.equal(F.scr, SCR.READY); ev(F, null, M, 1001, 'start'); assert.equal(F.scr, SCR.REC);
+  handle(F, 'sample', 1002, { dt: 1, v: 9, hr: 150, pw: 244, cad: 88 }); assert.equal(F.rec.pw, 244, 'the sample\'s power (the watch records it natively)'); assert.equal(fieldText('pmBatt', F.rec, 1002), '--');
+  // the own link connected first, then the watch's power comes: the own one is let go
+  const G = fl({ last: 'ride', pm: 'Assioma DUO 1A2B' }), M2 = pmK(); ev(G, null, M2, 1000, 'start'); assert.equal(shown(G.pm), 'ready');
+  handle(G, 'spw', 1001, 200); radio(G, null, M2, 1001); assert.equal(shown(G.pm), 'off'); assert.ok(!M2.paired, 'unpaired');
+  // the watch's power gone (null, or no value for SPW_S): the own scan
+  handle(G, 'spw', 1002, null); radio(G, null, M2, 1002); assert.ok(!spwOn(G, 1002)); assert.equal(shown(G.pm), 'ready', 'scanned again, the one used last connected');
+  const H = fl({ last: 'ride' }); handle(H, 'spw', 1000, 150); ev(H, null, null, 1000, 'start'); assert.equal(shown(H.pm), 'off');
+  handle(H, 'tick', 1000 + SPW_S + 1); assert.equal(shown(H.pm), 'scan', 'stale: searching');
+});
+
 /** a ride on the default pages, recording from t = 2000 */
 function riding(o = {}) { const F = fl({ last: 'ride', ...o }); ev(F, null, null, 1000, 'start', 'start', 'start', 'start'); assert.equal(F.scr, SCR.REC); return F; }
 const secs = (F, k, x = {}, t0 = 2000) => { for (let i = 0; i < k; i++) handle(F, 'sample', t0 + i, { v: 9, hr: 150, pw: 200, cad: 90, ...x }); return t0 + k; };
@@ -157,4 +173,13 @@ test('the design scenes (plausible numbers, the pictures) have no layout finding
   const out = [], all = DESIGN.flatMap(g => g[2]); assert.ok(all.length >= 20);
   for (const sc of all) for (const [dev, k] of RUNS) for (const f of check(render(sc, dev, k))) out.push(`${sc[0]} ${dev}@${k}: ${f.kind}: ${f.msg}`);
   assert.deepEqual(out, []);
+});
+
+test('1.12.1 the owner\'s review: heart rate and distance in one size on the main page; a street cut after a whole word has no dot', () => {
+  const sc = n => DESIGN.flatMap(g => g[2]).find(x => x[0] === n);
+  for (const [dev, k] of RUNS) {
+    const t = render(sc('d-p1'), dev, k).texts, hr = t.find(x => x.t === '152'), d = t.find(x => x.t === '38.42');
+    assert.ok(hr && d, `${dev}@${k}: both drawn`); assert.equal(hr.font, d.font, `${dev}@${k}: the same font`);
+  }
+  const r = render(sc('d-route'), 'fenix8solar47mm', 1).texts.map(x => x.t); assert.ok(!r.some(x => /Harbour Road\.$/.test(x)), r.join(' / '));
 });

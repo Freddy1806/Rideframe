@@ -15,7 +15,8 @@ import { FACES, tint, drawPage, pageDots, recRing, paintFace } from './watchdraw
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = (s, r = document) => r.querySelector(s);
 const TABS = [['run', 'Run'], ['ride', 'Ride'], ['trainer', 'Trainer'], ['kraft', 'Strength'], ['more', 'More']];
-const SLOTS = { 1: ['Full screen'], 2: ['Top', 'Bottom'], 3: ['Top · big', 'Bottom left', 'Bottom right'], 4: ['Top · big', 'Middle left', 'Middle right', 'Bottom'] };
+// 1.12.1: a 5-field page (the watch's 1.12 ride pages): the first is the header line; the preview shows the first four (a widget as its label)
+const SLOTS = { 1: ['Full screen'], 2: ['Top', 'Bottom'], 3: ['Top · big', 'Bottom left', 'Bottom right'], 4: ['Top · big', 'Middle left', 'Middle right', 'Bottom'], 5: ['Header line', 'Top · big', 'Middle', 'Bottom left', 'Bottom right'] };
 const GROUP = { Beine: 'Legs', Rücken: 'Back', Brust: 'Chest', Schultern: 'Shoulders', Arme: 'Arms', Rumpf: 'Core', Ganzkörper: 'Full body', Eigene: 'Custom' };
 const mmss = s => s >= 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : `${s} s`;
 const clampN = (v, [lo, hi], step = 1) => Math.min(hi, Math.max(lo, Math.round((+v || 0) / step) * step));
@@ -115,7 +116,7 @@ function sportTab(body, sp) {
   paintPrev(body, sp, page.fields, P.length + (s.map ? 1 : 0), pg);
   body.querySelectorAll('[data-face]').forEach(b => b.onclick = () => { face = +b.dataset.face; draw(); });
   body.querySelectorAll('[data-pg]').forEach(b => b.onclick = () => { pg = +b.dataset.pg; draw(); });
-  const add = $('[data-addpg]', body); if (add) add.onclick = () => { const used = new Set(P.flatMap(p => p.fields)), free = Object.keys(F).filter(k => !used.has(k)); // a new page starts with values not shown yet
+  const add = $('[data-addpg]', body); if (add) add.onclick = () => { const used = new Set(P.flatMap(p => p.fields)), free = Object.keys(F).filter(k => !used.has(k) && !F[k].w); // no widget (1.12.: one a page at most) // a new page starts with values not shown yet
     P.push({ fields: (free.length >= 3 ? free : Object.keys(F)).slice(0, 3) }); pg = P.length - 1; changed(); draw(); };
   const del = $('#wcDelPg', body); if (del) del.onclick = () => { P.splice(pg, 1); pg = Math.max(0, pg - 1); changed(); draw(); };
   const af = $('#wcAddF', body); if (af) af.onclick = () => fieldPicker(sp, page, page.fields.length);

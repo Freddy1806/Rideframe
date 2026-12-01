@@ -53,7 +53,7 @@ export function setHrZones(F, z) { F.hrZ = hrZones(z); }
 /** 23.11.: the strength list: the exercises (free), then the saved workouts (the phone's and those saved on the watch) */
 export const FREE = 'Free';
 /** shown in the menu title on the watch and in the preview, so the user can tell which file is on the watch; raise it with every watch file (garmin/source/Flow.mc VERSION) */
-export const VERSION = '27.11.7';
+export const VERSION = '1.12.1';
 /** BACK from the exercise list once sets are logged: nothing is lost without a second step */
 export const END_ROWS = ['Keep training', 'Finish & save', 'Discard'];
 /** the pause screen (every mode): BACK held this long (or a finger on the "Hold to finish" pill) saves; the short-press hint shows this long */
@@ -85,7 +85,7 @@ export function newFlow(setup, o = {}) {
     link: newLink(o.trainer || ''), tr: null, tsum: null, tbody: null, tTgt: o.tgt >= W_MIN && o.tgt <= W_MAX ? o.tgt : W_START, tConf: false,
     rides: [], ftp: 0, wk: null, tw: -1, wkDone: 0, wkSum: null, hrZ: null,
     lpos: 0, lvel: 0, lmode: 0, lscr: '', ltgt: 0, lt: 0, lat: 0, l0: 0, lbtn: false, pr: null, tlev: 0, tcat: '',
-    today: null, sug: [], twd: -1, tnone: false, hrTo: 'tpick', pm: newLink(o.pm || '', true), fuel: null }; // 1.12.: today, the power meter, the fuel banner
+    today: null, sug: [], twd: -1, tnone: false, hrTo: 'tpick', pm: newLink(o.pm || '', true), fuel: null, spw: -1, spwAt: -1e9 }; // 1.12.: today, the power meter, the fuel banner; 1.12.1: the watch's own power (spw)
   setSetup(F, setup);
   if (!F.paired) F.scr = SCR.PAIR;
   return F;
@@ -472,9 +472,22 @@ function ready(F, sp, type) { F.sp = sp; F.type = type || ''; F.scr = SCR.READY;
  *      (START). Then the heart rate step (THR, F.hrTo 'ready'), then READY. The meter stays connected for the ride (its power and
  *      battery go into the samples) and is let go when the ride is saved or discarded. ---- */
 export const SKIP = 'Skip';
-function pOpen(F, now) { F.sel = 0; F.sp = 'ride'; F.type = ''; F.scr = SCR.PSCAN; if (F.pm.st === 'off') tScan(F.pm, now); }
+// 1.12.1 (the owner: prefer the meter paired in the watch's own Sensors menu): the app sends 'spw' once a second (Activity.Info.currentPower,
+// null = none). While the watch has a power the step shows it (Connected, its watts, NEXT): the watch records it natively, the app's own
+// link stays off (let go when the watch's power comes); only without it the app's own scan list (power from the own link goes into the FIT
+// file through the app's own fields, Recorder.mc). SPW_S: a value older than this is gone (the app stopped sending)
+export const SPW_S = 5;
+export const spwOn = (F, now) => F.spw >= 0 && now - F.spwAt <= SPW_S;
+function sysPw(F, now, w) {
+  if (typeof w === 'number' && Number.isFinite(w) && w >= 0) { F.spw = Math.round(w); F.spwAt = now; if (F.scr === SCR.PSCAN && F.pm.st !== 'off') tStop(F.pm); }
+  else { F.spw = -1; pScanIf(F, now); }
+}
+/** on PSCAN without the watch's power and without the own link: the own scan */
+function pScanIf(F, now) { if (F.scr === SCR.PSCAN && !spwOn(F, now) && F.pm.st === 'off') tScan(F.pm, now); }
+function pOpen(F, now) { F.sel = 0; F.sp = 'ride'; F.type = ''; F.scr = SCR.PSCAN; pScanIf(F, now); }
 function pSkip(F, now) { tStop(F.pm); tHr(F, now, 'ready'); }
 function onPScan(F, ev, now, arg) {
+  if (spwOn(F, now)) { if (ev === 'start' || ev === 'tap') tHr(F, now, 'ready'); else if (ev === 'back') { F.sel = 0; F.scr = SCR.HOME; } return; } // 1.12.1: the watch's meter, NEXT
   const L = F.pm, v = shown(L), n = L.list.length;
   if (v === 'scan' || v === 'off') {
     if (ev === 'back') { tStop(L); F.sel = 0; F.scr = SCR.HOME; return; }
@@ -678,7 +691,7 @@ function hrNext(F, now) { if (F.hrTo === 'ready') ready(F, 'ride', ''); else tPi
 function onTHr(F, ev, now) {
   if (ev === 'start' || ev === 'tap') hrNext(F, now);
   else if (ev === 'back') { // the step before: the power meter's / the trainer's state (skipped: its list again)
-    const pmS = F.hrTo === 'ready', L = pmS ? F.pm : F.link; F.sel = 0; F.tnone = false; F.scr = pmS ? SCR.PSCAN : SCR.TSCAN; if (L.st === 'off') tScan(L, now);
+    const pmS = F.hrTo === 'ready'; F.sel = 0; F.tnone = false; F.scr = pmS ? SCR.PSCAN : SCR.TSCAN; if (pmS) pScanIf(F, now); else if (F.link.st === 'off') tScan(F.link, now);
   }
 }
 function tPick(F, now) {
@@ -751,7 +764,7 @@ function input(F, ev, now, arg) {
   step(F, ev, now, arg);
 }
 /** the inputs that do not run a pending row action first (they are no input of the rider's) */
-const QUIET = ['tick', 'hr', 'sample', 'seg', 'ble', 'pble'];
+const QUIET = ['tick', 'hr', 'sample', 'seg', 'ble', 'pble', 'spw'];
 /** one input (handle() calls it, nothing else does) */
 function step(F, ev, now, arg) {
   const ev0 = ev;
@@ -759,6 +772,7 @@ function step(F, ev, now, arg) {
   if (ev === 'sample') { sample(F, now, arg || {}); return; }
   if (ev === 'seg') { segment(F, now, arg); return; }
   if (ev === 'ble') { const w = F.link.want; bleEv(F.link, now, arg); if (F.link.want && F.link.want !== w) F.out.push({ k: 'trainer' }); return; } // the trainer's radio (js/watchtrainer.js)
+  if (ev === 'spw') { sysPw(F, now, arg); return; } // 1.12.1: the watch's own power (Activity.Info.currentPower), null = none
   if (ev === 'pble') { const w = F.pm.want; bleEv(F.pm, now, arg); if (F.pm.want && F.pm.want !== w) F.out.push({ k: 'pm' }); return; } // 1.12.: the power meter's radio; out 'pm' keeps its name
   if (ev === 'holdStart' || ev === 'holdEnd') { // BACK pressed / released (and the touch pill): only the pause screen listens
     const P = F.scr === SCR.PAUSE && F.pz; if (!P || P.conf) return;
@@ -766,7 +780,7 @@ function step(F, ev, now, arg) {
     return;
   }
   if (ev === 'tick') {
-    linkTick(F.link, now); linkTick(F.pm, now); tSecs(F, now);
+    linkTick(F.link, now); linkTick(F.pm, now); tSecs(F, now); pScanIf(F, now); // 1.12.1: the watch's power gone: the own scan
     if (F.scr === SCR.THR) { const on = hrOn(F, now); if (!on) F.thr = 0; else if (!F.thr) F.thr = now; if (F.thr && now - F.thr >= HR_SHOW_S) { hrNext(F, now); return; } }
     const R = F.rec; // 1.12.: the lap page goes back to the page before, the fuel banner goes
     if (R && R.lpg && now >= R.lpg.until) { if (R.pg === lapPage(F)) R.pg = R.lpg.back; R.lpg = null; }
@@ -807,7 +821,7 @@ function step(F, ev, now, arg) {
   if (s === SCR.READY) {
     if (ev === 'start' || ev === 'tap') begin(F, now);
     else if ((ev === 'up' || ev === 'down') && F.sp !== 'other') openRoutes(F);
-    else if (ev === 'back') { F.sel = 0; if (F.sp === 'ride') { F.scr = SCR.PSCAN; if (F.pm.st === 'off') tScan(F.pm, now); } else F.scr = F.sp === 'other' ? SCR.MORE : SCR.HOME; } // 1.12.: a ride: its power meter step
+    else if (ev === 'back') { F.sel = 0; if (F.sp === 'ride') { F.scr = SCR.PSCAN; pScanIf(F, now); } else F.scr = F.sp === 'other' ? SCR.MORE : SCR.HOME; } // 1.12.: a ride: its power meter step
     return;
   }
   if (s === SCR.REC) {

@@ -5,6 +5,8 @@
 // Drawn like the watch draws (dc.fillCircle / drawText / drawArc in garmin/source/Draw.mc), driven by the five buttons,
 // touch (tap, swipe) or the keyboard, with demo data or against the real API (tools/watch-api.mjs) after pairing.
 // 23.11.: the indoor trainer (TSCAN, TREC, TEND, TSUM) against a pretend KICKR CORE 2 (js/watchkickr.js; the panel: in range, another app).
+// 1.12.1: the outdoor ride's power meter: a pretend Assioma DUO on the app's own link (M, 'pble'), or one paired in the watch's Sensors menu
+// (the panel's box: 'spw' once a second, like RideframeApp.onTick sends Activity.Info.currentPower).
 // 23.11.: the fenix 8 Solar face, drag scrolling on lists (pointermove), START held (button or Enter, 700 ms), the rest
 // status (last sets, NEXT), END / SAVEQ screens, paged summary; __watch.texts = the fenix 8 face's drawn texts (tests).
 // 24.11.: last time's values for the set small above the big numbers; the exercise list's sub line with all of last time's sets;
@@ -62,8 +64,8 @@ const live = () => mode === 'live';
 function boot() {
   const q = live() ? store.get('queue', []) : [];
   if (live()) { cfg = token ? store.get('cfg', null) : null; cfgFrom = cfg ? 'watch' : 'defaults'; }
-  const o = { queue: q, cfg: cfg || compact(defaults()), last: store.get('last', 'run'), trainer: store.get('trainer', ''), tgt: store.get('tgt', 100) };
-  K.paired = false; K.sub = {}; K.scanning = false;
+  const o = { queue: q, cfg: cfg || compact(defaults()), last: store.get('last', 'run'), trainer: store.get('trainer', ''), tgt: store.get('tgt', 100), pm: store.get('pm', '') };
+  K.paired = false; K.sub = {}; K.scanning = false; M.paired = false; M.sub = {}; M.scanning = false;
   F = live() ? newFlow(token ? store.get('setup', null) : null, { ...o, paired: !!token }) : newFlow(demoSetup(), o);
   if (live() && token) { const rd = store.get('rides', null); if (rd) setRides(F, rd.rides, rd.ftp); } // 27.11.: the trainer's workouts (Storage "rides" on the watch)
   sum = live() ? store.get('summary', null) : DEMO_SUM; net = ''; rsrc = 'demo'; demoAuto = demoNone = false;
@@ -143,6 +145,7 @@ function drain() {
     else if (o.k === 'exit') F.scr = SCR.GLANCE;
     else if (o.k === 'pair') pairNow(o.code);
     else if (o.k === 'trainer') { store.set('trainer', F.link.want); store.set('tgt', F.tTgt); }
+    else if (o.k === 'pm') store.set('pm', F.pm.want); // 1.12.: the power meter used last (Storage "pm" on the watch)
     else if (o.k === 'saveAct' && o.sum.sp === 'trainer') net = `Indoor ride saved on the watch (${o.sum.avgPw} W avg). The watch sends it as a VirtualRide with power and cadence (POST /api/watch/activity), the preview does not.`;
     else if (o.k === 'saveAct') net = `${o.sum.sp === 'other' ? labelOf(o.sum.type) : HOME[o.sum.sp]} saved on the watch. The watch sends it (POST /api/watch/activity), the preview does not.`;
     else if (o.k === 'routes') loadRoutes();
@@ -158,7 +161,10 @@ function drain() {
 }
 /** the pretend trainer: every radio action of the link (F.link.act) answered a moment later, like the watch's BleDelegate callbacks */
 const K = fakeKickr({ others: [{ name: 'Assioma DUO', cps: true, rssi: -74 }] });
-function radio() { for (const a of F.link.act.splice(0)) { const evs = K.handle(a); evs.forEach((e, i) => setTimeout(() => ev('ble', e), 90 + i * 40)); } }
+const M = fakeKickr({ name: 'Assioma DUO', ftms: false, others: [{ name: 'Favero 4C', cps: true, rssi: -80 }] });
+let sysPm = false; // 1.12.1: a power meter paired in the watch's Sensors menu (the watch reports its power, Activity.Info.currentPower)
+function radio() { for (const a of F.link.act.splice(0)) { const evs = K.handle(a); evs.forEach((e, i) => setTimeout(() => ev('ble', e), 90 + i * 40)); }
+  for (const a of F.pm.act.splice(0)) { const evs = M.handle(a); evs.forEach((e, i) => setTimeout(() => ev('pble', e), 90 + i * 40)); } }
 async function pairNow(code) {
   if (!live()) { mode = 'live'; store.set('mode', mode); }
   if (!near) { net = 'No phone nearby.'; paired(F, false); return paint(); }
@@ -168,7 +174,7 @@ async function pairNow(code) {
   } catch { net = 'Server not reachable.'; paired(F, false); }
   panel(); paint();
 }
-const ev = (e, arg) => { if (e === 'ble' && F.link.st === 'off') return; // an answer that comes after the trainer was let go
+const ev = (e, arg) => { if (e === 'ble' && F.link.st === 'off' || e === 'pble' && F.pm.st === 'off') return; // an answer that comes after the trainer / meter was let go
  evIn(e, arg); };
 const evIn = (e, arg) => { const was = F.scr, rid = F.routeId; handle(F, e, now(), arg); if (was === SCR.RPICK && F.scr === SCR.READY && rid != null && F.routeId == null) demoNone = true; drain(); paint(); animate(); };
 /* ---- 27.11.6 (RideframeApp.onTick / retime): every input redraws at once; the 200 ms tick redraws only when the second changed (the
@@ -330,6 +336,8 @@ function wirePanel() {
   $('#wFast').onchange = e => { fast = e.target.checked; };
   $('#wKOn').onchange = e => { K.on = e.target.checked; if (!K.on && K.paired) { K.paired = false; K.sub = {}; ev('ble', { k: 'drop' }); } }; // out of range: the link drops
   $('#wKRefuse').onchange = e => { K.refuse = e.target.checked; };
+  $('#wMOn').onchange = e => { M.on = e.target.checked; if (!M.on && M.paired) { M.paired = false; M.sub = {}; ev('pble', { k: 'drop' }); } };
+  $('#wMSys').onchange = e => { sysPm = e.target.checked; ev('spw', sysPm ? 210 : null); };
   $('#wUnpair').onclick = () => { if (confirm('Forget the pairing on this preview watch?')) unpair('Unpaired.'); };
 }
 
@@ -342,6 +350,11 @@ setInterval(() => { if (F.rec && F.rec.st === 'run') ev('sample', simSample(fast
 // the pretend trainer's data once a second: in ERG it holds the target (a little noise), else what the legs give
 setInterval(() => { if (K.scanning && K.on) for (const e of K.handle({ k: 'scan', on: true })) ev('ble', e); // a scan keeps reporting what is in range
   if (!K.paired || !K.on || !K.sub.ibd) return; const t = now(), erg = F.link.ctl && K.tgt > 0; ev('ble', K.data((erg ? K.tgt : 150) + 6 * Math.sin(t * 1.7) + 3 * Math.sin(t / 3), 88 + 3 * Math.sin(t / 5))); }, 1000); // GPS and sensors while recording (Position / Sensor on the watch)
+// 1.12.1: the power meter: the watch's own (spw) or the pretend one on the app's link (scan reports, power, its battery once)
+setInterval(() => { if (sysPm) ev('spw', Math.round(210 + 25 * Math.sin(now() / 3)));
+  if (M.scanning && M.on) for (const e of M.handle({ k: 'scan', on: true })) ev('pble', e);
+  if (!M.paired || !M.on) return; if (M.sub.bat && F.pm.batt < 0) ev('pble', { k: 'ind', ch: 'bat', v: [72] });
+  if (M.sub.cpm) ev('pble', M.data(225 + 30 * Math.sin(now() / 3), 0)); }, 1000);
 /** one simulated second (or ten): a steady run at about 5:10 /km, a ride at about 34 km/h with power, other sports by heart rate */
 function simSample(dt) {
   const t = now(), w = Math.sin(t / 7), sp = F.sp;

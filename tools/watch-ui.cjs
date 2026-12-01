@@ -146,10 +146,14 @@ let fails = 0; const ok = (c, m) => { console.log(`${c ? '✓' : '✗'} ${m}`); 
     { const el = D.locator('[data-face="fr265"] .wbtn.back'), bb = await el.boundingBox(); await D.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2); await D.mouse.down(); await D.waitForTimeout(3400); await D.mouse.up(); await D.waitForTimeout(100); }
     d = await G(); ok(d.scr === 'rsum', 'BACK held 3 s on the pause screen: saved, the summary'); await dsnap('11_run_saved');
     await dbtn('start'); d = await G(); ok(d.scr === 'home', 'back to the start menu'); ok((await D.evaluate(() => __watch.F.last)) === 'run', 'Run stays on top');
-    await dbtn('down'); await dbtn('start'); await dbtn('start'); d = await G(); ok(d.scr === 'rec' && d.sp === 'ride', 'Ride: recording');
+    // 1.12.1: Ride = the power meter step (here the one paired in the watch's Sensors menu: Connected, NEXT), the heart rate step, READY
+    await D.check('#wMSys'); await dbtn('down'); await dbtn('start'); d = await G(); ok(d.scr === 'pscan' && d.sp === 'ride', 'Ride: the power meter step');
+    ok(await until(() => __watch.texts.includes('Connected')), 'the watch\'s own power meter: Connected'); await dsnap('11b_ride_power_meter');
+    for (let i = 0; i < 4 && (await G()).scr !== 'rec'; i++) { await dbtn('start'); await D.waitForTimeout(150); } // NEXT, the heart rate step (may move on by itself), READY
+    d = await G(); ok(d.scr === 'rec' && d.sp === 'ride', 'Ride: recording');
     await D.evaluate(() => { for (let i = 0; i < 40; i++) __watch.ev('sample', { dt: 1, v: 9.6, hr: 144, cad: 90, pw: 245, up: .1 }); __watch.F.flash = null; }); await dsnap('12_ride_page1');
     await D.click('#wSeg'); ok(await until(() => __watch.F.seg?.k === 'live'), 'ride segment: live'); await dsnap('13_ride_segment_live'); await dbtn('back'); ok((await G()).seg === 'live' && await D.evaluate(() => __watch.F.seg.hide), 'BACK hides the popup');
-    await dbtn('start'); await dbtn('down'); await dbtn('start'); await dbtn('start'); d = await G(); ok(d.scr === 'home', 'Discard, START yes: start menu');
+    await dbtn('start'); await dbtn('down'); await dbtn('start'); await dbtn('start'); d = await G(); ok(d.scr === 'home', 'Discard, START yes: start menu'); await D.uncheck('#wMSys');
     await dbtn('down', (await D.evaluate(async () => (await import('/js/watchflow.js')).homeItems(__watch.F))).indexOf('more')); await dbtn('start'); d = await G(); ok(d.scr === 'more', 'More: the sports list'); await dsnap('14_more_list'); await dbtn('down', 2); await dbtn('start'); d = await G(); ok(d.scr === 'ready' && d.sp === 'other' && d.type === 'Yoga', 'Yoga: ready');
     await dbtn('start'); await D.evaluate(() => { for (let i = 0; i < 30; i++) __watch.ev('sample', { dt: 60, v: 0, hr: 112 }); }); d = await G(); ok(d.scr === 'rec', 'Yoga: recording, one page'); await dsnap('15_other_sport');
     await dbtn('start'); await dbtn('down'); await dbtn('start'); await dbtn('start');
@@ -204,7 +208,9 @@ let fails = 0; const ok = (c, m) => { console.log(`${c ? '✓' : '✗'} ${m}`); 
     const qshot = async nm => { if (!SHOTS) return; for (const f of ['fr265', 'fenix7xpro']) await Q.locator(`[data-face="${f}"] .wscale`).screenshot({ path: `${SHOTS}/pause_${f}_${nm}.png` }); };
     const toHome = () => Q.evaluate(() => { __watch.F.scr = 'home'; __watch.F.sel = 0; });
     const pick = k => Q.evaluate(async k => { const m = await import('/js/watchflow.js'); __watch.ev('item', m.homeItems(__watch.F).indexOf(k)); }, k);
-    const modes = [['run', async () => { await pick('run'); await qb('start'); }], ['ride', async () => { await pick('ride'); await qb('start'); }],
+    // 1.12.1: a ride goes through the power meter step (the watch's own meter here: NEXT) and the heart rate step (may move on by itself) to READY
+    const rideGo = async () => { await Q.evaluate(() => __watch.ev('spw', 200)); await pick('ride'); for (let i = 0; i < 4 && (await qs()).scr !== 'rec'; i++) await qb('start'); };
+    const modes = [['run', async () => { await pick('run'); await qb('start'); }], ['ride', rideGo],
       ['more', async () => { await pick('more'); await qb('start'); await qb('start'); }], ['strength', async () => { await pick('kraft'); await qb('down'); await qb('start'); await qb('start'); await qb('start'); }]];
     for (const [k, go] of modes) {
       await toHome(); await go(); await Q.clock.runFor(20000);
@@ -220,7 +226,7 @@ let fails = 0; const ok = (c, m) => { console.log(`${c ? '✓' : '✗'} ${m}`); 
     await toHome(); await pick('run'); await qb('start'); await Q.clock.runFor(5000); await qb('start');
     { const cv = Q.locator('[data-face="fr265"] canvas'), bx = await cv.boundingBox(); await Q.mouse.move(bx.x + bx.width / 2, bx.y + bx.height * .82); await Q.mouse.down(); await Q.clock.runFor(3300); await Q.mouse.up(); await Q.clock.runFor(100); }
     ok((await qs()).scr === 'rsum', 'touch: holding the "Hold to finish" pill saves');
-    await toHome(); await pick('ride'); await qb('start'); await qb('start'); await qb('down'); await qb('start'); await qb('start'); ok((await qs()).scr === 'home' && !(await qs()).rec, 'Discard, START yes: gone, the start menu');
+    await toHome(); await rideGo(); await qb('start'); await qb('down'); await qb('start'); await qb('start'); ok((await qs()).scr === 'home' && !(await qs()).rec, 'Discard, START yes: gone, the start menu');
     ok(!qerr.length, 'no page errors in the pause flows' + (qerr.length ? ': ' + qerr.join(' | ') : '')); await pc.close();
 
     // ---- 23.11.: the indoor trainer (ERG) against the pretend KICKR CORE 2, on the page clock; the fenix 8 face's buttons and touch ----

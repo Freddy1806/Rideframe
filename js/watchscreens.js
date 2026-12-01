@@ -5,7 +5,7 @@
 import { G } from './watchdc.js';
 import { SCR, HOME, curEx, setNo, restLeft, clock, homeItems, homeTop, listItems, workouts, planItem, pickRows, doneOf, prefillOf, lastSet, lastTxt, recPages, routeInfo,
   holdPart, pausedTime, stepOf, HOME_FIT, VERSION, loading, rides, hrOn, tPages, tsPages, listPos, prRow, prOn, dragRow, tCats, catOf, catName, tRows,
-  todayList, todaySteps, TODAY_SPN, lapView } from './watchflow.js';
+  todayList, todaySteps, TODAY_SPN, lapView, spwOn } from './watchflow.js';
 import { FIELDS, fieldText, labelOf, isWidget } from './watchfields.js';
 import { shown, live as tLive, hasCad, nextTarget, wkLeft, wkTotLeft, wkShown, wkNextW, wkAdj, wkDur, wkRamp, wkPlat, newWk, REC_NONE } from './watchtrainer.js';
 import { groupOf } from './sports.js';
@@ -40,7 +40,9 @@ export function fit(dc, t, font, max, u = false) {
   t = String(t); if (dc.getTextWidthInPixels(t, font) <= max) return t;
   let s = t; while (s.length > 1 && dc.getTextWidthInPixels(s + '.', font) > max) s = s.slice(0, -1);
   while (s.length > 1 && (s[s.length - 1] === ' ' || s[s.length - 1] === ',')) s = s.slice(0, -1);
-  (u ? dc.user : dc.cut).add(s + '.'); return s + '.';
+  // 1.12.1 (the owner: "Harbour Road." for "Harbour Road North" read like a sentence): cut after a whole word, no dot
+  const w = t[s.length] === ' ' || t[s.length] === ',', r = w ? s : s + '.';
+  (u ? dc.user : dc.cut).add(r); return r;
 }
 /** the first font of the list that fits (big numbers shrink instead of being cut) */
 export function fontFor(dc, t, fonts, max) { for (const f of fonts) if (dc.getTextWidthInPixels(t, f) <= max) return f; return fonts[fonts.length - 1]; }
@@ -714,8 +716,10 @@ export function shortLab(id) {
 }
 // a value with its unit after it, centred on x, its digits in the rows top..bot (near y), kept inside max and the circle: the value
 // shrinks, the unit goes first; the unit on the value's baseline
-function valUnit(dc, x, y, v, u, px, max, top, bot, P) {
-  const fonts = valFonts(px, isNum(v)).concat([LA, ME, SM, XT]), uf = XT, S = dc.getWidth();
+function valUnit(dc, x, y, v, u, px, max, top, bot, P) { valIn(dc, x, y, v, u, valFonts(px, isNum(v)).concat([LA, ME, SM, XT]), max, top, bot, P, true); }
+/** 1.12.1: valUnit with the fonts given (big to small); draw false = only the font it would take (bigPair: two numbers in one size) */
+function valIn(dc, x, y, v, u, fonts, max, top, bot, P, draw) {
+  const uf = XT;
   let uw = u.length > 0 ? dc.getTextWidthInPixels(u, uf) + 4 : 0, f = fonts[fonts.length - 1], vw = 0, found = false, yy = y;
   for (let pass = 0; pass < 2 && !found; pass++) {
     if (pass === 1) uw = 0;
@@ -727,9 +731,11 @@ function valUnit(dc, x, y, v, u, px, max, top, bot, P) {
     }
   }
   if (!found) { uw = 0; f = fonts[fonts.length - 1]; vw = dc.getTextWidthInPixels(v, f); yy = (top + bot) / 2; }
+  if (!draw) return f;
   const x0 = x - (vw + uw) / 2;
   txtL(dc, x0, yy, f, fit(dc, v, f, T(vw), false), P.fg);
   if (uw > 0) { const base = yy - dc.getFontHeight(f) / 2 + asc(dc, f); txtL(dc, x0 + vw + 4, base - asc(dc, uf) + dc.getFontHeight(uf) / 2, uf, u, P.lbl); }
+  return f;
 }
 // page dots on the left edge, where the UP / DOWN buttons are, the first page on top
 function pageDots(dc, S, P, n, i) {
@@ -1487,16 +1493,17 @@ function todayScr(dc, F, S, P) {
   }
 }
 // 1.12.: the outdoor ride's power meter step (TSCAN's look): the meters found (wheel list, Skip last), nothing yet: Searching and SKIP;
-// the meter chosen: Connecting (SKIP), Connected with its watts and battery (NEXT)
+// the meter chosen: Connecting (SKIP), Connected with its watts and battery (NEXT); 1.12.1: the watch's own meter (Sensors menu, spwOn):
+// Connected, "Watch sensors", its watts, no battery (NEXT)
 function pscanScr(dc, F, S, P, now) {
-  const L = F.pm, v = shown(L), c = S / 2, G = gap(S), n = L.list.length;
+  const L = F.pm, sys = spwOn(F, now), v = sys ? 'ready' : shown(L), c = S / 2, G = gap(S), n = L.list.length;
   if ((v === 'scan' || v === 'off') && n > 0) { list(dc, F, S, P, listItems(F), 'POWER METER', 'POWER', false, F.sel >= n ? 'Ride without power|No power' : 'Power meter, START connects|Power meter', 'Searching, START connects|Searching', []); return; }
   const tt = alt(dc, 'POWER METER', 'POWER', XT, roomC(dc, c, S * .12, XT, 'P', R0)); put(dc, c, S * .12, XT, tt, S, P.dim, false, R0);
   const on = v === 'ready', bt = skipPill(dc, S, P, on ? 'NEXT' : 'SKIP');
   dc.setColor(on ? P.acc : P.faint); dc.fillCircle(c, S * .29, S * .08); pmIcon(dc, c, S * .29, S * .1, on ? P.ink : P.fg);
   const f = byInk(dc, [ME, SM, XT], S * .12), a = on ? 'Connected' : (v === 'conn' ? 'Connecting' : (v === 'lost' ? 'Lost' : 'Searching')), y = below(dc, S * .37, f, S * .45);
   put(dc, c, y, f, a, S, on ? P.good : P.fg, false, R0); let yb = y + dn(dc, f, 'g');
-  const lines = on ? [[L.name, P.fg, true], [String(tLive(L, now).pw) + ' W' + (L.batt >= 0 ? ', battery ' + L.batt + ' %|' + String(tLive(L, now).pw) + ' W, ' + L.batt + ' %|' + String(tLive(L, now).pw) + ' W' : ''), P.lbl, false]]
+  const lines = sys ? [['From the watch\'s sensors|Watch sensors', P.fg, false], [String(F.spw) + ' W', P.lbl, false]] : on ? [[L.name, P.fg, true], [String(tLive(L, now).pw) + ' W' + (L.batt >= 0 ? ', battery ' + L.batt + ' %|' + String(tLive(L, now).pw) + ' W, ' + L.batt + ' %|' + String(tLive(L, now).pw) + ' W' : ''), P.lbl, false]]
     : (v === 'scan' || v === 'off' ? [['Turn the cranks to wake it|Turn the cranks', P.lbl, false], ['or ride without', P.lbl, false]] : [[L.name, P.fg, true]]);
   for (let i = 0; i < lines.length; i++) {
     const yy = below(dc, yb, XT, 0), m = roomC(dc, c, yy, XT, 'g', R0), t = pick(dc, lines[i][0], XT, m < T(S * .74) ? m : T(S * .74), lines[i][2]);
@@ -1540,7 +1547,7 @@ function bigPage(dc, F, S, P, ids, R, now) {
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i], y1 = y0 + (bot - top) * wt[i] / sw, a = y0 + G, b = y1 - G;
     if (isWidget(r[0])) { if (r[0] === 'hrBar') hrBarW(dc, F, S, P, Rv, a, b); else elevW(dc, S, P, Rv, a, b); }
-    else if (r.length === 1) bigCell(dc, F, S, P, r[0], Rv, now, c, T(S * .8), a, b, i === 0 ? .3 : .2);
+    else if (r.length === 1) bigCell(dc, F, S, P, r[0], Rv, now, c, T(S * .8), a, b, i === 0 ? .3 : .2, null, true);
     else bigPair(dc, F, S, P, r, Rv, now, a, b);
     y0 = y1;
   }
@@ -1555,20 +1562,25 @@ function bigPair(dc, F, S, P, r, R, now, a, b) {
   const side = vOk(0, b - a) && vOk(1, b - a), labs = side && lOk(0) && lOk(1) && vOk(0, b - lb) && vOk(1, b - lb);
   if (side) {
     dc.setColor(P.line); dc.setPenWidth(pw(S * .006 > 2 ? S * .006 : 2)); dc.drawLine(c, a, c, b); dc.setPenWidth(1);
-    for (let j = 0; j < 2; j++) { const x = c + (j === 0 ? -hw / 2 : hw / 2); if (labs) bigCell(dc, F, S, P, r[j], R, now, x, w, a, b, .15); else valUnit(dc, x, (a + b) / 2, v[j], (FS[r[j]] || { u: '' }).u, .15, w, a, b, P); }
+    // 1.12.1 (the owner: "152 bpm" was much smaller than the distance beside it): both numbers in one size, the smaller of the fonts
+    // each number alone would take; its unit small beside it where it fits, else it goes (valIn's second pass; the label says it)
+    const fs = [0, 1].map(j => { const x = c + (j === 0 ? -hw / 2 : hw / 2); return labs ? bigCell(dc, F, S, P, r[j], R, now, x, w, a, b, .15, null, false) : valIn(dc, x, (a + b) / 2, v[j], '', valFonts(.15, isNum(v[j])).concat([LA, ME, SM, XT]), w, a, b, P, false); });
+    const f = dc.getFontHeight(fs[0]) <= dc.getFontHeight(fs[1]) ? fs[0] : fs[1], fl = isNum(v[0]) === isNum(v[1]) ? [f] : null; // digits and letters: each its own (number fonts)
+    for (let j = 0; j < 2; j++) { const x = c + (j === 0 ? -hw / 2 : hw / 2); if (labs) bigCell(dc, F, S, P, r[j], R, now, x, w, a, b, .15, fl, true); else valIn(dc, x, (a + b) / 2, v[j], (FS[r[j]] || { u: '' }).u, fl || [fs[j]], w, a, b, P, true); }
     return;
   }
   const ln = [0, 1].map(j => v[j] + ((FS[r[j]] || { u: '' }).u ? ' ' + FS[r[j]].u : '')), lh = inkH(dc, XT) + G, k = 2 * lh - G <= b - a ? 2 : 1;
   for (let j = 0; j < k; j++) { const y = (a + b) / 2 - (k - 1) * lh / 2 + j * lh + (up(dc, XT) - dn(dc, XT, 'g')) / 2; put(dc, c, y, XT, ln[j], T(S * .8), P.fg, false, R0); }
 }
 // one number of bigPage: the label (short where the long does not fit; the heart rate with the heart) and the value in a..b
-function bigCell(dc, F, S, P, id, R, now, x, mw, a, b, px) {
+// (1.12.1: fl = the fonts for the value, null = valUnit's for px; draw false = nothing drawn, only the value's font returned)
+function bigCell(dc, F, S, P, id, R, now, x, mw, a, b, px, fl, draw) {
   const FS = FIELDS[F.sp] || FIELDS.other, fd = FS[id] || { l: id, u: '' }, hrt = id === 'hr', hs = hrt ? T(S * .05) : 0, ly = a + up(dc, XT);
   const lm = roomC(dc, x, ly, XT, 'A', R0) - hs, lw = mw - hs < lm ? mw - hs : lm, lab = fit(dc, pick(dc, fd.l.toUpperCase() + '|' + shortLab(id), XT, lw, false), XT, lw, false);
-  txt(dc, x + (hrt ? S * .022 : 0), ly, XT, lab, P.lbl);
-  if (hrt) heart(dc, x + S * .022 - dc.getTextWidthInPixels(lab, XT) / 2 - S * .035, ly, S * .034, P.hr);
+  if (draw) txt(dc, x + (hrt ? S * .022 : 0), ly, XT, lab, P.lbl);
+  if (draw && hrt) heart(dc, x + S * .022 - dc.getTextWidthInPixels(lab, XT) / 2 - S * .035, ly, S * .034, P.hr);
   const v = fieldText(id, R, now), vt = ly + dn(dc, XT, lab) + gap(S);
-  valUnit(dc, x, (vt + b) / 2, v, px < .2 && v.length > 4 ? '' : fd.u, px, mw, vt, b, P);
+  return valIn(dc, x, (vt + b) / 2, v, px < .2 && v.length > 4 || !draw ? '' : fd.u, fl || valFonts(px, isNum(v)).concat([LA, ME, SM, XT]), mw, vt, b, P, draw); // measured without the unit
 }
 // the heart rate zone bar: the heart rate and its zone (the zone's colour) on top, the five zones as a bar under it, the zone now full
 // height, the others thin, a marker over the heart rate's place (the profile's zones F.hrZ, else 50..100 % of the max)

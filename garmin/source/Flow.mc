@@ -160,7 +160,7 @@ const TEND_RESUME = "Resume";
 // workout: its offset), the menu stays open for the next press
 const TEND_W = 5;
 // js/watchflow.js VERSION: the menu title shows it
-const RF_VERSION = "27.11.7";
+const RF_VERSION = "1.12.1";
 // pairing states / sum states
 const P_ENTER = 0;
 const P_SENDING = 1;
