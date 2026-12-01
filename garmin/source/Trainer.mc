@@ -7,6 +7,8 @@
 // One GATT operation at a time ("Operation already in progress" otherwise): setup steps wait in q, the next starts on "done" (or after
 // OP_S). Latest wins: a target is never queued; with the line free and the trainer not having tgt yet, exactly one write goes out.
 // Channels: "ibd" (0x2AD2), "fcp" (0x2AD9), "cpm" (0x2A63), "wcp" (Wahoo). Time in whole seconds (Time.now().value()).
+// 1.12.: a second link for the outdoor ride's power meter (isPm, Flow.pm, S_PSCAN): only Cycling Power devices, never written, its battery
+// ("bat", Battery Level 0x2A19, notify) subscribed before the power.
 import Toybox.Lang;
 import Toybox.Math;
 
@@ -71,8 +73,11 @@ class TLink {
     var lostAt as Number = 0;
     var ctlAt as Number = 0;
     var act as Array<Dictionary> = [] as Array<Dictionary>;    // for TrainerBle: { "k" => "scan" (on), "pair" (name), "unpair", "cccd" / "write" (ch, v) }
+    var isPm as Boolean = false;  // 1.12. (js L.pm): a power meter for the outdoor ride
+    var batt as Number = -1;      // 1.12.: its battery, % (-1 none)
 
-    function initialize(w) { want = w instanceof String ? w as String : ""; }
+    // js: newLink(want, pm)
+    function initialize(w, p as Boolean) { want = w instanceof String ? w as String : ""; isPm = p; }
 
     function a(d as Dictionary) as Void { act.add(d); }
     // js: scan(L, now)
@@ -83,7 +88,7 @@ class TLink {
     function stop() as Void {
         if (st == TL_SCAN || st == TL_LOST) { a({ "k" => "scan", "on" => false }); }
         if (st != TL_OFF && st != TL_SCAN) { a({ "k" => "unpair" }); }
-        st = TL_OFF; q = [] as Array<Dictionary>; op = null; erg = false; sent = -1; ctl = false; ever = false; pw = 0; cad = 0; list = [] as Array<Dictionary>;
+        st = TL_OFF; q = [] as Array<Dictionary>; op = null; erg = false; sent = -1; ctl = false; ever = false; pw = 0; cad = 0; list = [] as Array<Dictionary>; batt = -1;
     }
     // js: setTarget(L, w, now)
     function setTarget(w as Number, now as Number) as Void { tgt = w < 0 ? 0 : (w > 2000 ? 2000 : w); erg = true; pump(now); }
@@ -115,7 +120,7 @@ class TLink {
     // js: setup(L, e, now): subscribe, take control, start; the target goes out again by itself (sent = -1)
     function setup(e as Dictionary, now as Number) as Void {
         st = TL_SETUP; setAt = now; sent = -1; ctl = false; op = null; crRevs = -1;
-        mode = e["ftms"] == true ? TM_FTMS : (e["wahoo"] == true ? TM_WAHOO : TM_PM);
+        mode = isPm ? TM_PM : (e["ftms"] == true ? TM_FTMS : (e["wahoo"] == true ? TM_WAHOO : TM_PM));
         // 28.11.: an FTMS trainer with Cycling Power: its measurement too (after control), for the crank revolutions (a KICKR may send no
         // cadence, or 0, in Indoor Bike Data); a failed subscription is no data from it
         if (mode == TM_FTMS) {
@@ -123,6 +128,7 @@ class TLink {
             if (e["cps"] == true) { q.add(step("cccd", "cpm", [1, 0])); }
         }
         else if (mode == TM_WAHOO) { q = [step("cccd", "cpm", [1, 0]), step("cccd", "wcp", [2, 0]), step("write", "wcp", [0x20, 0xEE, 0xFC])] as Array<Dictionary>; }
+        else if (isPm) { q = [step("cccd", "bat", [1, 0]), step("cccd", "cpm", [1, 0])] as Array<Dictionary>; } // 1.12.: the battery first (the last step must work: then ready)
         else { q = [step("cccd", "cpm", [1, 0])] as Array<Dictionary>; }
         pump(now);
     }
@@ -141,7 +147,7 @@ class TLink {
                 var d = l[i];
                 if (!(d instanceof Dictionary)) { continue; }
                 var n = strOf(d["name"]), f = d["ftms"] == true;
-                if (n.length() == 0 || !(f || d["cps"] == true)) { continue; }
+                if (n.length() == 0 || !(isPm ? d["cps"] == true : (f || d["cps"] == true))) { continue; }
                 var o = null;
                 for (var j = 0; j < list.size(); j++) { if (n.equals(list[j]["name"])) { o = list[j]; } }
                 if (o != null) { o["rssi"] = numOf(d["rssi"]); if (f) { o["ftms"] = true; } }
@@ -169,6 +175,7 @@ class TLink {
                 }
             } else if (ch.equals("ibd")) { ibd(v, now); }
             else if (ch.equals("cpm")) { cpm(v, now); }
+            else if (ch.equals("bat")) { if (v.size() > 0) { if ((v[0] as Number) <= 100) { batt = v[0] as Number; } } } // 1.12.: the power meter's battery
         }
     }
     // FTMS first, then the strongest signal (a small insertion sort: a few devices)

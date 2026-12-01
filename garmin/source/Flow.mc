@@ -18,6 +18,12 @@
 // 28.11. (27.11.3): the ride's pages (tPages: target, workout, body, stats; the phone's config "tp"), UP / DOWN page, held = +/- a step, the
 // menu says "Back to ride" (it never paused). 27.11.: trainer workouts (js/watchflow.js tPick ... wkStep): S_TSCAN START -> S_TPICK (Free ride or a workout of rideList: the server's,
 // GET /api/watch/rides, else the built-in 30 / 15) -> S_TREC steps through it (Trainer.mc TWork) by the ride's clock; + / - = the offsets.
+// 1.12. (js 1.12 / 1.12.1): HOME's first row "Today" (today, the plan's workout, or sug, up to two suggestions; setToday, GET /api/watch/today)
+// -> S_TODAY (START = the workout, the rows = a suggestion) -> its sport's start; a trainer workout goes S_TSCAN -> S_THR -> the ride, past
+// the chooser (twd). The outdoor ride: HOME -> S_PSCAN (the power meter: the watch's own one first, E_SPW = Activity.Info.currentPower once
+// a second; else pm, a second TLink with its own scan list and Skip) -> S_THR (hrTo "ready") -> S_READY -> S_REC with the new pages
+// (Fields.mc: lap fields, gradient, batteries, the fuel reminder with its banner fuel, the lap page for LAP_SECS after a lap). S_TSCAN
+// got a Skip too (a ride without a trainer, tnone). E_PBLE carries the power meter's radio, O_PM keeps its name (Storage "pm").
 import Toybox.Lang;
 import Toybox.Math;
 
@@ -62,6 +68,8 @@ const S_THR = 24;          // 27.11.2: the heart rate step, 27.11.7: between the
 const HR_LIVE_S = 15;      // a heart rate older than this is not there any more
 const HR_SHOW_S = 2;       // the step shows a heart rate this long, then the choice opens by itself (27.11.7)
 const S_TPICK = 23;        // 27.11.: the trainer: Free ride (ERG) or a workout (rideList); 27.11.6: in three steps (tlev)
+const S_TODAY = 25;        // 1.12.: the training of today: the plan's workout (START) and the suggestions (rows)
+const S_PSCAN = 26;        // 1.12.: the outdoor ride's power meter step (the watch's own one, else the app's own link pm)
 // events (js: the ev strings of handle())
 const E_UP = 1;
 const E_DOWN = 2;
@@ -91,6 +99,8 @@ const E_WHEEL = 25;        // 23.11.7: a finger dragged over a number (js 'wheel
 const E_DRAG = 26;         // 27.11.6: a finger moved a list (js 'drag'), arg = [screen fraction (Float, + = on down the list), System.getTimer() ms]
 const E_DRAG_END = 27;     // 27.11.6: it lifted (js 'dragEnd'), arg = ms
 const E_ANIM = 28;         // 27.11.6: the app's timer while a list moves or a tap flashes (js 'anim'), arg = ms
+const E_PBLE = 30;         // 1.12.: the power meter's radio (TrainerBle.mc while pm is on), arg as E_BLE
+const E_SPW = 31;          // 1.12.1: the watch's own power (Activity.Info.currentPower) once a second, arg = watts, null = none
 const E_PRESS = 29;        // 27.11.6: a tapped row / button (js 'press'), arg = [PK_*, row, ev, its arg, ms, later (Boolean: the action after the flash)]
 // 27.11.6 (js PRESS_MS ... DRAG_IDLE_MS): the list's motion and the tap flash (Flow.lDrag ... anim; js/watchflow.js has the reasons)
 const PRESS_MS = 130;
@@ -125,6 +135,7 @@ const C_SEG = 9;
 const C_HOLD = 10;
 const C_TICK = 11;         // 23.11.7: one wheel step (js 'tick'): a very short vibration
 const C_TAP = 12;          // 27.11.6: a tap taken (js 'tap'): a short light vibration
+const C_FUEL = 13;         // 1.12.: the drink / eat reminder (js 'fuel')
 // requests
 const O_SEND = 1;
 const O_PAIR = 2;
@@ -135,6 +146,7 @@ const O_ROUTES = 6;
 const O_ROUTE = 7;
 const O_TPL = 8;           // 23.11.: a workout saved on the watch: keep setup and cfg in Storage (it is queued for POST /api/watch/workout)
 const O_TRAINER = 9;       // 23.11.: keep the trainer's name (link.want) and the last target (tTgt) in Storage
+const O_PM = 11;           // 1.12.: keep the power meter's name (pm.want) in Storage "pm"
 const O_KEEP = 10;         // 24.11.: keep the setup in Storage (a finished session changed last time's sets, js 'keep')
 // menu items (js: MENU)
 const M_EX = "Change exercise";
@@ -192,6 +204,18 @@ const PAUSE_MS = 0.7;
 // the pause screen (js: HOLD_S, HINT_S): BACK held 3 s saves (timed in ms: Time.now() has whole seconds), the short-press hint 2 s
 const HOLD_MS = 3000;
 const HINT_S = 2;
+// 1.12. (js EL_M ... FUEL_S, SKIP, SUG_MAX, SPW_S): the elevation profile (a point each EL_M metres, at most EL_MAX, then every other one
+// goes and the step doubles); the gradient over the last GRADE_M metres (points at least GRADE_DM apart), shown from GRADE_MIN metres on;
+// the fuel banner FUEL_S seconds; the scan lists' last row; the suggestions kept; the watch's own power older than SPW_S s is gone
+const EL_M = 50.0;
+const EL_MAX = 64;
+const GRADE_M = 100.0;
+const GRADE_DM = 10.0;
+const GRADE_MIN = 20.0;
+const FUEL_S = 10;
+const SKIP_ROW = "Skip";
+const SUG_MAX = 2;
+const SPW_S = 5;
 
 // ---- small typed readers for JSON values (Dictionary / Array elements are untyped) ----
 function numOf(v) as Number {
@@ -335,6 +359,30 @@ class Rec {
     var lapT0 as Number = 0;
     var lapD0 as Float = 0.0;
     var lapN as Number = 0;          // js: laps.length (the laps themselves are not kept)
+    // 1.12.: heart rate sums (the lap's average), the lap's start sums and max, the finished lap shown (lv: "t0", "d0", "p0", "h0", "n0",
+    // "hrMax", "until") and the page it opened (lpg: "back", "until"); the altitude, the gradient's points and value, the elevation
+    // profile (el, a point every elDm metres from elD on); the batteries; the fuel intervals and when they are due (s of ride time)
+    var hrS as Number = 0;
+    var hrN as Number = 0;
+    var lapP0 as Float = 0.0;
+    var lapH0 as Number = 0;
+    var lapN0 as Number = 0;
+    var lhMax as Number = 0;
+    var lv as Dictionary or Null = null;
+    var lpg as Dictionary or Null = null;
+    var done as Boolean = false;     // js lapView's done: this is the lap just finished (the lap page's header)
+    var alt as Float or Null = null;
+    var gq as Array<Array<Float>> = [] as Array<Array<Float>>;
+    var gr as Float or Null = null;
+    var el as Array<Number> = [] as Array<Number>;
+    var elD as Float = 0.0;
+    var elDm as Float = EL_M;
+    var batt as Number = -1;
+    var pmBatt as Number = -1;
+    var drI as Number = 0;
+    var drk as Number = 0;
+    var eaI as Number = 0;
+    var eak as Number = 0;
 
     function initialize(now as Number) {
         start = now;
@@ -443,11 +491,22 @@ class Flow {
     var hrZ as Array<Number> or Null = null;                    // 27.11.4 (js F.hrZ): the profile's cycling heart rate zones (hrZones), null none
     var hrAt as Number = 0;                                     // 27.11.2: the second the last heart rate came (hrOn)
     var thr as Number = 0;                                      // S_THR: the second from which a heart rate was there (0 none)
+    // 1.12. (js F.today, F.sug, F.twd, F.tnone, F.hrTo, F.pm, F.fuel; 1.12.1 F.spw, F.spwAt)
+    var today as Dictionary or Null = null;                     // the plan's workout of today { "id", "n", "sp", "min", "s"?, "c"? }
+    var sug as Array<Dictionary> = [] as Array<Dictionary>;     // up to SUG_MAX suggestions, with "why"
+    var twd as Number = -1;                                     // today's trainer workout waiting for the heart rate step (as tw), -1 none
+    var tnone as Boolean = false;                               // a trainer ride without a trainer (Skip)
+    var hrTo as String = "tpick";                               // what follows S_THR: "tpick" (the trainer's choice) or "ready" (the outdoor ride)
+    var pm as TLink;                                            // the outdoor ride's power meter (the app's own link)
+    var fuel as Dictionary or Null = null;                      // the fuel banner { "k" => "drink" | "eat" | "both", "until" }
+    var spw as Number = -1;                                     // the watch's own power (its Sensors menu), -1 none
+    var spwAt as Number = -1000000000;
 
     // js: newFlow(setup, { paired, queue, cfg, last })
-    function initialize(setupIn, isPaired as Boolean, q, cfgIn, lastIn, trainerIn, tgtIn) {
+    function initialize(setupIn, isPaired as Boolean, q, cfgIn, lastIn, trainerIn, tgtIn, pmIn) {
         setup = { "ex" => [], "rest" => 90 } as Dictionary;
-        link = new TLink(trainerIn);
+        link = new TLink(trainerIn, false);
+        pm = new TLink(pmIn, true);
         var tg = numOf(tgtIn); if (tg >= TW_MIN && tg <= TW_MAX) { tTgt = tg; }
         cfg = cfgOk(cfgIn) ? cfgIn as Dictionary : Fields.defaultCfg();
         if (lastIn instanceof String && homeKeys().indexOf(lastIn) >= 0) { last = lastIn as String; }
@@ -552,10 +611,60 @@ class Flow {
     }
     // js: HOME and homeItems(F): the sport used last on top
     function homeKeys() as Array<String> { return ["run", "ride", "trainer", "kraft", "more"] as Array<String>; }
+    // 1.12.: above it "today" while the plan has a workout today or there are suggestions
     function homeItems() as Array<String> {
-        var r = [last] as Array<String>, k = homeKeys();
+        var r = [] as Array<String>, k = homeKeys();
+        if (todayList().size() > 0) { r.add("today"); }
+        r.add(last);
         for (var i = 0; i < k.size(); i++) { if (!k[i].equals(last)) { r.add(k[i]); } }
         return r;
+    }
+    /* ---- 1.12.: the training of today (js setToday, todayList, todaySteps). today = { "id", "n", "sp" ("trainer" | "ride" | "run" |
+     *      "kraft"), "min", "s"? (a ride workout's steps), "c"? } or null (the account's plan), sug = up to SUG_MAX suggestions with "why"
+     *      (2-3 words); without "s" a trainer workout is the trainer list's (rideList) by id, a strength one the workouts' ---- */
+    function dayOk(x, isSug as Boolean) as Boolean {
+        if (!(x instanceof Dictionary)) { return false; }
+        var d = x as Dictionary, sp0 = d["sp"];
+        if (strOf(d["id"]).length() == 0 || strOf(d["n"]).length() == 0 || !(sp0 instanceof String)) { return false; }
+        if ((["trainer", "ride", "run", "kraft"] as Array<String>).indexOf(sp0 as String) < 0 || !(fltOf(d["min"]) > 0.0)) { return false; }
+        return !isSug || d["why"] == null || d["why"] instanceof String;
+    }
+    function dayOf(d as Dictionary, isSug as Boolean) as Dictionary {
+        var n = strOf(d["n"]), o = { "id" => strOf(d["id"]), "n" => n.length() > 40 ? n.substring(0, 40) as String : n, "sp" => strOf(d["sp"]), "min" => rnd(fltOf(d["min"])) } as Dictionary;
+        if (isSug) { var w = strOf(d["why"]); o["why"] = w.length() > 24 ? w.substring(0, 24) as String : w; }
+        if (d["s"] instanceof Array) { o["s"] = d["s"]; }
+        if (d["c"] instanceof String) { o["c"] = d["c"]; }
+        return o;
+    }
+    // js: setToday(F, today, sug): GET /api/watch/today (kept in Storage "today" for the day), next to setRides
+    function setToday(t, sg) as Void {
+        today = dayOk(t, false) ? dayOf(t as Dictionary, false) : null;
+        var a = arrOf(sg), r = [] as Array<Dictionary>;
+        for (var i = 0; i < a.size() && r.size() < SUG_MAX; i++) { if (dayOk(a[i], true)) { r.add(dayOf(a[i] as Dictionary, true)); } }
+        sug = r;
+    }
+    // js: todayList(F): the planned workout (START), then the suggestions; without a plan the first suggestion takes START
+    function todayList() as Array<Dictionary> {
+        var r = [] as Array<Dictionary>, t = today;
+        if (t != null) { r.add(t); }
+        r.addAll(sug);
+        return r;
+    }
+    // js: todaySteps(F, e): the steps of a ride / trainer entry: its own, else the trainer list's workout with its id; null = none
+    function todaySteps(e) as Array or Null {
+        if (!(e instanceof Dictionary)) { return null; }
+        var d = e as Dictionary, sp0 = strOf(d["sp"]);
+        if (!sp0.equals("trainer") && !sp0.equals("ride")) { return null; }
+        var st = d["s"];
+        if (st instanceof Array) { if ((st as Array).size() > 0) { return st as Array; } }
+        var k = rideIdx(strOf(d["id"]));
+        return k < 0 ? null : arrOf(rideList()[k]["s"]);
+    }
+    // the index of workout id in rideList(), -1 none (js rides(F).findIndex)
+    function rideIdx(id as String) as Number {
+        var l = rideList();
+        for (var k = 0; k < l.size(); k++) { if (id.equals(strOf(l[k]["id"]))) { return k; } }
+        return -1;
     }
     // js: homeTop(sel, n): the first row shown (0 while all entries fit; a longer list keeps the selection on the last row)
     function homeTop(n as Number) as Number {
@@ -568,6 +677,7 @@ class Flow {
         if (k.equals("ride")) { return "Ride"; }
         if (k.equals("kraft")) { return "Strength"; }
         if (k.equals("trainer")) { return "Indoor trainer"; }
+        if (k.equals("today")) { return today != null ? "Today" : "Suggested"; } // 1.12.
         return "More";
     }
     function moreList() as Array { return arrOf(cfg["more"]); }
@@ -645,6 +755,7 @@ class Flow {
         var s = scr;
         if (flash != null) { return false; }
         if (s == S_TSCAN) { var v = link.shown(); return v == TL_SCAN || v == TL_OFF; }
+        if (s == S_PSCAN) { var v2 = pm.shown(); return v2 == TL_SCAN || v2 == TL_OFF; }
         return s == S_PICK || s == S_MENU || s == S_HOME || s == S_MORE || s == S_SMODE || s == S_RPICK || s == S_END || s == S_SAVEQ || s == S_TEND || s == S_TPICK;
     }
     function lCount() as Number { return pxList() ? listItems().size() : 0; }
@@ -1012,10 +1123,88 @@ class Flow {
     function hasRoutePage() as Boolean { return route != null && flag("map"); }
     function pageCount() as Number { return pages.size() + (hasRoutePage() ? 1 : 0); }
     function lapM() as Float { return "ride".equals(sp) ? 5000.0 : 1000.0; } // js: LAP_M
+    // js: elevPt(R) (1.12.): the elevation profile's point every elDm metres, the gradient over the last GRADE_M metres
+    function elevPt(R as Rec) as Void {
+        var al = R.alt;
+        if (al == null) { return; }
+        var a = al as Float;
+        if (R.d >= R.elD) {
+            R.el.add(rnd(a)); R.elD = R.d + R.elDm;
+            if (R.el.size() > EL_MAX) { var h = [] as Array<Number>; for (var i = 0; i < R.el.size(); i += 2) { h.add(R.el[i]); } R.el = h; R.elDm = R.elDm * 2.0; }
+        }
+        var q = R.gq;
+        if (q.size() == 0 || R.d - q[q.size() - 1][0] >= GRADE_DM) { q.add([R.d, a] as Array<Float>); }
+        while (q.size() > 2 && R.d - q[1][0] >= GRADE_M) { q = q.slice(1, q.size()) as Array<Array<Float>>; }
+        R.gq = q;
+        var dd = R.d - q[0][0];
+        R.gr = dd >= GRADE_MIN ? (a - q[0][1]) / dd * 100.0 : null;
+    }
+    // js: fuelChk(F, now) (1.12.): the ride time is on: a drink / eat reminder due = the banner (fuel, FUEL_S s, a tap or BACK closes it), C_FUEL
+    function fuelChk(now as Number) as Void {
+        var R = rec;
+        if (R == null) { return; }
+        var k = "";
+        if (R.drI > 0 && R.t >= R.drk) { k = "drink"; while (R.drk <= R.t) { R.drk = R.drk + R.drI; } }
+        if (R.eaI > 0 && R.t >= R.eak) { k = k.length() > 0 ? "both" : "eat"; while (R.eak <= R.t) { R.eak = R.eak + R.eaI; } }
+        if (k.length() > 0) { fuel = { "k" => k, "until" => now + FUEL_S } as Dictionary; cue(C_FUEL); }
+    }
+    // js: lapPage(F): the index of the lap page (the page with "lapNo"), -1 none
+    function lapPage() as Number {
+        for (var i = 0; i < pages.size(); i++) { if (pages[i].indexOf("lapNo") >= 0) { return i; } }
+        return -1;
+    }
+    // js: lapView(R, now) (1.12.): R as the lap page shows it: for LAP_SECS after a lap the lap just finished (its number, time, power,
+    // heart rate), else R (a copy with what the lap page reads)
+    function lapView(R as Rec, now as Number) as Rec {
+        var v = R.lv;
+        if (v == null) { return R; }
+        if (now >= numOf(v["until"])) { return R; }
+        var V = new Rec(R.start);
+        V.t = R.lapT0; V.d = R.lapD0; V.pwSum = R.lapP0; V.hrS = R.lapH0; V.hrN = R.lapN0;
+        V.lapT0 = numOf(v["t0"]); V.lapD0 = fltOf(v["d0"]); V.lapP0 = fltOf(v["p0"]); V.lapH0 = numOf(v["h0"]); V.lapN0 = numOf(v["n0"]); V.lhMax = numOf(v["hrMax"]);
+        V.lapN = R.lapN - 1; V.done = true;
+        V.st = R.st; V.v = R.v; V.hr = R.hr; V.hrMax = R.hrMax; V.cad = R.cad; V.pw = R.pw; V.kcal = R.kcal; V.gain = R.gain; V.auto = R.auto; V.pg = R.pg;
+        V.alt = R.alt; V.gr = R.gr; V.el = R.el; V.batt = R.batt; V.pmBatt = R.pmBatt; V.drI = R.drI; V.drk = R.drk; V.eaI = R.eaI; V.eak = R.eak;
+        return V;
+    }
     function cue(k as Number) as Void { if (rec == null || flag("vib")) { cues.add(k); } }
     function ready(s as String, t as String, nm as String) as Void {
         sp = s; type = t; tname = nm; pages = dataPages(); scr = S_READY;
         if (!"other".equals(sp) && routes == null) { out.add({ "k" => O_ROUTES } as Dictionary); }
+    }
+    /* ---- 1.12.: the outdoor ride's power meter step (S_PSCAN, js spwOn ... onPScan), like the trainer's: the meter used last connects by
+     *      itself (Connected, its watts, NEXT); else the meters found as rows and a last row Skip; nothing found yet: Searching and a SKIP
+     *      pill (START). Then the heart rate step (hrTo "ready"), then S_READY. The meter stays connected for the ride (its power and battery
+     *      go into the samples) and is let go when the ride is saved or discarded. 1.12.1 (the owner: prefer the meter paired in the
+     *      watch's own Sensors menu): E_SPW once a second; while the watch has a power the step shows it (Connected, its watts, NEXT), the
+     *      watch records it natively (VERIFY) and the own link stays off (let go when the watch's power comes); only without it the own
+     *      scan list (power from the own link goes into the FIT file through the app's own fields, Recorder.mc). ---- */
+    function spwOn(now as Number) as Boolean { return spw >= 0 && now - spwAt <= SPW_S; }
+    function sysPw(now as Number, w) as Void {
+        if (wkNum(w)) { var x = fltOf(w); if (x >= 0.0) { spw = rnd(x); spwAt = now; if (scr == S_PSCAN && pm.st != TL_OFF) { pm.stop(); } return; } }
+        spw = -1; pScanIf(now);
+    }
+    // on S_PSCAN without the watch's power and without the own link: the own scan
+    function pScanIf(now as Number) as Void { if (scr == S_PSCAN && !spwOn(now) && pm.st == TL_OFF) { pm.scan(now); } }
+    function pOpen(now as Number) as Void { sel = 0; sp = "ride"; type = ""; tname = ""; scr = S_PSCAN; pScanIf(now); }
+    function pSkip(now as Number) as Void { pm.stop(); tHr(now, "ready"); }
+    function onPScan(ev as Number, now as Number, arg) as Void {
+        if (spwOn(now)) { if (ev == E_START || ev == E_TAP) { tHr(now, "ready"); } else if (ev == E_BACK) { sel = 0; scr = S_HOME; } return; } // 1.12.1: the watch's meter, NEXT
+        var v = pm.shown(), n = pm.list.size();
+        if (v == TL_SCAN || v == TL_OFF) {
+            if (ev == E_BACK) { pm.stop(); sel = 0; scr = S_HOME; return; }
+            if (n == 0) { if (ev == E_START || ev == E_TAP) { pSkip(now); } return; } // nothing found yet: the SKIP pill
+            if (ev == E_SCROLL) { var x = sel + numOf(arg); sel = x < 0 ? 0 : (x > n ? n : x); return; }
+            if (ev == E_UP) { sel = (sel + n) % (n + 1); lBtn(-1); }
+            else if (ev == E_DOWN) { sel = (sel + 1) % (n + 1); lBtn(1); }
+            else if (ev == E_START || ev == E_TAP || ev == E_ITEM) {
+                var i = ev == E_ITEM ? numOf(arg) : sel; i = i < 0 ? 0 : (i > n ? n : i);
+                if (i >= n) { pSkip(now); } else { pm.connect(strOf(pm.list[i]["name"]), now); }
+            }
+            return;
+        }
+        if (ev == E_START || ev == E_TAP) { if (v == TL_READY) { tHr(now, "ready"); } else if (v == TL_CONN || v == TL_LOST) { pSkip(now); } } // NEXT; connecting: SKIP
+        else if (ev == E_BACK) { pm.stop(); pm.want = ""; pm.scan(now); sel = 0; } // cancel: the list, no automatic connect this time
     }
     // js: setRoutes(F, list): at most 20, each with an id and a name
     function setRoutes(l) as Void {
@@ -1053,22 +1242,31 @@ class Flow {
         var R = rec;
         if (R == null) { return; }
         var lt = R.t - R.lapT0, ld = R.d - R.lapD0;
-        R.lapN = R.lapN + 1; R.lapT0 = R.t; R.lapD0 = R.d;
-        flash = { "k" => "lap", "n" => R.lapN, "t" => lt, "d" => ld, "until" => now + LAP_SECS } as Dictionary;
+        R.lapN = R.lapN + 1;
+        R.lv = { "t0" => R.lapT0, "d0" => R.lapD0, "p0" => R.lapP0, "h0" => R.lapH0, "n0" => R.lapN0, "hrMax" => R.lhMax, "until" => now + LAP_SECS } as Dictionary; // 1.12.: the lap just finished, for the lap page
+        R.lapT0 = R.t; R.lapD0 = R.d; R.lapP0 = R.pwSum; R.lapH0 = R.hrS; R.lapN0 = R.hrN; R.lhMax = 0;
+        var lp = lapPage(); // 1.12.: a lap page: it opens for LAP_SECS (then the page before), instead of the orange lap flash
+        if (lp >= 0) { R.lpg = { "back" => R.pg, "until" => now + LAP_SECS } as Dictionary; R.pg = lp; fuel = null; }
+        else { flash = { "k" => "lap", "n" => R.lapN, "t" => lt, "d" => ld, "until" => now + LAP_SECS } as Dictionary; }
         cue(C_LAP);
     }
     // js: sample(F, now, a): one second of movement { "dt", "v" (m/s), "hr", "pw" (W), "cad", "up" (m climbed) }.
     // The watch adds "dd" (metres of the native session this second) and "kcal" (its calories); without them the JS estimates count.
+    // 1.12.: "batt" (the watch's battery, %), "alt" (m); a ride with the own power meter ready takes its power and cadence
     function sample(now as Number, a as Dictionary) as Void {
         var R = rec;
         if (R == null) { return; }
         if (R.st != RS_RUN) { return; }
         var dt = numOf(a["dt"]); if (dt <= 0) { dt = 1; }
         var v = fltOf(a["v"]); if (v < 0.0) { v = 0.0; }
-        R.v = v; R.hr = numOf(a["hr"]); R.cad = numOf(a["cad"]);
-        var pw = numOf(a["pw"]); R.pw = pw > 0 ? pw : 0;
+        var pmOn = "ride".equals(sp) && pm.shown() == TL_READY; // 1.12.: the power meter's power and cadence over the sample's
+        R.v = v; R.hr = numOf(a["hr"]); R.cad = pmOn && pm.hasCad(now) ? pm.liveCad(now) : numOf(a["cad"]);
+        var pw = pmOn ? pm.livePw(now) : numOf(a["pw"]); R.pw = pw > 0 ? pw : 0;
         R.p3[R.p3I] = R.pw; R.p3I = (R.p3I + 1) % 3; if (R.p3N < 3) { R.p3N = R.p3N + 1; }
         if (R.hr > 0) { hr = R.hr; }
+        var bt = a["batt"]; if (bt != null) { if (fltOf(bt) >= 0.0) { R.batt = rnd(fltOf(bt)); } } // 1.12.: the batteries, the altitude
+        R.pmBatt = pmOn ? pm.batt : -1;
+        var al = a["alt"]; if (al != null) { R.alt = fltOf(al); }
         R.auto = flag("pause") && !"other".equals(sp) && v < PAUSE_MS;
         if (R.auto) { return; } // auto pause: the clock stops while standing
         R.t = R.t + dt;
@@ -1076,6 +1274,8 @@ class Flow {
         R.d = R.d + (dd != null ? fltOf(dd) : v * dt);
         R.pwSum = R.pwSum + R.pw * dt;
         var up = fltOf(a["up"]); if (up > 0.0) { R.gain = R.gain + up; }
+        if (R.hr > 0) { R.hrS = R.hrS + R.hr * dt; R.hrN = R.hrN + dt; if (R.hr > R.lhMax) { R.lhMax = R.hr; } }
+        elevPt(R); fuelChk(now);
         var kc = numOf(a["kcal"]);
         if (kc > 0) { R.kcal = kc.toFloat(); }
         else if ("ride".equals(sp)) { R.kcal = R.kcal + R.pw * dt / 1000.0; }                // kJ ~ kcal
@@ -1136,7 +1336,16 @@ class Flow {
                 && arrOf((r as Dictionary)["u"]).size() == arrOf((r as Dictionary)["v"]).size() ? r as Dictionary : null;
     }
     function begin(now as Number) as Void {
-        rec = new Rec(now); seg = null; navOn = false; flash = null; scr = S_REC; last = "other".equals(sp) ? "more" : sp; cue(C_START);
+        var R = new Rec(now);
+        rec = R; seg = null; navOn = false; flash = null; fuel = null; scr = S_REC; last = "other".equals(sp) ? "more" : sp;
+        if ("ride".equals(sp)) { var dr = cfgMin("dr", FUEL_DR), ea = cfgMin("ea", FUEL_EA); R.drI = dr * 60; R.drk = dr * 60; R.eaI = ea * 60; R.eak = ea * 60; } // 1.12.: the fuel reminder (an older config: the defaults)
+        cue(C_START);
+    }
+    // the sport's minutes k of the config ("dr", "ea"), d without it (js c.dr ?? FUEL_DEF.drink)
+    function cfgMin(k as String, d as Number) as Number {
+        var c = cfg[sp];
+        if (c instanceof Dictionary) { if ((c as Dictionary).hasKey(k)) { return numOf((c as Dictionary)[k]); } }
+        return d;
     }
     function saveRec(now as Number) as Void {
         var R = rec;
@@ -1144,9 +1353,9 @@ class Flow {
         rsum = { "sp" => sp, "type" => type, "name" => tname, "t" => R.t, "d" => R.d, "laps" => R.lapN + (R.d - R.lapD0 > 10.0 ? 1 : 0),
                  "kcal" => R.kcal, "avgPw" => R.t > 0 ? R.pwSum / R.t : 0.0, "gain" => R.gain, "start" => R.start } as Dictionary;
         out.add({ "k" => O_SAVEACT } as Dictionary);
-        rec = null; seg = null; flash = null; scr = S_RSUM; cues.add(C_DONE);
+        rec = null; seg = null; flash = null; fuel = null; pm.stop(); scr = S_RSUM; cues.add(C_DONE);
     }
-    function discardRec() as Void { rec = null; seg = null; flash = null; sel = 0; scr = S_HOME; }
+    function discardRec() as Void { rec = null; seg = null; flash = null; fuel = null; pm.stop(); sel = 0; scr = S_HOME; }
 
     /* ---- js: pause, the same in every mode: START resumes, BACK held 3 s saves (an orange ring fills with 3-2-1; released early =
      *      nothing), DOWN / a tap reaches Discard with a confirm step; a short BACK only shows the hint ---- */
@@ -1259,10 +1468,16 @@ class Flow {
     // 27.11.2 (js hrOn, tHr, onTHr): the heart rate step. A watch app cannot pair a strap (the watch's Sensors menu does), so the step only
     // waits for a heart rate; one is shown HR_SHOW_S seconds, then (27.11.7) the choice S_TPICK; START (a tap) opens it at once; BACK = the trainer's state
     function hrOn(now as Number) as Boolean { return hr > 0 && now - hrAt <= HR_LIVE_S; }
-    function tHr(now as Number) as Void { sel = 0; thr = hrOn(now) ? now : 0; scr = S_THR; }
+    // to = what follows the step: "tpick" (the trainer: the choice) or "ready" (1.12.: the outdoor ride after the power meter)
+    function tHr(now as Number, to as String) as Void { sel = 0; hrTo = to; thr = hrOn(now) ? now : 0; scr = S_THR; }
+    function hrNext(now as Number) as Void { if ("ready".equals(hrTo)) { ready("ride", "", ""); } else { tPick(now); } }
     function onTHr(ev as Number, now as Number) as Void {
-        if (ev == E_START || ev == E_TAP) { tPick(); }   // 27.11.7: the choice follows
-        else if (ev == E_BACK) { sel = 0; scr = S_TSCAN; }
+        if (ev == E_START || ev == E_TAP) { hrNext(now); }   // 27.11.7: the choice follows
+        else if (ev == E_BACK) { // the step before: the power meter's / the trainer's state (skipped: its list again)
+            var pmS = "ready".equals(hrTo);
+            sel = 0; tnone = false; scr = pmS ? S_PSCAN : S_TSCAN;
+            if (pmS) { pScanIf(now); } else if (link.st == TL_OFF) { link.scan(now); }
+        }
     }
     // 27.11.6 (js catOf, tCats, catName, tRows): a workout's category letter (Other without a known one), the categories with workouts
     // in CAT_K order, a letter's name, the workouts of tcat (indices into rideList)
@@ -1294,7 +1509,8 @@ class Flow {
         return -1;
     }
     // the choice made before: its category's list with it selected; else the first step
-    function tPick() as Void {
+    function tPick(now as Number) as Void {
+        if (twd >= 0) { var k0 = twd; twd = -1; tChoose(k0, now); return; } // 1.12.: today's workout: no chooser, it starts
         var l = rideList();
         if (tw > 0 && tw <= l.size()) { tcat = catOf(l[tw - 1]); tlev = 2; var k = idxOf(tRows(), tw - 1); sel = k < 0 ? 0 : k; }
         else { tlev = 0; sel = 0; }
@@ -1315,11 +1531,13 @@ class Flow {
     // the choice: 0 = free ride, else that workout; connected: the ride starts, else back to the trainer's state until it is
     function tChoose(i as Number, now as Number) as Void {
         tw = i; var v = link.shown();
-        if (v == TL_READY || v == TL_REFUSED) { tBegin(now); } else { sel = 0; scr = S_TSCAN; }   // 27.11.7: the heart rate step came before
+        if (v == TL_READY || v == TL_REFUSED || tnone) { tBegin(now); } else { sel = 0; scr = S_TSCAN; }   // 27.11.7: the heart rate step came before
     }
 
     /* ---- 23.11.: the indoor trainer (js/watchflow.js tOpen, tBegin, tTarget, tPause, tResume, tFinish, tDiscard, tSecs, onTScan, onTRec) ---- */
-    function tOpen(now as Number) as Void { sel = 0; tw = -1; scr = S_TSCAN; if (link.st == TL_OFF) { link.scan(now); } }
+    function tOpen(now as Number) as Void { sel = 0; tw = -1; twd = -1; tnone = false; scr = S_TSCAN; if (link.st == TL_OFF) { link.scan(now); } }
+    // 1.12.: Skip on the trainer's list: a ride without a trainer (no ERG, no power; time and heart rate), the heart rate step next
+    function tSkip(now as Number) as Void { link.stop(); tnone = true; tHr(now, "tpick"); }
     // the ride starts: free ERG at the last target, or the workout chosen on S_TPICK at its first target
     function tBegin(now as Number) as Void {
         var k = tw, l = rideList(), W = k > 0 && k <= l.size() ? newWk(l[k - 1]) : null;
@@ -1359,7 +1577,7 @@ class Flow {
         out.add({ "k" => O_SAVEACT } as Dictionary); out.add({ "k" => O_TRAINER } as Dictionary);
         link.stop(); tr = null; sel = 0; scr = S_TSUM; cues.add(C_DONE);
     }
-    function tDiscard() as Void { link.stop(); tr = null; wk = null; wkSum = null; wkDone = 0; tConf = false; sel = 0; scr = S_HOME; }
+    function tDiscard() as Void { link.stop(); tr = null; wk = null; wkSum = null; wkDone = 0; tConf = false; tnone = false; sel = 0; scr = S_HOME; }
     // the ride's seconds up to now (at most 5 at once, a longer gap is not made up)
     function tSecs(now as Number) as Void {
         var R = tr;
@@ -1378,15 +1596,15 @@ class Flow {
     // S_TSCAN: the list while searching (UP / DOWN, drag, START or a tap connects), else the state with START to ride
     function onTScan(ev as Number, now as Number, arg) as Void {
         var v = link.shown(), n = link.list.size();
-        if (v == TL_SCAN || v == TL_OFF) {
-            if (ev == E_SCROLL) { var x = sel + numOf(arg); sel = x < 0 ? 0 : (x > n - 1 ? imax(0, n - 1) : x); return; }
-            if (ev == E_BACK) { link.stop(); sel = 0; scr = S_HOME; return; }
-            if (n == 0) { return; }
-            if (ev == E_UP) { sel = (sel + n - 1) % n; lBtn(-1); }
-            else if (ev == E_DOWN) { sel = (sel + 1) % n; lBtn(1); }
+        if (v == TL_SCAN || v == TL_OFF) { // 1.12.: the last row Skip (a ride without a trainer); nothing found yet: the SKIP pill (START)
+            if (ev == E_SCROLL) { var x = sel + numOf(arg); sel = x < 0 ? 0 : (x > n ? n : x); return; }
+            if (ev == E_BACK) { link.stop(); twd = -1; sel = 0; scr = S_HOME; return; }
+            if (n == 0) { if (ev == E_START || ev == E_TAP) { tSkip(now); } return; }
+            if (ev == E_UP) { sel = (sel + n) % (n + 1); lBtn(-1); }
+            else if (ev == E_DOWN) { sel = (sel + 1) % (n + 1); lBtn(1); }
             else if (ev == E_START || ev == E_TAP || ev == E_ITEM) {
-                var i = ev == E_ITEM ? numOf(arg) : sel; i = i < 0 ? 0 : (i > n - 1 ? n - 1 : i);
-                link.connect(strOf(link.list[i]["name"]), now);
+                var i = ev == E_ITEM ? numOf(arg) : sel; i = i < 0 ? 0 : (i > n ? n : i);
+                if (i >= n) { tSkip(now); } else { link.connect(strOf(link.list[i]["name"]), now); }
             }
             return;
         }
@@ -1394,7 +1612,7 @@ class Flow {
         // then the ride (refused: ride anyway, the power is recorded). A choice made while the link was lost (tw) rides at once once it is back
         var go = v == TL_READY || v == TL_REFUSED;
         if (ev == E_START || ev == E_TAP || ev == E_UP || ev == E_DOWN) {
-            if (go && tw >= 0 && (ev == E_START || ev == E_TAP)) { tBegin(now); } else if (go) { tHr(now); }
+            if (go && tw >= 0 && (ev == E_START || ev == E_TAP)) { tBegin(now); } else if (go) { tHr(now, "tpick"); }
         }
         else if (ev == E_BACK) { link.stop(); link.want = ""; tw = -1; link.scan(now); sel = 0; }   // cancel: the list, no automatic connect this time
     }
@@ -1468,7 +1686,7 @@ class Flow {
             lStep(ms);
             return;
         }
-        if (prWait() && ev != E_TICK && ev != E_HR && ev != E_SAMPLE && ev != E_SEG && ev != E_BLE) { // a tapped row's action comes before the next input
+        if (prWait() && ev != E_TICK && ev != E_HR && ev != E_SAMPLE && ev != E_SEG && ev != E_BLE && ev != E_PBLE && ev != E_SPW) { // a tapped row's action comes before the next input
             var e2 = prEv, x2 = prArg;
             prEv = -1; prArg = null; prK = 0; prI = -1;
             step(e2, now, x2);
@@ -1493,6 +1711,11 @@ class Flow {
             if (arg instanceof Dictionary) { var w = link.want; link.bleEv(now, arg as Dictionary); if (link.want.length() > 0 && !link.want.equals(w)) { out.add({ "k" => O_TRAINER } as Dictionary); } }
             return;
         }
+        if (ev == E_SPW) { sysPw(now, arg); return; } // 1.12.1: the watch's own power (Activity.Info.currentPower), null = none
+        if (ev == E_PBLE) { // 1.12.: the power meter's radio; O_PM keeps its name
+            if (arg instanceof Dictionary) { var w2 = pm.want; pm.bleEv(now, arg as Dictionary); if (pm.want.length() > 0 && !pm.want.equals(w2)) { out.add({ "k" => O_PM } as Dictionary); } }
+            return;
+        }
         if (ev == E_HOLD_START || ev == E_HOLD_END) { // BACK pressed / released (and the touch pill): only the pause screen listens
             if (scr != S_PAUSE || pzConf) { return; }
             if (ev == E_HOLD_START) { pzHolding = true; pzHold = numOf(arg); }
@@ -1500,8 +1723,17 @@ class Flow {
             return;
         }
         if (ev == E_TICK) { // arg = System.getTimer() (RideframeApp.onTick)
-            link.tick(now); tSecs(now);
-            if (scr == S_THR) { if (!hrOn(now)) { thr = 0; } else if (thr == 0) { thr = now; } if (thr != 0 && now - thr >= HR_SHOW_S) { tPick(); return; } }
+            link.tick(now); pm.tick(now); tSecs(now); pScanIf(now); // 1.12.1: the watch's power gone: the own scan
+            if (scr == S_THR) { if (!hrOn(now)) { thr = 0; } else if (thr == 0) { thr = now; } if (thr != 0 && now - thr >= HR_SHOW_S) { hrNext(now); return; } }
+            var Rc = rec; // 1.12.: the lap page goes back to the page before, the fuel banner goes
+            if (Rc != null) {
+                var lg = Rc.lpg;
+                if (lg != null) { if (now >= numOf(lg["until"])) { if (Rc.pg == lapPage()) { Rc.pg = numOf(lg["back"]); } Rc.lpg = null; } }
+                var lw = Rc.lv;
+                if (lw != null) { if (now >= numOf(lw["until"])) { Rc.lv = null; } }
+            }
+            var fu = fuel;
+            if (fu != null) { if (now >= numOf(fu["until"])) { fuel = null; } }
             if (scr == S_PAUSE && pzHolding && numOf(arg) - pzHold >= HOLD_MS) { endPaused(now); return; }
             var f = flash;
             if (f != null) { if (now >= numOf(f["until"])) { flash = null; } }
@@ -1526,10 +1758,12 @@ class Flow {
         if (s == S_TSUM) { onTSum(ev); return; }
         // 23.11.7: a swipe on a list (only when no drag events came: FlowDelegate swallows the swipe that ends a drag) moves it SWIPE_ROWS
         // rows with the finger, no wrapping; the data pages and the summary a page; a number counts up
-        if ((ev == E_SWIPE_UP || ev == E_SWIPE_DOWN) && (isList || s == S_TSCAN)) { arg = ev == E_SWIPE_UP ? SWIPE_ROWS : -SWIPE_ROWS; ev = E_SCROLL; }
-        if (ev == E_SWIPE_UP) { ev = paged ? E_DOWN : E_UP; }
-        else if (ev == E_SWIPE_DOWN) { ev = paged ? E_UP : E_DOWN; }
+        if ((ev == E_SWIPE_UP || ev == E_SWIPE_DOWN) && (isList || s == S_TSCAN || s == S_PSCAN)) { arg = ev == E_SWIPE_UP ? SWIPE_ROWS : -SWIPE_ROWS; ev = E_SCROLL; }
+        if (ev == E_SWIPE_UP) { ev = paged || s == S_TODAY ? E_DOWN : E_UP; }
+        else if (ev == E_SWIPE_DOWN) { ev = paged || s == S_TODAY ? E_UP : E_DOWN; }
         if (s == S_TSCAN) { onTScan(ev, now, arg); return; }
+        if (s == S_PSCAN) { onPScan(ev, now, arg); return; }
+        if (s == S_TODAY) { onToday(ev, now, arg); return; }
         if (ev == E_SCROLL) { // the finger dragged: the list follows it row by row (no wrapping)
             var d = numOf(arg), m = -1;
             if (isList) { m = listItems().size() - 1; }
@@ -1543,15 +1777,16 @@ class Flow {
         if (s == S_READY) {
             if (ev == E_START || ev == E_TAP) { begin(now); }
             else if ((ev == E_UP || ev == E_DOWN) && !"other".equals(sp)) { openRoutes(); }
-            else if (ev == E_BACK) { sel = 0; scr = "other".equals(sp) ? S_MORE : S_HOME; }
+            else if (ev == E_BACK) { sel = 0; if ("ride".equals(sp)) { scr = S_PSCAN; pScanIf(now); } else { scr = "other".equals(sp) ? S_MORE : S_HOME; } } // 1.12.: a ride: its power meter step
             return;
         }
         if (s == S_REC) {
             var R = rec;
             if (R == null) { scr = S_HOME; return; }
             var n = pageCount();
-            if (ev == E_UP || ev == E_DOWN) { R.pg = (R.pg + (ev == E_DOWN ? 1 : n - 1)) % n; }
+            if (ev == E_UP || ev == E_DOWN) { R.pg = (R.pg + (ev == E_DOWN ? 1 : n - 1)) % n; R.lpg = null; }
             else if (ev == E_START) { pause(now); }
+            else if ((ev == E_BACK || ev == E_TAP) && fuel != null) { fuel = null; } // 1.12.: BACK or a tap closes the fuel banner (no lap)
             else if (ev == E_BACK || ev == E_TAP) { // BACK = lap (like Garmin); first it closes the segment popup
                 var g = seg, open = false;
                 if (g != null) { if (g["hide"] != true) { g["hide"] = true; open = true; } }
@@ -1638,6 +1873,38 @@ class Flow {
             }
         }
     }
+    // js: onToday(F, ev, now, arg) (1.12.): sel 0 = START (the planned workout, else the first suggestion), 1.. = the rows (suggestions);
+    // UP / DOWN (swipes) move, wrapping; START, a tap (the selection) or E_ITEM i (a tap on the pill / a row) starts that one; BACK = the start menu
+    function onToday(ev as Number, now as Number, arg) as Void {
+        var l = todayList(), n = l.size();
+        if (ev == E_BACK) { sel = 0; scr = S_HOME; return; }
+        if (n == 0) { return; }
+        if (ev == E_UP) { sel = (sel + n - 1) % n; } else if (ev == E_DOWN) { sel = (sel + 1) % n; }
+        else if (ev == E_START || ev == E_TAP || ev == E_ITEM) { var i = ev == E_ITEM ? numOf(arg) : sel; todayGo(l[i < 0 ? 0 : (i > n - 1 ? n - 1 : i)], now); }
+    }
+    // js: todayGo(F, e, now): entry e the way its sport starts: trainer = S_TSCAN -> S_THR -> the ride with this workout (no chooser: twd);
+    // ride = the power meter step; run = S_READY; strength = its saved / standard workout by id (else the strength choice)
+    function todayGo(e as Dictionary, now as Number) as Void {
+        sel = 0;
+        var k = strOf(e["sp"]), id = strOf(e["id"]);
+        if (k.equals("trainer")) {
+            var j = rideIdx(id), st = todaySteps(e);
+            if (j < 0 && st != null) { // its steps came with it
+                var w = { "id" => id, "n" => strOf(e["n"]), "s" => st } as Dictionary;
+                if (e["c"] instanceof String) { w["c"] = e["c"]; }
+                rides.add(w); j = rideIdx(id);
+            }
+            tOpen(now); twd = j + 1; // no steps anywhere: 0 = a free ride
+        }
+        else if (k.equals("ride")) { pOpen(now); }
+        else if (k.equals("run")) { ready("run", "", ""); }
+        else {
+            var ws = workouts(), wi = -1;
+            for (var i = 0; i < ws.size() && wi < 0; i++) { if (id.equals(strOf(ws[i]["id"]))) { wi = i; } }
+            strength(now);
+            if (wi >= 0) { startPlan(wi, now); }
+        }
+    }
     // js: listItems(F): the rows of the list on screen
     function listItems() as Array<String> {
         var s = scr, r = [] as Array<String>;
@@ -1657,7 +1924,8 @@ class Flow {
             if (tConf) { r = ["Keep riding", "Discard ride"] as Array<String>; }
             else { r = [R != null && R.st != RS_RUN ? TEND_RESUME : TEND_BACK, "+5 W", "-5 W", "Finish & save", "Discard"] as Array<String>; }
         }
-        else if (s == S_TSCAN) { for (var i = 0; i < link.list.size(); i++) { r.add(strOf(link.list[i]["name"])); } }
+        else if (s == S_TSCAN) { for (var i = 0; i < link.list.size(); i++) { r.add(strOf(link.list[i]["name"])); } if (r.size() > 0) { r.add(SKIP_ROW); } } // 1.12.: Skip last
+        else if (s == S_PSCAN) { for (var i = 0; i < pm.list.size(); i++) { r.add(strOf(pm.list[i]["name"])); } if (r.size() > 0) { r.add(SKIP_ROW); } }
         else if (s == S_TPICK) {
             if (tlev == 0) { r.add(FREE_RIDE); r.add(TRAINING); }
             else if (tlev == 1) { var c = tCats(); for (var i = 0; i < c.size(); i++) { r.add(catName(c[i])); } }
@@ -1678,7 +1946,8 @@ class Flow {
         else if (s == S_HOME) {
             var k = homeItems()[i];
             sel = 0;
-            if (k.equals("kraft")) { strength(now); } else if (k.equals("more")) { scr = S_MORE; } else if (k.equals("trainer")) { tOpen(now); } else { ready(k, "", ""); }
+            if (k.equals("kraft")) { strength(now); } else if (k.equals("more")) { scr = S_MORE; } else if (k.equals("trainer")) { tOpen(now); }
+            else if (k.equals("today")) { scr = S_TODAY; } else if (k.equals("ride")) { pOpen(now); } else { ready(k, "", ""); }
         }
         else if (s == S_MORE) { var x = arrOf(moreList()[i]); ready("other", x.size() > 0 ? strOf(x[0]) : "", x.size() > 1 ? strOf(x[1]) : ""); }
         else if (s == S_SMODE) { if (start == 0) { start = now; } if (i == 0) { toPick(false); } else { startPlan(i - 1, now); } }

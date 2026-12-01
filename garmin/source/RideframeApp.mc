@@ -10,6 +10,9 @@
 // back as E_BLE; Storage "trainer" (the trainer used last, connected by itself) and "tgt" (the last ERG target).
 // 25.11.: Garmin's recovery values of the day (Health.mc healthSnapshot) go to POST /api/watch/health at the start and before each
 // upload, at most every 10 minutes; nothing is stored on the watch, a failed send waits for the next start / upload.
+// 1.12.1: the training of today (GET /api/watch/today, Storage "today" with its day, Flow.setToday); the outdoor ride's power meter: the
+// watch's own one as E_SPW (Activity.Info.currentPower once a second on S_PSCAN), the app's own link Flow.pm over the same TrainerBle
+// (its events as E_PBLE while it is on, Storage "pm" = the meter used last).
 import Toybox.Activity;
 import Toybox.ActivityRecording;
 import Toybox.Application;
@@ -49,6 +52,7 @@ class RideframeApp extends Application.AppBase {
     var slowAt as Number = 0;   // System.getTimer() of the last full tick
     var drawnSec as Number = -1; // Time.now() of the last frame (FlowView.onUpdate)
     var wheelSeen as Number = 0; // gWheelEnd whose "neighbours gone" frame was drawn
+    var spwPoll as Number = 0;  // 1.12.1: System.getTimer() of the last E_SPW (the watch's own power, once a second on S_PSCAN)
 
     function initialize() { AppBase.initialize(); }
 
@@ -61,11 +65,13 @@ class RideframeApp extends Application.AppBase {
         var token = Application.Storage.getValue("token");
         var q = Application.Storage.getValue("queue");
         var f = new Flow(Application.Storage.getValue("setup"), token != null, q instanceof Array ? q : [], Application.Storage.getValue("cfg"), Application.Storage.getValue("last"),
-            Application.Storage.getValue("trainer"), Application.Storage.getValue("tgt"));
+            Application.Storage.getValue("trainer"), Application.Storage.getValue("tgt"), Application.Storage.getValue("pm"));
         flow = f; lastKey = f.last;
         var rd = Application.Storage.getValue("rides"); // 27.11.: the trainer's workouts (GET /api/watch/rides), kept for the next start
         if (rd instanceof Dictionary) { f.setRides((rd as Dictionary)["rides"], (rd as Dictionary)["ftp"]); }
         f.setHrZones(bikeZones()); // 27.11.4: the trainer summary's heart rate zones (only the profile's)
+        var td = Application.Storage.getValue("today"); // 1.12.1: the training of today, only on its day
+        if (td instanceof Dictionary) { if (numOf((td as Dictionary)["day"]) == Time.today().value()) { f.setToday((td as Dictionary)["today"], (td as Dictionary)["sug"]); } }
         api = new Api();
         recorder = new Recorder(f);
         var aq = Application.Storage.getValue("aqueue");
@@ -128,6 +134,7 @@ class RideframeApp extends Application.AppBase {
         flow.handle(E_TICK, t, ms); // ms for the pause screen's 3 s hold (t has whole seconds)
         recorder.tick(ms, t);
         pollHr(ms);
+        pollPw(ms, t);
         drain();
         // retry the queue every 30 s while the app is open (the phone may be back)
         if (flow.queue.size() > 0 && !sending && t - lastTry >= 30 && flow.paired) { push(); }
@@ -143,22 +150,26 @@ class RideframeApp extends Application.AppBase {
         if (t != drawnSec || flow.scr != sc || flow.needsFrame() || wheelDue) { WatchUi.requestUpdate(); }
         retime();
     }
-    // 23.11.: an event of the trainer's radio (TrainerBle callbacks)
+    // 23.11.: an event of the trainer's radio (TrainerBle callbacks); 1.12.: the power meter's while its link is on (never both at once)
     function bleEv(d as Dictionary) as Void {
         if (flow == null) { return; }
-        flow.handle(E_BLE, now(), d);
+        flow.handle(flow.pm.st != TL_OFF ? E_PBLE : E_BLE, now(), d);
         drain();
         WatchUi.requestUpdate();
     }
     // the link's actions to the radio; TrainerBle is made the first time there is one (it registers the GATT profiles then)
+    // 1.12.: both links (the trainer's, the power meter's), one after the other
     function runBle() as Void {
-        var L = flow.link;
-        if (L.act.size() == 0) { return; }
-        if (ble == null) {
-            if (!(Toybox has :BluetoothLowEnergy)) { L.act = [] as Array<Dictionary>; return; } // no radio: the trainer screen stays at Searching
-            ble = new TrainerBle(self);
+        var ls = [flow.link, flow.pm] as Array<TLink>;
+        for (var i = 0; i < ls.size(); i++) {
+            var L = ls[i];
+            if (L.act.size() == 0) { continue; }
+            if (ble == null) {
+                if (!(Toybox has :BluetoothLowEnergy)) { L.act = [] as Array<Dictionary>; continue; } // no radio: the scan screens stay at Searching
+                ble = new TrainerBle(self);
+            }
+            ble.run(L);
         }
-        ble.run(L);
     }
     function onSensor(info as Sensor.Info) as Void {
         if (flow == null) { return; }
@@ -190,6 +201,16 @@ class RideframeApp extends Application.AppBase {
         if (h != null) { var b = numOf(h); if (b > 0) { flow.handle(E_HR, now(), b); } }
     }
 
+    // 1.12.1: the watch's own power meter (paired in its Sensors menu) once a second while the power meter step is on screen; null = none
+    // VERIFY on the fenix 8: Activity.Info.currentPower is filled outside a recording session (the docs only say "may return null")
+    function pollPw(ms as Number, t as Number) as Void {
+        if (flow.scr != S_PSCAN || ms - spwPoll < 900) { return; }
+        spwPoll = ms;
+        var p = null, ai = Activity.getActivityInfo();
+        if (ai != null && (ai has :currentPower)) { p = ai.currentPower; }
+        flow.handle(E_SPW, t, p);
+    }
+
     // ---- what the flow asks for ----
     function drain() as Void {
         var cues = flow.cues as Array<Number>;
@@ -211,6 +232,7 @@ class RideframeApp extends Application.AppBase {
             else if (k == O_TRAINER) { // the trainer used last and the last target, for the next ride
                 Application.Storage.setValue("trainer", flow.link.want); Application.Storage.setValue("tgt", flow.tTgt);
             }
+            else if (k == O_PM) { Application.Storage.setValue("pm", flow.pm.want); } // 1.12.: the power meter used last
         }
         if (flow.routeId == null) { recorder.track = null; }
         recorder.sync();
@@ -243,6 +265,7 @@ class RideframeApp extends Application.AppBase {
         api.setup(method(:onSetup));
         api.summary(method(:onSummary));
         api.rides(method(:onRides));
+        api.today(method(:onToday)); // 1.12.1
         // the watch config: after pairing and at every start while the phone is reachable (else the cached one or the defaults)
         if (System.getDeviceSettings().phoneConnected) { api.config(method(:onConfig)); }
     }
@@ -253,6 +276,15 @@ class RideframeApp extends Application.AppBase {
     // 27.11.: { ftp, rides }: the trainer's workouts in watts, a Storage value of their own (the setup stays small)
     function onRides(code as Number, data) as Void {
         if (code == 200 && data instanceof Dictionary) { var d = data as Dictionary; flow.setRides(d["rides"], d["ftp"]); store("rides", d); WatchUi.requestUpdate(); }
+    }
+    // 1.12.1: { today, sug }: the plan's workout of today and the suggestions, kept with the day (an old day's are not shown)
+    function onToday(code as Number, data) as Void {
+        if (code == 200 && data instanceof Dictionary) {
+            var d = data as Dictionary;
+            flow.setToday(d["today"], d["sug"]);
+            store("today", { "day" => Time.today().value(), "today" => d["today"], "sug" => d["sug"] } as Dictionary);
+            WatchUi.requestUpdate();
+        }
     }
     function onSummary(code as Number, data) as Void {
         if (code == 200 && data instanceof Dictionary) { summary = data; store("summary", data as Dictionary); WatchUi.requestUpdate(); }

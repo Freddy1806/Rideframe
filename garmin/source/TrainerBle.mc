@@ -5,14 +5,20 @@
 // ("the current limit is 3" profiles), setScanState / onScanResults, pairDevice (ScanResult -> Device, "does not persist across application
 // instances"), onConnectedStateChanged, Characteristic.requestWrite (:writeType, max 20 bytes), Descriptor.requestWrite on cccdUuid(),
 // onCharacteristicWrite / onDescriptorWrite / onCharacteristicChanged. The forum: one GATT operation at a time ("Operation already in progress").
+// 1.12.: the outdoor ride's power meter (Flow.pm, a second TLink) uses the same radio: setDelegate takes one delegate per app, and the two
+// links are never on at once (the trainer's screens / the ride), so the app sends each event to the link that is on (RideframeApp.bleEv).
+// The third profile (the limit) is Battery 0x180F / Battery Level 0x2A19 ("bat"), the power meter's battery; the docs say nothing on
+// the Battery service in particular (VERIFY on the watch: a meter whose battery cannot be subscribed still connects, the step only fails).
 import Toybox.BluetoothLowEnergy;
 import Toybox.Lang;
 import Toybox.System;
 
+const PROFILES = 3;
+
 class TrainerBle extends BluetoothLowEnergy.BleDelegate {
     var app;
-    var uFtms; var uIbd; var uFcp; var uCps; var uCpm; var uWcp;
-    var regs as Number = 0;                 // profiles registered (FTMS, then Cycling Power + Wahoo); one at a time
+    var uFtms; var uIbd; var uFcp; var uCps; var uCpm; var uWcp; var uBas; var uBat;
+    var regs as Number = 0;                 // profiles registered (FTMS, then Cycling Power + Wahoo, 1.12.: then Battery); one at a time
     var regOk as Boolean = false;
     var scanning as Boolean = false;
     var wantScan as Boolean = false;        // a scan asked for before the profiles were registered
@@ -29,10 +35,12 @@ class TrainerBle extends BluetoothLowEnergy.BleDelegate {
         uCps = B.stringToUuid("00001818-0000-1000-8000-00805f9b34fb");
         uCpm = B.stringToUuid("00002a63-0000-1000-8000-00805f9b34fb");
         uWcp = B.stringToUuid("a026e005-0a7d-4ab3-97fa-f1500f9feb8b");
+        uBas = B.stringToUuid("0000180f-0000-1000-8000-00805f9b34fb");
+        uBat = B.stringToUuid("00002a19-0000-1000-8000-00805f9b34fb");
         B.setDelegate(self);
         register();
     }
-    // two profiles of the three allowed, one after the other (a second registerProfile before the first answered failed on some
+    // three profiles, the limit (1.12.: the third, Battery, for the power meter; before it two), one after the other (a second registerProfile before the first answered failed on some
     // watches: forum "onprofileregister returns status value 2 on every 2nd and 3rd registerprofile"). Only registered characteristics
     // and descriptors can be used, so each carries the CCCD.
     // VERIFY (BluetoothLowEnergy.registerProfile): the dictionary keys :uuid / :characteristics / :descriptors and the exception type
@@ -43,18 +51,20 @@ class TrainerBle extends BluetoothLowEnergy.BleDelegate {
                 B.registerProfile({ :uuid => uFtms, :characteristics => [{ :uuid => uIbd, :descriptors => c }, { :uuid => uFcp, :descriptors => c }] });
             } else if (regs == 1) {
                 B.registerProfile({ :uuid => uCps, :characteristics => [{ :uuid => uCpm, :descriptors => c }, { :uuid => uWcp, :descriptors => c }] });
+            } else if (regs == 2) {
+                B.registerProfile({ :uuid => uBas, :characteristics => [{ :uuid => uBat, :descriptors => c }] });
             }
-        } catch (e) { System.println("ble: profile " + regs.toString() + " not registered"); regs = 2; regOk = false; }
+        } catch (e) { System.println("ble: profile " + regs.toString() + " not registered"); regs = PROFILES; regOk = false; }
     }
     function onProfileRegister(uuid, status) as Void {
         regs++;
         if (status == BluetoothLowEnergy.STATUS_SUCCESS) { regOk = true; } else { System.println("ble: profile status " + status.toString()); }
-        if (regs < 2) { register(); return; }
+        if (regs < PROFILES) { register(); return; }
         if (wantScan) { setScan(true); }
     }
     function setScan(on as Boolean) as Void {
         wantScan = on;
-        if (on && regs < 2) { return; } // after the profiles (VERIFY: scanning works before they are registered too)
+        if (on && regs < PROFILES) { return; } // after the profiles (VERIFY: scanning works before they are registered too)
         if (on == scanning) { return; }
         scanning = on;
         BluetoothLowEnergy.setScanState(on ? BluetoothLowEnergy.SCAN_STATE_SCANNING : BluetoothLowEnergy.SCAN_STATE_OFF);
@@ -108,6 +118,7 @@ class TrainerBle extends BluetoothLowEnergy.BleDelegate {
         else if (ch.equals("fcp")) { s = d.getService(uFtms); u = uFcp; }
         else if (ch.equals("cpm")) { s = d.getService(uCps); u = uCpm; }
         else if (ch.equals("wcp")) { s = d.getService(uCps); u = uWcp; }
+        else if (ch.equals("bat")) { s = d.getService(uBas); u = uBat; }
         return s != null ? s.getCharacteristic(u) : null;
     }
     // one GATT operation: subscribe (CCCD 01 00 notify, 02 00 indicate) or write with response; its answer is the link's "done"
@@ -156,7 +167,7 @@ class TrainerBle extends BluetoothLowEnergy.BleDelegate {
     // notifications (Indoor Bike Data, Cycling Power) and indications (the control point's answers)
     function onCharacteristicChanged(characteristic, value) as Void {
         var u = characteristic.getUuid(), ch = "";
-        if (u.equals(uIbd)) { ch = "ibd"; } else if (u.equals(uFcp)) { ch = "fcp"; } else if (u.equals(uCpm)) { ch = "cpm"; } else if (u.equals(uWcp)) { ch = "wcp"; }
+        if (u.equals(uIbd)) { ch = "ibd"; } else if (u.equals(uFcp)) { ch = "fcp"; } else if (u.equals(uCpm)) { ch = "cpm"; } else if (u.equals(uWcp)) { ch = "wcp"; } else if (u.equals(uBat)) { ch = "bat"; }
         if (ch.length() > 0) { app.bleEv({ "k" => "ind", "ch" => ch, "v" => value }); }
     }
     // the app closes: no scan, no trainer held (another app can take it)

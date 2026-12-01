@@ -15,7 +15,7 @@
 // track the finger 1:1 (dragRow), a drag is never also a tap or a swipe; the six standard workouts (watchflow STD_W) instead of demo ones.
 import { newFlow, handle, SCR, tPage, tsPages, curEx, setNo, restLeft, clock, sent, paired, setSetup, setConfig, setRoute, setRoutes, routeFace, routeInfo, recPages, homeItems, listItems, workouts, planItem, HOME, HOME_FIT, HOME_LAY, homeTop, holdPart, pausedTime, HOLD_S,
   LIST_LAY, healthBody, DEMO_HEALTH, dragRow, pickRows, doneOf, prefillOf, lastSet, lastTxt, loading, VERSION, stepOf, WHEEL_STEP, WHEEL_SHOW, DRAG_MIN, setRides,
-  pxList, animating, stepDue, prWait, needsFrame, ANIM_MS, PRESS_MS } from './watchflow.js';
+  pxList, animating, stepDue, prWait, needsFrame, ANIM_MS, PRESS_MS, spwOn, todayList } from './watchflow.js';
 import { nextTarget } from './watchtrainer.js';
 import { compact, defaults, fieldText, labelOf, TOP } from './watchfields.js';
 import { shown, live as tLive } from './watchtrainer.js';
@@ -254,9 +254,11 @@ function dragMode(u, v, f) {
   return scrollable() ? ['list', 0] : null;
 }
 /** the screens a dragged finger scrolls (FlowDelegate.scrollable) */
-const scrollable = () => ([SCR.PICK, SCR.MENU, SCR.HOME, SCR.MORE, SCR.SMODE, SCR.RPICK, SCR.END, SCR.SAVEQ, SCR.SUM, SCR.TEND, SCR.TPICK].includes(F.scr) || F.scr === SCR.TSCAN && tList()) && !F.flash;
+const scrollable = () => ([SCR.PICK, SCR.MENU, SCR.HOME, SCR.MORE, SCR.SMODE, SCR.RPICK, SCR.END, SCR.SAVEQ, SCR.SUM, SCR.TEND, SCR.TPICK].includes(F.scr) || F.scr === SCR.TSCAN && tList() || F.scr === SCR.PSCAN && pList()) && !F.flash;
 /** the trainer screen shows the list (searching), not one trainer's state */
 const tList = () => ['scan', 'off'].includes(shown(F.link));
+/** 1.12.: the power meter step shows its list (searching, meters found, not the watch's own meter) (FlowDelegate.pList) */
+const pList = () => !spwOn(F, now()) && ['scan', 'off'].includes(shown(F.pm)) && F.pm.list.length > 0;
 /** the row drawn nearest to v (within 0.09 S): [offset, y] or null (23.11.8: the rows as the face drew them, js/watchscreens.js LAY) */
 const rowAt = (rows, v) => { let b = null; for (const r of rows) if (Math.abs(r[1] - v) < .09 && (!b || Math.abs(r[1] - v) < Math.abs(b[1] - v))) b = r; return b; };
 /** a tap in face coordinates (0..1) on face f -> the flow's event; the same table is in garmin/source/FlowDelegate.mc onTap */
@@ -270,12 +272,13 @@ function tapAt(u, v, f) {
   if (s === SCR.TREC) { if (F.tr && tPage(F) !== 'target') return ev('tap'); // another page: back to the target page
     if (v > L.t0 && v < L.t1) { const z = u < .31 ? 0 : u > .69 ? 1 : 2; return press(['minus', 'plus', 'tgt'][z], -1, 'item', z, false); } // - / + (the whole side) and the target (step size): at once, flashing
     if (v > .78 && F.tr && F.tr.st !== 'run') return press('resume', -1, 'start', null, true); return; } // the resume pill
-  if (s === SCR.THR || s === SCR.TSCAN && !tList()) return ev('tap');
+  if (s === SCR.THR || s === SCR.TSCAN && !tList() || s === SCR.PSCAN && !pList()) return ev('tap');
+  if (s === SCR.TODAY) { const r = rowAt(L.rows, v), n = todayList(F).length, i = r ? F.sel + r[0] : -1; return i >= 0 && i < n ? press('row', i, 'item', i, true) : ev('tap'); } // 1.12.: START / a suggestion as drawn
   if (s === SCR.TSUM) { const n = tsPages(F).length; return ev(F.sel % n === n - 1 && v > .78 ? 'done' : 'tap'); } // 27.11.4: the last page's DONE: done, else the next page
   if (s === SCR.PAUSE) { const P = F.pz || {}; // conf: the Discard pill = yes, elsewhere = no; else Discard row = ask, the top = resume
     if (P.conf) return ev(Math.abs(v - PAUSE_LAY.discard) < .06 ? 'start' : 'back');
     if (Math.abs(v - PAUSE_LAY.discard) < .055) return ev('item', 1); if (v < .62) return ev('item', 0); return; }
-  const menu = [SCR.MENU, SCR.END, SCR.SAVEQ, SCR.TEND].includes(s), pick = [SCR.PICK, SCR.MORE, SCR.SMODE, SCR.RPICK, SCR.TSCAN, SCR.TPICK].includes(s);
+  const menu = [SCR.MENU, SCR.END, SCR.SAVEQ, SCR.TEND].includes(s), pick = [SCR.PICK, SCR.MORE, SCR.SMODE, SCR.RPICK, SCR.TSCAN, SCR.TPICK, SCR.PSCAN].includes(s);
   if (s === SCR.HOME || menu || pick) { const r = rowAt(L.rows, v), n = listItems(F).length, i = r ? F.sel + r[0] : -1; // the rows as drawn (the title, the counter: no row)
     if (i >= 0 && i < n) press('row', i, 'item', i, true); return; }
   if (s === SCR.PAIR) { if (v > .4 && v < .6 && u > .13 && u < .87) return ev('focus', Math.min(5, Math.max(0, Math.floor((u - .146) / .118)))); return ev('tap'); }

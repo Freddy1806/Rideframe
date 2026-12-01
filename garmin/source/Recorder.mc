@@ -10,6 +10,10 @@
 // power and cadence written once a second through FitContributor fields that carry the native FIT field numbers (record power = 7,
 // cadence = 4; Session.createField :nativeNum, API 1.3.0), so Garmin Connect may show them as its own power and cadence (VERIFY), plus
 // the ERG target as a developer field. The heart rate comes from the watch's sensor like in every session.
+// 1.12.: an outdoor ride with the app's own power meter link (Flow.pm, connected on S_PSCAN) gets the same power and cadence fields (pmFit),
+// written once a second from the flow's sample (which takes the meter's values); a meter paired in the watch's own Sensors menu is
+// recorded by the session itself (VERIFY: the docs do not say that a session records the watch's paired sensors). The samples carry the
+// watch's battery (System.getSystemStats().battery) and the altitude (Activity.Info.altitude) for the ride's pages.
 import Toybox.Activity;
 import Toybox.ActivityRecording;
 import Toybox.FitContributor;
@@ -51,6 +55,7 @@ class Recorder {
     var fPw = null;                           // its FitContributor.Field: power, cadence, the ERG target
     var fCad = null;
     var fTgt = null;
+    var pmFit as Boolean = false;             // 1.12.: fPw / fCad carry the own power meter's values (an outdoor ride)
 
     function initialize(f as Flow) { flow = f; feed = new SegFeed(); }
 
@@ -92,7 +97,18 @@ class Recorder {
         // "ActivityRecording.Sport or Activity.Sport"); the 4.1.6 constants in Sports.mc compile for the API 5.2 targets
         session = ActivityRecording.createSession({ :name => name(), :sport => Sports.sport(flow.sp, flow.type), :subSport => Sports.sub(flow.sp, flow.type) });
         laps = 0; lastAsc = -1; lastDist = -1.0; lastMs = System.getTimer();
-        segD = -1.0; segNext = 0; feed.clear(); trainer = false;
+        segD = -1.0; segNext = 0; feed.clear(); trainer = false; pmFit = false; fPw = null; fCad = null; fTgt = null;
+        // 1.12.: the own power meter (a ride, its link on): power and cadence as the record's own fields, like the trainer's
+        if ("ride".equals(flow.sp) && flow.pm.st != TL_OFF) {
+            var s = session;
+            if (s == null) { return; }
+            try {
+                var R = FitContributor.MESG_TYPE_RECORD;
+                fPw = s.createField("power", 0, FitContributor.DATA_TYPE_UINT16, { :mesgType => R, :units => "W", :nativeNum => 7 });
+                fCad = s.createField("cadence", 1, FitContributor.DATA_TYPE_UINT8, { :mesgType => R, :units => "rpm", :nativeNum => 4 });
+                pmFit = true;
+            } catch (e) { System.println("fit: power meter fields not created"); fPw = null; fCad = null; }
+        }
     }
     // 23.11.: the indoor trainer ride as a native indoor cycling activity with the trainer's power and cadence
     // VERIFY (Toybox.FitContributor, Session.createField): :nativeNum makes Garmin Connect take the fields as the record's power / cadence
@@ -125,7 +141,7 @@ class Recorder {
         if (s.isRecording()) { s.stop(); }
         if (save) { lastAct = trainer ? flow.tbody : activityBody(); s.save(); } else { s.discard(); }
         if (trainer) { flow.tbody = null; }
-        session = null; laps = 0; trainer = false; fPw = null; fCad = null; fTgt = null;
+        session = null; laps = 0; trainer = false; fPw = null; fCad = null; fTgt = null; pmFit = false;
     }
     // the app is closed by the system mid-recording: keep what was recorded (a minute or more), else drop it
     function shutdown() as Void {
@@ -221,6 +237,8 @@ class Recorder {
         if (ms - lastMs < 1000) { return; }
         lastMs = ms - lastMs > 3000 ? ms : lastMs + 1000;
         var a = { "dt" => 1, "v" => 0.0, "hr" => flow.hr } as Dictionary;
+        var st = System.getSystemStats(); // 1.12.: the watch's battery for the ride's page
+        if (st has :battery) { a["batt"] = st.battery; }
         var info = Activity.getActivityInfo();
         if (info != null) {
             var v = info.currentSpeed; if (v != null) { a["v"] = v; }
@@ -232,10 +250,20 @@ class Recorder {
             var dist = info.elapsedDistance; // only counts while the session records (auto pause: no metres)
             if (dist != null) { if (lastDist >= 0.0) { var dd = dist - lastDist; a["dd"] = dd > 0.0 ? dd : 0.0; } lastDist = dist; }
             var kc = info.calories; if (kc != null) { a["kcal"] = kc; }
+            var al = info.altitude; if (al != null) { a["alt"] = al; } // 1.12.: the gradient and the elevation profile (VERIFY: barometric where the watch has it)
         }
         if (DEMO_FEED) { demoSeg(R, now); }
         flow.handle(E_SAMPLE, now, a);
+        if (pmFit) { pmSec(); }
         follow(now);
+    }
+
+    // 1.12.: once a second while the ride with the own power meter records: the sample's power and cadence (the meter's) into the FIT record
+    function pmSec() as Void {
+        var R = flow.rec, a = fPw, b = fCad;
+        if (R == null || R.st != RS_RUN || R.auto) { return; }
+        if (a != null) { a.setData(R.pw > 65535 ? 65535 : R.pw); }
+        if (b != null) { b.setData(R.cad > 254 ? 254 : R.cad); }
     }
 
     /* ---- after Save: what RIDEFRAME gets (RideframeApp queues it in Storage "aqueue" and sends it like the strength sessions) ---- */

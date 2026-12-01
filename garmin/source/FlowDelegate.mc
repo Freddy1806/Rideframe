@@ -15,8 +15,11 @@
 //   indoor trainer ride (28.11., 27.11.3): UP / DOWN = the previous / next page (wrapping, like Garmin's activity pages), UP / DOWN held =
 //   + / - one step (repeating every 350 ms), on the target page a tap on the left / right third = - / +, on the target = the step 5 / 10 / 25,
 //   a tap on another page = the target page, START = pause / resume, BACK = the ride menu (the ride goes on), swipe up / down = page
+//   1.12.: TODAY: a tap on START / a suggestion's row = that one (E_ITEM), elsewhere like START; the power meter step: its list like the
+//   trainer's (rows, drag), one meter's state like START; the ride's fuel banner: a tap closes it (E_TAP)
 import Toybox.Lang;
 import Toybox.System;
+import Toybox.Time;
 import Toybox.Timer;
 import Toybox.WatchUi;
 
@@ -151,10 +154,12 @@ class FlowDelegate extends WatchUi.BehaviorDelegate {
     function scrollable() as Boolean {
         var s = flow.scr;
         return flow.flash == null && (s == S_PICK || s == S_MENU || s == S_HOME || s == S_MORE || s == S_SMODE || s == S_RPICK || s == S_END || s == S_SAVEQ || s == S_SUM
-            || s == S_TEND || s == S_TPICK || (s == S_TSCAN && tList()));
+            || s == S_TEND || s == S_TPICK || (s == S_TSCAN && tList()) || (s == S_PSCAN && pList()));
     }
     // 23.11.: the trainer screen shows the list (searching), not one trainer's state (js tList)
     function tList() as Boolean { var v = flow.link.shown(); return v == TL_SCAN || v == TL_OFF; }
+    // 1.12.: the power meter step shows its list (searching, meters found, not the watch's own meter) (js pList)
+    function pList() as Boolean { var v = flow.pm.shown(); return !flow.spwOn(Time.now().value()) && (v == TL_SCAN || v == TL_OFF) && flow.pm.list.size() > 0; }
     // a drag that moved a list or turned a wheel is running or ended less than 500 ms ago: the swipe / tap the system sends after it is no input
     function dragged() as Boolean {
         var t = System.getTimer();
@@ -255,9 +260,14 @@ class FlowDelegate extends WatchUi.BehaviorDelegate {
             else if (v > 0.78 && R != null && R.st != RS_RUN) { press(PK_RESUME, -1, E_START, null, true); }
             return true;
         }
-        if (s == S_THR || (s == S_TSCAN && !tList())) { app.input(E_TAP, null); return true; } // one trainer's state: like START
+        if (s == S_THR || (s == S_TSCAN && !tList()) || (s == S_PSCAN && !pList())) { app.input(E_TAP, null); return true; } // one trainer's / meter's state: like START
+        if (s == S_TODAY) { // 1.12.: START and the suggestions as todayScr drew them (gRows), elsewhere like START
+            var rt = rowAt(v), nt = flow.todayList().size(), it = rt == null ? -1 : flow.sel + (rt[0] as Number);
+            if (it >= 0 && it < nt) { press(PK_ROW, it, E_ITEM, it, true); } else { app.input(E_TAP, null); }
+            return true;
+        }
         if (s == S_TSUM) { var n = flow.tsPages().size(); app.input(flow.sel % n == n - 1 && v > 0.78 ? E_DONE : E_TAP, null); return true; } // 27.11.4: the last page's DONE: done, else the next page
-        var menu = s == S_MENU || s == S_END || s == S_SAVEQ || s == S_TEND, pick = s == S_PICK || s == S_MORE || s == S_SMODE || s == S_RPICK || s == S_TSCAN || s == S_TPICK;
+        var menu = s == S_MENU || s == S_END || s == S_SAVEQ || s == S_TEND, pick = s == S_PICK || s == S_MORE || s == S_SMODE || s == S_RPICK || s == S_TSCAN || s == S_TPICK || s == S_PSCAN;
         if (s == S_HOME || menu || pick) { // 23.11.8: the rows as Draw.list / drawHome drew them (gRows: [offset, y / S]); the title and the counter are no row
             var r = rowAt(v), n = flow.listItems().size(), idx = r == null ? -1 : flow.sel + (r[0] as Number);
             if (idx >= 0 && idx < n) { press(PK_ROW, idx, E_ITEM, idx, true); } // 27.11.6: the row flashes, then it is chosen
