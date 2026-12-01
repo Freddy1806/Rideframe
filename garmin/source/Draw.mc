@@ -53,6 +53,17 @@ var gRows as Array = [] as Array;
 var gRouteY as Float = 0.0;
 var gT0 as Float = 0.0;
 var gT1 as Float = 0.0;
+// 1.13.1: the trainer's SKIP pill as drawn (y / S of its top and bottom, its half width / S; 0 = no pill), FlowDelegate.onTap
+var gK0 as Float = 0.0;
+var gK1 as Float = 0.0;
+var gKw as Float = 0.0;
+// 1.13.1 (the owner: "everything is extremely jerky"): what Draw.list measured once and keeps per list (js/watchscreens.js LC): the title
+// (listTitle: [key, S, y, text, ink bottom]), the counter (listCount: [key, y, text]), the lines at the bottom (listFoot: [key, S, lines,
+// lift, top, texts]) and the rows' cut texts (fitC: text|font|width -> text, emptied with a new title)
+var gLt as Array or Null = null;
+var gLc as Array or Null = null;
+var gLf as Array or Null = null;
+var gFit as Dictionary = {} as Dictionary;
 
 // The screen constants (S_START ...) are globals from Flow.mc.
 module Draw {
@@ -261,7 +272,7 @@ module Draw {
         dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_BLACK); dc.clear();
         var s = F.scr;
         P.acc = P.cKraft;
-        $.gRows = [] as Array; $.gRouteY = 0.0; $.gT0 = 0.0; $.gT1 = 0.0;
+        $.gRows = [] as Array; $.gRouteY = 0.0; $.gT0 = 0.0; $.gT1 = 0.0; $.gK0 = 0.0; $.gK1 = 0.0; $.gKw = 0.0;
         var f = F.flash;
         if (f != null) {
             if ("lap".equals(f["k"])) { lapFlash(dc, F, S, P, f); } else { prFlash(dc, S, P, f); }
@@ -271,7 +282,7 @@ module Draw {
         else if (s == S_PICK) { drawPick(dc, F, S, P); }
         else if (s == S_SMODE) { drawSmode(dc, F, S, P); }
         else if (s == S_MORE) { drawMore(dc, F, S, P); }
-        else if (s == S_MENU) { list(dc, F, S, P, F.menu, "MENU v" + RF_VERSION, "v" + RF_VERSION, true, null, null, []); }
+        else if (s == S_MENU) { var fm = F.frameMs; list(dc, F, S, P, F.menu, "MENU v" + RF_VERSION + (fm > 0 ? ", " + fm.toString() + " ms" : ""), "v" + RF_VERSION + (fm > 0 ? " " + fm.toString() : ""), true, null, null, []); } // 1.13.1: the frame time (RideframeApp.frameMs)
         else if (s == S_END) { drawEnd(dc, F, S, P, now); }
         else if (s == S_SAVEQ) { drawSaveq(dc, F, S, P); }
         else if (s == S_SET) { drawSet(dc, F, S, P, now); }
@@ -485,29 +496,14 @@ module Draw {
     // colour, a name]), as many as fit from the first. The rows drawn go to gRows ([offset to the selection, y / S], FlowDelegate.onTap)
     function list(dc as Dc, F as Flow, S as Number, P as Palette, items as Array, title as String, tshort, isMenu as Boolean, sub, count, extra as Array) as Void {
         var n = items.size(), c = S / 2, sel = F.sel, G = gap(S), pos = F.listPos(), pr = F.prRow();
-        // the title: a fixed one moves down until its short form fits the circle, a name is cut
-        var fixed = tshort != null, tv = fixed ? title + "|" + tshort : title, ty = fixed ? downTo(dc, XT, tshort as String, S * 0.12, R0) : S * 0.12;
-        var trm = roomC(dc, c, ty, XT, "A", R0), tt = pick(dc, tv, XT, trm < (S * 0.62).toNumber() ? trm : (S * 0.62).toNumber(), !fixed);
-        put(dc, c, ty, XT, tt, (S * 0.62).toNumber(), P.dim, !fixed, R0);
-        var tb = ty + dn(dc, XT, tt);
-        // the lines at the bottom: the last one at 0.845 S, the others above it, lifted until their shortest variants fit the circle (the
-        // block stays below 0.6 S); one without room goes (from the last)
-        var ne = extra.size(), lf = 0.0, et = S * (0.5 + R0);
-        var lh = inkH(dc, XT) + G;
-        while (ne > 0) {
-            var ok = true;
-            for (var k = 0; k < ne && ok; k++) {
-                var m = roomC(dc, c, footY(S, k, ne, lf, lh), XT, "g", R0), e = extra[k] as Array;
-                if (m < S * 0.3 || (e[2] != true && dc.getTextWidthInPixels(lastV(e[0] as String), XT) > m)) { ok = false; }
-            }
-            if (ok) { break; }
-            if (footY(S, 0, ne, lf, lh) - up(dc, XT) - G >= S * 0.6) { lf += G; } else { ne--; lf = 0.0; }
-        }
-        for (var k2 = 0; k2 < ne; k2++) {
-            var y2 = footY(S, k2, ne, lf, lh), m2 = roomC(dc, c, y2, XT, "g", R0), e2 = extra[k2] as Array;
-            put(dc, c, y2, XT, pick(dc, e2[0] as String, XT, m2 < (S * 0.7).toNumber() ? m2 : (S * 0.7).toNumber(), e2[2] as Boolean), (S * 0.7).toNumber(), e2[1] as Number, e2[2] as Boolean, R0);
-            if (k2 == 0) { et = y2 - up(dc, XT) - G; }
-        }
+        // the title: a fixed one moves down until its short form fits the circle, a name is cut (1.13.1: measured once per title, gLt)
+        var tv = tshort != null ? title + "|" + tshort : title, lt = $.gLt;
+        if (lt == null || !(lt[0] as String).equals(tv) || lt[1] != S) { lt = listTitle(dc, S, tv, tshort); $.gLt = lt; $.gFit = {} as Dictionary; }
+        txt(dc, c, lt[2], XT, lt[3], P.dim);
+        var tb = lt[4] as Float;
+        // the lines at the bottom (listFoot, kept in gLf while they stay)
+        var ft = listFoot(dc, S, extra), ne = ft[2] as Number, et = ft[4] as Float, lines = ft[5] as Array;
+        for (var k2 = 0; k2 < ne; k2++) { txt(dc, c, footY(S, k2, ne, ft[3] as Float, inkH(dc, XT) + G), XT, lines[k2], (extra[k2] as Array)[1] as Number); }
         if (n == 0) { var f0 = byInk(dc, [SM, XT], S * 0.12); put(dc, c, c, f0, "Nothing yet", (S * 0.74).toNumber(), P.dim, false, R0); startHint(dc, S, P); return; }
         var ph = S * 0.14, side = byInk(dc, [TI, XT], S * 0.11), gb = !isMenu && sub instanceof String ? inkH(dc, XT) + G : 0.0;
         var st = et, k0 = -1, ky = 0.0, kf = XT, nt = et;
@@ -519,7 +515,7 @@ module Draw {
             if (y - up(dc, f) < tb + G || y + dn(dc, f, t) > et || (b > 0 && roomC(dc, c, y, f, t, R0) < S * 0.3)) { continue; }
             if (on) { pill(dc, c, y, S * 0.78, ph, pr == i ? P.fg : P.acc); } // the pill (a menu) or the marker goes with the centre row
             else if (b == 0) { dc.setColor(P.acc, Graphics.COLOR_TRANSPARENT); dc.fillRectangle(S * 0.1, y - S * 0.055, S * 0.012 + 1, S * 0.11); }
-            put(dc, c, y, f, t, (S * (b > 1 ? 0.55 : (on ? 0.7 : (b > 0 ? 0.66 : 0.74)))).toNumber(), on ? P.ink : (pr == i ? P.acc : (b > 1 ? P.far : (b > 0 ? P.dim : P.fg))), true, R0);
+            putC(dc, c, y, f, t, (S * (b > 1 ? 0.55 : (on ? 0.7 : (b > 0 ? 0.66 : 0.74)))).toNumber(), on ? P.ink : (pr == i ? P.acc : (b > 1 ? P.far : (b > 0 ? P.dim : P.fg))));
             $.gRows.add([i - sel, y / S]);
             if (on && y - ph / 2 < st) { st = y - ph / 2; } else if (y - up(dc, f) < st) { st = y - up(dc, f); }
             if (b == 0) { k0 = i; ky = y; kf = f; } else if (k0 >= 0 && i == k0 + 1) { nt = y - up(dc, f); }
@@ -530,11 +526,65 @@ module Draw {
             if (yu + dn(dc, XT, su) + G <= nt) { put(dc, c, yu, XT, su, (S * 0.7).toNumber(), P.acc, false, R0); }
         }
         if (!isMenu) {
-            var ct = pick(dc, count != null ? count as String : (sel + 1).toString() + "/" + n.toString(), XT, (S * 0.62).toNumber(), false), yc = below(dc, tb, XT, S * 0.19);
-            if (yc + dn(dc, XT, ct) <= st - G) { put(dc, c, yc, XT, ct, (S * 0.62).toNumber(), P.dim, false, R0); }
+            var lc = listCount(dc, S, count != null ? count as String : (sel + 1).toString() + "/" + n.toString(), tb);
+            if ((lc[1] as Float) + dn(dc, XT, lc[2] as String) <= st - G) { txt(dc, c, lc[1], XT, lc[3], P.dim); }
         }
         scrollArc(dc, S, P, pos, n);
         startHint(dc, S, P);
+    }
+    // 1.13.1 (js listTitle): the list's title as put() draws it, measured once per title: [key, S, y, text, its ink bottom]
+    function listTitle(dc as Dc, S as Number, tv as String, tshort) as Array {
+        var c = S / 2, fixed = tshort != null, ty = fixed ? downTo(dc, XT, tshort as String, S * 0.12, R0) : S * 0.12;
+        var trm = roomC(dc, c, ty, XT, "A", R0), tt = pick(dc, tv, XT, trm < (S * 0.62).toNumber() ? trm : (S * 0.62).toNumber(), !fixed);
+        var m = roomC(dc, c, ty, XT, first(tt), R0), w = (S * 0.62).toNumber(), mm = w < m ? w : m;
+        return [tv, S, ty, fit(dc, pick(dc, tt, XT, mm, !fixed), XT, mm), ty + dn(dc, XT, tt)];
+    }
+    // 1.13.1 (js listCount): the counter under the title ("long|short") as put() draws it, kept while it and the title stay: [key, y,
+    // the variant, the text]
+    function listCount(dc as Dc, S as Number, cs as String, tb as Float) as Array {
+        var k = cs + "|" + tb.toString(), l = $.gLc;
+        if (l != null) { if ((l[0] as String).equals(k)) { return l; } }
+        var c = S / 2, ct = pick(dc, cs, XT, (S * 0.62).toNumber(), false), yc = below(dc, tb, XT, S * 0.19);
+        var m = roomC(dc, c, yc, XT, first(ct), R0), w = (S * 0.62).toNumber(), mm = w < m ? w : m;
+        l = [k, yc, ct, fit(dc, pick(dc, ct, XT, mm, false), XT, mm)];
+        $.gLc = l;
+        return l;
+    }
+    // 1.13.1 (js listFoot): the lines at the bottom: the last one at 0.845 S, the others above it, lifted until their shortest variants
+    // fit the circle (the block stays below 0.6 S); one without room goes (from the last). Kept while the lines stay: [key, S, lines,
+    // lift, the rows' bottom (et), the texts as put() draws them]
+    function listFoot(dc as Dc, S as Number, extra as Array) as Array {
+        var key = "";
+        for (var q = 0; q < extra.size(); q++) { var x = extra[q] as Array; key = key + (x[0] as String) + (x[2] == true ? "#1" : "#0"); }
+        var l = $.gLf;
+        if (l != null) { if ((l[0] as String).equals(key) && l[1] == S) { return l; } }
+        var c = S / 2, G = gap(S), ne = extra.size(), lf = 0.0, et = S * (0.5 + R0), lh = inkH(dc, XT) + G;
+        while (ne > 0) {
+            var ok = true;
+            for (var k = 0; k < ne && ok; k++) {
+                var m = roomC(dc, c, footY(S, k, ne, lf, lh), XT, "g", R0), e = extra[k] as Array;
+                if (m < S * 0.3 || (e[2] != true && dc.getTextWidthInPixels(lastV(e[0] as String), XT) > m)) { ok = false; }
+            }
+            if (ok) { break; }
+            if (footY(S, 0, ne, lf, lh) - up(dc, XT) - G >= S * 0.6) { lf += G; } else { ne--; lf = 0.0; }
+        }
+        var tx = [] as Array;
+        for (var k2 = 0; k2 < ne; k2++) {
+            var y2 = footY(S, k2, ne, lf, lh), m2 = roomC(dc, c, y2, XT, "g", R0), e2 = extra[k2] as Array, u = e2[2] == true, w = (S * 0.7).toNumber();
+            var t2 = pick(dc, e2[0] as String, XT, m2 < w ? m2 : w, u), m3 = roomC(dc, c, y2, XT, first(t2), R0), mm = w < m3 ? w : m3;
+            tx.add(fit(dc, pick(dc, t2, XT, mm, u), XT, mm));
+            if (k2 == 0) { et = y2 - up(dc, XT) - G; }
+        }
+        l = [key, S, ne, lf, et, tx];
+        $.gLf = l;
+        return l;
+    }
+    // 1.13.1 (js putC): put() for a list row (a name: never split into variants), its cut text kept in gFit (a cut name measured letter by
+    // letter every frame was the most expensive part of a list's frame)
+    function putC(dc as Dc, x, y, f, t as String, w, col as Number) as Void {
+        var m = roomC(dc, x, y, f, first(t), R0), mm = w < m ? w : m, k = t + "|" + f.toString() + "|" + mm.toString(), g = $.gFit, v = g[k];
+        if (v == null) { v = fit(dc, t, f, mm); if (g.size() > 40) { g = {} as Dictionary; $.gFit = g; } g[k] = v; }
+        txt(dc, x, y, f, v, col);
     }
     // the heart rate (and the session clock) on one line, centred at y; the clock goes where there is no room for both
     function hrClock(dc as Dc, F as Flow, S as Number, P as Palette, y, now as Number, f, withClock as Boolean) as Void {
@@ -1129,6 +1179,7 @@ module Draw {
         var pg = F.tPages(), n = pg.size(), id = pg[R.pg % n];
         trRing(dc, F, S, P, n, id.equals("wk")); pageDots(dc, S, P, n, R.pg % n); linkMarks(dc, F, S, P, now);
         if (id.equals("wk") && F.wk != null) { trWork(dc, F, S, P, now); }
+        else if (id.equals("skip") && F.wk != null) { trSkip(dc, F, S, P); }
         else if (id.equals("body")) { trBody(dc, F, S, P, now); }
         else if (id.equals("stats")) { trStats(dc, S, P, R); }
         else { trTarget(dc, F, S, P, now); }
@@ -1163,7 +1214,7 @@ module Draw {
         var ga = n > 1 ? (n - 1) * 5 + 6 : 0, run = R.st == RS_RUN;
         arcP(dc, S, P.faint, 0, 360, ga);
         if (!whole) { var d = W.dur[W.i], lf = W.left(R.t); arcP(dc, S, run ? kindCol(P, W.kd[W.i]) : P.dim, 360 - 360.0 * lf / d, 360, ga); return; }
-        var k0 = 360.0 / W.tot, s = W.s0, from = R.t * k0, col = -1;
+        var k0 = 360.0 / W.tot, s = W.s0 + W.skp, from = (R.t + W.skp) * k0, col = -1; // 1.13.1: the workout's clock = the ride's + the seconds skipped
         for (var k = W.i; k < W.dur.size(); k++) {
             var ck = run ? kindCol(P, W.kd[k]) : P.dim;
             if (ck != col) { if (col >= 0) { arcP(dc, S, col, from, s * k0, ga); } col = ck; from = s * k0 > from ? s * k0 : from; }
@@ -1299,6 +1350,34 @@ module Draw {
             tri(dc, xs, top, S * 0.018, false, P.fg);
         }
     }
+    // 1.13.1 (the owner: "a screen where I can skip a lap by tapping, when I am warmed up already, not on a button"): SKIP STEP, the step
+    // now (its name, the time left in it), the orange SKIP pill (touch only: FlowDelegate.onTap -> E_ITEM 3, gK0 .. gK1), under it the next
+    // step with its watts; on the last step no pill, "Last step"
+    function trSkip(dc as Dc, F as Flow, S as Number, P as Palette) as Void {
+        var R = F.tr, W = F.wk;
+        if (R == null || W == null) { return; }
+        var c = S / 2, G = gap(S), i = W.i, n = W.dur.size();
+        if (i >= n) { return; }
+        var ty = S * 0.15 > up(dc, XT) + S * 0.1 ? S * 0.15 : up(dc, XT) + S * 0.1;
+        put(dc, c, ty, XT, "SKIP STEP|SKIP", S, P.lbl, false, R0);
+        // the step now and the time left in it, one line: the name is cut, the time never
+        var nm = W.lab[i].length() > 0 ? W.lab[i] : W.shown(), tl = clock(W.left(R.t)), f2 = byInk(dc, [SM, XT], S * 0.1), y2 = below(dc, ty + dn(dc, XT, "S"), f2, 0);
+        var sp = S * 0.04, tw = dc.getTextWidthInPixels(tl, f2), rm = roomC(dc, c, y2, f2, "Ag", R0), mx = (S * 0.8).toNumber();
+        var nt = fit(dc, nm, f2, (rm < mx ? rm : mx) - tw - sp), w1 = dc.getTextWidthInPixels(nt, f2), x0 = c - (w1 + sp + tw) / 2.0;
+        txtL(dc, x0, y2, f2, nt, P.fg); txtL(dc, x0 + w1 + sp, y2, f2, tl, P.fg);
+        var cy = S * 0.52;
+        if (i + 1 >= n) { var lf = byInk(dc, [ME, SM, XT], S * 0.12); put(dc, c, cy, lf, "Last step", (S * 0.8).toNumber(), P.fg, false, R0); return; }
+        // the pill: a big touch target in the middle
+        var ph = S * 0.17, pwd = S * 0.56;
+        pill(dc, c, cy, pwd, ph, F.prOn(PK_SKIP) ? P.fg : P.acc);
+        put(dc, c, cy, inPill(dc, "SKIP", [ME, SM, XT], pwd - S * 0.04, ph), "SKIP", S, P.ink, false, R0);
+        $.gK0 = (cy - ph / 2.0) / S; $.gK1 = (cy + ph / 2.0) / S; $.gKw = pwd / 2.0 / S;
+        // the next step: its name and watts
+        var nl = W.lab[i + 1].length() > 0 ? W.lab[i + 1] : (W.hard[i + 1] ? "Hard" : "Easy"), ws = W.nextW().toString() + " W";
+        var ny = below(dc, cy + ph / 2.0, XT, 0) + G, nm2 = roomC(dc, c, ny, XT, "Ng", R0), nw = dc.getTextWidthInPixels("Next: " + ws, XT);
+        var nx = fit(dc, nl, XT, (nm2 < mx ? nm2 : mx) - nw - dc.getTextWidthInPixels(", ", XT));
+        put(dc, c, ny, XT, "Next: " + nx + ", " + ws + "|" + nx + ", " + ws + "|" + ws, S, P.lbl, false, R0);
+    }
     // a block's height for w watts (the highest shown = the whole height top .. bot), at least 2 px
     function trH(top, bot, w as Number, mx as Number) as Float { var h = (bot - top) * w / mx.toFloat(); return h > 2 ? h.toFloat() : 2.0; }
     // 28.11.: the body page (how is my body doing): the ride's time, the heart rate big with the heart, its average and max, then cadence,
@@ -1334,17 +1413,9 @@ module Draw {
     // 27.11.: the trainer's choice: a free ride (one target) or a workout (its length under it); while connecting it says so
     // 27.11.6 (js drawTPick): the chooser's step: its title, the sub line (Training / a category: its workouts; a workout: its length)
     function drawTPick(dc as Dc, F as Flow, S as Number, P as Palette) as Void {
-        var l = F.rideList(), v = F.link.shown(), sub = "One target, + / - change it|One target" as String or Null, ti = "INDOOR TRAINER", ts = "TRAINER";
-        if (F.tlev == 0 && F.sel == 1) { sub = plural(l.size(), "workout", "workouts"); }
-        if (F.tlev == 1) {
-            ti = "TRAINING"; ts = ti; var cs = F.tCats(), c = F.sel < cs.size() ? cs[F.sel] : "", k = 0;
-            for (var i = 0; i < l.size(); i++) { if (F.catOf(l[i]).equals(c)) { k++; } }
-            sub = plural(k, "workout", "workouts");
-        }
-        if (F.tlev == 2) {
-            ti = F.catName(F.tcat).toUpper(); ts = ti; var r = F.tRows();
-            sub = F.sel < r.size() ? ((wkDur(l[r[F.sel]]["s"]) + 30) / 60).toString() + " min" : null;
-        }
+        var v = F.link.shown(), sub = F.tSub(F.sel), ti = "INDOOR TRAINER", ts = "TRAINER"; // 1.13.1: the sub lines kept with the list (Flow.tSub)
+        if (F.tlev == 1) { ti = "TRAINING"; ts = ti; }
+        if (F.tlev == 2) { ti = F.catName(F.tcat).toUpper(); ts = ti; }
         list(dc, F, S, P, F.listItems(), ti, ts, false, sub, null, v == TL_READY || v == TL_REFUSED || F.tnone ? [] : [["Still connecting|Connecting|Wait", P.lbl, false]]);
     }
     function orDash(n as Number) as String { return n > 0 ? n.toString() : "--"; }

@@ -477,6 +477,7 @@ class TWork {
     var kd as Array<Number> = [] as Array<Number>;     // 28.11.: the step's kind (its colour): WK_WORK, WK_WARM, WK_COOL, else 0 (recovery)
     var ctx as Array<Array<Number>> = [] as Array<Array<Number>>;
     var tot as Number = 0;
+    var skp as Number = 0;        // 1.13.1 (js W.skp): the seconds left out by skipped steps (skip)
     var i as Number = 0;          // the step now (dur.size() = over)
     var s0 as Number = 0;         // the ride second it started
     var ha as Number = 0;         // the rider's offset on the hard steps
@@ -601,7 +602,7 @@ class TWork {
     // js: wkAdj(W), wkLeft(W, t), wkTotLeft(W, t)
     function adj() as Number { return i < dur.size() && hard[i] ? ha : ea; }
     function left(t as Number) as Number { return i < dur.size() ? s0 + dur[i] - t : 0; }
-    function totLeft(t as Number) as Number { var x = tot - t; return x > 0 ? x : 0; }
+    function totLeft(t as Number) as Number { var x = tot - skp - t; return x > 0 ? x : 0; } // 1.13.1: without the seconds skipped
     function isHard() as Boolean { return i < dur.size() && hard[i]; }
     // js: wkEasy(W): the last step's end watts, at most WK_EASY
     function easy() as Number { var k = dur.size() - 1, b = base(k, dur[k]); b = b < WK_EASY ? b : WK_EASY; return b > TW_MIN ? b : TW_MIN; }
@@ -671,4 +672,15 @@ class TWork {
     }
     // js: wkClose(W): the ride ends: an interval under way counts in part, a recovery not yet HRR_S s old is none
     function close() as Void { flush(); recU = -1; }
+    // js: wkSkip(W, t, hr) (1.13.1, the SKIP pill): the step now ends at ride second t, the next one starts (s0 = t), its seconds left are
+    // left out (skp). Ended early, not done: an interval under way counts in part (flush) but not in ivD / uDn; a recovery measurement
+    // under way stops, a unit's last interval starts its own one. false (nothing) on the last step
+    function skip(t as Number, hr as Number) as Boolean {
+        var k = i;
+        if (k + 1 >= dur.size()) { return false; }
+        recU = -1;
+        if (un[k] >= 0) { var u = un[k]; flush(); if (k == uEnd[u] && uGap[u] >= HRR_S) { recU = u; recH = hr; recT = t + HRR_S; } }
+        skp += s0 + dur[k] - t; s0 = t; i = k + 1;
+        return true;
+    }
 }

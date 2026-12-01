@@ -296,7 +296,7 @@ test('Monkey C: Trainer.mc TWork / Flow.mc have the JavaScript\'s constants, fun
     assert.deepEqual(mcS, js.s, `the 30 / 15 at FTP ${ftp}: Trainer.mc = js`);
   }
   assert.match(tmc, /"n" => "30\/15, 3 x 13", "c" => "v", "ri" => 3, "ro" => 2/); assert.deepEqual([wkFallback(1).n, wkFallback(1).ri, wkFallback(1).ro], ['30/15, 3 x 13', 3, 2]);
-  assert.match(fmc, new RegExp(`RF_VERSION = "${VERSION.replace(/\./g, '\\.')}"`)); assert.equal(VERSION, '1.13.0');
+  assert.match(fmc, new RegExp(`RF_VERSION = "${VERSION.replace(/\./g, '\\.')}"`)); assert.equal(VERSION, '1.13.1');
 });
 
 test('27.11.2 the heart rate step: a live heart rate opens the choice after 2 s (27.11.7), none waits, START skips, BACK = the trainer; stale after 15 s', () => {
@@ -322,11 +322,12 @@ test('pages: target first, then the config\'s (workout only while a workout runs
   ev(F, K, 1010, 'up'); assert.equal(tPage(F), 'stats', 'UP wraps back'); ev(F, K, 1010, 'swipeDown'); assert.equal(tPage(F), 'body'); ev(F, K, 1010, 'swipeUp'); assert.equal(tPage(F), 'stats');
   assert.equal(F.tr.tgt, 100, 'paging never changes the target'); ev(F, K, 1010, 'tap'); assert.equal(tPage(F), 'target');
   ev(F, K, 1010, 'down', 'upHold'); assert.equal(F.tr.tgt, 105, 'held UP: + on any page'); assert.equal(tPage(F), 'body');
-  const [G, K2] = wkRide(); assert.deepEqual(tPages(G), ['target', 'wk', 'body', 'stats']); ev(G, K2, 1005, 'down'); assert.equal(tPage(G), 'wk');
-  G.cfg = { ...G.cfg, tp: ['stats', 'wk'] }; assert.deepEqual(tPages(G), ['target', 'stats', 'wk'], 'the config\'s order');
-  G.cfg = { ...G.cfg, tp: ['body', 'nope', 'body'] }; assert.deepEqual(tPages(G), ['target', 'body'], 'unknown and doubles left out');
-  G.cfg = { ...G.cfg, tp: [] }; assert.deepEqual(tPages(G), ['target']); ev(G, K2, 1005, 'down'); assert.equal(tPage(G), 'target', 'one page: stays');
-  const H = { ...G.cfg }; delete H.tp; G.cfg = H; assert.deepEqual(tPages(G), ['target', ...TP_DEF], 'an older config: all pages');
+  const [G, K2] = wkRide(); assert.deepEqual(tPages(G), ['target', 'wk', 'skip', 'body', 'stats'], '1.13.1: the skip page after the workout page while a workout runs'); ev(G, K2, 1005, 'down'); assert.equal(tPage(G), 'wk');
+  G.cfg = { ...G.cfg, tp: ['stats', 'wk'] }; assert.deepEqual(tPages(G), ['target', 'stats', 'wk', 'skip'], 'the config\'s order, skip after the workout page');
+  G.cfg = { ...G.cfg, tp: ['body', 'nope', 'body'] }; assert.deepEqual(tPages(G), ['target', 'skip', 'body'], 'unknown and doubles left out; no workout page: skip right after the target');
+  G.cfg = { ...G.cfg, tp: [] }; assert.deepEqual(tPages(G), ['target', 'skip'], 'a workout always has its skip page'); G.tr.pg = 0; ev(G, K2, 1005, 'down'); assert.equal(tPage(G), 'skip');
+  const [F1, K1] = ride(); F1.cfg = { ...F1.cfg, tp: [] }; assert.deepEqual(tPages(F1), ['target']); ev(F1, K1, 1005, 'down'); assert.equal(tPage(F1), 'target', 'one page: stays');
+  const H = { ...G.cfg }; delete H.tp; G.cfg = H; assert.deepEqual(tPages(G), ['target', 'wk', 'skip', ...TP_DEF.filter(x => x !== 'wk')], 'an older config: all pages');
   assert.deepEqual(TP_DEF, TRAINER_DEF);
 });
 test('START pauses and resumes on every page; BACK and MENU open the menu, which does not pause; START in the menu picks the row', () => {

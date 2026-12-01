@@ -266,7 +266,7 @@ function wkAdd(X, l, ctx) {
 /** one workout from the server (or the built-in one), ready to ride: its steps as flat lists; null when it has no step */
 export function newWk(def) {
   if (!def || !Array.isArray(def.s)) return null;
-  const W = { id: String(def.id || ''), n: wkLab(def.n), dur: [], w: [], w2: [], hard: [], lab: [], cnt: [], kd: [], sk: [], rc: 0, tot: 0, i: 0, s0: 0, ha: 0, ea: 0, ri: WK_RI, ro: WK_RO };
+  const W = { id: String(def.id || ''), n: wkLab(def.n), dur: [], w: [], w2: [], hard: [], lab: [], cnt: [], kd: [], sk: [], rc: 0, tot: 0, skp: 0, i: 0, s0: 0, ha: 0, ea: 0, ri: WK_RI, ro: WK_RO };
   if (typeof def.ri === 'number') W.ri = Math.max(0, Math.round(def.ri));
   if (typeof def.ro === 'number') W.ro = Math.max(0, Math.round(def.ro));
   wkAdd(W, def.s, []);
@@ -323,6 +323,18 @@ function wkFlush(W) {
 }
 /** the ride ends: an interval under way counts as ridden in part (the last bar, iw.length > ivD), a recovery not yet 60 s old is none */
 export function wkClose(W) { wkFlush(W); W.recU = -1; }
+/** 1.13.1 (the owner: "a screen where I can skip a lap by tapping, when I am warmed up already"; garmin Trainer.mc TWork.skip): the step
+ *  now ends at ride second t (W.s0 = t, the next one starts) and its seconds left are left out of the workout (W.skp: the time left and
+ *  the ring count without them). Ended early, not done: an interval under way counts as ridden in part (wkFlush, like wkClose) but not in
+ *  ivD / uDn (the summary shows its unit cut short); a recovery measurement under way stops (none: the easy time was cut), a unit's last
+ *  interval starts its own one (hr = the heart rate now). false (nothing) on the last step */
+export function wkSkip(W, t, hr) {
+  const k = W.i; if (k + 1 >= W.dur.length) return false;
+  W.recU = -1;
+  if (W.un[k] >= 0) { const u = W.un[k]; wkFlush(W); if (k === W.uEnd[u] && W.uGap[u] >= HRR_S) { W.recU = u; W.recH = hr; W.recT = t + HRR_S; } }
+  W.skp += W.s0 + W.dur[k] - t; W.s0 = t; W.i = k + 1;
+  return true;
+}
 /** 27.11.4: the summary (js/watchflow.js tFinish, F.tsum; garmin tReport): o = rideSum + name, with the workout W (null = a free ride):
  *  wn, wt (s), wd (s ridden of it), ivN / ivD (intervals in it / done), uS (sets), uN / uD (units / done), per interval iw, it, iu, per unit
  *  uw, ut (average watts / target without the ramp seconds, 0 = not ridden), uhp (peak heart rate), urec (the drop, REC_NONE none);
@@ -373,7 +385,7 @@ export function wkTune(W, d) {
 export const wkAdj = W => W.i < W.dur.length && W.hard[W.i] ? W.ha : W.ea;
 /** seconds left in the step now and in the whole workout at second t */
 export const wkLeft = (W, t) => W.i < W.dur.length ? W.s0 + W.dur[W.i] - t : 0;
-export const wkTotLeft = (W, t) => Math.max(0, W.tot - t);
+export const wkTotLeft = (W, t) => Math.max(0, W.tot - W.skp - t); // 1.13.1: without the seconds skipped (wkSkip)
 /** the easy watts after the end: the last step's end watts, at most WK_EASY */
 export function wkEasy(W) { const k = W.dur.length - 1, b = wkBase(W, k, W.dur[k]); return Math.max(W_MIN, Math.min(WK_EASY, b)); }
 

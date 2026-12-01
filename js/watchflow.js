@@ -22,7 +22,7 @@ import { compact, defaults, FIELDS, TOP, FUEL_DEF, LAY_VER } from './watchfields
 /** 1.12.2: the twin draws what the next watch app draws (6 fields, the map screen, swim): the config in that version's form */
 export const NEXT_VER = LAY_VER.join('.');
 import { newLink, scan as tScan, connect as tConnect, stop as tStop, setTarget, bleEv, linkTick, live, hasCad, shown, newRide, nextTarget, nextStep, newBlock, rideSec, rideSum, rideBody, W_START, W_MIN, W_MAX, W_PAUSE,
-  newWk, wkAt, wkTarget, wkTune, nextBy, wkLeft, wkEasy, wkFallback, WK_FB_ID, wkRec, wkClose, rideReport, hrZones } from './watchtrainer.js';
+  newWk, wkAt, wkTarget, wkTune, nextBy, wkLeft, wkEasy, wkFallback, WK_FB_ID, wkRec, wkClose, rideReport, hrZones, wkSkip, wkDur } from './watchtrainer.js';
 export const SCR = { HOME: 'home', START: 'start', SMODE: 'smode', PICK: 'pick', SET: 'set', REST: 'rest', MENU: 'menu', SUM: 'sum', PAIR: 'pair', GLANCE: 'glance',
   MORE: 'more', READY: 'ready', REC: 'rec', PAUSE: 'pause', RSUM: 'rsum', RPICK: 'rpick', END: 'end', SAVEQ: 'saveq', TSCAN: 'tscan', TREC: 'trec', TEND: 'tend', TSUM: 'tsum', TPICK: 'tpick', THR: 'thr',
   TODAY: 'today', PSCAN: 'pscan' };
@@ -43,6 +43,7 @@ export const TP_DEF = ['wk', 'body', 'stats'];
 export function tPages(F) {
   const c = F.cfg && Array.isArray(F.cfg.tp) ? F.cfg.tp : TP_DEF, r = ['target'];
   for (const x of c) if (TP_DEF.includes(x) && !r.includes(x) && (x !== 'wk' || F.wk)) r.push(x);
+  if (F.wk) r.splice(r.indexOf('wk') + 1 || 1, 0, 'skip'); // 1.13.1: the SKIP page while a workout runs, after the workout page (none: after the target page)
   return r;
 }
 /** the page of the ride on screen (R.pg counts in tPages) */
@@ -55,7 +56,7 @@ export function setHrZones(F, z) { F.hrZ = hrZones(z); }
 /** 23.11.: the strength list: the exercises (free), then the saved workouts (the phone's and those saved on the watch) */
 export const FREE = 'Free';
 /** shown in the menu title on the watch and in the preview, so the user can tell which file is on the watch; raise it with every watch file (garmin/source/Flow.mc VERSION) */
-export const VERSION = '1.13.0';
+export const VERSION = '1.13.1';
 /** BACK from the exercise list once sets are logged: nothing is lost without a second step */
 export const END_ROWS = ['Keep training', 'Finish & save', 'Discard'];
 /** the pause screen (every mode): BACK held this long (or a finger on the "Hold to finish" pill) saves; the short-press hint shows this long */
@@ -78,7 +79,8 @@ export const e1rm = (kg, r) => kg > 0 && r > 0 ? (r === 1 ? kg : kg * (1 + r / 3
 const rid = () => Math.random().toString(36).slice(2, 8) + Math.random().toString(36).slice(2, 8);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
-/** a fresh app: setup = GET /api/watch/strength/setup (or the cached copy), o = { paired, queue, id, cfg (GET /api/watch/config), last (sport key), scr } */
+/** a fresh app: setup = GET /api/watch/strength/setup (or the cached copy), o = { paired, queue, id, cfg (GET /api/watch/config), last (sport key), scr,
+ *  step (1.13.1: lists step by whole rows, no slide / coast / snap: a MIP watch, Flow.stepLists) } */
 export function newFlow(setup, o = {}) {
   const F = { setup: { ex: [], rest: 90 }, list: [], cfg: o.cfg && o.cfg.run ? o.cfg : compact(defaults(), null, NEXT_VER), last: HOME[o.last] ? o.last : 'run', paired: o.paired !== false, queue: o.queue || [], newId: o.id || rid,
     scr: o.scr || SCR.HOME, back: SCR.HOME, sel: 0, menu: [], cur: 0, focus: 0, kg: 0, reps: 0, sets: [], start: 0, restEnd: 0, restLen: 0, plan: null, endConf: false, saveq: null,
@@ -87,7 +89,8 @@ export function newFlow(setup, o = {}) {
     link: newLink(o.trainer || ''), tr: null, tsum: null, tbody: null, tTgt: o.tgt >= W_MIN && o.tgt <= W_MAX ? o.tgt : W_START, tConf: false,
     rides: [], ftp: 0, wk: null, tw: -1, wkDone: 0, wkSum: null, hrZ: null,
     lpos: 0, lvel: 0, lmode: 0, lscr: '', ltgt: 0, lt: 0, lat: 0, l0: 0, lbtn: false, pr: null, tlev: 0, tcat: '',
-    today: null, sug: [], twd: -1, tnone: false, hrTo: 'tpick', pm: newLink(o.pm || '', true), fuel: null, spw: -1, spwAt: -1e9 }; // 1.12.: today, the power meter, the fuel banner; 1.12.1: the watch's own power (spw)
+    today: null, sug: [], twd: -1, tnone: false, hrTo: 'tpick', pm: newLink(o.pm || '', true), fuel: null, spw: -1, spwAt: -1e9,
+    stepL: !!o.step, frameMs: 0, lc: null }; // 1.13.1: step mode (o.step: a MIP watch, or slow frames), the frame time (the menu title), the list model's cache // 1.12.: today, the power meter, the fuel banner; 1.12.1: the watch's own power (spw)
   setSetup(F, setup);
   if (!F.paired) F.scr = SCR.PAIR;
   return F;
@@ -152,7 +155,7 @@ const dayOf = (x, sug) => ({ id: x.id, n: x.n.slice(0, 40), sp: x.sp, min: Math.
 /** the plan's workout of today and the suggestions (the app: GET /api/watch/today, kept in Storage "today" for the day), next to setRides */
 export function setToday(F, today, sug) {
   F.today = dayOk(today, false) ? dayOf(today, false) : null;
-  F.sug = (Array.isArray(sug) ? sug : []).filter(x => dayOk(x, true)).slice(0, SUG_MAX).map(x => dayOf(x, true));
+  F.sug = (Array.isArray(sug) ? sug : []).filter(x => dayOk(x, true)).slice(0, SUG_MAX).map(x => dayOf(x, true)); F.lc = null;
 }
 /** TODAY's entries: the planned workout (START), then the suggestions (the rows under it); without a plan the first suggestion takes START */
 export const todayList = F => [...(F.today ? [F.today] : []), ...(F.sug || [])];
@@ -249,7 +252,7 @@ export const dragRow = s => s === SCR.HOME ? HOME_LAY.dy : [SCR.MENU, SCR.END, S
 export const PRESS_MS = 130, ANIM_MS = 50, L_OVER = .3, V_COAST = 3, V_STOP = 1.5, V_MAX = 25, COAST_TAU = 200, COAST_MS = 500, SNAP_TAU = 60, DRAG_IDLE_MS = 1500;
 const LISTS = [SCR.PICK, SCR.MENU, SCR.HOME, SCR.MORE, SCR.SMODE, SCR.RPICK, SCR.END, SCR.SAVEQ, SCR.TEND, SCR.TPICK];
 /** the screen shows a list that follows the finger (FlowDelegate / watchsim send 'drag' there, else 'scroll' rows) */
-export const pxList = F => !F.flash && (LISTS.includes(F.scr) || F.scr === SCR.TSCAN && ['scan', 'off'].includes(shown(F.link)) || F.scr === SCR.PSCAN && ['scan', 'off'].includes(shown(F.pm)));
+export const pxList = F => !F.flash && !F.stepL && (LISTS.includes(F.scr) || F.scr === SCR.TSCAN && ['scan', 'off'].includes(shown(F.link)) || F.scr === SCR.PSCAN && ['scan', 'off'].includes(shown(F.pm)));
 const lCount = F => pxList(F) ? listItems(F).length : 0;
 const lSel = (F, n) => clamp(Math.round(F.lpos), 0, n - 1);
 function lDrag(F, d, ms) {
@@ -405,16 +408,16 @@ export function sent(F, id, res) {
   if (F.sum && F.sum.id === id) F.sum.st = res === 'ok' ? 'saved' : res === 'drop' ? 'failed' : 'queued';
 }
 export function paired(F, ok, setup) {
-  if (!ok) { F.pair.st = 'fail'; return; }
+  F.lc = null; if (!ok) { F.pair.st = 'fail'; return; }
   F.paired = true; F.pair = { d: [0, 0, 0, 0, 0, 0], i: 0, st: 'enter' }; if (setup) setSetup(F, setup);
   F.sel = 0; F.scr = SCR.HOME; F.cues.push('done'); F.out.push({ k: 'setup' }, { k: 'send' });
 }
 /** a setup from the server (or the cache); sessions still in the queue (not on the server yet) go over it, so last time stays the newest */
-export function setSetup(F, setup) { if (setup && Array.isArray(setup.ex)) { const id = curEx(F).id; for (const q of F.queue) if (!q.tpl) keepLast(setup, q);
+export function setSetup(F, setup) { F.lc = null; if (setup && Array.isArray(setup.ex)) { const id = curEx(F).id; for (const q of F.queue) if (!q.tpl) keepLast(setup, q);
   F.setup = setup; F.list = order(setup); const i = setup.ex.findIndex(e => e.id === id); F.cur = i < 0 ? 0 : i; } }
 /** 27.11.: the ride workouts from the server (GET /api/watch/rides { ftp, rides }, tools/watch-api.mjs; the watch keeps them in Storage
  *  "rides") and the FTP they were made with; an answer without a list keeps the ones there are */
-export function setRides(F, l, ftp) { if (Array.isArray(l)) F.rides = l.filter(w => w && typeof w.id === 'string' && Array.isArray(w.s) && typeof w.n === 'string').slice(0, 30); if (ftp > 0) F.ftp = Math.round(ftp); }
+export function setRides(F, l, ftp) { F.lc = null; if (Array.isArray(l)) F.rides = l.filter(w => w && typeof w.id === 'string' && Array.isArray(w.s) && typeof w.n === 'string').slice(0, 30); if (ftp > 0) F.ftp = Math.round(ftp); }
 /** the trainer's workout list: the built-in 30 / 15 first when the server has not sent it (yet), then the server's */
 export const rides = F => F.rides.some(w => w.id === WK_FB_ID) ? F.rides.slice() : [wkFallback(F.ftp), ...F.rides];
 export const FREE_RIDE = 'Free ride (ERG)';
@@ -432,7 +435,7 @@ export const tRows = F => { const r = []; rides(F).forEach((w, i) => { if (catOf
 /** "Workout done" shows this long on the ERG page */
 export const WK_DONE_S = 30;
 /** a new config from the phone (GET /api/watch/config); a running recording keeps its pages */
-export function setConfig(F, cfg) { if (cfg && cfg.run && cfg.ride && cfg.other) F.cfg = cfg; }
+export function setConfig(F, cfg) { F.lc = null; if (cfg && cfg.run && cfg.ride && cfg.other) F.cfg = cfg; }
 
 /* ---- run, ride and the other sports: data pages, route page, laps, pause, segment popup ---- */
 /** the sport's settings: { p: pages, map, seg, lap, pause, vib } (other: pages only, no route, no segments) */
@@ -515,7 +518,7 @@ function onPScan(F, ev, now, arg) {
   else if (ev === 'back') { tStop(L); L.want = ''; tScan(L, now); F.sel = 0; } // cancel: the list, no automatic connect this time
 }
 /** the routes from the phone (GET /api/watch/routes: [{ id, name, dist, climb }]), at most 20 */
-export function setRoutes(F, list) { F.routes = (Array.isArray(list) ? list : []).filter(r => r && r.id && r.name).slice(0, 20); }
+export function setRoutes(F, list) { F.lc = null; F.routes = (Array.isArray(list) ? list : []).filter(r => r && r.id && r.name).slice(0, 20); }
 function openRoutes(F) { const i = F.routeId && F.routes ? F.routes.findIndex(r => r.id === F.routeId) : -1; F.sel = i + 1; F.scr = SCR.RPICK; if (F.routes == null) F.out.push({ k: 'routes' }); }
 /** RPICK row i: 0 = no route, else that route (loaded with out 'route', the app answers with setRoute) */
 function chooseRoute(F, i) {
@@ -656,6 +659,9 @@ function wkSec(F, now) {
 }
 /** + / - in a workout: d W on the offset of the step now (hard or easy), sent at once (paused: on the resume) */
 function wkStep(F, d, now) { wkTune(F.wk, d); wkApply(F, now); }
+/** 1.13.1: the SKIP page's pill: the step now ends, the next one starts at once (its target to the trainer, a tap felt); the page stays,
+ *  so more steps can be skipped; on the last step nothing (js/watchtrainer.js wkSkip: ended early, not done) */
+function wkSkipNow(F, now) { const W = F.wk, R = F.tr; if (!W || !R || !wkSkip(W, R.t, F.hr)) return; newBlock(R); F.cues.push('tap'); wkApply(F, now); }
 /** + / - d W (the target page's + / -, the menu's + / - 5 W): a workout the offset of the step now (27.11.), a free ride the target on
  *  the grid of |d| */
 function tPlus(F, d, now) { const R = F.tr; if (F.wk) wkStep(F, d, now); else tTarget(F, nextBy(R.tgt, d > 0 ? 1 : -1, d > 0 ? d : -d), now); }
@@ -740,6 +746,7 @@ function onTRec(F, ev, now, arg) {
     tPlus(F, plus ? R.step : -R.step, now);
     if (ev !== 'item' && R.tgt !== t0) F.cues.push('tick'); // held on any page: felt, not only seen
   }
+  else if (ev === 'item' && arg === 3) { if (tPage(F) === 'skip') wkSkipNow(F, now); } // 1.13.1: the SKIP pill (touch only, no button skips)
   else if (ev === 'item') R.step = nextStep(R.step);
   else if (ev === 'up' || ev === 'swipeDown') R.pg = (R.pg % n + n - 1) % n;
   else if (ev === 'down' || ev === 'swipeUp') R.pg = (R.pg % n + 1) % n;
@@ -770,13 +777,17 @@ function input(F, ev, now, arg) {
   // 27.11.7 (the Mac build: "Stack Overflow Error" through handle -> flushPress -> handle): flat. A tapped row's pending action and then
   // this input are each one call of step() from here; nothing calls handle() from inside handle() (Connect IQ's stack is small)
   if (ev === 'anim') { // the app's ANIM_MS timer: a row's action once its flash is over, the moving list's next frame
-    const p = F.pr; if (p && (arg - p.at >= PRESS_MS || arg < p.at)) { F.pr = null; if (p.ev != null) step(F, p.ev, now, p.arg); }
+    const p = F.pr; if (p && (arg - p.at >= PRESS_MS || arg < p.at)) { F.pr = null; if (p.ev != null) { step(F, p.ev, now, p.arg); lInval(F); } }
     lStep(F, arg); return;
   }
-  if (prWait(F) && !QUIET.includes(ev)) { const p = F.pr; F.pr = null; step(F, p.ev, now, p.arg); } // a tapped row's action comes before the next input
-  if (ev === 'press') { if (press(F, arg)) step(F, arg[2], now, arg[3]); return; }
+  if (prWait(F) && !QUIET.includes(ev)) { const p = F.pr; F.pr = null; step(F, p.ev, now, p.arg); lInval(F); } // a tapped row's action comes before the next input
+  if (ev === 'press') { if (press(F, arg)) step(F, arg[2], now, arg[3]); lInval(F); return; }
   step(F, ev, now, arg);
+  if (!MOVES.includes(ev) && !((ev === 'ble' || ev === 'pble') && arg && arg.k === 'ind')) lInval(F); // 1.13.1: anything but a movement or the
+  // radio's data (several a second on S_TPICK with the trainer connected) may change the list's rows (the screen / step change is in its key)
 }
+/** 1.13.1: the inputs that only move the selection (or count the clock), never change a list's rows (Flow.mc motion) */
+const MOVES = ['drag', 'dragEnd', 'scroll', 'up', 'down', 'upHold', 'downHold', 'tick', 'hr', 'sample'];
 /** the inputs that do not run a pending row action first (they are no input of the rider's) */
 const QUIET = ['tick', 'hr', 'sample', 'seg', 'ble', 'pble', 'spw'];
 /** one input (handle() calls it, nothing else does) */
@@ -846,6 +857,7 @@ function step(F, ev, now, arg) {
     else if (ev === 'back' || ev === 'tap') { if (F.seg && !F.seg.hide) F.seg.hide = true; else if (ev === 'back') lap(F, now); } // BACK = lap (like Garmin); first it closes the segment popup
     return;
   }
+  if (list && (ev === 'upHold' || ev === 'downHold')) ev = ev === 'upHold' ? 'up' : 'down'; // 1.13.1: held UP / DOWN on a list: a row per repeat (a release the watch takes late is a hold)
   if (list) {
     const items = listItems(F), n = items.length;
     if (!n) { if (ev === 'back') { if (s === SCR.MENU) F.scr = F.back; else if (s === SCR.MORE) F.scr = SCR.HOME; else if (s === SCR.HOME) F.out.push({ k: 'exit' }); else if (s === SCR.RPICK) F.scr = SCR.READY; else if (s === SCR.PICK) pickBack(F); else reset(F); } return; }
@@ -916,14 +928,40 @@ function todayGo(F, e, now) {
   F.sel = 0;
   if (e.sp === 'trainer') {
     let k = rides(F).findIndex(w => w.id === e.id); const st = todaySteps(F, e);
-    if (k < 0 && st) { F.rides = [...F.rides, { id: e.id, n: e.n, s: st, ...(e.c ? { c: e.c } : {}) }]; k = rides(F).findIndex(w => w.id === e.id); } // its steps came with it
+    if (k < 0 && st) { F.lc = null; F.rides = [...F.rides, { id: e.id, n: e.n, s: st, ...(e.c ? { c: e.c } : {}) }]; k = rides(F).findIndex(w => w.id === e.id); } // its steps came with it
     tOpen(F, now); F.twd = k + 1; // no steps anywhere: 0 = a free ride
   } else if (e.sp === 'ride') pOpen(F, now);
   else if (e.sp === 'run') ready(F, 'run', '');
   else { const w = workouts(F).findIndex(x => x.id === e.id); strength(F, now); if (w >= 0) startPlan(F, w, now); }
 }
-/** the rows of the list on screen */
+/* ---- 1.13.1 (the owner's first ride with 1.13.0: "in the workout chooser the touchscreen does not work at all, not even the buttons
+ *      scroll"): the list model is made once and kept (F.lc) while the screen, its step (tlev / tcat) and the data stay; every frame and
+ *      every drag / timer / button event used to make it again (the chooser: all ride workouts walked several times per frame). Made
+ *      again after any input that is not a pure movement (lInval in input()) and when new data comes (setRides, setSetup, setConfig,
+ *      setRoutes, setToday, paired). The trainer's / power meter's scan lists (BLE) are never kept. Flow.mc listItems / lInval ---- */
+/** the rows of the list on screen (kept: lInval) */
 export function listItems(F) {
+  const c = F.lc, s = F.scr;
+  if (c && c.scr === s && c.lev === F.tlev && c.cat === F.tcat && s !== SCR.TSCAN && s !== SCR.PSCAN) return c.items;
+  const items = listBuild(F); F.lc = { scr: s, lev: F.tlev, cat: F.tcat, items, subs: null };
+  return items;
+}
+/** the kept list model is made again on its next use */
+export function lInval(F) { F.lc = null; }
+/** TPICK's sub line of row i (kept with the list model): Free ride: what it is; Training: its workouts; a category: its workouts; a
+ *  workout: its length (js/watchtrainer.js wkDur); null none */
+export function tSub(F, i) {
+  listItems(F); const c = F.lc;
+  if (!c.subs) {
+    const l = rides(F), r = c.subs = [];
+    if (F.tlev === 0) r.push(T_FREE_SUB, l.length + (l.length === 1 ? ' workout' : ' workouts'));
+    else if (F.tlev === 1) for (const k of tCats(F)) { let n = 0; for (const w of l) if (catOf(w) === k) n++; r.push(n + (n === 1 ? ' workout' : ' workouts')); }
+    else for (const j of tRows(F)) r.push(Math.trunc((wkDur(l[j].s) + 30) / 60) + ' min');
+  }
+  return i >= 0 && i < c.subs.length ? c.subs[i] : (F.tlev === 0 ? T_FREE_SUB : (F.tlev === 1 ? '0 workouts' : null));
+}
+export const T_FREE_SUB = 'One target, + / - change it|One target';
+function listBuild(F) {
   const s = F.scr;
   if (s === SCR.MENU) return F.menu;
   if (s === SCR.PICK) return pickRows(F).map(([i]) => F.setup.ex[i].n);

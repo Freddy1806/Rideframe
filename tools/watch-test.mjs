@@ -233,7 +233,7 @@ test('config: the watch gets the compact form with its token (1.12.2: by its ver
     assert.deepEqual(Object.keys(c.j), ['v', 'run', 'ride', 'other', 'more', 'tp', 'w', 'at']);
   }
   // 1.13 on: the screens as they are
-  const n = await call('GET', '/api/watch/config?v=1.13.0', { bearer: t });
+  const n = await call('GET', '/api/watch/config?v=1.13.1', { bearer: t });
   assert.deepEqual(n.j.ride.p, [['power3s', 'speed', 'hr', 'np'], ['time', 'power3s', 'speed', 'hr', 'dist', 'cadence'], ['map']]); assert.equal(n.j.ride.map, 1);
   assert.deepEqual(n.j.other, { p: [['hr', 'time', 'clock', 'kcal'], ['speed', 'climb']], map: 0, vib: 1 }); assert.deepEqual(n.j.swim, { p: [['lengths', 'pace100']], vib: 1, pool: 50 });
   const c = await call('GET', '/api/watch/config', { bearer: t });

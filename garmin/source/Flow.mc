@@ -27,6 +27,11 @@
 // 1.13.0 (js 1.12.2, the configurator): the config comes in the new watch's form (GET /api/watch/config?v=RF_VERSION): pages of 1 to 6
 // fields, a map screen ["map"] (with a route the route page, else the track so far: trackPt, a point every TRK_M metres from the samples'
 // "x" / "y", Recorder.mc), a graphic alone; an older config without a map screen keeps its route page ("map" on) last.
+// 1.13.1 (the owner's first ride with 1.13.0: "everything is extremely jerky; in the workout chooser the touchscreen does not work at all,
+// not even the buttons scroll"): the list model is kept (listItems / lInval, tSub) instead of being made again for every frame and every
+// event; step mode (stepLists: a MIP watch, or frames slower than 80 ms, RideframeApp): lists move by whole rows (E_SCROLL), no slide,
+// coast or snap; UP / DOWN held on a list = a row per repeat; frameMs (the app's frame time, the menu title shows it); the trainer's SKIP
+// page (tPages "skip", wkSkip, the pill E_ITEM 3).
 import Toybox.Lang;
 import Toybox.Math;
 
@@ -125,6 +130,7 @@ const PK_MINUS = 3;
 const PK_PLUS = 4;
 const PK_TGT = 5;
 const PK_RESUME = 6;
+const PK_SKIP = 7;          // 1.13.1: the trainer's SKIP pill (js 'skip')
 // vibration cues
 const C_SET = 1;
 const C_PR = 2;
@@ -161,6 +167,7 @@ const M_SYNC = "Sync now";
 const M_PAIR = "Pair with phone";
 const FREE_ROW = "Free";
 const FREE_RIDE = "Free ride (ERG)";   // 27.11.: js FREE_RIDE
+const T_FREE_SUB = "One target, + / - change it|One target"; // 1.13.1: js T_FREE_SUB (Free ride's sub line)
 // 27.11.6 (js TRAINING, CATS): S_TPICK is a chooser in three steps (tlev): Free ride / Training, the categories with workouts, a category's
 // workouts. The server sends each workout's category letter as "c" (tools/watch-api.mjs rideWorkouts); one without it is under Other
 const TRAINING = "Training";
@@ -175,7 +182,7 @@ const TEND_RESUME = "Resume";
 // workout: its offset), the menu stays open for the next press
 const TEND_W = 5;
 // js/watchflow.js VERSION: the menu title shows it
-const RF_VERSION = "1.13.0";
+const RF_VERSION = "1.13.1";
 // pairing states / sum states
 const P_ENTER = 0;
 const P_SENDING = 1;
@@ -454,6 +461,15 @@ class Flow {
     var prAt as Number = 0;
     var prEv as Number = -1;
     var prArg = null;
+    // 1.13.1 (js F.stepL, F.frameMs, F.lc): step mode (pxList false: lists move by whole rows, no animation), the app's smoothed frame time
+    // in ms (0 = none yet), the kept list model: its rows, TPICK's sub lines, and its key (the screen, tlev, tcat)
+    var stepLists as Boolean = false;
+    var frameMs as Number = 0;
+    var lItems as Array<String> or Null = null;
+    var lSubs as Array or Null = null;
+    var lkScr as Number = -1;
+    var lkLev as Number = -1;
+    var lkCat as String = "";
     var pairSt as Number = P_ENTER;
     var cues as Array<Number> = [] as Array<Number>;
     var out as Array<Dictionary> = [] as Array<Dictionary>;    // [{ "k" => O_..., "code" => "123456" }]
@@ -653,6 +669,7 @@ class Flow {
     }
     // js: setToday(F, today, sug): GET /api/watch/today (kept in Storage "today" for the day), next to setRides
     function setToday(t, sg) as Void {
+        lInval();
         today = dayOk(t, false) ? dayOf(t as Dictionary, false) : null;
         var a = arrOf(sg), r = [] as Array<Dictionary>;
         for (var i = 0; i < a.size() && r.size() < SUG_MAX; i++) { if (dayOk(a[i], true)) { r.add(dayOf(a[i] as Dictionary, true)); } }
@@ -768,7 +785,7 @@ class Flow {
     // js pxList(F): the screen shows a list that follows the finger (FlowDelegate sends E_DRAG there, else E_SCROLL rows)
     function pxList() as Boolean {
         var s = scr;
-        if (flash != null) { return false; }
+        if (flash != null || stepLists) { return false; } // 1.13.1: step mode: whole rows (E_SCROLL), nothing animated
         if (s == S_TSCAN) { var v = link.shown(); return v == TL_SCAN || v == TL_OFF; }
         if (s == S_PSCAN) { var v2 = pm.shown(); return v2 == TL_SCAN || v2 == TL_OFF; }
         return s == S_PICK || s == S_MENU || s == S_HOME || s == S_MORE || s == S_SMODE || s == S_RPICK || s == S_END || s == S_SAVEQ || s == S_TEND || s == S_TPICK;
@@ -1093,6 +1110,7 @@ class Flow {
     }
     // js: paired(F, ok, setup)
     function pairedResult(ok as Boolean, setupIn) as Void {
+        lInval();
         if (!ok) { pairSt = P_FAIL; return; }
         paired = true; pairD = [0, 0, 0, 0, 0, 0] as Array<Number>; pairI = 0; pairSt = P_ENTER;
         if (setupIn != null) { setSetup(setupIn); }
@@ -1100,6 +1118,7 @@ class Flow {
     }
     // js: setSetup(F, setup): keeps the current exercise when it is still in the list
     function setSetup(s) as Void {
+        lInval();
         if (!(s instanceof Dictionary) || !((s as Dictionary)["ex"] instanceof Array)) { return; }
         var id = strOf(curEx()["id"]);
         // sessions still in the queue (not on the server yet) go over it, so last time stays the newest (js setSetup)
@@ -1111,6 +1130,7 @@ class Flow {
     }
     // js: setConfig(F, cfg). The pages are worked out again when no recording runs (a running one keeps its pages).
     function setConfig(c) as Void {
+        lInval();
         if (!cfgOk(c)) { return; }
         cfg = c as Dictionary;
         if (rec == null) { pages = dataPages(); }
@@ -1246,6 +1266,7 @@ class Flow {
     }
     // js: setRoutes(F, list): at most 20, each with an id and a name
     function setRoutes(l) as Void {
+        lInval();
         var a = arrOf(l), r = [] as Array<Dictionary>;
         for (var i = 0; i < a.size() && r.size() < 20; i++) {
             var x = a[i];
@@ -1458,6 +1479,7 @@ class Flow {
     /* ---- 27.11.: the trainer's workouts (js/watchflow.js setRides, rides, tBegin, wkApply, wkEnd, wkSec, wkStep, tPick, tChoose) ---- */
     // js: setRides(F, l, ftp): GET /api/watch/rides { ftp, rides } (or Storage "rides"); an answer without a list keeps the ones there are
     function setRides(l, f) as Void {
+        lInval();
         if (l instanceof Array) {
             var a = l as Array, r = [] as Array<Dictionary>;
             for (var k = 0; k < a.size() && r.size() < 30; k++) {
@@ -1504,6 +1526,14 @@ class Flow {
     }
     // + / - in a workout: d W on the offset of the step now, sent at once (paused: on the resume)
     function wkStep(d as Number, now as Number) as Void { var W = wk; if (W == null) { return; } W.tune(d); wkApply(now); }
+    // js: wkSkipNow(F, now) (1.13.1): the SKIP page's pill: the step now ends, the next one starts at once (its target to the trainer, a tap
+    // felt); the page stays for the next skip; the last step: nothing (Trainer.mc TWork.skip: ended early, not done)
+    function wkSkip(now as Number) as Void {
+        var W = wk, R = tr;
+        if (W == null || R == null) { return; }
+        if (!W.skip(R.t, hr)) { return; }
+        R.newBlock(); cues.add(C_TAP); wkApply(now);
+    }
     // 27.11.2 (js hrOn, tHr, onTHr): the heart rate step. A watch app cannot pair a strap (the watch's Sensors menu does), so the step only
     // waits for a heart rate; one is shown HR_SHOW_S seconds, then (27.11.7) the choice S_TPICK; START (a tap) opens it at once; BACK = the trainer's state
     function hrOn(now as Number) as Boolean { return hr > 0 && now - hrAt <= HR_LIVE_S; }
@@ -1664,6 +1694,13 @@ class Flow {
             var x = l[k];
             if (x instanceof String && all.indexOf(x) >= 0 && r.indexOf(x) < 0 && (!"wk".equals(x) || wk != null)) { r.add(x as String); }
         }
+        if (wk != null) { // 1.13.1: the SKIP page while a workout runs, after the workout page (none: after the target page)
+            var j = r.indexOf("wk") + 1, o = [] as Array<String>;
+            if (j < 1) { j = 1; }
+            for (var k2 = 0; k2 < r.size(); k2++) { if (k2 == j) { o.add("skip"); } o.add(r[k2]); }
+            if (j >= r.size()) { o.add("skip"); }
+            r = o;
+        }
         return r;
     }
     // js: tsPages(F) (27.11.4): the summary's pages after a trainer ride (sel counts in them): "ov" what did I do, "iv" the intervals (a
@@ -1703,6 +1740,7 @@ class Flow {
             tPlus(plus ? R.step : -R.step, now);
             if (ev != E_ITEM && R.tgt != t0) { cues.add(C_TICK); }    // held on any page: felt, not only seen
         }
+        else if (ev == E_ITEM && a == 3) { if (tPage().equals("skip")) { wkSkip(now); } } // 1.13.1: the SKIP pill (touch only, no button skips)
         else if (ev == E_ITEM) { R.nextStep(); }
         else if (ev == E_UP || ev == E_SWIPE_DOWN) { R.pg = (R.pg % n + n - 1) % n; }
         else if (ev == E_DOWN || ev == E_SWIPE_UP) { R.pg = (R.pg % n + 1) % n; }
@@ -1720,7 +1758,7 @@ class Flow {
             if (prK != 0 && (ms - prAt >= PRESS_MS || ms < prAt)) {
                 var e = prEv, x = prArg;
                 prK = 0; prI = -1; prEv = -1; prArg = null;
-                if (e >= 0) { step(e, now, x); }
+                if (e >= 0) { step(e, now, x); lInval(); }
             }
             lStep(ms);
             return;
@@ -1728,13 +1766,21 @@ class Flow {
         if (prWait() && ev != E_TICK && ev != E_HR && ev != E_SAMPLE && ev != E_SEG && ev != E_BLE && ev != E_PBLE && ev != E_SPW) { // a tapped row's action comes before the next input
             var e2 = prEv, x2 = prArg;
             prEv = -1; prArg = null; prK = 0; prI = -1;
-            step(e2, now, x2);
+            step(e2, now, x2); lInval();
         }
         if (ev == E_PRESS) {
             if (arg instanceof Array) { var a = arg as Array; if (press(a)) { step(numOf(a[2]), now, a[3]); } }
+            lInval();
             return;
         }
         step(ev, now, arg);
+        if (!motion(ev) && !((ev == E_BLE || ev == E_PBLE) && arg instanceof Dictionary && "ind".equals((arg as Dictionary)["k"]))) { lInval(); }
+        // 1.13.1: anything but a movement or the radio's data (several a second on S_TPICK with the trainer connected) may change the
+        // list's rows (the screen / step change is in its key)
+    }
+    // js MOVES (1.13.1): the inputs that only move the selection (or count the clock), never change a list's rows
+    function motion(ev as Number) as Boolean {
+        return ev == E_DRAG || ev == E_DRAG_END || ev == E_SCROLL || ev == E_UP || ev == E_DOWN || ev == E_UP_HOLD || ev == E_DOWN_HOLD || ev == E_TICK || ev == E_HR || ev == E_SAMPLE;
     }
     // one input (handle() calls it, nothing else does)
     function step(ev as Number, now as Number, arg) as Void {
@@ -1833,6 +1879,7 @@ class Flow {
             }
             return;
         }
+        if (isList && (ev == E_UP_HOLD || ev == E_DOWN_HOLD)) { ev = ev == E_UP_HOLD ? E_UP : E_DOWN; } // 1.13.1: held on a list: a row per repeat (a release the watch takes late is a hold)
         if (isList) {
             var items = listItems(), n = items.size();
             if (n == 0) {
@@ -1931,7 +1978,7 @@ class Flow {
             if (j < 0 && st != null) { // its steps came with it
                 var w = { "id" => id, "n" => strOf(e["n"]), "s" => st } as Dictionary;
                 if (e["c"] instanceof String) { w["c"] = e["c"]; }
-                rides.add(w); j = rideIdx(id);
+                rides.add(w); lInval(); j = rideIdx(id);
             }
             tOpen(now); twd = j + 1; // no steps anywhere: 0 = a free ride
         }
@@ -1944,8 +1991,41 @@ class Flow {
             if (wi >= 0) { startPlan(wi, now); }
         }
     }
-    // js: listItems(F): the rows of the list on screen
+    // js: listItems(F) (1.13.1: kept while the screen, its step and the data stay; lInval): the rows of the list on screen. The trainer's /
+    // power meter's scan lists (BLE) are never kept
     function listItems() as Array<String> {
+        var l = lItems, s = scr;
+        if (l != null && lkScr == s && lkLev == tlev && lkCat.equals(tcat) && s != S_TSCAN && s != S_PSCAN) { return l; }
+        var r = listBuild();
+        lItems = r; lSubs = null; lkScr = s; lkLev = tlev; lkCat = tcat;
+        return r;
+    }
+    // js: lInval(F): the kept list model is made again on its next use
+    function lInval() as Void { lItems = null; lSubs = null; }
+    // js: tSub(F, i) (1.13.1): TPICK's sub line of row i, kept with the list model: Free ride: what it is; Training / a category: its
+    // workouts; a workout: its length (wkDur); null none
+    function tSub(i as Number) as String or Null {
+        listItems();
+        var r = lSubs;
+        if (r == null) { r = tSubs(); lSubs = r; }
+        if (i >= 0 && i < r.size()) { return r[i] as String; }
+        return tlev == 0 ? T_FREE_SUB : (tlev == 1 ? "0 workouts" : null);
+    }
+    function tSubs() as Array {
+        var l = rideList(), r = [] as Array;
+        if (tlev == 0) { r.add(T_FREE_SUB); r.add(l.size().toString() + (l.size() == 1 ? " workout" : " workouts")); }
+        else if (tlev == 1) {
+            var cs = tCats();
+            for (var i = 0; i < cs.size(); i++) {
+                var n = 0;
+                for (var j = 0; j < l.size(); j++) { if (catOf(l[j]).equals(cs[i])) { n++; } }
+                r.add(n.toString() + (n == 1 ? " workout" : " workouts"));
+            }
+        }
+        else { var rw = tRows(); for (var k = 0; k < rw.size(); k++) { r.add(((wkDur(l[rw[k]]["s"]) + 30) / 60).toString() + " min"); } }
+        return r;
+    }
+    function listBuild() as Array<String> {
         var s = scr, r = [] as Array<String>;
         if (s == S_MENU) { return menu; }
         if (s == S_PICK) { var el = exList(), rows = pickRows(); for (var i = 0; i < rows.size(); i++) { var e = el[rows[i][0]]; r.add(e instanceof Dictionary ? strOf((e as Dictionary)["n"]) : ""); } }

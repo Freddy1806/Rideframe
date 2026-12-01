@@ -142,7 +142,7 @@ API:
   `{ v: 1, run: { p: [["pace", "dist", "time", "hr"], …], map, seg, lap, pause, vib }, ride: { … }, other: { p: [[…]] },
   more: [["Basketball", "Basketball"], …], w: [{ id, n, it: [[ex, sets, reps, kg, rest], …] }], at }` (flags 0 / 1, at = Unix s).
   Up to 4 pages per sport, 1 to 4 field ids per page (field ids per sport in `FIELDS`), up to 40 more sports, 30 workouts × 20 items.
-  1.13.0: the watch asks `GET /api/watch/config?v=1.13.0` (`RF_VERSION`); from `LAY_VER` on the server sends the screens as they are
+  1.13.0: the watch asks `GET /api/watch/config?v=1.13.1` (`RF_VERSION`); from `LAY_VER` on the server sends the screens as they are
   (`compact(cfg, null, ver)`): up to 8 pages of 1 to 6 fields (6 = rows 1 + 2 + 2 + 1, `Draw.gridPage`), a graphic alone
   (`widgetPage`), the map screen as `["map"]` (with a route the route page, else the track so far: `trackPage`, the track from the
   samples' x / y, at most `TRK_MAX` points), `other` with `map` / `vib`, `swim` (kept; no swim recording on the watch yet). A cached

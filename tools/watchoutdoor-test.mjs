@@ -175,7 +175,7 @@ test('config: the new fields and widgets (1.12.2: 8 screens, 6 fields round / 10
   assert.deepEqual(bigRows(RIDE_PAGES[0].slice(1)), [['power3s'], ['speed'], ['hr', 'dist']]); assert.deepEqual(bigRows(RIDE_PAGES[1]), [['lapPower'], ['hrBar'], ['lapTime', 'cadence']]);
   assert.deepEqual(bigRows(RIDE_PAGES[3].slice(1)), [['fuel'], ['kcal'], ['batt', 'pmBatt']]);
   // 1.12.2: which watch knows the new screens (GET /api/watch/config?v=)
-  for (const [ver, k] of [[null, false], ['', false], ['1.12.1', false], ['1.12.9', false], ['27.11.7', false], ['23.11.8', false], ['1.13', true], ['1.13.0', true], ['1.14.2', true], ['2.0.0', true], ['1.13.0-beta', false]]) assert.equal(watchKnows(ver), k, String(ver));
+  for (const [ver, k] of [[null, false], ['', false], ['1.12.1', false], ['1.12.9', false], ['27.11.7', false], ['23.11.8', false], ['1.13', true], ['1.13.0', true], ['1.13.1', true], ['1.13.10', true], ['1.14.2', true], ['2.0.0', true], ['1.13.0-beta', false]]) assert.equal(watchKnows(ver), k, String(ver));
   // the swim fields
   const R = { t: 1960, d: 1500, lens: 60, strk: 28, restS: 25 }; assert.deepEqual(['lengths', 'swDist', 'pace100', 'strokeRate', 'restT'].map(k => fieldText(k, R, 0)), ['60', '1,500', '2:11', '28', '0:25']);
   assert.equal(fieldText('restT', { ...R, restS: -1 }, 0), '--');
@@ -209,7 +209,8 @@ test('1.13.0 Monkey C port of block 2: the default config, the fields, the track
   const { readFileSync } = await import('node:fs');
   const rd = f => readFileSync(new URL('../garmin/' + f, import.meta.url), 'utf8');
   const fld = rd('source/Fields.mc'), fmc = rd('source/Flow.mc'), api = rd('source/Api.mc'), dmc = rd('source/Draw.mc'), rec = rd('source/Recorder.mc'), sm = rd('tests/ZzSmokeTest.mc');
-  const { NEXT_VER, VERSION } = await import('../js/watchflow.js'); assert.equal(VERSION, NEXT_VER, 'the watch is the version the twin draws for');
+  const { NEXT_VER, VERSION } = await import('../js/watchflow.js'); const { watchKnows: wk } = await import('../js/watchfields.js');
+  assert.ok(wk(VERSION) && wk(NEXT_VER), 'the watch (1.13.1) is at least the version the twin draws for: it gets the new config form (version comparison, not equality)');
   // Fields.defaultCfg() = compact(defaults(), null, NEXT_VER): its dictionary literal read as JSON
   const lit = fld.slice(fld.indexOf('function defaultCfg()')).match(/return (\{[\s\S]*?\}) as Dictionary;/)[1]
     .replace(/\/\/[^\n]*/g, '').replace(/=>/g, ':').replace(/\bFUEL_DR\b/g, '15').replace(/\bFUEL_EA\b/g, '45').replace(/\bPOOL_DEF\b/g, '25');

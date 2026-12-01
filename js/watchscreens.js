@@ -5,9 +5,9 @@
 import { G } from './watchdc.js';
 import { SCR, HOME, curEx, setNo, restLeft, clock, homeItems, homeTop, listItems, workouts, planItem, pickRows, doneOf, prefillOf, lastSet, lastTxt, recPages, routeInfo,
   holdPart, pausedTime, stepOf, HOME_FIT, VERSION, loading, rides, hrOn, tPages, tsPages, listPos, prRow, prOn, dragRow, tCats, catOf, catName, tRows,
-  todayList, todaySteps, TODAY_SPN, lapView, spwOn } from './watchflow.js';
+  todayList, todaySteps, TODAY_SPN, lapView, spwOn, tSub } from './watchflow.js';
 import { FIELDS, fieldText, labelOf, isWidget } from './watchfields.js';
-import { shown, live as tLive, hasCad, nextTarget, wkLeft, wkTotLeft, wkShown, wkNextW, wkAdj, wkDur, wkRamp, wkPlat, newWk, REC_NONE } from './watchtrainer.js';
+import { shown, live as tLive, hasCad, nextTarget, wkLeft, wkTotLeft, wkShown, wkNextW, wkAdj, wkRamp, wkPlat, newWk, REC_NONE } from './watchtrainer.js';
 import { groupOf } from './sports.js';
 
 const VC = G.TEXT_JUSTIFY_CENTER | G.TEXT_JUSTIFY_VCENTER, VL = G.TEXT_JUSTIFY_LEFT | G.TEXT_JUSTIFY_VCENTER;
@@ -146,12 +146,19 @@ function below(dc, yb, f, y0) { const y = yb + gap(dc.getWidth()) + up(dc, f); r
 function above(dc, yt, f, t, y0) { const y = yt - gap(dc.getWidth()) - dn(dc, f, t); return y < y0 ? y : y0; }
 /** the rows of the list drawn last, [offset, y / S], the route line of the ready screen (y / S, 0 = none) and the trainer's target
  *  zone (t0 .. t1, y / S): FlowDelegate.onTap / dragModeAt (gRows, gRouteY, gT0, gT1) and js/watchsim.js tapAt take them as drawn */
-export const LAY = { rows: [], route: 0, t0: 0, t1: 0 };
+export const LAY = { rows: [], route: 0, t0: 0, t1: 0, k0: 0, k1: 0, kw: 0 }; // 1.13.1: k0 .. k1, kw: the trainer's SKIP pill (Draw.mc gK0, gK1, gKw)
+/** 1.13.1 (Draw.mc gLt, gLc, gLf, gFit): what list() measured once and keeps per list: the title, the counter, the lines at the bottom, the
+ *  rows' cut texts. The keys hold the watch and its font size (the layout check draws many watches in a row); a cut text is marked cut
+ *  again on every Dc it is drawn on (the layout check reads the marks) */
+export const LC = { t: null, c: null, f: null, fit: new Map() };
+const dcKey = dc => '@' + dc.dev + '@' + dc.k;
+const remark = (dc, t, k) => { if (k) dc[k].add(t); };
+const markOf = (dc, t) => dc.cut.has(t) ? 'cut' : (dc.user.has(t) ? 'user' : null);
 
 /** one screen: Draw.mc screen(dc, F, P, now, sum); ui = { touch (the menu's diagnostics line), wheel { c, scr, until }, hasTouch } */
 export function screen(dc, F, P, now, sum, ui = {}) {
   const S = dc.getWidth(), s = F.scr; dc.clear();
-  P.acc = P.cKraft; ui.now = now; LAY.rows = []; LAY.route = 0; LAY.t0 = 0; LAY.t1 = 0;
+  P.acc = P.cKraft; ui.now = now; LAY.rows = []; LAY.route = 0; LAY.t0 = 0; LAY.t1 = 0; LAY.k0 = 0; LAY.k1 = 0; LAY.kw = 0;
   const f = F.flash;
   if (f) { if (f.k === 'lap') lapFlash(dc, F, S, P, f); else prFlash(dc, S, P, f); return; }
   if (ui.design) { const d = ui.design; list(dc, F, S, P, d.items, d.title, d.tshort, false, d.sub, null, []); return; } // design scenes only (tools/watch-scenes.mjs)
@@ -159,7 +166,7 @@ export function screen(dc, F, P, now, sum, ui = {}) {
   else if (s === SCR.PICK) drawPick(dc, F, S, P);
   else if (s === SCR.SMODE) drawSmode(dc, F, S, P);
   else if (s === SCR.MORE) drawMore(dc, F, S, P);
-  else if (s === SCR.MENU) list(dc, F, S, P, F.menu, 'MENU v' + VERSION, 'v' + VERSION, true, null, null, []);
+  else if (s === SCR.MENU) { const fm = F.frameMs || 0; list(dc, F, S, P, F.menu, 'MENU v' + VERSION + (fm > 0 ? ', ' + fm + ' ms' : ''), 'v' + VERSION + (fm > 0 ? ' ' + fm : ''), true, null, null, []); } // 1.13.1: the frame time
   else if (s === SCR.END) drawEnd(dc, F, S, P, now);
   else if (s === SCR.SAVEQ) drawSaveq(dc, F, S, P);
   else if (s === SCR.SET) drawSet(dc, F, S, P, now, ui);
@@ -335,22 +342,15 @@ function footY(S, k, ne, lf, lh) { return S * .845 - lf - (ne - 1 - k) * lh; }
 // colour, a name]), as many as fit from the first. The rows drawn go to LAY.rows ([offset to the selection, y / S], the tap table)
 function list(dc, F, S, P, items, title, tshort, isMenu, sub, count, extra) {
   const n = items.length, c = S / 2, sel = F.sel, G = gap(S), pos = listPos(F), pr = prRow(F);
-  // the title: a fixed one moves down until its short form fits the circle, a name is cut
-  const fixed = tshort != null, tv = fixed ? title + '|' + tshort : title, ty = fixed ? downTo(dc, XT, tshort, S * .12, R0) : S * .12;
-  const tt = pick(dc, tv, XT, roomC(dc, c, ty, XT, 'A', R0) < T(S * .62) ? roomC(dc, c, ty, XT, 'A', R0) : T(S * .62), !fixed);
-  put(dc, c, ty, XT, tt, T(S * .62), P.dim, !fixed, R0);
-  const tb = ty + dn(dc, XT, tt);
-  // the lines at the bottom: the last one at 0.845 S, the others above it, lifted until their shortest variants fit the circle (the block
-  // stays below 0.6 S); one without room goes (from the last)
-  let ne = extra.length, lf = 0, et = S * (.5 + R0);
-  const lh = inkH(dc, XT) + G;
-  while (ne > 0) {
-    let ok = true;
-    for (let k = 0; k < ne && ok; k++) { const m = roomC(dc, c, footY(S, k, ne, lf, lh), XT, 'g', R0), e = extra[k]; if (m < S * .3 || (e[2] !== true && dc.getTextWidthInPixels(lastV(e[0]), XT) > m)) ok = false; }
-    if (ok) break;
-    if (footY(S, 0, ne, lf, lh) - up(dc, XT) - G >= S * .6) lf += G; else { ne--; lf = 0; }
-  }
-  for (let k = 0; k < ne; k++) { const y = footY(S, k, ne, lf, lh), m = roomC(dc, c, y, XT, 'g', R0), e = extra[k]; put(dc, c, y, XT, pick(dc, e[0], XT, m < T(S * .7) ? m : T(S * .7), e[2]), T(S * .7), e[1], e[2], R0); if (k === 0) et = y - up(dc, XT) - G; }
+  // the title: a fixed one moves down until its short form fits the circle, a name is cut (1.13.1: measured once per title, LC.t)
+  const tv = tshort != null ? title + '|' + tshort : title, tk = tv + dcKey(dc);
+  let lt = LC.t;
+  if (!lt || lt[0] !== tk || lt[1] !== S) { lt = listTitle(dc, S, tv, tshort); lt[0] = tk; lt[5] = markOf(dc, lt[3]); LC.t = lt; LC.fit = new Map(); }
+  txt(dc, c, lt[2], XT, lt[3], P.dim); remark(dc, lt[3], lt[5]);
+  const tb = lt[4];
+  // the lines at the bottom (listFoot, kept in LC.f while they stay)
+  const ft = listFoot(dc, S, extra), ne = ft[2], et = ft[4], lines = ft[5];
+  for (let k = 0; k < ne; k++) { txt(dc, c, footY(S, k, ne, ft[3], inkH(dc, XT) + G), XT, lines[k], extra[k][1]); remark(dc, lines[k], ft[6][k]); }
   if (n === 0) { const f = byInk(dc, [SM, XT], S * .12); put(dc, c, c, f, 'Nothing yet', T(S * .74), P.dim, false, R0); startHint(dc, S, P); return; }
   const ph = S * .14, side = byInk(dc, [TI, XT], S * .11), gb = !isMenu && typeof sub === 'string' ? inkH(dc, XT) + G : 0;
   let st = et, k0 = -1, ky = 0, kf = XT, nt = et;
@@ -360,7 +360,7 @@ function list(dc, F, S, P, items, title, tshort, isMenu, sub, count, extra) {
     if (y - up(dc, f) < tb + G || y + dn(dc, f, t) > et || (b > 0 && roomC(dc, c, y, f, t, R0) < S * .3)) continue;
     if (on) pill(dc, c, y, S * .78, ph, pr === i ? P.fg : P.acc); // the pill (a menu) or the marker goes with the centre row
     else if (b === 0) { dc.setColor(P.acc); dc.fillRectangle(S * .1, y - S * .055, S * .012 + 1, S * .11); }
-    put(dc, c, y, f, t, T(S * (b > 1 ? .55 : (on ? .7 : (b > 0 ? .66 : .74)))), on ? P.ink : (pr === i ? P.acc : (b > 1 ? P.far : (b > 0 ? P.dim : P.fg))), true, R0);
+    putC(dc, c, y, f, t, T(S * (b > 1 ? .55 : (on ? .7 : (b > 0 ? .66 : .74)))), on ? P.ink : (pr === i ? P.acc : (b > 1 ? P.far : (b > 0 ? P.dim : P.fg))));
     LAY.rows.push([i - sel, y / S]);
     if (on && y - ph / 2 < st) st = y - ph / 2; else if (y - up(dc, f) < st) st = y - up(dc, f);
     if (b === 0) { k0 = i; ky = y; kf = f; } else if (k0 >= 0 && i === k0 + 1) nt = y - up(dc, f);
@@ -368,11 +368,60 @@ function list(dc, F, S, P, items, title, tshort, isMenu, sub, count, extra) {
   // the centre row's sub line (while it is the selection and centred)
   if (gb > 0 && k0 === sel && Math.abs(k0 - pos) < .3) { const y = below(dc, ky + dn(dc, kf, items[k0]), XT, 0); if (y + dn(dc, XT, sub) + G <= nt) put(dc, c, y, XT, sub, T(S * .7), P.acc, false, R0); }
   if (!isMenu) {
-    const ct = pick(dc, count != null ? count : (sel + 1) + '/' + n, XT, T(S * .62), false), y = below(dc, tb, XT, S * .19);
-    if (y + dn(dc, XT, ct) <= st - G) put(dc, c, y, XT, ct, T(S * .62), P.dim, false, R0);
+    const lc = listCount(dc, S, count != null ? count : (sel + 1) + '/' + n, tb);
+    if (lc[1] + dn(dc, XT, lc[2]) <= st - G) { txt(dc, c, lc[1], XT, lc[3], P.dim); remark(dc, lc[3], lc[4]); }
   }
   scrollArc(dc, S, P, pos, n);
   startHint(dc, S, P);
+}
+/** 1.13.1 (Draw.mc listTitle): the list's title as put() draws it, measured once per title: [key, S, y, text, its ink bottom] */
+function listTitle(dc, S, tv, tshort) {
+  const c = S / 2, fixed = tshort != null, ty = fixed ? downTo(dc, XT, tshort, S * .12, R0) : S * .12;
+  const trm = roomC(dc, c, ty, XT, 'A', R0), tt = pick(dc, tv, XT, trm < T(S * .62) ? trm : T(S * .62), !fixed);
+  const m = roomC(dc, c, ty, XT, String(tt).split('|')[0], R0), w = T(S * .62), mm = w < m ? w : m;
+  return [tv, S, ty, fit(dc, pick(dc, tt, XT, mm, !fixed), XT, mm, !fixed), ty + dn(dc, XT, tt)];
+}
+/** 1.13.1 (Draw.mc listCount): the counter under the title ("long|short") as put() draws it, kept while it and the title stay: [key, y,
+ *  the variant, the text] */
+function listCount(dc, S, cs, tb) {
+  const k = cs + '|' + tb + dcKey(dc), l = LC.c;
+  if (l && l[0] === k) return l;
+  const c = S / 2, ct = pick(dc, cs, XT, T(S * .62), false), yc = below(dc, tb, XT, S * .19);
+  const m = roomC(dc, c, yc, XT, String(ct).split('|')[0], R0), w = T(S * .62), mm = w < m ? w : m, t = fit(dc, pick(dc, ct, XT, mm, false), XT, mm, false);
+  return (LC.c = [k, yc, ct, t, markOf(dc, t)]);
+}
+/** 1.13.1 (Draw.mc listFoot): the lines at the bottom: the last one at 0.845 S, the others above it, lifted until their shortest variants
+ *  fit the circle (the block stays below 0.6 S); one without room goes (from the last). Kept while the lines stay: [key, S, lines, lift,
+ *  the rows' bottom (et), the texts as put() draws them] */
+function listFoot(dc, S, extra) {
+  let key = '';
+  for (let q = 0; q < extra.length; q++) key = key + extra[q][0] + (extra[q][2] === true ? '#1' : '#0');
+  key += dcKey(dc);
+  const l = LC.f; if (l && l[0] === key && l[1] === S) return l;
+  const c = S / 2, G = gap(S), lh = inkH(dc, XT) + G;
+  let ne = extra.length, lf = 0, et = S * (.5 + R0);
+  while (ne > 0) {
+    let ok = true;
+    for (let k = 0; k < ne && ok; k++) { const m = roomC(dc, c, footY(S, k, ne, lf, lh), XT, 'g', R0), e = extra[k]; if (m < S * .3 || (e[2] !== true && dc.getTextWidthInPixels(lastV(e[0]), XT) > m)) ok = false; }
+    if (ok) break;
+    if (footY(S, 0, ne, lf, lh) - up(dc, XT) - G >= S * .6) lf += G; else { ne--; lf = 0; }
+  }
+  const tx = [], mk = [];
+  for (let k = 0; k < ne; k++) {
+    const y = footY(S, k, ne, lf, lh), m2 = roomC(dc, c, y, XT, 'g', R0), e = extra[k], u = e[2] === true, w = T(S * .7);
+    const t2 = pick(dc, e[0], XT, m2 < w ? m2 : w, u), m3 = roomC(dc, c, y, XT, String(t2).split('|')[0], R0), mm = w < m3 ? w : m3, t = fit(dc, pick(dc, t2, XT, mm, u), XT, mm, u);
+    tx.push(t); mk.push(markOf(dc, t));
+    if (k === 0) et = y - up(dc, XT) - G;
+  }
+  return (LC.f = [key, S, ne, lf, et, tx, mk]);
+}
+/** 1.13.1 (Draw.mc putC): put() for a list row (a name: never split into variants), its cut text kept in LC.fit (a cut name measured letter
+ *  by letter every frame was the most expensive part of a list's frame) */
+function putC(dc, x, y, f, t, w, col) {
+  const m = roomC(dc, x, y, f, String(t).split('|')[0], R0), mm = w < m ? w : m, k = t + '|' + f + '|' + mm + dcKey(dc), g = LC.fit;
+  let v = g.get(k);
+  if (!v) { const r = fit(dc, t, f, mm, true); v = [r, markOf(dc, r)]; if (g.size > 40) LC.fit = new Map(); LC.fit.set(k, v); }
+  txt(dc, x, y, f, v[0], col); remark(dc, v[0], v[1]);
 }
 // the heart rate (and the session clock) on one line, centred at y; the clock goes where there is no room for both
 function hrClock(dc, F, S, P, y, now, f, withClock) {
@@ -877,6 +926,7 @@ function drawTRec(dc, F, S, P, now, ui) {
   const pg = tPages(F), n = pg.length, id = pg[R.pg % n];
   trRing(dc, F, S, P, n, id === 'wk'); pageDots(dc, S, P, n, R.pg % n); linkMarks(dc, F, S, P, now);
   if (id === 'wk' && F.wk) trWork(dc, F, S, P, now);
+  else if (id === 'skip' && F.wk) trSkip(dc, F, S, P);
   else if (id === 'body') trBody(dc, F, S, P, now);
   else if (id === 'stats') trStats(dc, S, P, R);
   else trTarget(dc, F, S, P, now, ui);
@@ -909,7 +959,7 @@ function trRing(dc, F, S, P, n, whole) {
   const ga = n > 1 ? (n - 1) * 5 + 6 : 0, run = R.st === 'run';
   arcP(dc, S, P.faint, 0, 360, ga);
   if (!whole) { const d = W.dur[W.i], lf = wkLeft(W, R.t); arcP(dc, S, run ? kindCol(P, W.kd[W.i]) : P.dim, 360 - 360.0 * lf / d, 360, ga); return; }
-  const k0 = 360.0 / W.tot; let s = W.s0, from = R.t * k0, col = -1;
+  const k0 = 360.0 / W.tot; let s = W.s0 + W.skp, from = (R.t + W.skp) * k0, col = -1; // 1.13.1: the workout's clock = the ride's + the seconds skipped
   for (let k = W.i; k < W.dur.length; k++) {
     const ck = run ? kindCol(P, W.kd[k]) : P.dim;
     if (ck !== col) { if (col >= 0) arcP(dc, S, col, from, s * k0, ga); col = ck; from = s * k0 > from ? s * k0 : from; }
@@ -1029,6 +1079,33 @@ function trWork(dc, F, S, P, now) {
     tri(dc, xs, top, S * .018, false, P.fg);
   }
 }
+// 1.13.1 (the owner: "a screen where I can skip a lap by tapping, when I am warmed up already, not on a button"): SKIP STEP, the step now
+// (its name, the time left in it), the orange SKIP pill (touch only: watchsim tapAt / FlowDelegate.onTap -> 'item' 3, LAY.k0 .. k1), under
+// it the next step with its watts; on the last step no pill, "Last step"
+function trSkip(dc, F, S, P) {
+  const R = F.tr, W = F.wk; if (!R || !W) return;
+  const c = S / 2, G = gap(S), i = W.i, n = W.dur.length;
+  if (i >= n) return;
+  const ty = S * .15 > up(dc, XT) + S * .1 ? S * .15 : up(dc, XT) + S * .1;
+  put(dc, c, ty, XT, 'SKIP STEP|SKIP', S, P.lbl, false, R0);
+  // the step now and the time left in it, one line: the name is cut, the time never
+  const nm = W.lab[i].length > 0 ? W.lab[i] : wkShown(W), tl = clock(wkLeft(W, R.t)), f2 = byInk(dc, [SM, XT], S * .1), y2 = below(dc, ty + dn(dc, XT, 'S'), f2, 0);
+  const sp = S * .04, tw = dc.getTextWidthInPixels(tl, f2), rm = roomC(dc, c, y2, f2, 'Ag', R0), mx = T(S * .8);
+  const nt = fit(dc, nm, f2, (rm < mx ? rm : mx) - tw - sp, true), w1 = dc.getTextWidthInPixels(nt, f2), x0 = c - (w1 + sp + tw) / 2.0;
+  txtL(dc, x0, y2, f2, nt, P.fg); txtL(dc, x0 + w1 + sp, y2, f2, tl, P.fg);
+  const cy = S * .52;
+  if (i + 1 >= n) { const lf = byInk(dc, [ME, SM, XT], S * .12); put(dc, c, cy, lf, 'Last step', T(S * .8), P.fg, false, R0); return; }
+  // the pill: a big touch target in the middle
+  const ph = S * .17, pwd = S * .56;
+  pill(dc, c, cy, pwd, ph, prOn(F, 'skip') ? P.fg : P.acc);
+  put(dc, c, cy, inPill(dc, 'SKIP', [ME, SM, XT], pwd - S * .04, ph), 'SKIP', S, P.ink, false, R0);
+  LAY.k0 = (cy - ph / 2.0) / S; LAY.k1 = (cy + ph / 2.0) / S; LAY.kw = pwd / 2.0 / S;
+  // the next step: its name and watts
+  const nl = W.lab[i + 1].length > 0 ? W.lab[i + 1] : (W.hard[i + 1] ? 'Hard' : 'Easy'), ws = wkNextW(W) + ' W';
+  const ny = below(dc, cy + ph / 2.0, XT, 0) + G, nm2 = roomC(dc, c, ny, XT, 'Ng', R0), nw = dc.getTextWidthInPixels('Next: ' + ws, XT);
+  const nx = fit(dc, nl, XT, (nm2 < mx ? nm2 : mx) - nw - dc.getTextWidthInPixels(', ', XT), true);
+  put(dc, c, ny, XT, 'Next: ' + nx + ', ' + ws + '|' + nx + ', ' + ws + '|' + ws, S, P.lbl, false, R0);
+}
 // a block's height for w watts (the highest shown = the whole height top .. bot), at least 2 px
 function trH(top, bot, w, mx) { const h = (bot - top) * w / mx; return h > 2 ? h : 2; }
 // 28.11.: the body page (how is my body doing): the ride's time, the heart rate big with the heart, its average and max, then cadence,
@@ -1061,13 +1138,13 @@ function trBody(dc, F, S, P, now) {
 }
 // 27.11.: the trainer's choice: a free ride (one target) or a workout (its length under it); while connecting it says so
 function drawTPick(dc, F, S, P) {
-  const l = rides(F), v = shown(F.link), it = listItems(F), ex = v === 'ready' || v === 'refused' || F.tnone ? [] : [['Still connecting|Connecting|Wait', P.lbl, false]];
-  // 27.11.6: three steps: Free ride / Training (the number of workouts), the categories (theirs), a category's workouts (their length)
-  let sub = 'One target, + / - change it|One target', ti = 'INDOOR TRAINER', ts = 'TRAINER';
-  if (F.tlev === 0 && F.sel === 1) sub = plural(l.length, 'workout', 'workouts');
-  if (F.tlev === 1) { ti = 'TRAINING'; ts = ti; const c = tCats(F)[F.sel]; let k = 0; for (let i = 0; i < l.length; i++) if (catOf(l[i]) === c) k++; sub = plural(k, 'workout', 'workouts'); }
-  if (F.tlev === 2) { ti = catName(F.tcat).toUpperCase(); ts = ti; const r = tRows(F), w = F.sel < r.length ? l[r[F.sel]] : null; sub = w ? T((wkDur(w.s) + 30) / 60) + ' min' : null; }
-  list(dc, F, S, P, it, ti, ts, false, sub, null, ex);
+  const v = shown(F.link), it = listItems(F), ex = v === 'ready' || v === 'refused' || F.tnone ? [] : [['Still connecting|Connecting|Wait', P.lbl, false]];
+  // 27.11.6: three steps: Free ride / Training (the number of workouts), the categories (theirs), a category's workouts (their length);
+  // 1.13.1: the sub lines kept with the list (js/watchflow.js tSub)
+  let ti = 'INDOOR TRAINER', ts = 'TRAINER';
+  if (F.tlev === 1) { ti = 'TRAINING'; ts = ti; }
+  if (F.tlev === 2) { ti = catName(F.tcat).toUpperCase(); ts = ti; }
+  list(dc, F, S, P, it, ti, ts, false, tSub(F, F.sel), null, ex);
 }
 const orDash = n => n > 0 ? String(n) : '--';
 // the ride's second page: this target's block (time, avg power), then the whole ride
