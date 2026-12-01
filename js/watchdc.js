@@ -22,9 +22,18 @@ export const FAMILY = {
   bionic: ['600', '"RFW Bionic", Archivo, system-ui, sans-serif'],
   roboto: ['400', '"RFW Roboto", Roboto, Archivo, system-ui, sans-serif'],
 };
+/** 1.12.2: the bike computers for the phone's screen editor (rectangular, portrait): an Edge 540 / 840 (246 x 322) and an Edge 1040
+ *  (282 x 470), measured with the watch's look-alike families at sizes that match their data fields; the numbers of a real Edge app
+ *  come with its port. fonts as DEV's: [family, px, box height, ascent, descent] */
+const edgeFonts = k => Object.fromEntries([['XTINY', 'rcb', 15], ['TINY', 'rcb', 18], ['SMALL', 'rcb', 21], ['MEDIUM', 'rcb', 25], ['LARGE', 'rcb', 29],
+  ['NUMBER_MILD', 'bionic', 34], ['NUMBER_MEDIUM', 'bionic', 44], ['NUMBER_HOT', 'bionic', 60], ['NUMBER_THAI_HOT', 'bionic', 80]]
+  .map(([id, fam, px]) => { const p = Math.round(px * k * 10) / 10, h = Math.round(p * (fam === 'rcb' ? 1.17 : 1.28)), a = Math.round(p * (fam === 'rcb' ? .94 : .93)); return [id, [fam, p, h, a, h - a]]; }));
+export const EDGE = { edge540: { name: 'Edge 540 / 840', W: 246, H: 322, scale: null, bitmap: false, fonts: edgeFonts(1) },
+  edge1040: { name: 'Edge 1040', W: 282, H: 470, scale: null, bitmap: false, fonts: edgeFonts(1.15) } };
+export const EDGES = Object.keys(EDGE);
 /** font id on device dev at the font scale k: { fam, px, h (box), asc, desc } */
 export function fontOf(dev, id, k = 1) {
-  const d = DEV[dev], f = d.fonts[id] || d.fonts.XTINY, s = d.scale ? k : 1;
+  const d = DEV[dev] || EDGE[dev], f = d.fonts[id] || d.fonts.XTINY, s = d.scale ? k : 1;
   return { id, fam: f[0], px: f[1] * s, h: Math.round(f[2] * s), asc: Math.round(f[3] * s), desc: Math.round(f[2] * s) - Math.round(f[3] * s) };
 }
 const glyph = (fam, c) => { const i = IDX[fam][c] ?? IDX[fam]['n']; return [MET[fam].adv[i], MET[fam].ink[i]]; };
@@ -37,11 +46,12 @@ const hex = c => '#' + (c >>> 0 & 0xFFFFFF).toString(16).padStart(6, '0');
 /** one screen's Dc: o = { dev, scale (fenix 8: 0.8 .. 1.45), g (a 2d canvas context, or null for the layout check) } */
 export class Dc {
   constructor(o) {
-    this.dev = o.dev; this.k = o.scale || 1; this.g = o.g || null; this.S = DEV[o.dev].S; this.bitmap = DEV[o.dev].bitmap;
+    const d = DEV[o.dev] || EDGE[o.dev]; this.dev = o.dev; this.k = o.scale || 1; this.g = o.g || null; this.bitmap = d.bitmap;
+    this.S = d.S || d.W; this.W = d.W || d.S; this.H = d.H || d.S; this.rect = !d.S; // an Edge: W x H, S = its width
     this.fg = 0xFFFFFF; this.pen = 1; this.texts = []; this.shapes = []; this.cut = new Set(); this.user = new Set(); this.vert = null;
   }
-  getWidth() { return this.S; }
-  getHeight() { return this.S; }
+  getWidth() { return this.W; }
+  getHeight() { return this.H; }
   font(id) { return fontOf(this.dev, id, this.k); }
   getTextWidthInPixels(t, id) { return textW(this.font(id), t); }
   getFontHeight(id) { return this.font(id).h; }
@@ -49,7 +59,7 @@ export class Dc {
   getFontDescent(id) { return this.font(id).desc; }
   setColor(fg) { this.fg = fg; }
   setPenWidth(w) { this.pen = Math.max(1, Math.trunc(w)); }
-  clear() { if (this.g) { this.g.fillStyle = '#000'; this.g.fillRect(0, 0, this.S, this.S); } }
+  clear() { if (this.g) { this.g.fillStyle = '#000'; this.g.fillRect(0, 0, this.W, this.H); } }
   /** dc.drawText: x by the horizontal justify, y = the box top, or (VCENTER) the box centre */
   drawText(x, y, id, t, just) {
     t = String(t); const f = this.font(id), w = textW(f, t), h = just & 1 ? 'c' : just & 2 ? 'l' : 'r';

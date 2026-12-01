@@ -15,7 +15,7 @@
 // track the finger 1:1 (dragRow), a drag is never also a tap or a swipe; the six standard workouts (watchflow STD_W) instead of demo ones.
 import { newFlow, handle, SCR, tPage, tsPages, curEx, setNo, restLeft, clock, sent, paired, setSetup, setConfig, setRoute, setRoutes, routeFace, routeInfo, recPages, homeItems, listItems, workouts, planItem, HOME, HOME_FIT, HOME_LAY, homeTop, holdPart, pausedTime, HOLD_S,
   LIST_LAY, healthBody, DEMO_HEALTH, dragRow, pickRows, doneOf, prefillOf, lastSet, lastTxt, loading, VERSION, stepOf, WHEEL_STEP, WHEEL_SHOW, DRAG_MIN, setRides,
-  pxList, animating, stepDue, prWait, needsFrame, ANIM_MS, PRESS_MS, spwOn, todayList } from './watchflow.js';
+  pxList, animating, stepDue, prWait, needsFrame, ANIM_MS, PRESS_MS, spwOn, todayList, NEXT_VER } from './watchflow.js';
 import { nextTarget } from './watchtrainer.js';
 import { compact, defaults, fieldText, labelOf, TOP } from './watchfields.js';
 import { shown, live as tLive } from './watchtrainer.js';
@@ -64,7 +64,7 @@ const live = () => mode === 'live';
 function boot() {
   const q = live() ? store.get('queue', []) : [];
   if (live()) { cfg = token ? store.get('cfg', null) : null; cfgFrom = cfg ? 'watch' : 'defaults'; }
-  const o = { queue: q, cfg: cfg || compact(defaults()), last: store.get('last', 'run'), trainer: store.get('trainer', ''), tgt: store.get('tgt', 100), pm: store.get('pm', '') };
+  const o = { queue: q, cfg: cfg || compact(defaults(), null, NEXT_VER), last: store.get('last', 'run'), trainer: store.get('trainer', ''), tgt: store.get('tgt', 100), pm: store.get('pm', '') };
   K.paired = false; K.sub = {}; K.scanning = false; M.paired = false; M.sub = {}; M.scanning = false;
   F = live() ? newFlow(token ? store.get('setup', null) : null, { ...o, paired: !!token }) : newFlow(demoSetup(), o);
   if (live() && token) { const rd = store.get('rides', null); if (rd) setRides(F, rd.rides, rd.ftp); } // 27.11.: the trainer's workouts (Storage "rides" on the watch)
@@ -76,9 +76,9 @@ function boot() {
 /** the config: the paired watch asks with its token (GET /api/watch/config), the preview without a watch with the phone login */
 async function loadCfg() {
   try {
-    if (live()) { if (!token || !near) return; const r = await api('GET', 'config'); if (r.ok) { cfg = r.j; cfgFrom = 'watch'; store.set('cfg', cfg); } }
+    if (live()) { if (!token || !near) return; const r = await api('GET', 'config?v=' + NEXT_VER); if (r.ok) { cfg = r.j; cfgFrom = 'watch'; store.set('cfg', cfg); } }
     else { let a = null; try { a = JSON.parse(LS.getItem('rf_account') || 'null'); } catch {}
-      if (a && a.token) { const r = await fetch('/api/watch/config', { cache: 'no-store', headers: { 'X-RF-Token': a.token } }); if (r.ok) { cfg = compact((await r.json()).config); cfgFrom = 'account'; } } }
+      if (a && a.token) { const r = await fetch('/api/watch/config', { cache: 'no-store', headers: { 'X-RF-Token': a.token } }); if (r.ok) { cfg = compact((await r.json()).config, null, NEXT_VER); cfgFrom = 'account'; } } }
   } catch {}
   if (cfg) { setConfig(F, cfg); if (!live()) setSetup(F, demoSetup()); }
   panel(); paint();
@@ -117,7 +117,7 @@ async function refresh() { // setup + summary, kept for the next start (the watc
   if (!near) return;
   try { const s = await api('GET', 'strength/setup'); if (s.status === 401) return unpair('This watch was removed on the phone.'); if (s.ok) { setSetup(F, s.j); store.set('setup', s.j); }
     const g = await api('GET', 'summary'); if (g.ok) { sum = g.j; store.set('summary', sum); }
-    const c = await api('GET', 'config'); if (c.ok) { cfg = c.j; cfgFrom = 'watch'; store.set('cfg', cfg); setConfig(F, cfg); }
+    const c = await api('GET', 'config?v=' + NEXT_VER); if (c.ok) { cfg = c.j; cfgFrom = 'watch'; store.set('cfg', cfg); setConfig(F, cfg); }
     const w = await api('GET', 'rides'); if (w.ok) { setRides(F, w.j.rides, w.j.ftp); store.set('rides', w.j); } } catch {}
   paint();
 }

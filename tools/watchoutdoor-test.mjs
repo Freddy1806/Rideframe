@@ -5,8 +5,9 @@
 // Usage: node --test tools/watchoutdoor-test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { TRK_M, TRK_MAX } from '../js/watchflow.js';
 import { newFlow, handle, SCR, homeItems, listItems, setToday, todayList, recPages, lapPage, lapView, LAP_SECS, FUEL_S, SKIP, spwOn, SPW_S } from '../js/watchflow.js';
-import { defaults, validate, compact, fieldText, fuelTxt, isWidget, RIDE_PAGES, MAX_PAGES, MAX_FIELDS, FIELDS } from '../js/watchfields.js';
+import { defaults, validate, compact, fieldText, fuelTxt, isWidget, RIDE_PAGES, MAX_PAGES, MAX_FIELDS, FIELDS, watchKnows } from '../js/watchfields.js';
 import { shown, OP_S } from '../js/watchtrainer.js';
 import { fakeKickr } from '../js/watchkickr.js';
 import { bigRows } from '../js/watchscreens.js';
@@ -153,20 +154,31 @@ test('trainer: SKIP on its list (a ride without a trainer): the heart rate step,
   ev(G, null, null, 1000, 'back'); assert.equal(G.scr, SCR.TSCAN); assert.equal(shown(G.link), 'scan', 'BACK: searching again'); assert.ok(!G.tnone);
 });
 
-test('config: the new fields and widgets, 6 pages / 5 fields, one widget a page, not the header; an older config stays valid as it was', () => {
-  assert.equal(MAX_PAGES, 6); assert.equal(MAX_FIELDS, 5); assert.ok(isWidget('hrBar') && isWidget('elev') && !isWidget('grade')); assert.ok(FIELDS.ride.hrBar.w && !FIELDS.ride.grade.w);
-  for (const k of ['lapPower', 'lapTime', 'lapDist', 'lapHrMax', 'lapHr', 'grade', 'batt', 'pmBatt', 'fuel', 'hrBar', 'elev']) assert.ok(FIELDS.ride[k], k);
+test('config: the new fields and widgets (1.12.2: 8 screens, 6 fields round / 10 on an Edge), one graphic a screen, never on top; an older config is migrated', () => {
+  assert.equal(MAX_PAGES, 8); assert.equal(MAX_FIELDS, 6); assert.ok(isWidget('hrBar') && isWidget('elev') && isWidget('map') && !isWidget('grade')); assert.ok(FIELDS.ride.hrBar.w && !FIELDS.ride.grade.w);
+  for (const k of ['lapPower', 'lapTime', 'lapDist', 'lapHrMax', 'lapHr', 'grade', 'batt', 'pmBatt', 'fuel', 'hrBar', 'elev', 'map']) assert.ok(FIELDS.ride[k], k);
   assert.deepEqual(validate(defaults()).cfg, defaults());
   const old = { v: 1, sports: { run: { pages: [{ fields: ['pace', 'dist', 'time', 'hr'] }], map: true, segWarn: true, autoLap: true, autoPause: false, vibrate: true },
-    ride: { pages: [{ fields: ['power3s', 'speed', 'hr', 'time'] }, { fields: ['dist', 'climb', 'avgPower', 'cadence'] }], map: true, segWarn: true, autoLap: true, autoPause: true, vibrate: true },
+    ride: { pages: [{ fields: ['power3s', 'speed', 'hr', 'time'] }, { fields: ['hrBar', 'climb', 'avgPower', 'cadence'] }], map: false, segWarn: true, autoLap: true, autoPause: true, vibrate: true },
     other: { pages: [{ fields: ['hr', 'time', 'clock', 'kcal'] }] } }, more: ['Walk'], workouts: [], trainer: { pages: ['wk', 'body', 'stats'] } };
-  const v = validate(old); assert.ok(v.cfg, v.error); assert.deepEqual(v.cfg, old, 'a 27.11. config comes back unchanged'); assert.deepEqual([compact(old).ride.dr, compact(old).ride.ea], [15, 45]);
-  const ride = (p, x = {}) => { const c = defaults(); c.sports.ride = { ...c.sports.ride, pages: p.map(fields => ({ fields })), ...x }; return validate(c).error || ''; };
-  assert.match(ride([['hrBar', 'elev']]), /one widget/); assert.match(ride([['hrBar', 'power3s', 'speed', 'hr', 'dist']]), /header line/); assert.equal(ride([['power3s', 'hrBar']]), '');
+  const v = validate(old); assert.ok(v.cfg, v.error); assert.equal(v.cfg.v, 2);
+  assert.deepEqual(v.cfg.sports.run.scr, [{ lay: 4, f: ['pace', 'dist', 'time', 'hr'] }, { lay: 1, f: ['map'] }], 'the route page switch: the map screen');
+  assert.deepEqual(v.cfg.sports.ride.scr.map(x => x.f), [['power3s', 'speed', 'hr', 'time'], ['climb', 'hrBar', 'avgPower', 'cadence']], 'a graphic on top moved down one');
+  assert.deepEqual(v.cfg.sports.swim, defaults().sports.swim); assert.deepEqual(validate(v.cfg).cfg, v.cfg, 'migrated once, the same from then on');
+  assert.deepEqual([compact(old).ride.dr, compact(old).ride.ea], [15, 45]); assert.deepEqual(compact(old).ride.p, [['power3s', 'speed', 'hr', 'time'], ['climb', 'hrBar', 'avgPower', 'cadence']]);
+  assert.deepEqual(compact(old).run, compact(validate(old).cfg).run); assert.equal(compact(old).run.map, 1);
+  const ride = (p, x = {}) => { const c = defaults(); c.sports.ride = { ...c.sports.ride, scr: p.map(f => ({ lay: f.length, f })), ...x }; return validate(c).error || ''; };
+  assert.match(ride([['hrBar', 'elev']]), /one graphic/); assert.match(ride([['hrBar', 'power3s', 'speed', 'hr', 'dist']]), /top field/); assert.equal(ride([['power3s', 'hrBar']]), ''); assert.equal(ride([['elev']]), '', 'a graphic alone');
   assert.match(ride([['grade']], { drink: 121 }), /drink: 0 to 120/); assert.match(ride([['grade']], { eat: 2.5 }), /eat/); assert.match(ride([['grade']], { lunch: 1 }), /unknown key "lunch"/);
-  const run = defaults(); run.sports.run.pages = [{ fields: ['hrBar'] }]; assert.match(validate(run).error, /not a run field/); const o2 = defaults(); o2.sports.other.drink = 5; assert.match(validate(o2).error, /unknown key "drink"/);
+  assert.equal(ride([['grade']], { rect: [{ lay: 10, f: ['hrBar', 'power3s', 'speed', 'hr', 'time', 'dist', 'cadence', 'avgPower', 'climb', 'np'] }] }), '', 'an Edge: a graphic on top, 10 fields');
+  const run = defaults(); run.sports.run.scr = [{ lay: 1, f: ['grade'] }]; assert.match(validate(run).error, /not a run field/); const o2 = defaults(); o2.sports.other.drink = 5; assert.match(validate(o2).error, /unknown key "drink"/);
   assert.deepEqual(bigRows(RIDE_PAGES[0].slice(1)), [['power3s'], ['speed'], ['hr', 'dist']]); assert.deepEqual(bigRows(RIDE_PAGES[1]), [['lapPower'], ['hrBar'], ['lapTime', 'cadence']]);
   assert.deepEqual(bigRows(RIDE_PAGES[3].slice(1)), [['fuel'], ['kcal'], ['batt', 'pmBatt']]);
+  // 1.12.2: which watch knows the new screens (GET /api/watch/config?v=)
+  for (const [ver, k] of [[null, false], ['', false], ['1.12.1', false], ['1.12.9', false], ['27.11.7', false], ['23.11.8', false], ['1.13', true], ['1.13.0', true], ['1.14.2', true], ['2.0.0', true], ['1.13.0-beta', false]]) assert.equal(watchKnows(ver), k, String(ver));
+  // the swim fields
+  const R = { t: 1960, d: 1500, lens: 60, strk: 28, restS: 25 }; assert.deepEqual(['lengths', 'swDist', 'pace100', 'strokeRate', 'restT'].map(k => fieldText(k, R, 0)), ['60', '1,500', '2:11', '28', '0:25']);
+  assert.equal(fieldText('restT', { ...R, restS: -1 }, 0), '--');
 });
 
 test('the design scenes (plausible numbers, the pictures) have no layout finding on any watch', () => {
@@ -182,4 +194,13 @@ test('1.12.1 the owner\'s review: heart rate and distance in one size on the mai
     assert.ok(hr && d, `${dev}@${k}: both drawn`); assert.equal(hr.font, d.font, `${dev}@${k}: the same font`);
   }
   const r = render(sc('d-route'), 'fenix8solar47mm', 1).texts.map(x => x.t); assert.ok(!r.some(x => /Harbour Road\.$/.test(x)), r.join(' / '));
+});
+
+test('1.12.2 the map screen\'s track: a point every 25 m from the samples\' x / y, thinned to at most 120 (the step doubles), the last point kept', () => {
+  const F = riding(); let t = 2000;
+  for (let i = 0; i < 10; i++) handle(F, 'sample', t++, { v: 9, hr: 150, x: i * 9, y: 0 });
+  assert.deepEqual(F.rec.trk.map(p => p[0]), [0, 27, 54, 81], 'every 25 m (9 m a second)'); assert.equal(F.rec.trDm, TRK_M);
+  for (let i = 10; i < 2000; i++) handle(F, 'sample', t++, { v: 9, hr: 150, x: i * 9, y: Math.round(i / 3) });
+  assert.ok(F.rec.trk.length <= TRK_MAX && F.rec.trk.length > TRK_MAX / 3, String(F.rec.trk.length)); assert.ok(F.rec.trDm > TRK_M);
+  const G = riding(); secs(G, 30); assert.deepEqual(G.rec.trk, [], 'no position (indoors, no GPS): no track');
 });

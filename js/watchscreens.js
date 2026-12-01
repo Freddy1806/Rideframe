@@ -648,8 +648,8 @@ function drawReady(dc, F, S, P) {
     dc.setColor(col); dc.fillCircle(x0 + S * .02, gy, S * .02); putL(dc, x0 + S * .055, gy, gf, t, S, col, false, R0);
   }
   yb = gy + dn(dc, gf, 'p');
-  const pg = recPages(F), n = pg.filter(p => p !== 'route').length, route = pg.includes('route');
-  const np = n + (n === 1 ? ' page' : ' pages') + (route ? ' + route' : ''), lines = [];
+  const pg = recPages(F), n = pg.filter(p => p !== 'route' && p !== 'map').length, route = pg.includes('route') || pg.includes('map') && !!F.route, mp = !route && pg.includes('map');
+  const np = n + (n === 1 ? ' page' : ' pages') + (route ? ' + route' : (mp ? ' + map' : '')), lines = [];
   if (!other) {
     const r = F.routeId && F.routes ? F.routes.find(x => x.id === F.routeId) : null;
     const rt = r ? (F.route ? 'Route: ' + r.name : 'Loading route') : 'No route';
@@ -679,8 +679,18 @@ function drawRec(dc, F, S, P, now) {
   const pages = recPages(F), n = pages.length, i = R.pg % n;
   // 1.12.: the fuel banner over the page; a page with 5 fields or a widget = the big-number page (bigPage)
   if (F.fuel && now < F.fuel.until) fuelBanner(dc, F, S, P, pages[i] === 'route' ? [] : pages[i], R, now);
-  else if (pages[i] === 'route') routePage(dc, F, S, P); else if (bigOn(pages[i])) bigPage(dc, F, S, P, pages[i], R, now); else drawPage(dc, S, P, F.sp, pages[i], R, now);
+  else dataPage(dc, F, S, P, pages[i], R, now);
   recRing(dc, S, P, !R.auto); pageDots(dc, S, P, n, i);
+}
+/** 1.12.2: one screen of the recording (the phone's editor draws its previews with it too): the route page ('route', an older config's
+ *  "map"), the map screen ('map': with a route the route page, else the track so far), 6 fields (gridPage), a 5-field one or one with a
+ *  graphic (bigPage; a graphic alone: widgetPage), else 1 to 4 fields (drawPage) */
+export function dataPage(dc, F, S, P, ids, R, now) {
+  if (ids === 'route' || ids === 'map' && F.route) routePage(dc, F, S, P);
+  else if (ids === 'map') trackPage(dc, S, P, R);
+  else if (ids.length === 6) gridPage(dc, F, S, P, ids, R, now);
+  else if (ids.length === 1 && isWidget(ids[0])) widgetPage(dc, F, S, P, ids[0], R);
+  else if (bigOn(ids)) bigPage(dc, F, S, P, ids, R, now); else drawPage(dc, S, P, F.sp, ids, R, now);
 }
 // a data page: [x, value y, label y, value size, max width] per field for 1 to 4 fields between the separators (h rows, v the middle
 // line); in each cell the label on top, the value with its unit as big as the cell's room allows (auto pause: the first label says so)
@@ -710,9 +720,11 @@ export function drawPage(dc, S, P, sp, ids, R, now) {
 }
 /** a data field's short label (where the long one does not fit) */
 export function shortLab(id) {
-  const k = ['lapPace', 'avgPace', 'dist', 'lapDist', 'lapTime', 'hr', 'hrZone', 'cadence', 'power3s', 'power', 'avgPower', 'speed', 'avgSpeed', 'lapPower', 'lapHrMax', 'lapHr', 'lapNo', 'grade', 'batt', 'pmBatt', 'fuel', 'kcal', 'climb'],
-    v = ['LAP', 'AVG', 'DIST', 'LAP', 'LAP', 'HR', 'ZONE', 'CAD', '3S', 'PWR', 'AVG', 'SPD', 'AVG', 'LAP W', 'MAX HR', 'AVG HR', 'LAP', 'GRADE', 'BATT', 'PM', 'FUEL', 'KCAL', 'UP'];
-  const i = k.indexOf(id); return i >= 0 ? v[i] : (FIELDS.run[id] || FIELDS.ride[id] || FIELDS.other[id] || { l: id }).l.toUpperCase();
+  const k = ['lapPace', 'avgPace', 'dist', 'lapDist', 'lapTime', 'hr', 'hrZone', 'cadence', 'power3s', 'power', 'avgPower', 'speed', 'avgSpeed', 'lapPower', 'lapHrMax', 'lapHr', 'lapNo', 'grade', 'batt', 'pmBatt', 'fuel', 'kcal', 'climb',
+    'lengths', 'swDist', 'pace100', 'strokeRate', 'restT'],
+    v = ['LAP', 'AVG', 'DIST', 'LAP', 'LAP', 'HR', 'ZONE', 'CAD', '3S', 'PWR', 'AVG', 'SPD', 'AVG', 'LAP W', 'MAX HR', 'AVG HR', 'LAP', 'GRADE', 'BATT', 'PM', 'FUEL', 'KCAL', 'UP',
+    'LEN', 'DIST', 'PACE', 'SPM', 'REST'];
+  const i = k.indexOf(id); return i >= 0 ? v[i] : (FIELDS.run[id] || FIELDS.ride[id] || FIELDS.swim[id] || FIELDS.other[id] || { l: id }).l.toUpperCase();
 }
 // a value with its unit after it, centred on x, its digits in the rows top..bot (near y), kept inside max and the circle: the value
 // shrinks, the unit goes first; the unit on the value's baseline
@@ -738,11 +750,11 @@ function valIn(dc, x, y, v, u, fonts, max, top, bot, P, draw) {
   return f;
 }
 // page dots on the left edge, where the UP / DOWN buttons are, the first page on top
-function pageDots(dc, S, P, n, i) {
+export function pageDots(dc, S, P, n, i) {
   if (n < 2) return; const r = S / 2 - S * .035, a0 = 180 + (n - 1) * 5;
   for (let k = 0; k < n; k++) { const a = (a0 - k * 10) * Math.PI / 180, x = S / 2 + Math.cos(a) * r, y = S / 2 + Math.sin(a) * r; dc.setColor(k === i ? P.acc : P.dim); dc.fillCircle(x, y, S * (k === i ? .016 : .011)); }
 }
-function recRing(dc, S, P, on) { dc.setColor(on ? P.acc : P.dim); dc.setPenWidth(pw(S * .024)); dc.drawArc(S / 2, S / 2, S / 2 - T(S * .012), ARC_CW, 120, 60); dc.setPenWidth(1); }
+export function recRing(dc, S, P, on) { dc.setColor(on ? P.acc : P.dim); dc.setPenWidth(pw(S * .024)); dc.drawArc(S / 2, S / 2, S / 2 - T(S * .012), ARC_CW, 120, 60); dc.setPenWidth(1); }
 /** three numbers with labels in a row below yb (not above y0): one font for the three (the largest whose row fits the circle and the
  *  room to bot), the labels under them; where no font fits, one line per number; returns the ink bottom, or -1 when it does not fit */
 function cols(dc, S, P, v, l, yb, y0, bot, fonts, draw) {
@@ -1377,7 +1389,7 @@ function routePage(dc, F, S, P) {
   dc.setColor(P.acc); dc.fillCircle(ax, ay, S * .034); dc.setColor(P.fg); dc.fillCircle(ax, ay, S * .019);
 }
 const c0 = S => S / 2;
-function turnArrow(dc, x, y, s, left, col) {
+export function turnArrow(dc, x, y, s, left, col) {
   const k = left ? -1 : 1; dc.setColor(col); dc.setPenWidth(pw(s * .3));
   dc.drawLine(x - k * s * .3, y + s * .9, x - k * s * .3, y - s * .1); dc.drawLine(x - k * s * .3, y - s * .1, x - k * s * .05, y - s * .4); dc.drawLine(x - k * s * .05, y - s * .4, x + k * s * .2, y - s * .4);
   dc.setPenWidth(1); dc.fillPolygon([[x + k * s * .8, y - s * .4], [x + k * s * .2, y - s * .95], [x + k * s * .2, y + s * .15]]);
@@ -1618,4 +1630,52 @@ function fuelBanner(dc, F, S, P, ids, R, now) {
   const wf = fontIn(dc, w.split('|')[0], [LA, ME, SM], T(bw - S * .08), ny - up(dc, nf) - G - (by - bh / 2 + G)), wy = (by - bh / 2 + G + ny - up(dc, nf) - G) / 2 + (up(dc, wf) - dn(dc, wf, 'D')) / 2;
   put(dc, c, wy, wf, w, T(bw - S * .08), P.ink, false, R0); put(dc, c, ny, nf, nt, T(bw - S * .08), P.ink, false, R0);
   const hy = below(dc, by + bh / 2, XT, 0); if (hy + dn(dc, XT, 'B') <= S * .9) put(dc, c, hy, XT, 'BACK: ok', S, P.lbl, false, R0);
+}
+
+/* ---- 1.12.2 (the configurator): the 6-field screen and the map screen without a route ---- */
+// six numbers: one in the narrow top, two pairs in the wide middle (the separator between), one in the narrow bottom; a single as bigCell,
+// a pair as bigPair draws it (both numbers in one size, the labels where they fit). Three rows of two left the top and bottom pair
+// so narrow that a time (1:12:34) shrank to the smallest font on the fenix 8.
+function gridPage(dc, F, S, P, ids, R, now) {
+  const c = S / 2, G = gap(S), top = S * .08, bot = S * .92, wt = [.95, 1.05, 1.05, .95], rows = [[ids[0]], [ids[1], ids[2]], [ids[3], ids[4]], [ids[5]]];
+  let y0 = top;
+  dc.setColor(P.line); dc.setPenWidth(pw(S * .006 > 2 ? S * .006 : 2));
+  for (let i = 0; i < 3; i++) { y0 += (bot - top) * wt[i] / 4; const q = .25 - (y0 / S - .5) * (y0 / S - .5), hw = Math.sqrt(q > 0 ? q : 0) * S - S * .05; dc.drawLine(c - hw, y0, c + hw, y0); }
+  dc.setPenWidth(1); y0 = top;
+  for (let i = 0; i < 4; i++) { const y1 = y0 + (bot - top) * wt[i] / 4, r = rows[i];
+    if (r.length === 1) bigCell(dc, F, S, P, r[0], R, now, c, T(S * .62), y0 + G, y1 - 2 * G, .2, null, true); else bigPair(dc, F, S, P, r, R, now, y0 + G, y1 - 2 * G);
+    y0 = y1; }
+}
+// a graphic alone: the heart rate zone bar or the elevation profile in the middle of the screen (clear of the narrow top and bottom)
+function widgetPage(dc, F, S, P, id, R) { const a = S * .22, b = S * .72; if (id === 'hrBar') hrBarW(dc, F, S, P, R, a, b); else elevW(dc, S, P, R, a, b); }
+/** the scale bar's length: the largest of 1-2-5 steps (m) that is at most mx metres */
+export function niceM(mx) { let m = 10; for (const k of [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000]) if (k <= mx) m = k; return m; }
+export const mTxt = m => m >= 1000 ? (m / 1000) + ' km' : m + ' m';
+// the track so far (R.trk: [x east, y north] in metres, a point every TRK_M), north up, fitted into the box x, y, w, h (at least 200 m
+// across): grey line, the start a white square, now the orange dot; returns the metres a pixel stands for (0: no track yet)
+export function trackIn(dc, S, P, R, x, y, w, h) {
+  const t = R && R.trk ? R.trk : [], n = t.length; if (n < 2) return 0;
+  let x0 = t[0][0], x1 = x0, y0 = t[0][1], y1 = y0;
+  for (let i = 1; i < n; i++) { const p = t[i]; if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1]; }
+  const ex = x1 - x0 > 200 ? x1 - x0 : 200, ey = y1 - y0 > 200 ? y1 - y0 : 200, k = w / ex < h / ey ? w / ex : h / ey, ox = x + (w - (x1 - x0) * k) / 2, oy = y + (h - (y1 - y0) * k) / 2;
+  const X = p => ox + (p[0] - x0) * k, Y = p => oy + (y1 - p[1]) * k;
+  dc.setColor(P.path); dc.setPenWidth(pw(S * .014)); for (let i = 1; i < n; i++) dc.drawLine(X(t[i - 1]), Y(t[i - 1]), X(t[i]), Y(t[i]));
+  dc.setPenWidth(1); dc.setColor(P.fg); dc.fillRectangle(X(t[0]) - S * .016, Y(t[0]) - S * .016, S * .032, S * .032);
+  const e = t[n - 1]; dc.setColor(P.acc); dc.fillCircle(X(e), Y(e), S * .034); dc.setColor(P.fg); dc.fillCircle(X(e), Y(e), S * .019);
+  return 1 / k;
+}
+// the north mark: an orange triangle pointing up with N under it, centred on x, its top at y; returns its ink bottom
+export function northMark(dc, S, P, x, y) { const s = S * .03; dc.setColor(P.acc); dc.fillPolygon([[x, y], [x + s, y + s * 1.6], [x - s, y + s * 1.6]]); const ty = y + s * 1.6 + gap(S) + up(dc, XT); txt(dc, x, ty, XT, 'N', P.fg); return ty + dn(dc, XT, 'N'); }
+// the scale bar centred on x at y (a line with end ticks, its length under it): the 1-2-5 step that fits mw px at mpp metres a pixel
+export function scaleBar(dc, S, P, x, y, mw, mpp) {
+  const m = niceM(mw * mpp), w = m / mpp, tk = S * .02; dc.setColor(P.fg); dc.setPenWidth(pw(S * .008 > 2 ? S * .008 : 2));
+  dc.drawLine(x - w / 2, y, x + w / 2, y); dc.drawLine(x - w / 2, y - tk, x - w / 2, y); dc.drawLine(x + w / 2, y - tk, x + w / 2, y); dc.setPenWidth(1);
+  const ly = y + gap(S) + up(dc, XT); txt(dc, x, ly, XT, mTxt(m), P.lbl); return ly + dn(dc, XT, 'm');
+}
+// the map screen of a ride without a route: the north mark on top, the track in the middle, the scale bar at the bottom
+function trackPage(dc, S, P, R) {
+  const c = S / 2, G = gap(S), nb = northMark(dc, S, P, c, S * .08), sy = S * .8, by = nb + G, bh = sy - S * .03 - by, bw = S * .7;
+  const mpp = trackIn(dc, S, P, R, c - bw / 2, by, bw, bh);
+  if (mpp > 0) scaleBar(dc, S, P, c, sy, S * .3, mpp);
+  else put(dc, c, S * .5, SM, 'NO TRACK YET|NO TRACK', T(S * .8), P.lbl, false, R0);
 }

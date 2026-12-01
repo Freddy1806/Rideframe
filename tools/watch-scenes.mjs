@@ -5,6 +5,8 @@ import { newFlow, handle, SCR, setRoutes, setRoute, startPlan, newRec, saveOffer
 import { newLink, newRide, newWk, wkAt, wkFallback, rideSec, rideSum, wkRec, wkClose, wkTarget, rideReport, hrZones, REC_NONE } from '../js/watchtrainer.js';
 
 export const NOW = 1700000000;
+/** the page that shows the route: the map screen (1.12.2), an older config's route page */
+const routeIx = F => { const p = recPages(F); return p.includes('map') ? p.indexOf('map') : p.indexOf('route'); };
 const LONG_W = 'Push day with a very long name';
 const SETUP = () => ({ v: 1, unit: 'kg', rest: 90, ex: [
   { id: 'incline', n: 'Incline bench press', t: 'w', s: [[102.5, 100], [102.5, 100], [100, 12], [97.5, 10], [95, 8], [92.5, 6]], b: 140 },
@@ -71,6 +73,12 @@ function oRide(pg) {
     alt: 2345, gr: -12.5, el: Array.from({ length: 64 }, (x, i) => Math.round(1200 + 1100 * Math.sin(i / 9) + 40 * Math.sin(i))), batt: 100, pmBatt: 100, drI: 900, drk: 5400, eaI: 2700, eak: 5400 });
   return F;
 }
+/** 1.12.2: recording F with its sport's pages p (the new watch's form), page pg; fn(R) sets more state */
+function onPages(F, p, pg = 0, fn = null) { F.cfg = { ...F.cfg, [F.sp]: { ...(F.cfg[F.sp] || {}), p } }; F.rec.pg = pg; if (fn) fn(F.rec); return { F }; }
+/** a pool swim, worst case: 188 lengths (4.7 km), 1:23:45, 188 strokes a minute, at the wall for 1:23:45 */
+function swim() { const F = rec('swim'); Object.assign(F.rec, { lens: 188, d: 4700, strk: 188, restS: 5025 }); return F; }
+/** a ridden track of 40 km: a loop with a spur (m east / north of the start) */
+const TRACK = () => Array.from({ length: 120 }, (x, i) => { const a = i / 119 * Math.PI * 1.85; return [Math.round(9000 * Math.sin(a) + 1500 * Math.sin(5 * a)), Math.round(6000 - 6000 * Math.cos(a) + 900 * Math.cos(3 * a))]; });
 /** the lap page right after a lap (the lap just finished shown, LAP_SECS) */
 function oLap() { const F = oRide(0); F.cues = []; lap(F, NOW); return F; }
 // 27.11.: a trainer workout with worst-case text: 13 x 3 hard 1250 W (4 digits), the 13th of set 3, +25 W, a long label, 1:23:45 left
@@ -159,8 +167,8 @@ export const SCENES = [
   ['ride-2', 'Ride, 2 fields', () => { const F = rec('ride'); F.cfg = { ...F.cfg, ride: { ...F.cfg.ride, p: [['time', 'hr']] } }; return { F }; }],
   ['ride-1', 'Ride, 1 field', () => { const F = rec('ride'); F.cfg = { ...F.cfg, ride: { ...F.cfg.ride, p: [['time']] } }; return { F }; }],
   ['other-p1', 'More sport page', () => ({ F: rec('other', { type: 'Yoga' }) })],
-  ['route', 'Route page, next turn', () => { const F = rec('ride'); setRoute(F, routeOf()); F.rec.d = 23456; F.rec.pg = recPages(F).indexOf('route'); return { F }; }],
-  ['route-off', 'Route page, off route', () => { const F = rec('ride'); setRoute(F, routeOf()); F.nav = { along: 23456, off: 1234 }; F.rec.pg = recPages(F).indexOf('route'); return { F }; }],
+  ['route', 'Route page, next turn', () => { const F = rec('ride'); setRoute(F, routeOf()); F.rec.d = 23456; F.rec.pg = routeIx(F); return { F }; }],
+  ['route-off', 'Route page, off route', () => { const F = rec('ride'); setRoute(F, routeOf()); F.nav = { along: 23456, off: 1234 }; F.rec.pg = routeIx(F); return { F }; }],
   ['seg-warn', 'Segment in', () => { const F = rec('ride'); F.seg = { k: 'warn', name: 'Col de la Croix de Fer climb', len: 12345, eta: 5025, pr: 5025 }; return { F }; }],
   ['seg-live', 'Segment live', () => { const F = rec('run'); F.seg = { k: 'live', name: 'Col de la Croix de Fer climb', len: 12345, done: 1000, delta: 3725, need: 1.326, ref: 'KOM' }; return { F }; }],
   ['seg-live-none', 'Segment live, nothing to beat', () => { const F = rec('run'); F.seg = { k: 'live', name: 'Riverside sprint', len: 800, done: 100, delta: 0, time: 5025, ref: '' }; return { F }; }],
@@ -286,7 +294,25 @@ export const SCENES = [
   ['rp-lap-done', 'Ride page 5 right after a lap (LAP 3 DONE)', () => ({ F: oLap() })],
   ['rp-drink', 'DRINK banner over page 1', () => { const F = oRide(0); F.fuel = { k: 'drink', until: NOW + FUEL_S }; return { F }; }],
   ['rp-both', 'EAT & DRINK banner over page 3', () => { const F = oRide(2); F.fuel = { k: 'both', until: NOW + FUEL_S }; return { F }; }],
-  ['rp-route', 'Ride: the route page after the five', () => { const F = oRide(0); setRoute(F, routeOf()); F.rec.d = 23456; F.rec.pg = recPages(F).indexOf('route'); return { F }; }],
+  ['rp-route', 'Ride: the route page after the five', () => { const F = oRide(0); setRoute(F, routeOf()); F.rec.d = 23456; F.rec.pg = routeIx(F); return { F }; }],
+  /* ---- 1.12.2 the configurator's layouts: 6 fields, the map screen (track, route), swim, the other sports' new fields; worst case ---- */
+  ['lay6-ride', 'Ride, 6 fields (1 + 2 + 2 + 1)', () => onPages(oRide(0), [['time', 'power3s', 'speed', 'hr', 'dist', 'cadence']])],
+  ['lay6-ride-b', 'Ride, 6 fields: lap and terrain', () => onPages(oRide(0), [['lapTime', 'lapPower', 'grade', 'climb', 'np', 'kcal']])],
+  ['lay6-run', 'Run, 6 fields', () => onPages(rec('run'), [['pace', 'avgPace', 'dist', 'time', 'hr', 'cadence']])],
+  ['lay5-ride', 'Ride, 5 fields, a graphic', () => onPages(oRide(0), [['time', 'power3s', 'elev', 'hr', 'speed']])],
+  ['lay4-w', 'Ride, 4 fields with the HR bar', () => onPages(oRide(0), [['power3s', 'hrBar', 'hr', 'speed']])],
+  ['lay1-hr', 'Ride, the HR zone bar alone', () => onPages(oRide(0), [['hrBar']])],
+  ['lay3-w', 'Ride, 3 fields with the elevation', () => onPages(oRide(0), [['power3s', 'elev', 'speed']])],
+  ['lay2-w', 'Ride, 2 fields with the HR bar', () => onPages(oRide(0), [['power3s', 'hrBar']])],
+  ['lay1-w', 'Ride, the elevation alone', () => onPages(oRide(0), [['elev']])],
+  ['map-track', 'Map screen, no route: the track so far', () => onPages(oRide(0), [['power3s'], ['map']], 1, R => { R.trk = TRACK(); })],
+  ['map-track-none', 'Map screen, no GPS yet', () => onPages(oRide(0), [['power3s'], ['map']], 1)],
+  ['map-route', 'Map screen with a route', () => { const F = onPages(oRide(0), [['power3s'], ['map']], 1).F; setRoute(F, routeOf()); F.rec.d = 23456; return { F }; }],
+  ['swim-1', 'Pool swim page 1', () => onPages(swim(), [['time', 'swDist', 'pace100', 'lengths']])],
+  ['swim-2', 'Pool swim page 2 (rest at the wall)', () => onPages(swim(), [['restT', 'hr', 'strokeRate', 'clock']])],
+  ['swim-6', 'Pool swim, 6 fields', () => onPages(swim(), [['time', 'swDist', 'pace100', 'lengths', 'restT', 'strokeRate']])],
+  ['other-6', 'More sport, 6 fields', () => onPages(rec('other', { type: 'Hike' }), [['time', 'dist', 'speed', 'climb', 'hr', 'clock']])],
+  ['other-map', 'More sport, map screen', () => onPages(rec('other', { type: 'Hike' }), [['map']], 0, R => { R.trk = TRACK(); })],
   ['tscan-skip', 'Trainer: list, Skip selected', () => { const F = trainer('scan'); F.sel = 3; return { F }; }],
   ['trec-none', 'Trainer ride without a trainer (skipped)', () => { const F = ride(); F.link = newLink(''); F.tnone = true; return { F }; }],
 ];
@@ -394,6 +420,22 @@ export const DESIGN = [
     ['d-lap', '5 Right after a lap (BACK): the finished lap 3 for 5 s', () => ({ F: dLap() })],
     ['d-drink', 'DRINK banner (10 s, BACK closes)', () => { const F = dRide(0); F.rec.drk = F.rec.t + 900; F.fuel = { k: 'drink', until: NOW + FUEL_S }; return { F }; }],
     ['d-eat', 'EAT banner over page 3', () => { const F = dRide(2); F.rec.eak = F.rec.t + 2700; F.fuel = { k: 'eat', until: NOW + FUEL_S }; return { F }; }],
-    ['d-route', '6 With a route: the route page last', () => { const F = dRide(0); setRoute(F, routeOf()); F.rec.d = 23456; F.rec.pg = recPages(F).indexOf('route'); return { F }; }],
+    ['d-route', '6 With a route: the route page last', () => { const F = dRide(0); setRoute(F, routeOf()); F.rec.d = 23456; F.rec.pg = routeIx(F); return { F }; }],
   ]],
+];
+
+/* ---- 1.12.2: the Edge screens of the phone's editor (js/edgescreens.js), worst case: [id, caption, () => { F, ids }] ---- */
+const E10 = ['power3s', 'speed', 'hr', 'time', 'dist', 'cadence', 'avgPower', 'climb', 'np', 'kcal'];
+const eRide = ids => ({ F: oRide(0), ids });
+export const EDGE_SCENES = [
+  ...E10.map((x, i) => [`edge-${i + 1}`, `Edge, ${i + 1} field${i ? 's' : ''}`, () => eRide(E10.slice(0, i + 1))]),
+  ['edge-4-hr', 'Edge, 4 fields with the HR bar', () => eRide(['power3s', 'hrBar', 'speed', 'hr'])],
+  ['edge-6-el', 'Edge, 6 fields with the elevation', () => eRide(['power3s', 'speed', 'hr', 'elev', 'dist', 'climb'])],
+  ['edge-10-w', 'Edge, 10 fields, the HR bar first', () => eRide(['hrBar', 'power3s', 'speed', 'hr', 'time', 'dist', 'cadence', 'avgPower', 'climb', 'np'])],
+  ['edge-fuel', 'Edge, the fuel reminder and the lap', () => eRide(['lapNo', 'fuel', 'lapPower', 'lapTime', 'lapHrMax'])],
+  ['edge-map', 'Edge, map: the track', () => { const F = oRide(0); F.rec.trk = TRACK(); return { F, ids: ['map'] }; }],
+  ['edge-map-none', 'Edge, map: no GPS yet', () => ({ F: oRide(0), ids: ['map'] })],
+  ['edge-map-route', 'Edge, map with a route', () => { const F = oRide(0); setRoute(F, routeOf()); F.rec.d = 23456; return { F, ids: ['map'] }; }],
+  ['edge-map-off', 'Edge, map: off route', () => { const F = oRide(0); setRoute(F, routeOf()); F.nav = { along: 23456, off: 1234 }; return { F, ids: ['map'] }; }],
+  ['edge-swim', 'Edge, swim fields', () => ({ F: swim(), ids: ['time', 'swDist', 'pace100', 'lengths', 'restT', 'strokeRate'] })],
 ];

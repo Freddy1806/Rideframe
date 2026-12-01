@@ -63,7 +63,7 @@ test('flow: ready -> Route list (None + the phone\'s routes), choose loads it, r
   const p = [...[...Array(21)].map((_, i) => north(i * 50)), ...[...Array(20)].map((_, i) => east(C[0] + 1000 * M, (i + 1) * 50))];
   setRoute(F, routeFace({ id: 'r1', name: 'L route', dist: 2000, p, turns: [[1000, 'R']] })); assert.equal(F.route.name, 'L route');
   handle(F, 'up', 5); assert.equal(F.scr, SCR.RPICK); assert.equal(F.sel, 1, 'the chosen route is selected'); handle(F, 'back', 6); assert.equal(F.scr, SCR.READY); assert.equal(F.routeId, 'r1');
-  handle(F, 'start', 7); assert.equal(F.scr, SCR.REC); assert.equal(recPages(F).at(-1), 'route');
+  handle(F, 'start', 7); assert.equal(F.scr, SCR.REC); assert.equal(recPages(F).at(-1), 'map', '1.12.2: the map screen shows the route');
   routeNav(F, 400, 0); let ri = routeInfo(F); assert.ok(Math.abs(ri.left - 1600) < 1e-6 && ri.turn.dir === 'R' && Math.abs(ri.turn.in - 600) < 1e-6 && ri.off === 0, JSON.stringify(ri));
   routeNav(F, 400, 87); ri = routeInfo(F); assert.equal(ri.off, 87); assert.equal(ri.turn, null, 'off route: no turn hint');
   const G = newFlow({ ex: [] }, { id: () => 'x' }); handle(G, 'start', 1); setRoutes(G, [{ id: 'r1', name: 'L route' }]); handle(G, 'down', 2); handle(G, 'down', 3); handle(G, 'start', 4); G.out = [];

@@ -18,7 +18,9 @@
 // -> the ride, past the chooser. The outdoor ride: HOME -> PSCAN (the power meter, F.pm a second link of js/watchtrainer.js, SKIP) -> THR
 // (F.hrTo 'ready') -> READY -> REC with the new pages (js/watchfields.js RIDE_PAGES: lap fields, gradient, batteries, the fuel reminder with
 // its banner F.fuel, the lap page for LAP_SECS after a lap). TSCAN got a SKIP too (a ride without a trainer, F.tnone).
-import { compact, defaults, FIELDS, TOP, FUEL_DEF } from './watchfields.js';
+import { compact, defaults, FIELDS, TOP, FUEL_DEF, LAY_VER } from './watchfields.js';
+/** 1.12.2: the twin draws what the next watch app draws (6 fields, the map screen, swim): the config in that version's form */
+export const NEXT_VER = LAY_VER.join('.');
 import { newLink, scan as tScan, connect as tConnect, stop as tStop, setTarget, bleEv, linkTick, live, hasCad, shown, newRide, nextTarget, nextStep, newBlock, rideSec, rideSum, rideBody, W_START, W_MIN, W_MAX, W_PAUSE,
   newWk, wkAt, wkTarget, wkTune, nextBy, wkLeft, wkEasy, wkFallback, WK_FB_ID, wkRec, wkClose, rideReport, hrZones } from './watchtrainer.js';
 export const SCR = { HOME: 'home', START: 'start', SMODE: 'smode', PICK: 'pick', SET: 'set', REST: 'rest', MENU: 'menu', SUM: 'sum', PAIR: 'pair', GLANCE: 'glance',
@@ -78,7 +80,7 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 /** a fresh app: setup = GET /api/watch/strength/setup (or the cached copy), o = { paired, queue, id, cfg (GET /api/watch/config), last (sport key), scr } */
 export function newFlow(setup, o = {}) {
-  const F = { setup: { ex: [], rest: 90 }, list: [], cfg: o.cfg && o.cfg.run ? o.cfg : compact(defaults()), last: HOME[o.last] ? o.last : 'run', paired: o.paired !== false, queue: o.queue || [], newId: o.id || rid,
+  const F = { setup: { ex: [], rest: 90 }, list: [], cfg: o.cfg && o.cfg.run ? o.cfg : compact(defaults(), null, NEXT_VER), last: HOME[o.last] ? o.last : 'run', paired: o.paired !== false, queue: o.queue || [], newId: o.id || rid,
     scr: o.scr || SCR.HOME, back: SCR.HOME, sel: 0, menu: [], cur: 0, focus: 0, kg: 0, reps: 0, sets: [], start: 0, restEnd: 0, restLen: 0, plan: null, endConf: false, saveq: null,
     flash: null, sum: null, pz: null, pauseT: 0, hr: 0, hrAt: 0, thr: 0, hrN: 0, hrSum: 0, hrMax: 0, pair: { d: [0, 0, 0, 0, 0, 0], i: 0, st: 'enter' }, cues: [], out: [],
     sp: 'run', type: '', rec: null, seg: null, route: null, rsum: null, routes: null, routeId: null, nav: null,
@@ -435,12 +437,24 @@ export function setConfig(F, cfg) { if (cfg && cfg.run && cfg.ride && cfg.other)
 /* ---- run, ride and the other sports: data pages, route page, laps, pause, segment popup ---- */
 /** the sport's settings: { p: pages, map, seg, lap, pause, vib } (other: pages only, no route, no segments) */
 export const sportCfg = (F, sp = F.sp) => sp === 'other' ? { map: 0, seg: 0, lap: 0, pause: 0, vib: 1, ...F.cfg.other } : F.cfg[sp];
-/** the pages while recording: the data pages, then the route page ('route') when it is switched on and a route is loaded */
-export const recPages = F => { const c = sportCfg(F); return [...c.p.map(p => p.filter(f => FIELDS[F.sp][f])), ...(c.map && F.route ? ['route'] : [])]; };
+/** the pages while recording: the data pages (only known fields, none left: no page), 1.12.2 a map screen (["map"]) as 'map' (the route
+ *  page with a route, else the track); an older config (no map screen, "map" on): the route page ('route') last while a route is loaded */
+export const recPages = F => { const c = sportCfg(F), fs = FIELDS[F.sp] || FIELDS.other;
+  const p = c.p.map(x => x[0] === 'map' ? 'map' : x.filter(f => fs[f] && f !== 'map')).filter(x => x === 'map' || x.length);
+  return [...p, ...(c.map && F.route && !p.includes('map') ? ['route'] : [])]; };
 export function newRec(now) { return { st: 'run', start: now, t: 0, d: 0, v: 0, hr: 0, hrMax: 190, cad: 0, pw: 0, p3: [], pwSum: 0, p30: [], np4: 0, npN: 0, gain: 0, kcal: 0, auto: false, pg: 0, lapT0: 0, lapD0: 0, laps: [],
   // 1.12.: heart rate sums (the lap's average), the lap's start sums and max, the finished lap shown (lv) and the page it opened (lpg); the
   // altitude, the gradient's points and value, the elevation profile (el, a point every elDm metres from elD on); the batteries; the fuel times
-  hrS: 0, hrN: 0, lapP0: 0, lapH0: 0, lapN0: 0, lhMax: 0, lv: null, lpg: null, alt: null, gq: [], gr: null, el: [], elD: 0, elDm: EL_M, batt: -1, pmBatt: -1, drI: 0, drk: 0, eaI: 0, eak: 0 }; }
+  hrS: 0, hrN: 0, lapP0: 0, lapH0: 0, lapN0: 0, lhMax: 0, lv: null, lpg: null, alt: null, gq: [], gr: null, el: [], elD: 0, elDm: EL_M, batt: -1, pmBatt: -1, drI: 0, drk: 0, eaI: 0, eak: 0,
+  // 1.12.2: the track for the map screen (trk: [x east, y north] m from the start, a point every trDm metres from trD on); the pool swim
+  trk: [], trD: 0, trDm: TRK_M, lens: 0, strk: 0, restS: -1 }; }
+/** 1.12.2: the map screen's track: a point each TRK_M metres, at most TRK_MAX (then every other one goes and the step doubles) */
+export const TRK_M = 25, TRK_MAX = 120;
+function trackPt(R, x, y) {
+  if (!Number.isFinite(x) || !Number.isFinite(y) || R.d < R.trD && R.trk.length) return;
+  R.trk.push([Math.round(x), Math.round(y)]); R.trD = R.d + R.trDm;
+  if (R.trk.length > TRK_MAX) { const l = R.trk[R.trk.length - 1]; R.trk = R.trk.filter((p, i) => i % 2 === 0); if (R.trk[R.trk.length - 1] !== l) R.trk.push(l); R.trDm *= 2; }
+}
 /** 1.12.: the elevation profile: a point each EL_M metres, at most EL_MAX (then every other one goes and the step doubles); the gradient
  *  over the last GRADE_M metres (points at least GRADE_DM apart), shown from GRADE_MIN metres on; the fuel banner FUEL_S seconds */
 export const EL_M = 50, EL_MAX = 64, GRADE_M = 100, GRADE_DM = 10, GRADE_MIN = 20, FUEL_S = 10;
@@ -519,7 +533,7 @@ export function lap(F, now) {
   else F.flash = { k: 'lap', n: R.laps.length, t: l.t, d: l.d, until: now + LAP_SECS };
   cue(F, 'lap');
 }
-/** one second of movement (GPS, sensors): arg = { dt, v (m/s), hr, pw (W), cad, up (m climbed) } */
+/** one second of movement (GPS, sensors): arg = { dt, v (m/s), hr, pw (W), cad, up (m climbed), x / y (1.12.2: m east / north of the start) } */
 function sample(F, now, a) {
   const R = F.rec; if (!R || R.st !== 'run') return; const dt = a.dt > 0 ? a.dt : 1, v = Math.max(0, +a.v || 0), c = sportCfg(F);
   const pm = F.sp === 'ride' && shown(F.pm) === 'ready' ? live(F.pm, now) : null; // 1.12.: the power meter's power and cadence over the sample's
@@ -529,7 +543,7 @@ function sample(F, now, a) {
   R.auto = !!c.pause && F.sp !== 'other' && v < PAUSE_MS; if (R.auto) return; // auto pause: the clock stops while standing
   R.t += dt; R.d += v * dt; R.pwSum += R.pw * dt; R.gain += Math.max(0, +a.up || 0);
   if (R.hr > 0) { R.hrS += R.hr * dt; R.hrN += dt; if (R.hr > R.lhMax) R.lhMax = R.hr; }
-  elevPt(R); fuelChk(F, now);
+  elevPt(R); trackPt(R, +a.x, +a.y); fuelChk(F, now);
   R.kcal += F.sp === 'ride' ? R.pw * dt / 1000 : F.sp === 'run' ? v * dt / 1000 * 70 : dt / 60 * (R.hr > 0 ? Math.max(3, (R.hr - 60) / 10) : 5); // ride: kJ ≈ kcal; run: ~70 kcal/km; else from the heart rate
   if (F.sp === 'ride') { R.p30.push(R.pw); if (R.p30.length > 30) R.p30.shift(); if (R.p30.length === 30) { const m = R.p30.reduce((x, y) => x + y, 0) / 30; R.np4 += m * m * m * m; R.npN++; } }
   if (c.lap && R.d - R.lapD0 >= LAP_M[F.sp]) lap(F, now);

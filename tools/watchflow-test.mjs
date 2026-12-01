@@ -2,7 +2,7 @@
 // prefill, record detection, queue and retry. Usage: node --test tools/watchflow-test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newFlow, handle, SCR, MENU, END_ROWS, LIST_LAY, DRAG_ROW, curEx, setNo, doneOf, tplOf, saveOffer, pickRows, restLeft, sent, paired, setSetup, clock, homeItems, HOME_FIT, HOME_LAY, homeTop, listItems, recPages, routeInfo, setRoute, setRoutes, routeFace, routeNav, setConfig, order, planItem, LAP_M, HOLD_S, holdPart, pausedTime, lastSet, lastParts, lastTxt, keepLast, loading, stepOf, dragRow, DRAG_MENU, SWIPE_ROWS, WHEEL_STEP, STD_W, workouts, savedW, VERSION, healthBody, HEALTH_KEYS, DEMO_HEALTH } from '../js/watchflow.js';
+import { newFlow, handle, SCR, MENU, END_ROWS, LIST_LAY, DRAG_ROW, curEx, setNo, doneOf, tplOf, saveOffer, pickRows, restLeft, sent, paired, setSetup, clock, homeItems, HOME_FIT, HOME_LAY, homeTop, listItems, recPages, routeInfo, setRoute, NEXT_VER, setRoutes, routeFace, routeNav, setConfig, order, planItem, LAP_M, HOLD_S, holdPart, pausedTime, lastSet, lastParts, lastTxt, keepLast, loading, stepOf, dragRow, DRAG_MENU, SWIPE_ROWS, WHEEL_STEP, STD_W, workouts, savedW, VERSION, healthBody, HEALTH_KEYS, DEMO_HEALTH } from '../js/watchflow.js';
 import { readFileSync } from 'node:fs';
 import { FIELDS, defaults, validate, compact, fieldText, zoneOf, MORE, TOP } from '../js/watchfields.js';
 
@@ -221,12 +221,15 @@ for (const [k, mk4] of Object.entries(MODES4)) test(`pause in every mode (${k}):
   assert.equal(F.scr, strength ? SCR.HOME : SCR.HOME, 'discarded'); assert.equal(F.rec, null); assert.equal(F.queue.length, 0); assert.ok(!F.out.some(o => o.k === 'saveAct'));
 });
 test('route page: only with a route and the switch on; position, distance left, next turn', () => {
-  const F = fl(); go(F, ['start', 'start']); assert.equal(routeInfo(F), null);
+  const F = fl(); go(F, ['start', 'start']); assert.equal(routeInfo(F), null); assert.equal(recPages(F).length, 2, 'an older watch\'s form, no route: no route page');
   setRoute(F, { name: 'Loop', len: 5000, pts: [[0, 0], [1, 1]], turns: [{ at: 800, dir: 'L', txt: 'Main St' }, { at: 2600, dir: 'R' }] });
   assert.equal(recPages(F).length, 3); assert.equal(recPages(F)[2], 'route'); move(F, 250, 3.2);
   const ri = routeInfo(F); assert.ok(Math.abs(ri.pos - .16) < 1e-9 && Math.abs(ri.left - 4200) < 1e-6 && ri.turn.dir === 'R' && Math.abs(ri.turn.in - 1800) < 1e-6, JSON.stringify(ri));
   move(F, 200, 3.2, {}, 2250); move(F, 2000, 3.2, {}, 2450); assert.equal(routeInfo(F).turn, null); assert.equal(routeInfo(F).pos, 1); assert.equal(routeInfo(F).left, 0);
-  const G = fl(); setConfig(G, compact({ ...defaults(), sports: { ...defaults().sports, run: { ...defaults().sports.run, map: false } } })); setRoute(G, F.route); go(G, ['start', 'start']); assert.equal(recPages(G).length, 2, 'switched off');
+  const D = defaults(); D.sports.run.scr = D.sports.run.scr.filter(x => x.f[0] !== 'map');
+  const G = fl(); setConfig(G, compact(D, null, NEXT_VER)); setRoute(G, F.route); go(G, ['start', 'start']); assert.equal(recPages(G).length, 2, 'no map screen: no route page');
+  const H = fl(); setConfig(H, compact(defaults(), null, NEXT_VER)); go(H, ['start', 'start']); assert.equal(recPages(H)[2], 'map', '1.12.2: the map screen (the track) also without a route');
+  setRoute(H, F.route); assert.equal(recPages(H)[2], 'map', 'with a route it shows the route'); assert.equal(recPages(H).length, 3);
 });
 test('segment popup: warning, live delta, result for 5 s; BACK closes it first; switched off = nothing', () => {
   const F = fl({ last: 'ride' }); go(F, RIDE_GO); F.cues = [];
@@ -315,7 +318,7 @@ test('23.11. front squat is one of the standard exercises; the list layout keeps
 test('watchfields: defaults pass the check, compact form, field texts, top 20, more sports', () => {
   assert.deepEqual(validate(defaults()).cfg, defaults()); assert.equal(TOP.length, 21); assert.equal(new Set(TOP.map(e => e.id)).size, 21);
   assert.ok(MORE.includes('Basketball') && MORE.includes('IceSkate') && !MORE.includes('Run') && !MORE.includes('Swim') && !MORE.includes('WeightTraining') && !MORE.includes('VirtualRide'));
-  for (const sp of ['run', 'ride', 'other']) for (const p of defaults().sports[sp].pages) assert.ok(p.fields.every(f => FIELDS[sp][f]?.demo));
+  for (const sp of ['run', 'ride', 'swim', 'other']) for (const p of defaults().sports[sp].scr) assert.ok(p.f.every(f => FIELDS[sp][f]?.demo || f === 'map') && p.lay === p.f.length);
   const c = compact(defaults()); assert.deepEqual(Object.keys(c), ['v', 'run', 'ride', 'other', 'more', 'tp', 'w']); assert.deepEqual(c.tp, ['wk', 'body', 'stats']); assert.deepEqual(c.more[0], ['Walk', 'Walk']);
   assert.deepEqual([zoneOf(100), zoneOf(120), zoneOf(140), zoneOf(160), zoneOf(180), zoneOf(0)], [1, 2, 3, 4, 5, 0]);
   const R = { t: 3725, d: 12345, v: 0, hr: 0, cad: 0, pw: 0, p3: [], pwSum: 0, np4: 0, npN: 0, gain: 0, kcal: 1234.4, lapT0: 3600, lapD0: 12000 };
@@ -336,13 +339,13 @@ test('route choice (19.11.): READY asks for the list, UP / DOWN opens it, None o
   assert.equal(r.pts.length, 21); assert.ok(r.pts.every(([u, v]) => u >= -1e-9 && u <= 1 + 1e-9 && v >= -1e-9 && v <= 1 + 1e-9), 'inside the box');
   assert.deepEqual(r.turns, [{ at: 1000, dir: 'R', txt: 'Turn right' }]); assert.ok(r.pts[0][1] > r.pts[10][1], 'north up');
   go(F, ['up']); assert.equal(F.scr, SCR.RPICK); assert.equal(F.sel, 2, 'the chosen route is selected'); go(F, ['back']); assert.equal(F.scr, SCR.READY);
-  go(F, ['start']); assert.equal(F.scr, SCR.REC); assert.ok(recPages(F).includes('route'));
+  go(F, ['start']); assert.equal(F.scr, SCR.REC); assert.ok(recPages(F).includes('map'));
   assert.deepEqual(routeInfo(F), { pos: 0, left: 2000, turn: { dir: 'R', in: 1000, txt: 'Turn right' }, off: 0 });
   routeNav(F, 600, 0); assert.equal(routeInfo(F).turn.in, 400);
   routeNav(F, 600, 87.4); const ri = routeInfo(F); assert.equal(ri.off, 87); assert.equal(ri.turn, null, 'off the route: no turn');
   // None: no route page next time
   const G = newFlow(structuredClone(SETUP), { id: () => 'y' }); go(G, ['start']); setRoutes(G, [{ id: 'a', name: 'Lake' }]); setRoute(G, r); G.routeId = 'a';
-  go(G, ['down', 'up', 'start']); assert.equal(G.routeId, null); assert.equal(G.route, null); go(G, ['start']); assert.ok(!recPages(G).includes('route'));
+  go(G, ['down', 'up', 'start']); assert.equal(G.routeId, null); assert.equal(G.route, null); go(G, ['start']); assert.ok(!recPages(G).includes('route') && !G.route, 'the map screen shows the track');
   // other sports have no route choice
   const H = newFlow(structuredClone(SETUP), { id: () => 'z' }); H.scr = SCR.READY; H.sp = 'other'; go(H, ['down']); assert.equal(H.scr, SCR.READY);
 });
