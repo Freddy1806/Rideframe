@@ -178,7 +178,7 @@ export function screen(dc, F, P, now, sum, ui = {}) {
   else if (s === SCR.TPICK) drawTPick(dc, F, S, P);
   else if (s === SCR.THR) drawTHr(dc, F, S, P, now);
   else if (s === SCR.GLANCE) drawGlance(dc, S, P, sum);
-  else if (s === SCR.TODAY) todayScr(dc, F, S, P); // 1.12. design step: not in Draw.mc yet
+  else if (s === SCR.TODAY) todayScr(dc, F, S, P); // 1.12.
   else if (s === SCR.PSCAN) pscanScr(dc, F, S, P, now);
   else drawHome(dc, F, S, P, sum);
 }
@@ -192,7 +192,7 @@ function homeLab(dc, k, f, w) { return k === 'trainer' ? alt(dc, HOME[k], 'Train
 // centre in the orange pill (MEDIUM, else the next font that fits it), the others smaller and dimmer towards the edge; the week points
 // below; the rows as drawn go to the tap table ([offset to the selection, y / S], FlowDelegate.onTap)
 function drawHome(dc, F, S, P, sum) {
-  if (homeItems(F)[0] === 'today') { homeCard(dc, F, S, P, sum); return; } // 1.12.: the start menu with the TODAY card (homeCard; Draw.mc not yet)
+  if (homeItems(F)[0] === 'today') { homeCard(dc, F, S, P, sum); return; } // 1.12.: the start menu with the TODAY card (homeCard)
   const items = homeItems(F), n = items.length, c = S / 2, G = gap(S), ph = S * .14, w = T(S * .52), pos = listPos(F), pr = prRow(F);
   logo(dc, S, S * .12, P.cKraft, P);
   const tb = downTo(dc, XT, 'RIDEFRAME', S * .12, R0) + dn(dc, XT, 'R'), pts = !!sum && sum.pts != null, et = pts ? S * .86 - up(dc, SM) : S * (.5 + R0);
@@ -677,7 +677,7 @@ function drawRec(dc, F, S, P, now) {
   const R = F.rec; if (!R) return;
   const g = F.seg; if (g && !g.hide) { segScreen(dc, F, S, P, g); return; }
   const pages = recPages(F), n = pages.length, i = R.pg % n;
-  // 1.12.: the fuel banner over the page; a page with 5 fields or a widget = the big-number page (bigPage; Draw.mc not yet)
+  // 1.12.: the fuel banner over the page; a page with 5 fields or a widget = the big-number page (bigPage)
   if (F.fuel && now < F.fuel.until) fuelBanner(dc, F, S, P, pages[i] === 'route' ? [] : pages[i], R, now);
   else if (pages[i] === 'route') routePage(dc, F, S, P); else if (bigOn(pages[i])) bigPage(dc, F, S, P, pages[i], R, now); else drawPage(dc, S, P, F.sp, pages[i], R, now);
   recRing(dc, S, P, !R.auto); pageDots(dc, S, P, n, i);
@@ -1405,8 +1405,8 @@ export function glance(dc, x, y, w, h, P, sum) {
   dc.drawText(x1 + 2 * t + 4, vy, XT, dt, VL);
 }
 
-/* ---- 1.12. DESIGN STEP (the owner: "design first, then function"): the new screens, in js only. Draw.mc gets them with the port
- *      (homeCard, todayScr, wkBlocks, pscanScr, skipPill, bigOn, bigPage, bigRows, bigHead, bigCell, hrBarW, elevW, fuelBanner, pmIcon). ---- */
+/* ---- 1.12.: the new screens (designed here first, the owner: "design first, then function"; Draw.mc has them with the same names:
+ *      homeCard, todayScr, wkBlocks, pscanScr, skipPill, bigOn, bigPage, bigRows, bigHead, bigCell, hrBarW, elevW, fuelBanner, pmIcon). ---- */
 // a pill at the bottom with t in it (SKIP / NEXT / START): the one START presses
 function skipPill(dc, S, P, t) {
   const c = S / 2, py = S * .81, ph = S * .13; startHint(dc, S, P);
@@ -1454,7 +1454,8 @@ function homeCard(dc, F, S, P, sum) {
 // step kinds' colours; in the box x0..x1, top..bot
 function wkBlocks(dc, S, P, st, x0, x1, top, bot, ref) {
   const W = newWk({ id: 'x', n: '', s: st }), n = W.dur.length; if (!n || W.tot <= 0) return;
-  let mx = ref > 0 ? ref : 1; // the full height: at least ref watts (an easy ride stays low) for (let k = 0; k < n; k++) { const a = wkPlat(W, k, 0), b = wkPlat(W, k, W.dur[k]); if (a > mx) mx = a; if (b > mx) mx = b; }
+  let mx = ref > 0 ? ref : 1; // the full height: at least ref watts (an easy ride stays low), more where a step is higher
+  for (let k = 0; k < n; k++) { const a = wkPlat(W, k, 0), b = wkPlat(W, k, W.dur[k]); if (a > mx) mx = a; if (b > mx) mx = b; }
   let t = 0; const g = n > 40 ? 0 : 1;
   for (let k = 0; k < n; k++) {
     const xa = x0 + (x1 - x0) * t / W.tot, xb = x0 + (x1 - x0) * (t + W.dur[k]) / W.tot - g; t += W.dur[k];

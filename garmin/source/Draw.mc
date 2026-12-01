@@ -83,13 +83,15 @@ module Draw {
         return v.toNumber().toString();
     }
     function kmTxt(m as Float) as String { return (m / 1000.0).format(m >= 10000.0 ? "%.1f" : "%.2f"); }
-    // text cut to fit max px (with a dot, the system fonts may have no ellipsis); a space or comma before the dot goes too
+    // text cut to fit max px (with a dot, the system fonts may have no ellipsis); a space or comma before the dot goes too; 1.12.1 (the
+    // owner: "Harbour Road." read like a sentence): a cut after a whole word gets no dot
     function fit(dc as Dc, t as String, font, max) as String {
         if (dc.getTextWidthInPixels(t, font) <= max) { return t; }
         var s = t;
         while (s.length() > 1 && dc.getTextWidthInPixels(s + ".", font) > max) { s = s.substring(0, s.length() - 1) as String; }
         while (s.length() > 1 && (s.substring(s.length() - 1, s.length()).equals(" ") || s.substring(s.length() - 1, s.length()).equals(","))) { s = s.substring(0, s.length() - 1) as String; }
-        return s + ".";
+        var w = s.length() < t.length() ? t.substring(s.length(), s.length() + 1) as String : "";
+        return w.equals(" ") || w.equals(",") ? s : s + ".";
     }
     function txt(dc as Dc, x, y, font, t, col as Number) as Void { dc.setColor(col, Graphics.COLOR_TRANSPARENT); dc.drawText(x, y, font, t.toString(), VC); }
     function txtL(dc as Dc, x, y, font, t, col as Number) as Void { dc.setColor(col, Graphics.COLOR_TRANSPARENT); dc.drawText(x, y, font, t.toString(), VL); }
@@ -287,6 +289,8 @@ module Draw {
         else if (s == S_TPICK) { drawTPick(dc, F, S, P); }
         else if (s == S_THR) { drawTHr(dc, F, S, P, now); }
         else if (s == S_TSUM) { drawTSum(dc, F, S, P); }
+        else if (s == S_TODAY) { todayScr(dc, F, S, P); }
+        else if (s == S_PSCAN) { pscanScr(dc, F, S, P, now); }
         else { drawHome(dc, F, S, P, sum); }
     }
     // RIDE in white, FRAME in the accent, moved down until it fits the circle
@@ -301,6 +305,7 @@ module Draw {
     // the others smaller and dimmer towards the edge; the week points below; the rows as drawn go to gRows ([offset to the selection,
     // y / S], FlowDelegate.onTap)
     function drawHome(dc as Dc, F as Flow, S as Number, P as Palette, sum) as Void {
+        if (F.homeItems()[0].equals("today")) { homeCard(dc, F, S, P, sum); return; } // 1.12.: the start menu with the TODAY card
         var items = F.homeItems(), n = items.size(), c = S / 2, G = gap(S), ph = S * 0.14, w = (S * 0.52).toNumber(), pos = F.listPos(), pr = F.prRow();
         logo(dc, S, S * 0.12, P.cKraft, P);
         var pts = false;
@@ -888,8 +893,14 @@ module Draw {
         if (R == null) { return; }
         var g = F.seg;
         if (g != null) { if (g["hide"] != true) { segScreen(dc, F, S, P, g); return; } }
-        var n = F.pageCount(), i = R.pg % n;
-        if (i >= F.pages.size()) { routePage(dc, F, S, P); } else { drawPage(dc, S, P, F.sp, F.pages[i], R); }
+        var n = F.pageCount(), i = R.pg % n, fu = F.fuel, fon = false;
+        if (fu != null) { fon = now < numOf(fu["until"]); }
+        // 1.12.: the fuel banner over the page; a page with 5 fields or a widget = the big-number page (bigPage)
+        if (i >= F.pages.size()) { if (fon) { fuelBanner(dc, F, S, P, [] as Array<String>, R, now); } else { routePage(dc, F, S, P); } }
+        else {
+            var ids = F.pages[i];
+            if (fon) { fuelBanner(dc, F, S, P, ids, R, now); } else if (bigOn(ids)) { bigPage(dc, F, S, P, ids, R, now); } else { drawPage(dc, S, P, F.sp, ids, R); }
+        }
         recRing(dc, S, P, !R.auto);
         pageDots(dc, S, P, n, i);
     }
@@ -926,16 +937,23 @@ module Draw {
     }
     // a data field's short label (where the long one does not fit)
     function shortLab(id as String) as String {
-        var k = ["lapPace", "avgPace", "dist", "lapDist", "lapTime", "hr", "hrZone", "cadence", "power3s", "power", "avgPower", "speed", "avgSpeed"] as Array<String>;
-        var v = ["LAP", "AVG", "DIST", "LAP", "LAP", "HR", "ZONE", "CAD", "3S", "PWR", "AVG", "SPD", "AVG"] as Array<String>;
+        var k = ["lapPace", "avgPace", "dist", "lapDist", "lapTime", "hr", "hrZone", "cadence", "power3s", "power", "avgPower", "speed", "avgSpeed",
+            "lapPower", "lapHrMax", "lapHr", "lapNo", "grade", "batt", "pmBatt", "fuel", "kcal", "climb"] as Array<String>;
+        var v = ["LAP", "AVG", "DIST", "LAP", "LAP", "HR", "ZONE", "CAD", "3S", "PWR", "AVG", "SPD", "AVG",
+            "LAP W", "MAX HR", "AVG HR", "LAP", "GRADE", "BATT", "PM", "FUEL", "KCAL", "UP"] as Array<String>;
         var i = k.indexOf(id);
         return i >= 0 ? v[i] : Fields.label(id).toUpper();
     }
     // a value with its unit after it, centred on x, its digits in the rows top..bot (near y), kept inside max and the circle: the value
     // shrinks, the unit goes first; the unit on the value's baseline
     function valUnit(dc as Dc, x, y, v as String, u as String, px as Float, max as Number, top, bot, P as Palette) as Void {
-        var fonts = valFonts(px, isNum(v)), uf = XT;
+        var fonts = valFonts(px, isNum(v));
         fonts.addAll([LA, ME, SM, XT]);
+        valIn(dc, x, y, v, u, fonts, max, top, bot, P, true);
+    }
+    // 1.12.1: valUnit with the fonts given (big to small); draw false = only the font it would take (bigPair: two numbers in one size)
+    function valIn(dc as Dc, x, y, v as String, u as String, fonts as Array, max as Number, top, bot, P as Palette, draw as Boolean) {
+        var uf = XT;
         var uw = u.length() > 0 ? dc.getTextWidthInPixels(u, uf) + 4 : 0, f = fonts[fonts.size() - 1], vw = 0, found = false, yy = y;
         for (var pass = 0; pass < 2 && !found; pass++) {
             if (pass == 1) { uw = 0; }
@@ -950,9 +968,11 @@ module Draw {
             }
         }
         if (!found) { uw = 0; f = fonts[fonts.size() - 1]; vw = dc.getTextWidthInPixels(v, f); yy = (top + bot) / 2.0; }
+        if (!draw) { return f; }
         var x0 = x - (vw + uw) / 2.0;
         txtL(dc, x0, yy, f, fit(dc, v, f, vw), P.fg);
         if (uw > 0) { var base = yy - dc.getFontHeight(f) / 2.0 + asc(f); txtL(dc, x0 + vw + 4, base - asc(uf) + dc.getFontHeight(uf) / 2.0, uf, u, P.lbl); }
+        return f;
     }
     // page dots on the left edge, where the UP / DOWN buttons are, the first page on top
     function pageDots(dc as Dc, S as Number, P as Palette, n as Number, i as Number) as Void {
@@ -1035,7 +1055,7 @@ module Draw {
         if (v == TL_SCAN || v == TL_OFF) {
             var n = L.list.size();
             if (n > 0) {
-                var sub = F.sel < n && L.list[F.sel]["ftms"] == true ? "Smart trainer, ERG|Smart trainer" : "Power only, no ERG|Power only";
+                var sub = F.sel >= n ? "Ride without a trainer|No trainer" : (L.list[F.sel]["ftms"] == true ? "Smart trainer, ERG|Smart trainer" : "Power only, no ERG|Power only");
                 list(dc, F, S, P, F.listItems(), "INDOOR TRAINER", "TRAINER", false, sub, "Searching, START connects|Searching", []);
                 return;
             }
@@ -1045,14 +1065,16 @@ module Draw {
             var y1 = below(dc, y + dn(dc, f, "g"), XT, S * 0.56); put(dc, c, y1, XT, "Pedal a few turns", S, P.lbl, false, R0);
             var y2 = below(dc, y1 + dn(dc, XT, "P"), XT, S * 0.62), m = roomC(dc, c, y2, XT, "k", R0);
             put(dc, c, y2, XT, alt(dc, "to wake the trainer", "to wake it up", XT, m), S, P.lbl, false, R0);
+            skipPill(dc, S, P, "SKIP"); // 1.12.: START = a ride without a trainer
             return;
         }
         dc.setColor(P.acc, Graphics.COLOR_TRANSPARENT); dc.fillCircle(c, S * 0.24, S * 0.1); icon(dc, "trainer", c, S * 0.24, S * 0.12, P.ink);
         var a = "", col = P.fg, b = "", d = "";
         if (v == TL_CONN) { a = "Connecting"; b = "Taking control"; }
         else if (v == TL_READY) { a = "Connected"; col = P.good; b = L.ctl ? "ERG ready" : "Power only, no ERG|Power only"; }
-        var nm = F.tw >= 0 && (v == TL_CONN || v == TL_READY); // 27.11.: the choice made while connecting (S_TPICK), START rides it
-        if (nm) { var rl = F.rideList(); d = F.tw > 0 && F.tw <= rl.size() ? strOf(rl[F.tw - 1]["n"]) : FREE_RIDE; }
+        // 27.11.: the choice made while connecting (S_TPICK), START rides it; 1.12.: today's workout (twd)
+        var tw = F.tw >= 0 ? F.tw : F.twd, nm = tw >= 0 && (v == TL_CONN || v == TL_READY);
+        if (nm) { var rl = F.rideList(); d = tw > 0 && tw <= rl.size() ? strOf(rl[tw - 1]["n"]) : FREE_RIDE; }
         else if (v == TL_REFUSED) { a = "Refuses control"; col = P.bad; b = "Another app controls it.|Another app has it.|App in use"; d = "Close it, or ride without ERG|Or ride without ERG|Or ride, no ERG"; }
         else if (v == TL_LOST) { a = "Lost, reconnecting|Lost"; col = P.bad; b = "Keeps trying"; }
         var start = v == TL_READY || v == TL_REFUSED, py = S * 0.81, ph = S * 0.13, bt = 0.0;
@@ -1157,7 +1179,7 @@ module Draw {
         // 27.11.: in a workout the time left in the step (orange in a hard one), its label / counter, the offset, the next step and the time left
         var ct = clock(W != null ? W.left(R.t) : R.t), tf = fontIn(dc, ct, [NMI, ME, SM, XT], (S * 0.5).toNumber(), S * 0.1), ty = S * 0.13 > up(dc, tf) + S * 0.075 ? S * 0.13 : up(dc, tf) + S * 0.075;
         put(dc, c, ty, tf, ct, S, W != null && W.isHard() ? P.acc : P.fg, false, R0);
-        var warn = v == TL_LOST ? "LOST, RECONNECTING|LOST" : (v == TL_REFUSED ? "NO CONTROL, OTHER APP|NO CONTROL" : (!L.ctl ? "POWER ONLY, NO ERG|NO ERG" : (paused ? "PAUSED" : "")));
+        var warn = v == TL_LOST ? "LOST, RECONNECTING|LOST" : (v == TL_REFUSED ? "NO CONTROL, OTHER APP|NO CONTROL" : (v == TL_OFF ? "NO TRAINER, NO ERG|NO TRAINER" : (!L.ctl ? "POWER ONLY, NO ERG|NO ERG" : (paused ? "PAUSED" : ""))));
         var done = W == null && F.wkDone > now, lab = done ? "WORKOUT DONE" : "TARGET W";
         if (W != null) { lab = W.shown(); }
         var wc = warn.length() == 0 ? (done ? P.good : (W != null ? P.fg : P.lbl)) : (paused && L.ctl && v != TL_LOST && v != TL_REFUSED ? P.acc : P.bad);
@@ -1312,7 +1334,7 @@ module Draw {
             ti = F.catName(F.tcat).toUpper(); ts = ti; var r = F.tRows();
             sub = F.sel < r.size() ? ((wkDur(l[r[F.sel]]["s"]) + 30) / 60).toString() + " min" : null;
         }
-        list(dc, F, S, P, F.listItems(), ti, ts, false, sub, null, v == TL_READY || v == TL_REFUSED ? [] : [["Still connecting|Connecting|Wait", P.lbl, false]]);
+        list(dc, F, S, P, F.listItems(), ti, ts, false, sub, null, v == TL_READY || v == TL_REFUSED || F.tnone ? [] : [["Still connecting|Connecting|Wait", P.lbl, false]]);
     }
     function orDash(n as Number) as String { return n > 0 ? n.toString() : "--"; }
     // the ride's second page: this target's block (time, avg power), then the whole ride
@@ -1735,5 +1757,302 @@ module Draw {
         dc.drawLine(x - k * s * 0.05, y - s * 0.4, x + k * s * 0.2, y - s * 0.4);
         dc.setPenWidth(1);
         dc.fillPolygon([[x + k * s * 0.8, y - s * 0.4], [x + k * s * 0.2, y - s * 0.95], [x + k * s * 0.2, y + s * 0.15]]);
+    }
+
+    /* ---- 1.12.: the new screens (js/watchscreens.js, same names and numbers): the TODAY card and screen, the outdoor ride's power meter
+     *      step, the big-number pages with the heart rate bar and the elevation profile, the fuel banner ---- */
+    // a pill at the bottom with t in it (SKIP / NEXT / START): the one START presses; returns the room's bottom above it
+    function skipPill(dc as Dc, S as Number, P as Palette, t as String) as Float {
+        var c = S / 2, py = S * 0.81, ph = S * 0.13; startHint(dc, S, P);
+        pill(dc, c, py, S * 0.42, ph, P.acc); put(dc, c, py, inPill(dc, t, [SM, XT], S * 0.38, ph), t, S, P.ink, false, R0);
+        return py - ph / 2 - gap(S);
+    }
+    // a power meter: a lightning bolt (power)
+    function pmIcon(dc as Dc, x, y, s, col as Number) as Void {
+        dc.setColor(col, Graphics.COLOR_TRANSPARENT);
+        dc.fillPolygon([[x + s * 0.12, y - s * 0.46], [x - s * 0.26, y + s * 0.06], [x - s * 0.02, y + s * 0.06], [x - s * 0.12, y + s * 0.46], [x + s * 0.26, y - s * 0.06], [x + s * 0.02, y - s * 0.06]]);
+    }
+    // an entry's sport as a start menu icon
+    function spIcon(sp as String) as String { return sp.equals("kraft") ? "kraft" : (sp.equals("trainer") ? "trainer" : (sp.equals("run") ? "run" : "ride")); }
+    // js TODAY_SPN: an entry's sport in its line
+    function spName(sp as String) as String { return sp.equals("kraft") ? "Strength" : (sp.equals("trainer") ? "Trainer" : (sp.equals("run") ? "Run" : "Ride")); }
+    // an entry's line under its name: "58 min, Trainer" (a suggestion: its reason first where it fits)
+    function dayInfo(e as Dictionary, why as Boolean) as String {
+        var m = numOf(e["min"]).toString(), b = m + " min, " + spName(strOf(e["sp"])), y = strOf(e["why"]);
+        return why && y.length() > 0 ? y + ", " + b + "|" + b + "|" + m + " min" : b + "|" + m + " min";
+    }
+    // the start menu with the TODAY card on top: drawHome's wheel, the first row is the plan's workout (or the first suggestion): centred,
+    // TODAY (SUGGESTED) above the pill, the name in the pill, "58 min, Trainer" under it (the rows below move down for it); off the centre
+    // "Today" / "Suggested" like a sport
+    function homeCard(dc as Dc, F as Flow, S as Number, P as Palette, sum) as Void {
+        var items = F.homeItems(), n = items.size(), c = S / 2, G = gap(S), ph = S * 0.14, w = (S * 0.52).toNumber(), pos = F.listPos(), pr = F.prRow(), e = F.todayList()[0];
+        logo(dc, S, S * 0.12, P.cKraft, P);
+        var pts = false;
+        if (sum instanceof Dictionary) { pts = (sum as Dictionary)["pts"] != null; }
+        var tb = downTo(dc, XT, "RIDEFRAME", S * 0.12, R0) + dn(dc, XT, "R"), et = pts ? S * 0.86 - up(dc, SM) : S * (0.5 + R0);
+        var k0 = pos < 0 ? 1 + pos : 1 - pos, gb = k0 > 0 ? ((inkH(dc, XT) + G) * (k0 > 1 ? 1.0 : k0)).toFloat() : 0.0; // the card's line under it, near the centre
+        var en = strOf(e["n"]), rows = wheelRows(S, pos, n, HOME_DY, gb);
+        for (var r = 0; r < rows.size(); r++) {
+            var row = rows[r] as Array, i = row[0] as Number, d = row[1] as Float, y = row[2] as Float;
+            var k = items[i] as String, b = wheelBand(d), on = b == 0;
+            if (i == 0 && on) {
+                var nf = inPill(dc, en, [ME, SM, XT], S * 0.66, ph), lt = F.today != null ? "TODAY" : "SUGGESTED", ly = above(dc, y - ph / 2, XT, lt, S);
+                if (y - ph / 2 < tb + G || y + ph / 2 > et) { continue; }
+                pill(dc, c, y, S * 0.74, ph, pr == i ? P.fg : P.acc); put(dc, c, y, nf, en, (S * 0.66).toNumber(), P.ink, true, R0);
+                if (ly - up(dc, XT) >= tb + G) { put(dc, c, ly, XT, lt, S, P.acc, false, R0); }
+                var sy = below(dc, y + ph / 2, XT, 0), st = dayInfo(e, F.today == null);
+                if (sy + dn(dc, XT, "g") <= et && k0 > 0.7) { put(dc, c, sy, XT, st, (S * 0.7).toNumber(), P.fg, false, R0); }
+                $.gRows.add([i - F.sel, y / S]);
+                continue;
+            }
+            var f = b > 1 ? XT : (b > 0 ? byInk(dc, [TI, XT], S * HOME_DY - 2 * G - S * 0.01) : inPill(dc, "Ag", [ME, SM, XT], S, ph)), lab = i == 0 ? (F.today != null ? "Today" : "Suggested") : homeLab(dc, F, k, f, w);
+            if (y - up(dc, f) < tb + G || y + dn(dc, f, lab) > et) { continue; }
+            if (on) { pill(dc, c, y, S * 0.74, ph, pr == i ? P.fg : P.acc); }
+            icon(dc, i == 0 ? spIcon(strOf(e["sp"])) : k, S * 0.25, y, S * (b > 1 ? 0.06 : (b > 0 ? 0.075 : 0.085)), on ? P.ink : (b > 1 ? P.far : P.acc));
+            putL(dc, S * 0.33, y, f, lab, w, on ? P.ink : (pr == i ? P.acc : (b > 1 ? P.far : (b > 0 ? P.dim : P.fg))), false, R0);
+            $.gRows.add([i - F.sel, y / S]);
+        }
+        if (pts) { points(dc, S, P, sum as Dictionary, 0); }
+        if (n > HOME_FIT) { scrollArc(dc, S, P, pos, n); }
+        startHint(dc, S, P);
+    }
+    // a workout as blocks (the workout page's look, trWork): every step, its width its length, its height its watts, ramps as slopes, the
+    // step kinds' colours; in the box x0..x1, top..bot
+    function wkBlocks(dc as Dc, S as Number, P as Palette, st as Array, x0, x1, top, bot, ref) as Void {
+        var W = new TWork({ "id" => "x", "n" => "", "s" => st } as Dictionary), n = W.dur.size();
+        if (n == 0 || W.tot <= 0) { return; }
+        var mx = ref > 0 ? ref.toNumber() : 1; // the full height: at least ref watts (an easy ride stays low), more where a step is higher
+        for (var k = 0; k < n; k++) { var a = W.plat(k, 0), b = W.plat(k, W.dur[k]); if (a > mx) { mx = a; } if (b > mx) { mx = b; } }
+        var t = 0, g = n > 40 ? 0 : 1;
+        for (var k = 0; k < n; k++) {
+            var xa = x0 + (x1 - x0) * t / W.tot.toFloat(), xb = x0 + (x1 - x0) * (t + W.dur[k]) / W.tot.toFloat() - g; t += W.dur[k];
+            if (xb - xa < 0.5) { continue; }
+            dc.setColor(kindCol(P, W.kd[k]), Graphics.COLOR_TRANSPARENT);
+            dc.fillPolygon([[xa, bot], [xa, bot - trH(top, bot, W.plat(k, 0), mx)], [xb, bot - trH(top, bot, W.plat(k, W.dur[k]), mx)], [xb, bot]]);
+        }
+    }
+    // TODAY: the title (TODAY / SUGGESTED), the workout's name, "58 min, Trainer", the block chart (a ride workout), START; under it SUGGESTED
+    // and the suggestions as rows (the selected one orange, its reason with it where it fits). Where the room runs out (font size setting)
+    // the chart goes first, then the second row, then the first, then the line under the name. Rows as drawn go to gRows (0 = START).
+    function todayScr(dc as Dc, F as Flow, S as Number, P as Palette) as Void {
+        var l = F.todayList(), c = S / 2, G = gap(S);
+        if (l.size() == 0) { put(dc, c, c, byInk(dc, [SM, XT], S * 0.12), "Nothing planned", (S * 0.74).toNumber(), P.dim, false, R0); return; }
+        var e = l[0], en = strOf(e["n"]), nr = l.size() - 1, sel = F.sel, tt = F.today != null ? "TODAY" : "SUGGESTED", ty = downTo(dc, XT, tt, S * 0.12, R0);
+        put(dc, c, ty, XT, tt, S, P.acc, false, R0);
+        var nf = topFont(dc, en, [ME, SM, XT], (S * 0.8).toNumber(), S * 0.12, ty + dn(dc, XT, tt), 0), ny = below(dc, ty + dn(dc, XT, tt), nf, 0), lh = inkH(dc, XT) + G, ph = pillH(dc, S * 0.11), st = F.todaySteps(e);
+        for (var lvl = 0; lvl < 4; lvl++) {
+            var kk = lvl == 0 ? 2 : (lvl == 1 ? 1 : 0), k = nr < kk ? nr : kk, info = lvl < 3;
+            var iy = below(dc, ny + dn(dc, nf, en), XT, 0), ib = info ? iy + dn(dc, XT, "g") : ny + dn(dc, nf, en);
+            var y1 = S * 0.85, ly = y1 - k * lh, py = k > 0 ? ly - up(dc, XT) - G - ph / 2 : S * 0.8;
+            if (py - ph / 2 - G < ib && lvl < 3) { continue; }
+            if (k > 0 && ly + dn(dc, XT, "G") > S * (0.5 + R0)) { continue; }
+            put(dc, c, ny, nf, en, (S * 0.8).toNumber(), P.fg, true, R0);
+            if (info) { put(dc, c, iy, XT, dayInfo(e, F.today == null), (S * 0.8).toNumber(), P.lbl, false, R0); }
+            var ct = ib + 3 * G, cb = py - ph / 2 - 3 * G, hw = half(S, ct, cb, R0) - S * 0.04;
+            if (st == null) {
+                if (cb - ct >= S * 0.16) { var r = (cb - ct) * 0.4 < S * 0.09 ? (cb - ct) * 0.4 : S * 0.09; dc.setColor(P.acc, Graphics.COLOR_TRANSPARENT); dc.fillCircle(c, (ct + cb) / 2, r); icon(dc, spIcon(strOf(e["sp"])), c, (ct + cb) / 2, r * 1.2, P.ink); } // no chart: the sport
+            } else if (cb - ct >= S * 0.06 && hw > S * 0.15) {
+                wkBlocks(dc, S, P, st as Array, c - (hw < S * 0.34 ? hw : S * 0.34), c + (hw < S * 0.34 ? hw : S * 0.34), ct, cb, F.ftp > 0 ? F.ftp * 1.2 : 300);
+            }
+            pill(dc, c, py, S * 0.44, ph, sel == 0 ? P.acc : P.faint); put(dc, c, py, inPill(dc, "START", [SM, XT], S * 0.4, ph), "START", S, sel == 0 ? P.ink : P.fg, false, R0); $.gRows.add([0 - sel, py / S]);
+            if (sel == 0) { startHint(dc, S, P); }
+            if (k > 0) { put(dc, c, ly, XT, F.today != null ? "SUGGESTED" : "OR", S, P.dim, false, R0); }
+            for (var j = 0; j < k; j++) {
+                var y = y1 - (k - 1 - j) * lh, x = l[j + 1], on = sel == j + 1, m = roomC(dc, c, y, XT, "g", R0), xn = strOf(x["n"]), xw = strOf(x["why"]);
+                var mw = m < (S * 0.8).toNumber() ? m : (S * 0.8).toNumber(), rt = on && xw.length() > 0 ? alt(dc, xn + ", " + xw, xn, XT, mw) : xn; // the reason where it fits
+                put(dc, c, y, XT, rt, mw, on ? P.acc : P.fg, true, R0); $.gRows.add([j + 1 - sel, y / S]);
+            }
+            return;
+        }
+    }
+    // 1.12.: the outdoor ride's power meter step (drawTScan's look): the meters found (wheel list, Skip last), nothing yet: Searching and
+    // SKIP; the meter chosen: Connecting (SKIP), Connected with its watts and battery (NEXT); 1.12.1: the watch's own meter (Sensors menu,
+    // spwOn): Connected, "Watch sensors", its watts, no battery (NEXT)
+    function pscanScr(dc as Dc, F as Flow, S as Number, P as Palette, now as Number) as Void {
+        var L = F.pm, sys = F.spwOn(now), v = sys ? TL_READY : L.shown(), c = S / 2, n = L.list.size();
+        if ((v == TL_SCAN || v == TL_OFF) && n > 0) {
+            list(dc, F, S, P, F.listItems(), "POWER METER", "POWER", false, F.sel >= n ? "Ride without power|No power" : "Power meter, START connects|Power meter", "Searching, START connects|Searching", []);
+            return;
+        }
+        var tt = alt(dc, "POWER METER", "POWER", XT, roomC(dc, c, S * 0.12, XT, "P", R0)); put(dc, c, S * 0.12, XT, tt, S, P.dim, false, R0);
+        var on = v == TL_READY, bt = skipPill(dc, S, P, on ? "NEXT" : "SKIP");
+        dc.setColor(on ? P.acc : P.faint, Graphics.COLOR_TRANSPARENT); dc.fillCircle(c, S * 0.29, S * 0.08); pmIcon(dc, c, S * 0.29, S * 0.1, on ? P.ink : P.fg);
+        var f = byInk(dc, [ME, SM, XT], S * 0.12), a = on ? "Connected" : (v == TL_CONN ? "Connecting" : (v == TL_LOST ? "Lost" : "Searching")), y = below(dc, S * 0.37, f, S * 0.45);
+        put(dc, c, y, f, a, S, on ? P.good : P.fg, false, R0);
+        var yb = y + dn(dc, f, "g"), lines = [[L.name, P.fg, true]] as Array;
+        if (sys) { lines = [["From the watch's sensors|Watch sensors", P.fg, false], [F.spw.toString() + " W", P.lbl, false]] as Array; }
+        else if (on) {
+            var p = L.livePw(now).toString() + " W", bs = L.batt.toString() + " %";
+            lines = [[L.name, P.fg, true], [p + (L.batt >= 0 ? ", battery " + bs + "|" + p + ", " + bs + "|" + p : ""), P.lbl, false]] as Array;
+        }
+        else if (v == TL_SCAN || v == TL_OFF) { lines = [["Turn the cranks to wake it|Turn the cranks", P.lbl, false], ["or ride without", P.lbl, false]] as Array; }
+        for (var i = 0; i < lines.size(); i++) {
+            var ln = lines[i] as Array, s0 = ln[0] as String, u = ln[2] as Boolean;
+            var yy = below(dc, yb, XT, 0), m = roomC(dc, c, yy, XT, "g", R0), t = pick(dc, s0, XT, m < (S * 0.74).toNumber() ? m : (S * 0.74).toNumber(), u);
+            if (yy + dn(dc, XT, t) > bt) { break; }
+            put(dc, c, yy, XT, t, (S * 0.74).toNumber(), ln[1] as Number, u, R0); yb = yy + dn(dc, XT, t);
+        }
+    }
+    // a page drawn by bigPage: more than four fields, or a widget
+    function bigOn(ids as Array<String>) as Boolean {
+        if (ids.size() > 4) { return true; }
+        for (var i = 0; i < ids.size(); i++) { if (Fields.isWidget(ids[i])) { return true; } }
+        return false;
+    }
+    // bigPage's rows: the first field alone (big), a widget alone, the other numbers in pairs (an odd one alone before them)
+    function bigRows(ids as Array<String>) as Array<Array<String>> {
+        var out = [] as Array<Array<String>>, pend = [] as Array<String>;
+        for (var i = 0; i < ids.size(); i++) {
+            if (i == 0 || Fields.isWidget(ids[i])) { rowsFlush(out, pend); pend = [] as Array<String>; out.add([ids[i]] as Array<String>); }
+            else { pend.add(ids[i]); }
+        }
+        rowsFlush(out, pend);
+        return out;
+    }
+    function rowsFlush(out as Array<Array<String>>, pend as Array<String>) as Void {
+        var k = 0, n = pend.size();
+        if (n % 2 == 1) { out.add([pend[0]] as Array<String>); k = 1; }
+        while (k + 1 < n) { out.add([pend[k], pend[k + 1]] as Array<String>); k += 2; }
+    }
+    // the header line of a 5-field page (its first field): "TIME 1:24:10", the clock, "LAP 3" (the lap just finished: "LAP 3 DONE" in an
+    // orange pill); returns its ink bottom
+    function bigHead(dc as Dc, S as Number, P as Palette, id as String, R as Rec, now as Number) as Float {
+        var c = S / 2, v = Fields.text(id, R), lap = id.equals("lapNo"), done = lap && R.done;
+        var t = lap ? "LAP " + v + (done ? " DONE|LAP " + v : "") : (id.equals("clock") ? v : shortLab(id) + " " + v + "|" + v), t0 = first(t), t1 = lastV(t);
+        var f = XT, y = S * 0.1, tt = t1, fs = [SM, XT], us = [t0, t1] as Array<String>;
+        for (var a = 0; a < 2; a++) { // the long form in SMALL, the short one, then XTINY: the first whose line stays above 0.19 S
+            var g = fs[a];
+            for (var b = 0; b < 2; b++) { f = g; tt = us[b]; y = downTo(dc, g, tt, S * 0.1 > up(dc, g) + S * 0.05 ? S * 0.1 : up(dc, g) + S * 0.05, done ? R0 - 0.04 : R0 - 0.01); if (y + dn(dc, g, tt) <= S * 0.19) { break; } }
+            if (y + dn(dc, f, tt) <= S * 0.19) { break; }
+        }
+        if (done && tt.equals(t0)) { var h = inkH(dc, f) + 6; pill(dc, c, y, dc.getTextWidthInPixels(tt, f) + S * 0.08, h, P.acc); txt(dc, c, y, f, tt, P.ink); return y + h / 2; }
+        put(dc, c, y, f, tt, (S * 0.7).toNumber(), lap ? P.acc : P.fg, false, R0);
+        return y + dn(dc, f, tt);
+    }
+    // 1.12. (the owner: big numbers, at most 4-5 values a page): a header line (5 fields), then the rows of bigRows between separators: the
+    // first row about half again as high (its number as big as it fits), a widget lower; a cell = its label on top, the value with its unit
+    // under it (valIn). The lap page (lapNo) shows the lap just finished for LAP_SECS after a lap (Flow.lapView).
+    function bigPage(dc as Dc, F as Flow, S as Number, P as Palette, ids as Array<String>, R as Rec, now as Number) as Void {
+        var c = S / 2, G = gap(S), Rv = ids.indexOf("lapNo") >= 0 ? F.lapView(R, now) : R, five = ids.size() > 4;
+        var top = five ? bigHead(dc, S, P, ids[0], Rv, now) + G : S * 0.08, bot = S * 0.91, rows = bigRows(five ? ids.slice(1, null) : ids);
+        var sw = 0.0, wt = [] as Array<Float>;
+        for (var i = 0; i < rows.size(); i++) { var x = (Fields.isWidget(rows[i][0]) ? 0.8 : (i == 0 ? 1.45 : 1)).toFloat(); wt.add(x); sw += x; }
+        var y0 = top;
+        dc.setColor(P.line, Graphics.COLOR_TRANSPARENT); dc.setPenWidth(pw(S * 0.006 > 2 ? S * 0.006 : 2));
+        for (var i = 0; i < rows.size() - 1; i++) {
+            y0 += (bot - top) * wt[i] / sw;
+            var q = 0.25 - (y0 / S - 0.5) * (y0 / S - 0.5), hw = Math.sqrt(q > 0 ? q : 0.0) * S - S * 0.05;
+            dc.drawLine(c - hw, y0, c + hw, y0);
+        }
+        dc.setPenWidth(1); y0 = top;
+        for (var i = 0; i < rows.size(); i++) {
+            var r = rows[i], y1 = y0 + (bot - top) * wt[i] / sw, a = y0 + G, b = y1 - G;
+            if (Fields.isWidget(r[0])) { if (r[0].equals("hrBar")) { hrBarW(dc, F, S, P, Rv, a, b); } else { elevW(dc, S, P, Rv, a, b); } }
+            else if (r.size() == 1) { bigCell(dc, F, S, P, r[0], Rv, now, c, (S * 0.8).toNumber(), a, b, i == 0 ? 0.3 : 0.2, null, true); }
+            else { bigPair(dc, F, S, P, r, Rv, now, a, b); }
+            y0 = y1;
+        }
+    }
+    // two numbers side by side (the separator between them) with their labels; where the labels do not fit (font size setting) without
+    // them, where the numbers do not either one under the other as "2345 m" lines, the last resort only the first
+    function bigPair(dc as Dc, F as Flow, S as Number, P as Palette, r as Array<String>, R as Rec, now as Number, a, b) as Void {
+        var c = S / 2, G = gap(S), hw = half(S, a, a + (b - a) * 0.7, R0), w = (hw - 2 * G).toNumber(), sp = F.sp;
+        var v = [Fields.text(r[0], R), Fields.text(r[1], R)] as Array<String>, xs = [c - hw / 2, c + hw / 2] as Array<Float>, lb = [] as Array<String>;
+        for (var j = 0; j < 2; j++) { lb.add(pick(dc, Fields.label(r[j]).toUpper() + "|" + shortLab(r[j]), XT, w - (r[j].equals("hr") ? (S * 0.05).toNumber() : 0), false)); }
+        var ly = a + up(dc, XT), lt = ly + dn(dc, XT, "L") + G;
+        var side = pairOk(dc, xs[0], v[0], w, b, b - a) && pairOk(dc, xs[1], v[1], w, b, b - a);
+        var labs = side && pairLab(dc, xs[0], ly, lb[0], w) && pairLab(dc, xs[1], ly, lb[1], w) && pairOk(dc, xs[0], v[0], w, b, b - lt) && pairOk(dc, xs[1], v[1], w, b, b - lt);
+        if (side) {
+            dc.setColor(P.line, Graphics.COLOR_TRANSPARENT); dc.setPenWidth(pw(S * 0.006 > 2 ? S * 0.006 : 2)); dc.drawLine(c, a, c, b); dc.setPenWidth(1);
+            // 1.12.1 (the owner: "152 bpm" was much smaller than the distance beside it): both numbers in one size, the smaller of the fonts
+            // each number alone would take; its unit small beside it where it fits, else it goes (valIn's second pass; the label says it)
+            var fs = [] as Array;
+            for (var j = 0; j < 2; j++) {
+                var vf = valFonts(0.15, isNum(v[j]));
+                vf.addAll([LA, ME, SM, XT]);
+                fs.add(labs ? bigCell(dc, F, S, P, r[j], R, now, xs[j], w, a, b, 0.15, null, false) : valIn(dc, xs[j], (a + b) / 2, v[j], "", vf, w, a, b, P, false));
+            }
+            var f = dc.getFontHeight(fs[0]) <= dc.getFontHeight(fs[1]) ? fs[0] : fs[1], same = isNum(v[0]) == isNum(v[1]); // digits and letters: each its own (number fonts)
+            for (var j = 0; j < 2; j++) {
+                if (labs) { bigCell(dc, F, S, P, r[j], R, now, xs[j], w, a, b, 0.15, same ? [f] as Array : null, true); }
+                else { valIn(dc, xs[j], (a + b) / 2, v[j], Fields.unit(sp, r[j]), [same ? f : fs[j]] as Array, w, a, b, P, true); }
+            }
+            return;
+        }
+        var ln = [] as Array<String>;
+        for (var j = 0; j < 2; j++) { var u = Fields.unit(sp, r[j]); ln.add(v[j] + (u.length() > 0 ? " " + u : "")); }
+        var lh = inkH(dc, XT) + G, k = 2 * lh - G <= b - a ? 2 : 1;
+        for (var j = 0; j < k; j++) { var y = (a + b) / 2 - (k - 1) * lh / 2 + j * lh + (up(dc, XT) - dn(dc, XT, "g")) / 2; put(dc, c, y, XT, ln[j], (S * 0.8).toNumber(), P.fg, false, R0); }
+    }
+    // bigPair: the number t centred on x fits w, the circle and the height h above b (js vOk)
+    function pairOk(dc as Dc, x, t as String, w as Number, b, h) as Boolean {
+        var y = b - h / 2, m = roomC(dc, x, y, XT, t, R0);
+        return dc.getTextWidthInPixels(t, XT) <= (w < m ? w : m) && up(dc, XT) + dn(dc, XT, t) <= h;
+    }
+    // bigPair: the label t centred on x at ly fits w and the circle (js lOk)
+    function pairLab(dc as Dc, x, ly, t as String, w as Number) as Boolean {
+        var tw = dc.getTextWidthInPixels(t, XT);
+        return tw <= w && tw <= roomC(dc, x, ly, XT, t, R0);
+    }
+    // one number of bigPage: the label (short where the long does not fit; the heart rate with the heart) and the value in a..b
+    // (1.12.1: fl = the fonts for the value, null = valUnit's for px; draw false = nothing drawn, only the value's font returned)
+    function bigCell(dc as Dc, F as Flow, S as Number, P as Palette, id as String, R as Rec, now as Number, x, mw as Number, a, b, px as Float, fl, draw as Boolean) {
+        var hrt = id.equals("hr"), hs = hrt ? (S * 0.05).toNumber() : 0, ly = a + up(dc, XT);
+        var lm = roomC(dc, x, ly, XT, "A", R0) - hs, lw = mw - hs < lm ? mw - hs : lm, lab = fit(dc, pick(dc, Fields.label(id).toUpper() + "|" + shortLab(id), XT, lw, false), XT, lw);
+        if (draw) { txt(dc, x + (hrt ? S * 0.022 : 0), ly, XT, lab, P.lbl); }
+        if (draw && hrt) { heart(dc, x + S * 0.022 - dc.getTextWidthInPixels(lab, XT) / 2.0 - S * 0.035, ly, S * 0.034, P.hr); }
+        var v = Fields.text(id, R), vt = ly + dn(dc, XT, lab) + gap(S), fonts = [] as Array;
+        if (fl instanceof Array) { fonts = fl as Array; } else { fonts = valFonts(px, isNum(v)); fonts.addAll([LA, ME, SM, XT]); }
+        return valIn(dc, x, (vt + b) / 2, v, px < 0.2 && v.length() > 4 || !draw ? "" : Fields.unit(F.sp, id), fonts, mw, vt, b, P, draw); // measured without the unit
+    }
+    // the heart rate zone bar: the heart rate and its zone (the zone's colour) on top, the five zones as a bar under it, the zone now full
+    // height, the others thin, a marker over the heart rate's place (the profile's zones F.hrZ, else 50..100 % of the max)
+    function hrBarW(dc as Dc, F as Flow, S as Number, P as Palette, R as Rec, a, b) as Void {
+        var c = S / 2, G = gap(S), hr = R.hr > 0 ? R.hr : 0, mx = R.hrMax > 0 ? R.hrMax : 190, hz = F.hrZ;
+        var z = [(mx * 0.5).toNumber(), (mx * 0.6).toNumber(), (mx * 0.7).toNumber(), (mx * 0.8).toNumber(), (mx * 0.9).toNumber(), mx] as Array<Number>;
+        if (hz != null) { if (hz.size() >= 6) { z = hz; } }
+        var zc = [P.dim, P.wCool, P.good, P.wWarm, P.bad] as Array<Number>, zi = -1;
+        for (var i = 0; i < 5; i++) { if (hr >= z[i]) { zi = i; } }
+        var bh = S * 0.035 > 5 ? S * 0.035 : 5.0, mk = S * 0.022, by = b - bh, t = hr > 0 ? "Z" + (zi + 1).toString() + "  " + hr.toString() : "ZONE --|--", tb = by - mk * 2 - G;
+        var t0 = first(t), f = fontIn(dc, t0, [SM, XT], (S * 0.6).toNumber(), tb - a), ty = (a + tb) / 2 + (up(dc, f) - dn(dc, f, t)) / 2;
+        if (ty - up(dc, f) >= a - G) {
+            var tw = dc.getTextWidthInPixels(t0, f), hs = S * 0.045, hx = c - (tw + hs + G) / 2;
+            heart(dc, hx + hs / 2, ty, hs, hr > 0 ? P.hr : P.dim); txtL(dc, hx + hs + G, ty, f, t0, hr > 0 && zi >= 0 ? zc[zi] : P.fg);
+        }
+        var hw = half(S, by - mk * 2, b, R0) - S * 0.06, x0 = c - hw, sw = 2 * hw / 5;
+        for (var i = 0; i < 5; i++) { var on = i == zi, h = on ? bh : bh / 2; dc.setColor(zc[i], Graphics.COLOR_TRANSPARENT); dc.fillRectangle(x0 + i * sw + 1, by + (bh - h) / 2, sw - 2, h); }
+        if (zi >= 0) {
+            var lo = z[zi], hi = zi < 4 ? z[zi + 1] : z[5], p = hi > lo ? (hr - lo).toFloat() / (hi - lo) : 0.0;
+            tri(dc, x0 + zi * sw + sw * (p < 0 ? 0 : (p > 1 ? 1 : p)), by - mk, mk, false, P.fg);
+        }
+    }
+    // the elevation profile of the ride so far (R.el, a point every R.elDm metres) as grey columns, the last (now) orange, the altitude above it
+    function elevW(dc as Dc, S as Number, P as Palette, R as Rec, a, b) as Void {
+        var c = S / 2, G = gap(S), al = R.alt, t = "ELEVATION --|ALT --", ly = a + up(dc, XT);
+        if (al != null) { var am = rnd(al).toString(); t = "ELEVATION " + am + " M|ALT " + am + " M"; }
+        put(dc, c, ly, XT, t, (S * 0.7).toNumber(), P.lbl, false, R0);
+        var top = ly + dn(dc, XT, "L") + G, el = R.el, n = el.size();
+        if (n < 2 || b - top < S * 0.04) { return; }
+        var hw = half(S, top, b, R0) - S * 0.05, x0 = c - hw, cw = 2 * hw / n, lo = el[0].toFloat(), hi = el[0].toFloat();
+        for (var i = 1; i < n; i++) { if (el[i] < lo) { lo = el[i].toFloat(); } if (el[i] > hi) { hi = el[i].toFloat(); } }
+        if (hi - lo < 20) { var md = (hi + lo) / 2; lo = md - 10; hi = md + 10; }
+        for (var i = 0; i < n; i++) {
+            var h = 2 + (b - top - 2) * (el[i] - lo) / (hi - lo);
+            dc.setColor(i == n - 1 ? P.acc : P.dim, Graphics.COLOR_TRANSPARENT); dc.fillRectangle(x0 + i * cw, b - h, cw > 2 ? cw - 1 : cw, h);
+        }
+    }
+    // 1.12.: DRINK / EAT over the page for FUEL_S seconds (a tap or BACK closes it): the page's header line, an orange band with the word and
+    // when the next one is due, "BACK: ok" under it
+    function fuelBanner(dc as Dc, F as Flow, S as Number, P as Palette, ids as Array<String>, R as Rec, now as Number) as Void {
+        var fu = F.fuel;
+        if (fu == null) { return; }
+        var c = S / 2, G = gap(S), k = strOf(fu["k"]), w = k.equals("eat") ? "EAT" : (k.equals("both") ? "EAT & DRINK|EAT + DRINK|FUEL" : "DRINK");
+        if (ids.size() > 4) { bigHead(dc, S, P, ids[0], R, now); }
+        var by = S * 0.5, bh = S * 0.34, bw = 2 * half(S, by - bh / 2, by + bh / 2, R0) - S * 0.12; pill(dc, c, by, bw, bh, P.acc); // clear of the page dots
+        var nx = k.equals("drink") ? R.drk - R.t : R.eak - R.t, nt = "Next in " + ((nx + 59) / 60).toString() + " min", nf = XT, ny = by + bh / 2 - 3 * G - dn(dc, nf, nt); // clear of the pill's round ends
+        var w0 = first(w), wf = fontIn(dc, w0, [LA, ME, SM], (bw - S * 0.08).toNumber(), ny - up(dc, nf) - G - (by - bh / 2 + G)), wy = (by - bh / 2 + G + ny - up(dc, nf) - G) / 2 + (up(dc, wf) - dn(dc, wf, "D")) / 2;
+        put(dc, c, wy, wf, w, (bw - S * 0.08).toNumber(), P.ink, false, R0); put(dc, c, ny, nf, nt, (bw - S * 0.08).toNumber(), P.ink, false, R0);
+        var hy = below(dc, by + bh / 2, XT, 0);
+        if (hy + dn(dc, XT, "B") <= S * 0.9) { put(dc, c, hy, XT, "BACK: ok", S, P.lbl, false, R0); }
     }
 }
