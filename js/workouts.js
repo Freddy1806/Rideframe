@@ -75,6 +75,12 @@ export const WORKOUTS = [
     // heart rate analysis still finds exactly the 39 reps of 30 s), 3 min easy
     steps: [R(8, 40, 75, 'Warm-up'), R(3, 75, 95, 'Build'), A(120, 130, 'Spin'), A(20, 300, 'Opener 1/3'), A(70, 130, 'Spin'), A(20, 335, 'Opener 2/3'), A(70, 130, 'Spin'), A(20, 370, 'Opener 3/3'), A(190, 130, 'Spin'),
       ...set3015(1), A(180, 130, 'Rest'), ...set3015(2), A(180, 130, 'Rest'), ...set3015(3), R(10, 50, 35, 'Cool-down')] },
+  // 1.12. the owner: "a 5 x 5 minute workout, intervals, at 300 W": fixed watts like the 30 / 15, the same kind of warm-up (openers rising
+  // to the interval power), 4 min easy at 130 W between, as in VO2max 5 x 5
+  { id: 'c_5x5_300', name: '5 × 5 · 300 W', coach: true, rampIn: 3, rampOut: 2,
+    what: '17 min warm-up with three openers up to 300 W, then 5 × 5 min at 300 W with 4 min easy at 130 W between, 10 min cool-down. Hold the first two back; take the watts down with − if the fourth does not hold.',
+    steps: [R(8, 40, 75, 'Warm-up'), R(3, 75, 95, 'Build'), A(120, 130, 'Spin'), A(20, 260, 'Opener 1/3'), A(70, 130, 'Spin'), A(20, 280, 'Opener 2/3'), A(70, 130, 'Spin'), A(20, 300, 'Opener 3/3'), A(160, 130, 'Spin'),
+      ...Array.from({ length: 5 }, (_, i) => [A(300, 300, `5 min ${i + 1}/5`), ...(i < 4 ? [A(240, 130, 'Rest')] : [])]).flat(), R(10, 50, 35, 'Cool-down')] },
 ];
 
 // ---- 27.11.6: the category of a workout (the watch's trainer chooser: Training > Endurance / Threshold / VO2max / Anaerobic / FTP test).
@@ -82,7 +88,7 @@ export const WORKOUTS = [
 export const CATS = ['endurance', 'threshold', 'vo2max', 'anaerobic', 'ftp'];
 const CAT_OF = { z2_60: 'endurance', z2_90: 'endurance', rec30: 'endurance', ss3x10: 'threshold', thr2x20: 'threshold', over_under: 'threshold',
   tempo2x15: 'threshold', ss2x12: 'threshold', vo2_5x3: 'vo2max', vo2_4x4: 'vo2max', vo2_5x5: 'vo2max', vo2_4x8: 'vo2max', vo2_30_30: 'vo2max',
-  pyramid: 'vo2max', c_30_15_3x13: 'vo2max', sprints: 'anaerobic', ramp: 'ftp', ftp20: 'ftp' };
+  pyramid: 'vo2max', c_30_15_3x13: 'vo2max', c_5x5_300: 'vo2max', sprints: 'anaerobic', ramp: 'ftp', ftp20: 'ftp' };
 for (const w of WORKOUTS) if (CAT_OF[w.id]) w.cat = CAT_OF[w.id];
 /** a workout's category: its own (cat), a test by its name, else by the hardest step: from 150 % FTP in efforts of a minute or less
  *  anaerobic, from 106 % VO2max, from 85 % threshold, else endurance */
