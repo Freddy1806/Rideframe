@@ -60,9 +60,16 @@ module SmokeKit {
         SmokeKit.smokeEv(F, dc, P, seen, E_BLE, now, { "k" => "ind", "ch" => "fcp", "v" => [0x80, 0x00, 0x01] });
         SmokeKit.smokeEv(F, dc, P, seen, E_BLE, now, { "k" => "ind", "ch" => "ibd", "v" => [0x44, 0x00, 0xE8, 0x03, 0xB4, 0x00, 0xC8, 0x04] }); // 90 rpm, 1224 W
     }
+    // 1.12.1: every screen in must was drawn in this test
+    function mustSee(seen as Dictionary, must as Array<Number>) as Void {
+        for (var i = 0; i < must.size(); i++) { Test.assertMessage(seen[must[i]] == true, "screen " + must[i] + " never drawn"); }
+    }
 }
+// 1.12.1 (Mac, 01.12.): smokeWalk split into one test per part. As one function it held ~58 locals; its frame under
+// Draw's big pages (bigPage > bigPair > valIn > roomC > dn) overflowed the simulator's stack (Stack Overflow Error), not the app's
+// own path. Each part now has its own screens it must draw (SmokeKit.mustSee); together the same list as before.
 (:test)
-function smokeWalk(logger as Logger) as Boolean {
+function smokeWalkRandom(logger as Logger) as Boolean { // 1. random walks
     var dc = SmokeKit.smokeDc(), P = new Palette(), setup = SmokeKit.smokeSetup(), seen = {} as Dictionary, steps = 0;
     var evs = [E_UP, E_DOWN, E_START, E_START, E_START, E_BACK, E_TAP, E_ITEM, E_SCROLL, E_DONE, E_FOCUS, E_START_HOLD, E_TICK, E_HR, E_SWIPE_UP,
         E_SWIPE_DOWN, E_SWIPE_LEFT, E_SWIPE_RIGHT, E_UP_HOLD, E_DOWN_HOLD, E_HOLD_START, E_HOLD_END, E_MENU, E_WHEEL, E_WHEEL,
@@ -89,6 +96,13 @@ function smokeWalk(logger as Logger) as Boolean {
             steps++;
         }
     }
+    logger.debug("smokeWalkRandom steps " + steps + " screens seen " + seen.keys().toString());
+    SmokeKit.mustSee(seen, [S_REST, S_MENU] as Array<Number>);
+    return true;
+}
+(:test)
+function smokeWalkTrainer(logger as Logger) as Boolean { // 2. indoor trainer, free ride
+    var dc = SmokeKit.smokeDc(), P = new Palette(), setup = SmokeKit.smokeSetup(), seen = {} as Dictionary;
     // 2. the indoor trainer: ride, the wheel on the target, every page (28.11.: DOWN pages, held UP = + one step), pause, its menu, Finish & save
     var T = new Flow(setup, true, [], null, null, null, null, null), tn = 1700000000;
     T.setHrZones([100, 120, 140, 155, 170, 190]); // 27.11.4: the summary's zones (on the watch: the profile's, Health.mc bikeZones)
@@ -123,6 +137,13 @@ function smokeWalk(logger as Logger) as Boolean {
     SmokeKit.smokeWalkSum(T, dc, P, seen, tn);
     SmokeKit.smokeEv(T, dc, P, seen, E_START, tn, null);
     Test.assertMessage(T.scr == S_HOME, "START on the summary: done");
+    logger.debug("smokeWalkTrainer screens seen " + seen.keys().toString());
+    SmokeKit.mustSee(seen, [S_TSCAN, S_TREC, S_TEND, S_TSUM, S_HOME] as Array<Number>);
+    return true;
+}
+(:test)
+function smokeWalkWorkout(logger as Logger) as Boolean { // 2b. trainer workout 30 / 15
+    var dc = SmokeKit.smokeDc(), P = new Palette(), setup = SmokeKit.smokeSetup(), seen = {} as Dictionary;
     // 2b. 28.11.: the built-in 30 / 15: every page of a workout ride (target, workout, body, stats), the warm-up ramp and a step of the sets
     var U = new Flow(setup, true, [], null, null, null, null, null), un = 1700000000;
     SmokeKit.smokeEv(U, dc, P, seen, E_ITEM, un, U.homeItems().indexOf("trainer"));
@@ -156,6 +177,13 @@ function smokeWalk(logger as Logger) as Boolean {
     for (var k = 0; k < 4 && U.sel % 4 != 3; k++) { SmokeKit.smokeEv(U, dc, P, seen, E_DOWN, un, null); }
     SmokeKit.smokeEv(U, dc, P, seen, E_DONE, un, null);
     Test.assertMessage(U.scr == S_HOME, "the last page's DONE: done");
+    logger.debug("smokeWalkWorkout screens seen " + seen.keys().toString());
+    SmokeKit.mustSee(seen, [S_TSCAN, S_TPICK, S_TREC, S_TEND, S_TSUM, S_HOME] as Array<Number>);
+    return true;
+}
+(:test)
+function smokeWalkList(logger as Logger) as Boolean { // 2c. exercise list drag
+    var dc = SmokeKit.smokeDc(), P = new Palette(), setup = SmokeKit.smokeSetup(), seen = {} as Dictionary;
     // 2c. 27.11.6: a finger drags the exercise list by its pixels and flicks it: it coasts, snaps onto a row; UP / DOWN step one row; a
     //     tapped row flashes, then it is chosen
     var L = new Flow(setup, true, [], null, null, null, null, null), ln = 1700000000, lm = 1000;
@@ -179,6 +207,13 @@ function smokeWalk(logger as Logger) as Boolean {
     Test.assertMessage(L.scr == S_PICK && L.prRow() == L.sel, "the tapped row flashes");
     SmokeKit.smokeEv(L, dc, P, seen, E_ANIM, ln, lm + PRESS_MS);
     Test.assertMessage(L.scr == S_SET, "then it is chosen");
+    logger.debug("smokeWalkList screens seen " + seen.keys().toString());
+    SmokeKit.mustSee(seen, [S_PICK, S_SET] as Array<Number>);
+    return true;
+}
+(:test)
+function smokeWalkRun(logger as Logger) as Boolean { // 3. a run
+    var dc = SmokeKit.smokeDc(), P = new Palette(), setup = SmokeKit.smokeSetup(), seen = {} as Dictionary;
     // 3. a run: ready, recording, pause, BACK held 3 s: saved, the summary
     var R = new Flow(setup, true, [], null, null, null, null, null), rn = 1700000000;
     SmokeKit.smokeEv(R, dc, P, seen, E_ITEM, rn, R.homeItems().indexOf("run"));
@@ -189,6 +224,13 @@ function smokeWalk(logger as Logger) as Boolean {
     SmokeKit.smokeEv(R, dc, P, seen, E_HOLD_START, rn, t0);
     SmokeKit.smokeEv(R, dc, P, seen, E_TICK, rn, t0 + 1500);                    // the ring half full
     SmokeKit.smokeEv(R, dc, P, seen, E_TICK, rn, t0 + 3100);                    // saved
+    logger.debug("smokeWalkRun screens seen " + seen.keys().toString());
+    SmokeKit.mustSee(seen, [S_READY, S_REC, S_PAUSE, S_RSUM] as Array<Number>);
+    return true;
+}
+(:test)
+function smokeWalkToday(logger as Logger) as Boolean { // 4. training of today
+    var dc = SmokeKit.smokeDc(), P = new Palette(), setup = SmokeKit.smokeSetup(), seen = {} as Dictionary;
     // 4. 1.12.: the training of today: the TODAY card on the start menu, its screen (UP / DOWN over the suggestions), START = the plan's
     //    trainer workout (its steps came with it): the trainer, the heart rate step, then the ride with that workout (no chooser)
     var D = new Flow(setup, true, [], null, null, null, null, null), qn = 1700000000;
@@ -216,6 +258,13 @@ function smokeWalk(logger as Logger) as Boolean {
     SmokeKit.smokeEv(D2, dc, P, seen, E_ITEM, qn, 0);
     SmokeKit.smokeEv(D2, dc, P, seen, E_ITEM, qn, 1);
     Test.assertMessage(D2.scr == S_READY && D2.sp.equals("run"), "a run suggestion: the run's READY");
+    logger.debug("smokeWalkToday screens seen " + seen.keys().toString());
+    SmokeKit.mustSee(seen, [S_TODAY, S_TSCAN, S_THR, S_TREC, S_READY] as Array<Number>);
+    return true;
+}
+(:test)
+function smokeWalkOutdoor(logger as Logger) as Boolean { // 5. outdoor ride: power meter, heart rate, lap page, fuel
+    var dc = SmokeKit.smokeDc(), P = new Palette(), setup = SmokeKit.smokeSetup(), seen = {} as Dictionary;
     // 5. 1.12.: the outdoor ride: the power meter step (the watch's own meter, then the app's own: found, connected, battery, power), the
     //    heart rate step, the ride with its big pages, a lap (the lap page), the fuel banner after 15 min, pause, saved
     var O = new Flow(setup, true, [], null, null, null, null, null), on = 1700000000;
@@ -259,6 +308,13 @@ function smokeWalk(logger as Logger) as Boolean {
     SmokeKit.smokeEv(O, dc, P, seen, E_HOLD_START, on, t1);
     SmokeKit.smokeEv(O, dc, P, seen, E_TICK, on, t1 + 3100);                    // saved
     Test.assertMessage(O.scr == S_RSUM && O.pm.st == TL_OFF, "saved, the power meter let go");
+    logger.debug("smokeWalkOutdoor screens seen " + seen.keys().toString());
+    SmokeKit.mustSee(seen, [S_PSCAN, S_THR, S_READY, S_REC, S_PAUSE, S_RSUM] as Array<Number>);
+    return true;
+}
+(:test)
+function smokeWalkSkip(logger as Logger) as Boolean { // 6. trainer Skip
+    var dc = SmokeKit.smokeDc(), P = new Palette(), setup = SmokeKit.smokeSetup(), seen = {} as Dictionary;
     // 6. 1.12.: the trainer's Skip: a ride without a trainer (NO TRAINER, no chooser wait), the heart rate step, Free ride
     var V = new Flow(setup, true, [], null, null, null, null, null), vn = 1700000000;
     SmokeKit.smokeEv(V, dc, P, seen, E_ITEM, vn, V.homeItems().indexOf("trainer"));
@@ -268,8 +324,7 @@ function smokeWalk(logger as Logger) as Boolean {
     for (var k = 0; k < 3 && V.scr != S_TREC; k++) { SmokeKit.smokeEv(V, dc, P, seen, E_START, vn, null); }
     Test.assertMessage(V.scr == S_TREC, "the ride without a trainer records");
     for (var i = 0; i < 10; i++) { vn++; SmokeKit.smokeEv(V, dc, P, seen, E_TICK, vn, System.getTimer()); SmokeKit.smokeEv(V, dc, P, seen, E_HR, vn, 130); }
-    logger.debug("screen " + dc.getWidth() + " steps " + steps + " screens seen " + seen.keys().toString());
-    var must = [S_HOME, S_PICK, S_SET, S_REST, S_MENU, S_TSCAN, S_TREC, S_TEND, S_TSUM, S_READY, S_REC, S_PAUSE, S_RSUM, S_TODAY, S_PSCAN, S_THR] as Array<Number>;
-    for (var i = 0; i < must.size(); i++) { Test.assertMessage(seen[must[i]] == true, "screen " + must[i] + " never drawn"); }
+    logger.debug("smokeWalkSkip screens seen " + seen.keys().toString());
+    SmokeKit.mustSee(seen, [S_TSCAN, S_THR, S_TREC] as Array<Number>);
     return true;
 }
