@@ -96,16 +96,17 @@ class RideframeApp extends Application.AppBase {
 
     function onStop(state) as Void {
         if (timer != null) { timer.stop(); }
-        Sensor.enableSensorEvents(null);
-        if (flow != null) { Application.Storage.setValue("queue", flow.queue); }
+        // 1.13.1: the recording first (a ride the system closes is saved before anything else can fail), every step on its own
         // a run / ride the system closes keeps what was recorded (Recorder.shutdown); an open strength workout is lost
         // (VERIFY on the device: does the system close the app mid-workout, e.g. on a notification? then keep a draft)
         if (recorder != null) { // not in the glance process (it never loads the queues, so it must not write them)
-            recorder.shutdown();
+            try { recorder.shutdown(); } catch (e) { System.println("stop: recording not closed"); }
             var b = recorder.lastAct; // an activity saved but not queued yet goes into the queue for the next start
             if (b != null) { acts.add(b); recorder.lastAct = null; }
             saveActs();
         }
+        try { Sensor.enableSensorEvents(null); } catch (e) { }
+        if (flow != null) { try { Application.Storage.setValue("queue", flow.queue); } catch (e) { System.println("stop: queue not kept"); } }
         if (rec != null && rec.isRecording()) { rec.stop(); rec.discard(); rec = null; }
         if (ble != null) { ble.close(); ble = null; } // no scan left on, the trainer free for the laptop or the Wahoo app
     }
@@ -168,11 +169,13 @@ class RideframeApp extends Application.AppBase {
         retime();
     }
     // 23.11.: an event of the trainer's radio (TrainerBle callbacks); 1.12.: the power meter's while its link is on (never both at once)
+    // 1.13.1: the trainer's data (Indoor Bike Data, Cycling Power: several notifications a second) draws no frame of its own: the timer
+    // draws once a second (onTick, a new second), so a slow MIP watch does not draw four to eight frames a second for it on the ride
     function bleEv(d as Dictionary) as Void {
         if (flow == null) { return; }
         flow.handle(flow.pm.st != TL_OFF ? E_PBLE : E_BLE, now(), d);
         drain();
-        WatchUi.requestUpdate();
+        if (!"ind".equals(d["k"])) { pending = true; WatchUi.requestUpdate(); }
     }
     // the link's actions to the radio; TrainerBle is made the first time there is one (it registers the GATT profiles then)
     // 1.12.: both links (the trainer's, the power meter's), one after the other
@@ -190,7 +193,7 @@ class RideframeApp extends Application.AppBase {
     }
     function onSensor(info as Sensor.Info) as Void {
         if (flow == null) { return; }
-        if (info has :heartRate && info.heartRate != null) { hrAt = System.getTimer(); flow.handle(E_HR, now(), info.heartRate); }
+        if (info has :heartRate && info.heartRate != null) { var h = numOf(info.heartRate); if (h > 0 && h < 255) { hrAt = System.getTimer(); flow.handle(E_HR, now(), h); } } // 1.13.1: a Number, in range
     }
     // 24.11. (no heart rate seen): the heart rate sensors on, the wrist (onboard optical) one too where the API has it (3.2.0)
     function sensorsOn() as Void {

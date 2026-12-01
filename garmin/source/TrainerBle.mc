@@ -144,6 +144,7 @@ class TrainerBle extends BluetoothLowEnergy.BleDelegate {
         for (var r = results.next(); r != null; r = results.next()) {
             var sr = r as BluetoothLowEnergy.ScanResult, n = sr.getDeviceName(), ftms = false, cps = false;
             var us = sr.getServiceUuids();
+            if (us == null) { continue; } // 1.13.1: an advertisement without service UUIDs
             for (var u = us.next(); u != null; u = us.next()) { if (u.equals(uFtms)) { ftms = true; } else if (u.equals(uCps)) { cps = true; } }
             if (n == null || !(ftms || cps)) { continue; }
             seen[n] = sr;

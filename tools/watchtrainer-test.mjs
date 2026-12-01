@@ -575,3 +575,37 @@ test('1.13.1 SKIP in Monkey C: TWork.skip, Flow.wkSkip, the page, the pill (Draw
   for (const s of ['function trSkip(', '"SKIP STEP|SKIP"', '"Last step"', '$.gK0 = ']) assert.ok(dmc.includes(s), s);
   assert.ok(dg.includes('press(PK_SKIP, -1, E_ITEM, 3, false)'));
 });
+
+/* ---- 1.13.1 (the owner on the fenix 8: a trainer free ride ended by itself after some minutes, the ride lost): garmin/tests/ZzSmokeTest.mc
+ *      smokeTrainerLong, the same 30 minutes in the twin: second by second, the trainer's data several times a second, no GPS ---- */
+test('1.13.1 a 30 minute free ride, tick by tick: BLE power / cadence, heart rate, pages, a pause, a lost link; every frame drawn, nothing grows', () => {
+  const [F, K] = ride(); assert.equal(F.scr, SCR.TREC); assert.equal(F.wk, null); F.stepL = true;
+  const P = palette(false); let revs = 0, ct = 0, paused = 0, t = F.tr.ts;
+  for (let s = 0; s < 1800; s++) {
+    t++; const pw = 150 + (s * 37) % 250, cad = 80 + s % 20; revs = (revs + 1) % 65536; ct = (ct + 700) % 65536;
+    handle(F, 'ble', t, { k: 'ind', ch: 'ibd', v: [0x44, 0x00, 0xE8, 0x03, (cad * 2) % 256, (cad * 2) >> 8, pw % 256, pw >> 8] });
+    handle(F, 'ble', t, { k: 'ind', ch: 'cpm', v: [0x20, 0x00, pw % 256, pw >> 8, revs % 256, revs >> 8, ct % 256, ct >> 8] });
+    handle(F, 'hr', t, 120 + s % 50);
+    for (let q = 0; q < 5; q++) { handle(F, 'tick', t); radio(F, K, t); }
+    if (s % 120 === 60) ev(F, K, t, 'down');
+    if (s === 600 || s === 630) ev(F, K, t, 'start');
+    if (s >= 600 && s < 630) paused++;
+    if (s === 900) handle(F, 'ble', t, { k: 'drop' }); // the link lost: the trainer answers the reconnect (radio)
+    const dc = new Dc({ dev: 'fenix8solar47mm' }); screen(dc, F, P, t, null, { hasTouch: true });
+    assert.ok(dc.texts.length > 3, `second ${s}: drawn`);
+  }
+  const R = F.tr; assert.equal(F.scr, SCR.TREC); assert.ok(R, 'still riding');
+  assert.ok(Math.abs(R.t - (1800 - paused)) <= 2, `every second counted: ${R.t}`);
+  assert.ok(R.s.pw.length <= SER_MAX && R.s.pw.length === R.s.hr.length && R.p30.length <= 30, 'the series stay bounded');
+  assert.equal(shown(F.link), 'ready', 'the link came back');
+  assert.ok(F.link.act.length < 50, 'no actions pile up');
+  ev(F, K, t, 'menu'); ev(F, K, t, ['item', listItems(F).indexOf('Finish & save')]); assert.equal(F.scr, SCR.TSUM); assert.ok(F.tbody, 'saved with its upload');
+});
+test('1.13.1 Monkey C: a trainer ride survives refused device calls; the system closing the app saves the ride first; no frame per BLE notification', () => {
+  const rd = f => readFileSync(new URL('../garmin/' + f, import.meta.url), 'utf8'), rec = rd('source/Recorder.mc'), app = rd('source/RideframeApp.mc'), ble = rd('source/TrainerBle.mc'), sm = rd('tests/ZzSmokeTest.mc');
+  for (const s of ['catch (e) { System.println("rec: no trainer session"); s = null; }', 'catch (e) { System.println("rec: trainer start / stop"); }', 'catch (e) { System.println("fit: trainer values");',
+    'catch (e) { System.println("rec: session not closed"); }']) assert.ok(rec.includes(s), s);
+  const st = app.slice(app.indexOf('function onStop('), app.indexOf('function now()')); assert.ok(st.indexOf('recorder.shutdown()') < st.indexOf('Storage.setValue("queue"'), 'onStop: the ride first');
+  assert.ok(app.includes('if (!"ind".equals(d["k"])) { pending = true; WatchUi.requestUpdate(); }')); assert.ok(ble.includes('if (us == null) { continue; }'));
+  assert.ok(sm.includes('function smokeTrainerLong(') && sm.includes('for (var s = 0; s < 1800; s++)'));
+});

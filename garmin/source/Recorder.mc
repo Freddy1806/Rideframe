@@ -72,8 +72,10 @@ class Recorder {
             if (session == null) { openTrainer(); }
             var ts = session;
             if (ts == null) { return; }
-            if (T.st == RS_RUN && !ts.isRecording()) { ts.start(); }
-            else if (T.st != RS_RUN && ts.isRecording()) { ts.stop(); }
+            try { // 1.13.1: after every event: a refused start / stop never takes the app down
+                if (T.st == RS_RUN && !ts.isRecording()) { ts.start(); }
+                else if (T.st != RS_RUN && ts.isRecording()) { ts.stop(); }
+            } catch (e) { System.println("rec: trainer start / stop"); }
             return;
         }
         if (R == null) {
@@ -118,7 +120,10 @@ class Recorder {
     // (the Indoor Endurance Coach app does this); if not, they still show as the app's own charts "Power" / "Cadence"
     function openTrainer() as Void {
         if (!(Toybox has :ActivityRecording)) { return; }
-        var s = ActivityRecording.createSession({ :name => "Indoor ride", :sport => Activity.SPORT_CYCLING, :subSport => Activity.SUB_SPORT_INDOOR_CYCLING });
+        var s = null;
+        try { s = ActivityRecording.createSession({ :name => "Indoor ride", :sport => Activity.SPORT_CYCLING, :subSport => Activity.SUB_SPORT_INDOOR_CYCLING }); }
+        catch (e) { System.println("rec: no trainer session"); s = null; } // 1.13.1: the ride goes on without a recording rather than crash
+        if (s == null) { return; }
         // VERIFY: SUB_SPORT_INDOOR_CYCLING makes Garmin Connect file it as "Indoor Cycling" (no GPS, no distance from the trainer here)
         session = s; trainer = true; laps = 0; lastMs = System.getTimer(); fPw = null; fCad = null; fTgt = null;
         try {
@@ -132,17 +137,23 @@ class Recorder {
     function trainerSec(now as Number) as Void {
         var T = flow.tr, L = flow.link;
         if (T == null || T.st != RS_RUN) { return; }
-        var a = fPw, b = fCad, c = fTgt, p = L.livePw(now), k = L.liveCad(now);
-        if (a != null) { a.setData(p > 65535 ? 65535 : p); }
-        if (b != null) { b.setData(k > 254 ? 254 : k); }
-        if (c != null) { c.setData(T.tgt); }
+        var a = fPw, b = fCad, c = fTgt, p = L.livePw(now), k = L.liveCad(now), g = T.tgt;
+        p = p < 0 ? 0 : (p > 65535 ? 65535 : p); k = k < 0 ? 0 : (k > 254 ? 254 : k); g = g < 0 ? 0 : (g > 65535 ? 65535 : g); // 1.13.1: in the fields' range
+        try {
+            if (a != null) { a.setData(p); }
+            if (b != null) { b.setData(k); }
+            if (c != null) { c.setData(g); }
+        } catch (e) { System.println("fit: trainer values"); fPw = null; fCad = null; fTgt = null; } // the ride goes on without them
     }
     // Save (true) or Discard (false); the summary for the server is taken before the session closes
     function close(save as Boolean) as Void {
         var s = session;
         if (s == null) { return; }
-        if (s.isRecording()) { s.stop(); }
-        if (save) { lastAct = trainer ? flow.tbody : activityBody(); s.save(); } else { s.discard(); }
+        if (save) { lastAct = trainer ? flow.tbody : activityBody(); }
+        try { // 1.13.1: a session the system refuses to stop / save never takes the app (and the upload above) with it
+            if (s.isRecording()) { s.stop(); }
+            if (save) { s.save(); } else { s.discard(); }
+        } catch (e) { System.println("rec: session not closed"); }
         if (trainer) { flow.tbody = null; }
         session = null; laps = 0; trainer = false; fPw = null; fCad = null; fTgt = null; pmFit = false;
     }

@@ -160,13 +160,25 @@ function smokeWalkWorkout(logger as Logger) as Boolean { // 2b. trainer workout 
         }
         SmokeKit.smokeEv(U, dc, P, seen, E_START, un, null);
     }
-    Test.assertMessage(backed && U.scr == S_TREC && U.tPages().size() == 4, "a workout ride with four pages");
+    Test.assertMessage(backed && U.scr == S_TREC && U.tPages().size() == 5, "a workout ride with five pages (1.13.1: SKIP after the workout page)");
     for (var i = 0; i < 1300; i++) {
         un++;
         SmokeKit.smokeEv(U, dc, P, seen, E_TICK, un, System.getTimer());
         if (i % 97 == 0) { SmokeKit.smokeEv(U, dc, P, seen, E_DOWN, un, null); }   // through the pages, wrapping
         if (i % 50 == 0) { SmokeKit.smokeEv(U, dc, P, seen, E_HR, un, 120 + i % 60); }
     }
+    // 1.13.1: the SKIP page: buttons never skip, the pill (E_ITEM 3) does, the page stays
+    var UR = U.tr as TRide, UW = U.wk as TWork, i0 = UW.i;
+    UR.pg = U.tPages().indexOf("skip");
+    SmokeKit.smokeEv(U, dc, P, seen, E_UP_HOLD, un, null);
+    SmokeKit.smokeEv(U, dc, P, seen, E_START, un, null); SmokeKit.smokeEv(U, dc, P, seen, E_START, un, null); // pause, resume
+    Test.assertMessage(UW.i == i0 && U.tPage().equals("skip"), "SKIP: buttons do not skip");
+    SmokeKit.smokeEv(U, dc, P, seen, E_ITEM, un, 3);
+    Test.assertMessage(UW.i == i0 + 1 && UW.s0 == UR.t && U.tPage().equals("skip"), "SKIP: the pill skips at once, the page stays");
+    for (var j = 0; j < 400 && UW.i + 1 < UW.dur.size(); j++) { SmokeKit.smokeEv(U, dc, P, seen, E_ITEM, un, 3); }
+    Test.assertMessage(UW.i == UW.dur.size() - 1, "SKIP: up to the last step");
+    SmokeKit.smokeEv(U, dc, P, seen, E_ITEM, un, 3);
+    Test.assertMessage(UW.i == UW.dur.size() - 1 && U.wk != null, "SKIP: the last step stays (Last step)");
     // 27.11.4: Finish & save (in the middle of the workout): the summary with the intervals page, every page, the last page's DONE
     SmokeKit.smokeEv(U, dc, P, seen, E_MENU, un, null);
     SmokeKit.smokeEv(U, dc, P, seen, E_ITEM, un, U.listItems().indexOf("+5 W"));      // 27.11.5: the workout's offset from the menu
@@ -408,5 +420,69 @@ function swimFields(logger as Logger) as Boolean { // 10. the pool swim's texts 
     for (var i = 0; i < ids.size(); i++) { Test.assertEqualMessage(Fields.text(ids[i], R), want[i], ids[i]); }
     R.restS = -1;
     Test.assertEqualMessage(Fields.text("restT", R), "--", "swimming: no rest");
+    return true;
+}
+
+// 1.13.1 (the owner on the fenix 8: a trainer free ride ended by itself after some minutes, the ride lost): a 30 minute free ride second by
+// second as the watch gets it: the timer's ticks, the trainer's Indoor Bike Data and Cycling Power (crank revolutions) several times a second,
+// the heart rate every second, no GPS, the pages cycled, a pause, a lost and found link, every frame drawn; the series stay bounded, the
+// ride counts every second, and the memory does not run away
+(:test)
+function smokeTrainerLong(logger as Logger) as Boolean {
+    var dc = SmokeKit.smokeDc(), P = new Palette(), setup = SmokeKit.smokeSetup(), seen = {} as Dictionary;
+    var T = new Flow(setup, true, [], null, null, null, null, null), tn = 1700000000;
+    T.stepLists = true;
+    SmokeKit.smokeEv(T, dc, P, seen, E_ITEM, tn, T.homeItems().indexOf("trainer"));
+    SmokeKit.smokeTrainer(T, dc, P, seen, tn);
+    for (var k = 0; k < 4 && T.scr != S_TREC; k++) { SmokeKit.smokeEv(T, dc, P, seen, E_START, tn, null); }
+    Test.assertMessage(T.scr == S_TREC && T.wk == null, "a free ride");
+    var m0 = System.getSystemStats().usedMemory, revs = 0, ct = 0, paused = 0;
+    for (var s = 0; s < 1800; s++) {
+        tn++;
+        var pw = 150 + (s * 37) % 250, cad = 80 + s % 20;
+        revs = (revs + 1) % 65536; ct = (ct + 700) % 65536;
+        T.handle(E_BLE, tn, { "k" => "ind", "ch" => "ibd", "v" => [0x44, 0x00, 0xE8, 0x03, (cad * 2) % 256, (cad * 2) / 256, pw % 256, pw / 256] });
+        T.handle(E_BLE, tn, { "k" => "ind", "ch" => "cpm", "v" => [0x20, 0x00, pw % 256, pw / 256, revs % 256, revs / 256, ct % 256, ct / 256] });
+        T.handle(E_HR, tn, 120 + s % 50);
+        for (var q = 0; q < 5; q++) { T.handle(E_TICK, tn, System.getTimer()); } // the 200 ms timer, five ticks a second
+        if (s % 120 == 60) { SmokeKit.smokeEv(T, dc, P, seen, E_DOWN, tn, null); }           // the next page
+        if (s == 600) { SmokeKit.smokeEv(T, dc, P, seen, E_START, tn, null); }               // pause
+        if (s >= 600 && s < 630) { paused++; }
+        if (s == 630) { SmokeKit.smokeEv(T, dc, P, seen, E_START, tn, null); }               // resume
+        if (s == 900) { T.handle(E_BLE, tn, { "k" => "drop" }); }                           // the link lost ...
+        if (s == 905) { T.handle(E_BLE, tn, { "k" => "conn", "ftms" => true }); for (var d = 0; d < 4; d++) { T.handle(E_BLE, tn, { "k" => "done", "ok" => true }); } } // ... and back
+        Draw.screen(dc, T, P, tn, null); seen[T.scr] = true;
+    }
+    var R = T.tr as TRide, m1 = System.getSystemStats().usedMemory;
+    logger.debug("smokeTrainerLong t " + R.t + " series " + R.sPw.size() + " memory " + m0 + " -> " + m1);
+    Test.assertMessage(T.scr == S_TREC && T.tr != null, "still riding after 30 minutes");
+    Test.assertMessage(R.t >= 1800 - paused - 6 && R.t <= 1800 - paused + 1, "every second counted (" + R.t + ")");
+    Test.assertMessage(R.sPw.size() <= T_SER_MAX && R.sPw.size() == R.sHr.size(), "the upload's series stay bounded");
+    Test.assertMessage(m1 - m0 < 65536, "the memory does not run away (" + (m1 - m0) + " bytes)");
+    SmokeKit.smokeEv(T, dc, P, seen, E_MENU, tn, null);
+    SmokeKit.smokeEv(T, dc, P, seen, E_ITEM, tn, T.listItems().indexOf("Finish & save"));
+    Test.assertMessage(T.scr == S_TSUM && T.tbody != null, "saved with its upload");
+    return true;
+}
+// 1.13.1: step mode (a MIP watch): the lists move by whole rows; drags (E_SCROLL), held buttons and taps on the trainer's chooser
+(:test)
+function smokeWalkStep(logger as Logger) as Boolean {
+    var dc = SmokeKit.smokeDc(), P = new Palette(), seen = {} as Dictionary, now = 1700000000;
+    var F = PerfKit.tpick(2);
+    F.stepLists = true;
+    Test.assertMessage(!F.pxList(), "step mode: no pixel list");
+    SmokeKit.smokeEv(F, dc, P, seen, E_DOWN, now, null);
+    Test.assertMessage(F.lmode == 0 && !F.animating(), "DOWN: one row, no slide");
+    var s0 = F.sel;
+    SmokeKit.smokeEv(F, dc, P, seen, E_DOWN_HOLD, now, null);
+    Test.assertMessage(F.sel == (s0 + 1) % F.listItems().size(), "DOWN held: a row per repeat");
+    SmokeKit.smokeEv(F, dc, P, seen, E_SCROLL, now, -2);
+    SmokeKit.smokeEv(F, dc, P, seen, E_DRAG, now, [0.3, 100]);
+    SmokeKit.smokeEv(F, dc, P, seen, E_DRAG_END, now, 150);
+    Test.assertMessage(F.lmode == 0, "no coast, no snap");
+    SmokeKit.smokeEv(F, dc, P, seen, E_PRESS, now, [PK_ROW, F.sel, E_ITEM, F.sel, 1000, true]);
+    Test.assertMessage(F.prWait(), "the tap flashes");
+    SmokeKit.smokeEv(F, dc, P, seen, E_ANIM, now, 1000 + PRESS_MS);
+    Test.assertMessage(F.scr != S_TPICK || F.tlev != 2, "then the workout is chosen");
     return true;
 }
