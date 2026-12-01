@@ -536,3 +536,42 @@ test('27.11.5 ride menu: +5 W / -5 W change the target (a workout: its offset) l
   for (const f of ['"+5 W", "-5 W"', 'const TEND_W = 5;', 'function tPlus(', 'tPlus(i == 1 ? TEND_W : -TEND_W, now)', 'tPlus(plus ? R.step : -R.step, now)']) assert.ok(fmc.includes(f), 'Flow.mc ' + f);
   assert.ok(tmc.includes('function nextBy(') && tmc.includes('o["ivS"]') && tmc.includes('o["udn"]'), 'Trainer.mc');
 });
+
+/* ---- 1.13.1: the SKIP page (the owner: "a screen where I can skip a lap by tapping, when I am warmed up already, not on a button") ---- */
+import { wkSkip, wkLeft, wkTotLeft } from '../js/watchtrainer.js';
+const skipPg = F => { F.tr.pg = tPages(F).indexOf('skip'); assert.equal(tPage(F), 'skip'); };
+test('1.13.1 SKIP: a tap on the pill ends the step now, the next one starts at once (its target to the trainer, a tap felt); the page stays', () => {
+  const [F, K] = wkRide(); secs(F, K, 30); const W = F.wk, i0 = W.i, t = F.tr.t, tl = wkTotLeft(W, t), left = wkLeft(W, t);
+  assert.ok(left > 0); skipPg(F); F.cues.length = 0;
+  ev(F, K, F.tr.ts, ['item', 3]); assert.equal(W.i, i0 + 1, 'the next step'); assert.equal(W.s0, t, 'starts now'); assert.equal(W.skp, left, 'its seconds left are left out');
+  assert.equal(wkTotLeft(W, t), tl - left, 'the time left without them'); assert.equal(wkLeft(W, t), W.dur[i0 + 1], 'the whole next step');
+  assert.equal(F.tr.tgt, WT.wkTarget(W, t) + (W.hard[W.i] ? W.ha : W.ea), 'the ERG target follows'); assert.equal(K.tgt, F.tr.tgt, 'sent');
+  assert.ok(F.cues.includes('tap')); assert.equal(tPage(F), 'skip', 'the page stays for the next skip');
+  secs(F, K, 5); assert.equal(W.i, i0 + 1, 'the clock goes on from the new step'); assert.equal(wkLeft(W, F.tr.t), W.dur[i0 + 1] - 5);
+});
+test('1.13.1 SKIP is touch only: START, UP / DOWN, held + / -, a tap elsewhere never skip; a free ride has no SKIP page', () => {
+  const [F, K] = wkRide(); secs(F, K, 10); const W = F.wk, i0 = W.i; skipPg(F);
+  ev(F, K, F.tr.ts, 'upHold', 'downHold'); assert.equal(W.i, i0); assert.equal(tPage(F), 'skip');
+  ev(F, K, F.tr.ts, 'start'); assert.equal(F.tr.st, 'pause'); ev(F, K, F.tr.ts, 'start'); assert.equal(F.tr.st, 'run'); assert.equal(W.i, i0, 'START pauses / resumes');
+  ev(F, K, F.tr.ts, 'down'); assert.notEqual(tPage(F), 'skip', 'DOWN pages on'); assert.equal(W.i, i0); skipPg(F);
+  ev(F, K, F.tr.ts, 'tap'); assert.equal(tPage(F), 'target', 'a tap elsewhere: the target page'); assert.equal(W.i, i0);
+  ev(F, K, F.tr.ts, ['item', 3]); assert.equal(W.i, i0, 'the pill only works on the SKIP page');
+  const [G] = ride(); assert.ok(!tPages(G).includes('skip'));
+});
+test('1.13.1 SKIP: a skipped interval is ended early, not done (no repetition counted); the last step cannot be skipped', () => {
+  const [F, K] = wkRide(); const W = F.wk; skipPg(F);
+  while (!(W.un[W.i] >= 0)) ev(F, K, F.tr.ts, ['item', 3]); // skip the warm-up to the first interval
+  const i0 = W.i, iv0 = W.ivD, u = W.un[i0], dn0 = W.uDn[u], n0 = W.iw.length; secs(F, K, IV_SKIP + 3); assert.ok(W.cPn > 0 && W.i === i0);
+  ev(F, K, F.tr.ts, ['item', 3]); assert.equal(W.ivD, iv0, 'not done'); assert.equal(W.uDn[u], dn0); assert.equal(W.iw.length, n0 + 1, 'ridden in part: its bar'); assert.equal(W.cK, -1);
+  let k = 0; while (!(W.un[W.i] >= 0) && k++ < 50) secs(F, K, 1); // ride on to the next interval and through it
+  const i1 = W.i; secs(F, K, W.dur[i1] + 1); assert.equal(W.ivD, iv0 + 1, 'a whole interval counts');
+  while (W.i < W.dur.length - 1) assert.ok(wkSkip(W, F.tr.t, 0)); const s = W.skp;
+  assert.equal(wkSkip(W, F.tr.t, 0), false, 'the last step: nothing'); assert.equal(W.skp, s); ev(F, K, F.tr.ts, ['item', 3]); assert.equal(W.i, W.dur.length - 1);
+});
+test('1.13.1 SKIP in Monkey C: TWork.skip, Flow.wkSkip, the page, the pill (Draw gK0 / gK1 / gKw, FlowDelegate PK_SKIP E_ITEM 3)', () => {
+  const rd = f => readFileSync(new URL('../garmin/source/' + f, import.meta.url), 'utf8'), tmc = rd('Trainer.mc'), fmc = rd('Flow.mc'), dmc = rd('Draw.mc'), dg = rd('FlowDelegate.mc');
+  for (const s of ['function skip(t as Number, hr as Number) as Boolean', 'skp += s0 + dur[k] - t; s0 = t; i = k + 1;', 'var x = tot - skp - t;']) assert.ok(tmc.includes(s), s);
+  for (const s of ['function wkSkip(now as Number)', 'const PK_SKIP = 7;', 'o.add("skip")', 'if (tPage().equals("skip")) { wkSkip(now); }']) assert.ok(fmc.includes(s), s);
+  for (const s of ['function trSkip(', '"SKIP STEP|SKIP"', '"Last step"', '$.gK0 = ']) assert.ok(dmc.includes(s), s);
+  assert.ok(dg.includes('press(PK_SKIP, -1, E_ITEM, 3, false)'));
+});

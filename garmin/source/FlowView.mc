@@ -3,6 +3,7 @@
 // DRAFT, NOT COMPILED YET.
 import Toybox.Graphics;
 import Toybox.Lang;
+import Toybox.System;
 import Toybox.Time;
 import Toybox.WatchUi;
 
@@ -18,6 +19,8 @@ class FlowView extends WatchUi.View {
     function onUpdate(dc as Dc) as Void {
         var t = Time.now().value();
         app.drawnSec = t; // 27.11.6: RideframeApp.onTick redraws when the second changes
+        var t0 = System.getTimer();
         Draw.screen(dc, flow, pal, t, app.summary);
+        app.frameDone(System.getTimer() - t0); // 1.13.1: the frame's cost (Draw.screen; the display's own refresh is not in it)
     }
 }

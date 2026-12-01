@@ -282,7 +282,7 @@ module Draw {
         else if (s == S_PICK) { drawPick(dc, F, S, P); }
         else if (s == S_SMODE) { drawSmode(dc, F, S, P); }
         else if (s == S_MORE) { drawMore(dc, F, S, P); }
-        else if (s == S_MENU) { var fm = F.frameMs; list(dc, F, S, P, F.menu, "MENU v" + RF_VERSION + (fm > 0 ? ", " + fm.toString() + " ms" : ""), "v" + RF_VERSION + (fm > 0 ? " " + fm.toString() : ""), true, null, null, []); } // 1.13.1: the frame time (RideframeApp.frameMs)
+        else if (s == S_MENU) { var fm = F.frameMs; list(dc, F, S, P, F.menu, "MENU v" + RF_VERSION + (fm > 0 ? ", " + fm.toString() + " ms|v" + RF_VERSION + " " + fm.toString() : ""), "v" + RF_VERSION, true, null, null, []); } // 1.13.1: the frame time (RideframeApp.frameMs; without it where it does not fit)
         else if (s == S_END) { drawEnd(dc, F, S, P, now); }
         else if (s == S_SAVEQ) { drawSaveq(dc, F, S, P); }
         else if (s == S_SET) { drawSet(dc, F, S, P, now); }

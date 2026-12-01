@@ -288,6 +288,15 @@ function lStep(F, ms) {
 /** UP / DOWN moved the selection one row (d = +1 on down the list): the list slides there */
 function lBtn(F, d) { if (!pxList(F)) return; F.lpos = F.sel - d; F.ltgt = F.sel; F.lmode = 3; F.lt = -1; F.lscr = F.scr; F.lbtn = true; }
 function lStop(F) { F.lmode = 0; F.lbtn = false; }
+/** 1.13.1 (RideframeApp.frameDone, STEP_MS): a frame took ms: the smoothed frame time (a quarter of the new one; the menu title shows it);
+ *  auto (the watch): frames slower than STEP_MS turn on step mode for good (a moving list stops on its row) */
+export const STEP_MS = 80;
+export function frameDone(F, ms, auto = true) {
+  if (!(ms >= 0)) return; ms = Math.round(ms); F.frameMs = F.frameMs ? Math.trunc((F.frameMs * 3 + ms + 2) / 4) : ms;
+  if (auto && F.frameMs > STEP_MS && !F.stepL) { F.stepL = true; lStop(F); }
+}
+/** 1.13.1 (RideframeApp.retime): the timer's period p, never faster than about 1.5 frames (in steps of 50 ms) */
+export const tickMs = (p, frameMs) => Math.max(p, Math.trunc((Math.trunc(frameMs * 3 / 2) + 49) / 50) * 50);
 /** a tap on a row / button: a = [k ('row', 'done', 'minus', 'plus', 'tgt', 'resume'), row, ev, arg, ms, later (the action after the flash)] */
 /** true: the action runs now (handle() steps it, a button that acts while it flashes); false: after the flash, or none */
 function press(F, a) {

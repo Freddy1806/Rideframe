@@ -67,6 +67,12 @@ class FlowDelegate extends WatchUi.BehaviorDelegate {
     var escAt as Number = -100000;   // the BACK key's last press / release (its onBack, if the system still sends one, is the same back)
     var keyAt as Number = -100000;   // 28.11.: the last release of a key this delegate handles (a menu behaviour that comes with it is the key's)
     var scrS as Float = 260.0;       // 27.11.6: the screen size, once (touch-concept.md: no getDeviceSettings per drag event)
+    // 1.13.1 (the owner on the fenix 8: "in the workout chooser the touchscreen does not work at all"): did this drag move anything (a row,
+    // a wheel step, the list's pixels)? A tap with a little jitter (DRAG_MIN) that moved nothing is still a tap. dragAcc: the list's pixels
+    // (E_DRAG, / S) not sent yet while a frame is pending (merged into the next sample that goes, or the lift)
+    var dragAny as Boolean = false;
+    var dragAcc as Float = 0.0;
+    var dragSent as Number = 0;      // System.getTimer() of the last drag input sent
 
     function initialize(f as Flow, a) {
         BehaviorDelegate.initialize();
@@ -163,7 +169,7 @@ class FlowDelegate extends WatchUi.BehaviorDelegate {
     // a drag that moved a list or turned a wheel is running or ended less than 500 ms ago: the swipe / tap the system sends after it is no input
     function dragged() as Boolean {
         var t = System.getTimer();
-        return (dragMode == 1 || dragMode == 2 || dragMode == 4) && ((dragOn && t - dragLast < 1500) || t - dragEnd < 500);
+        return (dragMode == 1 || dragMode == 2 || dragMode == 4) && dragAny && ((dragOn && t - dragLast < 1500) || t - dragEnd < 500);
     }
     // js/watchsim.js dragMode(u, v): what a vertical drag that starts at (u, v) does: 2 = the wheel over the set screen's numbers (timed: the
     // seconds; dragCol = the column) or the trainer's target, 1 = a list, 3 = nothing (the swipe that follows counts)
@@ -187,7 +193,8 @@ class FlowDelegate extends WatchUi.BehaviorDelegate {
         var xy = evt.getCoordinates(), t = evt.getType(), S = scrS;
         var x = xy[0].toFloat(), y = xy[1].toFloat(), ms = System.getTimer();
         dragLast = ms;
-        if (t == WatchUi.DRAG_TYPE_START || !dragOn) { dragOn = true; dragX0 = x; dragY0 = y; dragY = y; dragMode = 0; swipedIn = false; }
+        if (t == WatchUi.DRAG_TYPE_START || !dragOn) { dragOn = true; dragX0 = x; dragY0 = y; dragY = y; dragMode = 0; swipedIn = false; dragAny = false; dragAcc = 0.0; }
+        var isStop = t == WatchUi.DRAG_TYPE_STOP, go = isStop || dragGo(ms); // 1.13.1: while a frame is pending (and younger than a frame) a sample is merged
         if (dragMode == 0) {
             var dx = absF(x - dragX0), dy = absF(y - dragY0);
             if (dy >= S * DRAG_MIN && dy > dx) {
@@ -198,22 +205,28 @@ class FlowDelegate extends WatchUi.BehaviorDelegate {
             } else if (dx >= S * DRAG_MIN && dx > dy) { dragMode = 3; }
         }
         if (dragMode == 4) { // 27.11.6: the list moves by the finger's pixels since the last event (the first one: since the touch)
-            var dd = (dragY - y) / S;
+            dragAcc += (dragY - y) / S;
             dragY = y;
-            if (dd != 0.0 && !swipedIn) { app.input(E_DRAG, [dd, ms]); }
-        } else if (dragMode == 1 || dragMode == 2) {
+            if (go && dragAcc != 0.0 && !swipedIn) { var dd = dragAcc; dragAcc = 0.0; dragAny = true; dragSent = ms; app.input(E_DRAG, [dd, ms]); }
+        } else if ((dragMode == 1 || dragMode == 2) && go) { // the anchor moves by whole steps only when they are sent: a merged sample loses nothing
             var step = S * (dragMode == 2 ? WHEEL_STEP : flow.dragRow()), n = ((dragY - y) / step).toNumber();
             if (n != 0 && !swipedIn) {
-                dragY = dragY - n * step;
+                dragY = dragY - n * step; dragAny = true; dragSent = ms;
                 if (dragMode == 2) { app.input(E_WHEEL, [dragCol, n]); } else { app.input(E_SCROLL, n); }
             }
         }
-        if (t == WatchUi.DRAG_TYPE_STOP) {
+        if (isStop) {
             dragOn = false; dragEnd = ms;
             if (dragMode == 2) { gWheelEnd = dragEnd; WatchUi.requestUpdate(); } // the neighbours stay WHEEL_SHOW_MS (RideframeApp.onTick redraws then)
             if (dragMode == 4) { app.input(E_DRAG_END, ms); }   // coast / snap (the app's timer runs at ANIM_MS)
         }
         return dragMode == 1 || dragMode == 2 || dragMode == 4;
+    }
+    // 1.13.1 (js watchsim dragGo): a drag sample goes to the flow now, unless the last frame asked for is not drawn yet and the last sample
+    // sent is younger than a frame (RideframeApp.pending / frameMs): then it is merged into the next one (a slow MIP watch drew every
+    // sample, the samples queued up behind the frames and the list followed the finger seconds late)
+    function dragGo(ms as Number) as Boolean {
+        return !(app.pending && ms - dragSent < app.frameMs);
     }
     // the "Hold to finish" pill (js/watchsim.js touch: pointerdown / pointerup on the pill)
     // VERIFY (Toybox.WatchUi.InputDelegate onHold / onRelease, API 1.0 / 3.x): onHold comes after the system's hold delay (so the
@@ -239,7 +252,13 @@ class FlowDelegate extends WatchUi.BehaviorDelegate {
         var u = xy[0] / S, v = xy[1] / S, s = flow.scr;
         if (dragged()) { return true; } // the end of a drag is no tap
         if (flow.flash != null) { app.input(E_TAP, null); return true; }
-        if (flow.prWait()) { return true; } // 27.11.6: a tapped row waits for its flash (the screen may change under this tap)
+        if (flow.prWait()) { // 27.11.6: a tapped row waits for its flash (the screen may change under this tap)
+            // 1.13.1: never longer than PRESS_MS (a slow watch's timer came late): the action now; on the same screen this tap counts
+            var ms = System.getTimer(), sc = flow.scr;
+            if (ms - flow.prAt < PRESS_MS && ms >= flow.prAt) { return true; }
+            app.input(E_ANIM, ms);
+            if (flow.scr != sc || flow.prWait()) { return true; }
+        }
         if (s == S_PAUSE) { // js PAUSE_LAY: confirm: the Discard pill = yes, elsewhere = no; else the Discard row = ask, the top = resume
             if (pillHold || System.getTimer() - pillUp < 400) { return true; }
             if (flow.pzConf) { app.input(absF(v - 0.68) < 0.06 ? E_START : E_BACK, null); }
@@ -255,7 +274,10 @@ class FlowDelegate extends WatchUi.BehaviorDelegate {
         if (s == S_READY && !flow.sp.equals("other") && gRouteY > 0 && absF(v - gRouteY) < 0.04) { app.input(E_DOWN, null); return true; } // the route line as drawn
         if (s == S_TREC) { // 23.11. (js TREC_LAY): another page: the target page; - / + (the outer thirds) and the target (step size); the resume pill
             var R = flow.tr;
-            if (R != null && !flow.tPage().equals("target")) { app.input(E_TAP, null); }
+            if (R != null && flow.tPage().equals("skip")) { // 1.13.1: the SKIP pill as drawn (Draw gK0 .. gK1, half width gKw) skips at once; elsewhere nothing
+                if (gKw > 0 && v > gK0 - 0.02 && v < gK1 + 0.02 && absF(u - 0.5) < gKw + 0.02) { press(PK_SKIP, -1, E_ITEM, 3, false); }
+            }
+            else if (R != null && !flow.tPage().equals("target")) { app.input(E_TAP, null); }
             else if (v > gT0 && v < gT1) { var z = u < 0.31 ? 0 : (u > 0.69 ? 1 : 2); press(z == 0 ? PK_MINUS : (z == 1 ? PK_PLUS : PK_TGT), -1, E_ITEM, z, false); } // at once, flashing
             else if (v > 0.78 && R != null && R.st != RS_RUN) { press(PK_RESUME, -1, E_START, null, true); }
             return true;

@@ -122,6 +122,7 @@ const COAST_MS = 500;
 const SNAP_TAU = 60;
 const DRAG_IDLE_MS = 1500;
 const TICK_MS = 200;       // RideframeApp's timer on the live screens
+const STEP_MS = 80;        // 1.13.1 (js STEP_MS): frames slower than this (RideframeApp.frameMs) turn on step mode (Flow.stepLists)
 const IDLE_MS = 1000;      // and on the others
 // the things a tap flashes (js 'row', 'done', 'minus', 'plus', 'tgt', 'resume')
 const PK_ROW = 1;

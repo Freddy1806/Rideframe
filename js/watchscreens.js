@@ -166,7 +166,7 @@ export function screen(dc, F, P, now, sum, ui = {}) {
   else if (s === SCR.PICK) drawPick(dc, F, S, P);
   else if (s === SCR.SMODE) drawSmode(dc, F, S, P);
   else if (s === SCR.MORE) drawMore(dc, F, S, P);
-  else if (s === SCR.MENU) { const fm = F.frameMs || 0; list(dc, F, S, P, F.menu, 'MENU v' + VERSION + (fm > 0 ? ', ' + fm + ' ms' : ''), 'v' + VERSION + (fm > 0 ? ' ' + fm : ''), true, null, null, []); } // 1.13.1: the frame time
+  else if (s === SCR.MENU) { const fm = F.frameMs || 0; list(dc, F, S, P, F.menu, 'MENU v' + VERSION + (fm > 0 ? ', ' + fm + ' ms|v' + VERSION + ' ' + fm : ''), 'v' + VERSION, true, null, null, []); } // 1.13.1: the frame time (without it where it does not fit)
   else if (s === SCR.END) drawEnd(dc, F, S, P, now);
   else if (s === SCR.SAVEQ) drawSaveq(dc, F, S, P);
   else if (s === SCR.SET) drawSet(dc, F, S, P, now, ui);

@@ -53,6 +53,11 @@ class RideframeApp extends Application.AppBase {
     var drawnSec as Number = -1; // Time.now() of the last frame (FlowView.onUpdate)
     var wheelSeen as Number = 0; // gWheelEnd whose "neighbours gone" frame was drawn
     var spwPoll as Number = 0;  // 1.12.1: System.getTimer() of the last E_SPW (the watch's own power, once a second on S_PSCAN)
+    // 1.13.1 (the owner on the fenix 8 with 1.13.0: "everything is extremely jerky"): what a frame costs on this watch (FlowView.onUpdate,
+    // Draw.screen timed; smoothed, 0 = none yet) and whether a frame asked for is not drawn yet (FlowDelegate merges drag samples then).
+    // The timer never runs faster than about 1.5 frames (retime); frames slower than STEP_MS turn on step mode (Flow.stepLists)
+    var frameMs as Number = 0;
+    var pending as Boolean = false;
 
     function initialize() { AppBase.initialize(); }
 
@@ -77,6 +82,7 @@ class RideframeApp extends Application.AppBase {
         var aq = Application.Storage.getValue("aqueue");
         if (aq instanceof Array) { acts = aq as Array<Dictionary>; }
         sensorsOn();
+        f.stepLists = !isAmoled(); // 1.13.1: a MIP watch (fenix): lists move by whole rows, nothing slides (AMOLED stays smooth)
         timer = new Timer.Timer();
         retime();
         if (token != null) { sendHealth(); refresh(); push(); pushAct(); }
@@ -112,14 +118,25 @@ class RideframeApp extends Application.AppBase {
         flow.handle(ev, now(), arg);
         if (wasStart == 0 && flow.start != 0) { startRecording(); }
         drain();
-        WatchUi.requestUpdate();
+        pending = true; WatchUi.requestUpdate();
         retime();
+    }
+    // 1.13.1: FlowView.onUpdate drew a frame in ms milliseconds: the smoothed frame time (a quarter of the new one), shown in the menu's
+    // title; frames slower than STEP_MS: step mode from now on (the lists stop sliding; a list that moves now stops on its row)
+    function frameDone(ms as Number) as Void {
+        pending = false;
+        if (ms < 0) { return; }
+        frameMs = frameMs == 0 ? ms : (frameMs * 3 + ms + 2) / 4;
+        flow.frameMs = frameMs;
+        if (frameMs > STEP_MS && !flow.stepLists) { flow.stepLists = true; flow.lStop(); retime(); }
     }
     // the timer's speed for what is on screen now (Timer: at most 3 timers, 50 ms minimum; this one is restarted, never a second one)
     function retime() as Void {
         var s = flow.scr, p = IDLE_MS;
         if (flow.animating()) { p = ANIM_MS; }
         else if (s == S_PAUSE || s == S_REST || s == S_SET || flow.rec != null || flow.tr != null || flow.start != 0 || gWheel >= 0) { p = TICK_MS; }
+        var fl = ((frameMs * 3 / 2 + 49) / 50) * 50; // 1.13.1: never faster than about 1.5 frames (in steps of 50 ms): a tick per frame at most
+        if (p < fl) { p = fl; }
         if (p == tickP) { return; }
         tickP = p;
         // VERIFY (Toybox.Timer.Timer start / stop): restarting the one repeating timer from its own callback is allowed
@@ -128,7 +145,7 @@ class RideframeApp extends Application.AppBase {
     function onTick() as Void {
         var ms = System.getTimer();
         if (flow.stepDue(ms)) { input(E_ANIM, ms); } // a moving list / a tap's flash (input redraws)
-        if (tickP == ANIM_MS && ms - slowAt < TICK_MS - 20) { return; } // the rest only every TICK_MS
+        if (tickP < TICK_MS && ms - slowAt < TICK_MS - 20) { return; } // the rest only every TICK_MS (1.13.1: also at a slower animation tick)
         slowAt = ms;
         var t = now(), sc = flow.scr;
         flow.handle(E_TICK, t, ms); // ms for the pause screen's 3 s hold (t has whole seconds)
@@ -147,7 +164,7 @@ class RideframeApp extends Application.AppBase {
         // the wheel's neighbours go WHEEL_SHOW_MS after the lift (one frame then); the wheel is done after that
         var wheelDue = gWheelEnd != 0 && gWheelEnd != wheelSeen && ms - gWheelEnd >= WHEEL_SHOW_MS;
         if (wheelDue) { wheelSeen = gWheelEnd; gWheel = -1; }
-        if (t != drawnSec || flow.scr != sc || flow.needsFrame() || wheelDue) { WatchUi.requestUpdate(); }
+        if (t != drawnSec || flow.scr != sc || flow.needsFrame() || wheelDue) { pending = true; WatchUi.requestUpdate(); }
         retime();
     }
     // 23.11.: an event of the trainer's radio (TrainerBle callbacks); 1.12.: the power meter's while its link is on (never both at once)

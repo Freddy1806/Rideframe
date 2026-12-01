@@ -15,7 +15,7 @@
 // track the finger 1:1 (dragRow), a drag is never also a tap or a swipe; the six standard workouts (watchflow STD_W) instead of demo ones.
 import { newFlow, handle, SCR, tPage, tsPages, curEx, setNo, restLeft, clock, sent, paired, setSetup, setConfig, setRoute, setRoutes, routeFace, routeInfo, recPages, homeItems, listItems, workouts, planItem, HOME, HOME_FIT, HOME_LAY, homeTop, holdPart, pausedTime, HOLD_S,
   LIST_LAY, healthBody, DEMO_HEALTH, dragRow, pickRows, doneOf, prefillOf, lastSet, lastTxt, loading, VERSION, stepOf, WHEEL_STEP, WHEEL_SHOW, DRAG_MIN, setRides,
-  pxList, animating, stepDue, prWait, needsFrame, ANIM_MS, PRESS_MS, spwOn, todayList, NEXT_VER } from './watchflow.js';
+  pxList, animating, stepDue, prWait, needsFrame, ANIM_MS, PRESS_MS, spwOn, todayList, NEXT_VER, frameDone } from './watchflow.js';
 import { nextTarget } from './watchtrainer.js';
 import { compact, defaults, fieldText, labelOf, TOP } from './watchfields.js';
 import { shown, live as tLive } from './watchtrainer.js';
@@ -201,7 +201,7 @@ function mount() {
     host.append(fig);
     const cv = fig.querySelector('canvas'), dpr = f.mip ? 1 : Math.min(3, window.devicePixelRatio || 1);
     cv.width = cv.height = f.S * dpr; const g = cv.getContext('2d'); views.push({ f, fig, cv, g, dpr });
-    fig.querySelectorAll('.wbtn').forEach(b => holdable(b, b.dataset.k));
+    fig.querySelectorAll('.wbtn').forEach(b => holdable(b, b.dataset.k, f));
     touch(cv, f);
   }
   scale(); window.addEventListener('resize', scale);
@@ -209,9 +209,9 @@ function mount() {
 function scale() { // phones: the watch shrinks to fit (the buttons stay clickable, taps are mapped back to watch pixels)
   for (const v of views) { const room = Math.min(document.documentElement.clientWidth - 32, 900), need = v.f.S + 170, k = Math.min(1, room / need); v.fig.style.setProperty('--k', k); }
 }
-function holdable(el, k) { // UP / DOWN: short = one step, held = big steps every 350 ms; BACK held = menu
+function holdable(el, k, f) { // UP / DOWN: short = one step, held = big steps every 350 ms; BACK held = menu
   let t = 0, rep = 0, held = false;
-  const down = e => { e.preventDefault(); el.classList.add('on'); held = false; clearTimeout(t); clearInterval(rep); if (k === 'back') ev('holdStart'); // the pause screen's hold to finish
+  const down = e => { e.preventDefault(); if (f) F.stepL = !!f.mip; el.classList.add('on'); // 1.13.1: the MIP face's buttons step (the watch: Flow.stepLists) held = false; clearTimeout(t); clearInterval(rep); if (k === 'back') ev('holdStart'); // the pause screen's hold to finish
     if (k === 'up' || k === 'down') t = setTimeout(() => { held = true; ev(k + 'Hold'); rep = setInterval(() => ev(k + 'Hold'), 350); }, 500);
     if (k === 'back') t = setTimeout(() => { held = true; ev('menu'); }, 700);
     if (k === 'start') t = setTimeout(() => { held = true; ev('startHold'); }, 700); }; // the set screen: weight <-> reps
@@ -224,7 +224,7 @@ function touch(cv, f) {
   let p0 = null;
   let pillHold = false; // the pause screen's "Hold to finish" pill (touch face): pressed = holdStart, lifted = holdEnd
   const onPill = e => { const r = cv.getBoundingClientRect(), u = (e.clientX - r.left) / r.width, v = (e.clientY - r.top) / r.height; return !f.mip && F.scr === SCR.PAUSE && F.pz && !F.pz.conf && v > PAUSE_LAY.pill - .07 && Math.abs(u - .5) < .27; };
-  cv.addEventListener('pointerdown', e => { p0 = { x: e.clientX, y: e.clientY, y1: e.clientY, mode: '', col: 0 }; cv.setPointerCapture?.(e.pointerId); if (onPill(e)) { pillHold = true; ev('holdStart'); } });
+  cv.addEventListener('pointerdown', e => { F.stepL = !!f.mip; p0 = { x: e.clientX, y: e.clientY, y1: e.clientY, mode: '', col: 0, any: false }; // 1.13.1: the MIP face steps by rows, the touch face slides cv.setPointerCapture?.(e.pointerId); if (onPill(e)) { pillHold = true; ev('holdStart'); } });
   // 23.11.7 (FlowDelegate.onDrag on the watch): once the finger has moved DRAG_MIN up or down the drag is decided by where it started:
   // over the set screen's numbers / the trainer's target the wheel (one step per WHEEL_STEP, finger up = more), on a list the list
   // (one row per row distance as drawn); the movement is summed (the remainder kept), and the lift after it is no tap and no swipe
@@ -233,14 +233,14 @@ function touch(cv, f) {
       if (prWait(F)) ev('anim', ms() + PRESS_MS); // 27.11.6: a tapped row's action first (FlowDelegate.onDrag)
       const m = dy > dx ? dragMode((p0.x - r.left) / r.width, (p0.y - r.top) / r.height, f) : null; p0.mode = m ? m[0] : 'none'; if (!m) return; p0.col = m[1];
       if (p0.mode === 'wheel') { wheelUi = { c: p0.col, scr: F.scr, until: Infinity }; paint(); } }
-    if (p0.mode === 'list' && pxList(F)) { const d = (p0.y1 - e.clientY) * k / f.S; p0.y1 = e.clientY; p0.px = true; if (d) ev('drag', [d, ms()]); return; } // 27.11.6: the list follows the finger
+    if (p0.mode === 'list' && pxList(F)) { const d = (p0.y1 - e.clientY) * k / f.S; p0.y1 = e.clientY; p0.px = true; if (d) { p0.any = true; ev('drag', [d, ms()]); } return; } // 27.11.6: the list follows the finger
     const wh = p0.mode === 'wheel', step = f.S * (wh ? WHEEL_STEP : dragRow(F.scr)), n = Math.trunc((p0.y1 - e.clientY) * k / step);
-    if (n) { p0.y1 -= n * step / k; ev(wh ? 'wheel' : 'scroll', wh ? [p0.col, n] : n); } });
+    if (n) { p0.y1 -= n * step / k; p0.any = true; ev(wh ? 'wheel' : 'scroll', wh ? [p0.col, n] : n); } });
   const lift = () => { if (p0 && p0.mode === 'wheel') { wheelUi.until = now() + WHEEL_SHOW; setTimeout(paint, WHEEL_SHOW * 1000 + 30); } if (p0 && p0.px) ev('dragEnd', ms()); };
   cv.addEventListener('pointercancel', () => { if (pillHold) { pillHold = false; ev('holdEnd'); } lift(); p0 = null; });
   cv.addEventListener('pointerup', e => {
     if (pillHold) { pillHold = false; p0 = null; ev('holdEnd'); return; }
-    if (!p0) return; lift(); const r = cv.getBoundingClientRect(), k = f.S / r.width, dx = (e.clientX - p0.x) * k, dy = (e.clientY - p0.y) * k, drag = p0.mode === 'wheel' || p0.mode === 'list'; p0 = null; if (drag) return;
+    if (!p0) return; lift(); const r = cv.getBoundingClientRect(), k = f.S / r.width, dx = (e.clientX - p0.x) * k, dy = (e.clientY - p0.y) * k, drag = (p0.mode === 'wheel' || p0.mode === 'list') && p0.any; p0 = null; if (drag) return; // 1.13.1: a drag that moved nothing is a tap (FlowDelegate.dragAny)
     if (Math.hypot(dx, dy) > f.S * .08) return ev(Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'swipeLeft' : 'swipeRight') : (dy < 0 ? 'swipeUp' : 'swipeDown'));
     tapAt((e.clientX - r.left) * k / f.S, (e.clientY - r.top) * k / f.S, f);
   });
@@ -265,11 +265,13 @@ const rowAt = (rows, v) => { let b = null; for (const r of rows) if (Math.abs(r[
 function tapAt(u, v, f) {
   const s = F.scr, L = f.lay || LAY;
   if (F.flash) return ev('tap');
-  if (prWait(F)) return; // 27.11.6: a tapped row waits for its flash (the screen may change under the next tap)
+  if (prWait(F)) { // 27.11.6: a tapped row waits for its flash (the screen may change under the next tap); 1.13.1: never longer than PRESS_MS
+    const t = ms(), sc = F.scr; if (t - F.pr.at < PRESS_MS && t >= F.pr.at) return; ev('anim', t); if (F.scr !== sc || prWait(F)) return; }
   const press = (k, i, e, a, later) => ev('press', [k, i, e, a, ms(), later]); // the row / button flashes PRESS_MS (FlowDelegate.press)
   if (s === SCR.SET) { if (v > .72 && Math.abs(u - .5) < .24) return press('done', -1, 'done', null, true); if (v > .36 && v < .72) return ev('focus', u < .51 ? 0 : 1); return; } // DONE logs; a value takes the focus
   if (s === SCR.READY && F.sp !== 'other' && L.route > 0 && Math.abs(v - L.route) < .04) return ev('down'); // the route line
-  if (s === SCR.TREC) { if (F.tr && tPage(F) !== 'target') return ev('tap'); // another page: back to the target page
+  if (s === SCR.TREC) { if (F.tr && tPage(F) === 'skip') { if (L.kw > 0 && v > L.k0 - .02 && v < L.k1 + .02 && Math.abs(u - .5) < L.kw + .02) press('skip', -1, 'item', 3, false); return; } // 1.13.1: the SKIP pill, at once
+    if (F.tr && tPage(F) !== 'target') return ev('tap'); // another page: back to the target page
     if (v > L.t0 && v < L.t1) { const z = u < .31 ? 0 : u > .69 ? 1 : 2; return press(['minus', 'plus', 'tgt'][z], -1, 'item', z, false); } // - / + (the whole side) and the target (step size): at once, flashing
     if (v > .78 && F.tr && F.tr.st !== 'run') return press('resume', -1, 'start', null, true); return; } // the resume pill
   if (s === SCR.THR || s === SCR.TSCAN && !tList() || s === SCR.PSCAN && !pList()) return ev('tap');
@@ -307,8 +309,9 @@ function paint() {
   for (const { f, g, dpr } of views) {
     const S = f.S, C = f.C; g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = C.bg; g.fillRect(0, 0, S, S);
     g.save(); g.beginPath(); g.arc(S / 2, S / 2, S / 2, 0, Math.PI * 2); g.clip();
-    const dc = new Dc({ dev: f.id, g }); screen(dc, F, palette(!f.mip), now(), sum, { hasTouch: f.touch, wheel: wheelUi });
-    f.lay = { rows: LAY.rows.slice(), route: LAY.route, t0: LAY.t0, t1: LAY.t1 }; // where this face drew its rows (tapAt)
+    const dc = new Dc({ dev: f.id, g }), t0 = performance.now(); screen(dc, F, palette(!f.mip), now(), sum, { hasTouch: f.touch, wheel: wheelUi });
+    if (f.id === 'fenix8solar47mm') frameDone(F, performance.now() - t0, false); // 1.13.1: the menu title's frame time (the preview never switches by it)
+    f.lay = { rows: LAY.rows.slice(), route: LAY.route, t0: LAY.t0, t1: LAY.t1, k0: LAY.k0, k1: LAY.k1, kw: LAY.kw }; // where this face drew its rows (tapAt)
     if (f.id === 'fenix8solar47mm') shown8 = { texts: dc.texts.map(t => t.t), boxes: dc.texts.map(t => [t.t, t.x0, t.iy0, t.x1, t.iy1]) };
     g.restore();
     if (f.mip) { if (light) { g.globalCompositeOperation = 'lighter'; g.fillStyle = '#003355'; g.fillRect(0, 0, S, S); g.globalCompositeOperation = 'source-over'; } snap64(g, S); }
