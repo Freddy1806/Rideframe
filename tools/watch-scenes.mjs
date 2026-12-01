@@ -55,6 +55,10 @@ function ride(o = {}) {
   F.scr = SCR.TREC; return F;
 }
 const W = (c, scr) => ({ wheel: { c, scr, until: Infinity } });
+/** 1.13.2: the trainer's ride paused (START: the pause list) */
+const tPaused = F => go(F, ['start']);
+/** 1.13.2: a strength session paused from its rest (worst case: the 102.5 kg x 100 incline, 1:23:45) */
+function sPaused() { const F = onSet('incline', { kg: 102.5, reps: 100, logged: 3, plan: true }); F.scr = SCR.REST; F.restEnd = NOW + 60; F.restLen = 90; return go(F, ['start']); }
 /* ---- 1.12.: today, the power meter, the outdoor ride's pages ---- */
 const W_TODAY_RIDE = { id: 'th48', n: '4 x 8 min Threshold over-unders long', c: 't', s: [[600, 120, 200, 0, 'Warm-up'], [4, [[480, 260, null, 1, 'Threshold'], [240, 130]], 1], [600, 150, 110, 0, 'Cool-down']] };
 const W_TODAY = { id: 'th48', n: W_TODAY_RIDE.n, sp: 'trainer', min: 188 };
@@ -173,9 +177,16 @@ export const SCENES = [
   ['seg-live', 'Segment live', () => { const F = rec('run'); F.seg = { k: 'live', name: 'Col de la Croix de Fer climb', len: 12345, done: 1000, delta: 3725, need: 1.326, ref: 'KOM' }; return { F }; }],
   ['seg-live-none', 'Segment live, nothing to beat', () => { const F = rec('run'); F.seg = { k: 'live', name: 'Riverside sprint', len: 800, done: 100, delta: 0, time: 5025, ref: '' }; return { F }; }],
   ['seg-end', 'Segment done, new PR', () => { const F = rec('ride'); F.seg = { k: 'end', name: 'Col de la Croix de Fer climb', time: 5025, delta: -1234, pr: true, ref: 'KOM' }; return { F }; }],
-  ['pause', 'Paused', () => { const F = rec('run'); go(F, ['start']); F.pz.sel = 1; F.pz.hint = NOW + 2; return { F }; }],
-  ['pause-hold', 'Paused, hold ring', () => { const F = rec('run'); go(F, ['start']); F.pz.hold = NOW - 1.2; return { F }; }],
-  ['pause-conf', 'Discard?', () => { const F = rec('ride'); go(F, ['start']); F.pz.conf = true; return { F }; }],
+  /* ---- 1.13.2: the pause screen, the same in every mode: Resume / Save / Discard, Discard asks once (Keep / Discard) ---- */
+  ['pause', 'Paused (a run): Resume / Save / Discard', () => { const F = rec('run'); go(F, ['start']); return { F }; }],
+  ['pause-save', 'Paused: Save selected', () => { const F = rec('run'); go(F, ['start', 'down']); return { F }; }],
+  ['pause-other', 'Paused: a more sport with a long name', () => { const F = rec('other', { type: 'HighIntensityIntervalTraining' }); go(F, ['start', 'up']); return { F }; }],
+  ['pause-conf', 'Discard ride? Keep / Discard', () => { const F = rec('ride'); go(F, ['start', ['item', 2]]); return { F }; }],
+  ['pause-conf-sel', 'Discard ride? Discard selected', () => { const F = rec('ride'); go(F, ['start', ['item', 2], 'down']); return { F }; }],
+  ['pause-trainer', 'Trainer paused: Resume / Save / Discard', () => ({ F: tPaused(ride()) })],
+  ['pause-trainer-conf', 'Trainer: discard?', () => { const F = tPaused(wkRide()); go(F, [['item', 2]]); return { F }; }],
+  ['pause-strength', 'Strength paused (the menu\'s Pause, START on the rest)', () => ({ F: sPaused() })],
+  ['pause-strength-conf', 'Strength: discard?', () => { const F = sPaused(); go(F, [['item', 2]]); return { F }; }],
   ['rsum-run', 'Run saved', () => { const F = mk(); F.scr = SCR.RSUM; F.rsum = { sp: 'run', t: 5025, d: 23960, kcal: 12345, laps: 24 }; return { F }; }],
   ['rsum-ride', 'Ride saved', () => { const F = mk(); F.scr = SCR.RSUM; F.rsum = { sp: 'ride', t: 5025, d: 123456, kcal: 4321, avgPw: 1250, laps: 25 }; return { F }; }],
   ['rsum-other', 'More sport saved', () => { const F = mk(); F.scr = SCR.RSUM; F.rsum = { sp: 'other', type: 'HighIntensityIntervalTraining', t: 5025, d: 0, kcal: 12345, laps: 188 }; return { F }; }],
@@ -193,10 +204,6 @@ export const SCENES = [
   ['trec-nocad', 'Trainer ride: no cadence from the trainer (--)', () => ({ F: ride({ noCad: true }) })],
   ['trec-body-nocad', 'Body page: no cadence, no heart rate', () => { const F = ride({ pg: 1, noCad: true }); F.hr = 0; F.tr.hrN = 0; F.tr.hrMax = 0; return { F }; }],
   ['trec-only', 'Trainer ride: only the target page (phone config), a workout', () => { const F = wkRide(); F.cfg = { ...F.cfg, tp: [] }; return { F }; }],
-  ['tend', 'Trainer menu, paused', () => { const F = ride({ paused: true }); F.scr = SCR.TEND; F.sel = 1; return { F }; }],
-  ['tend-run', 'Trainer menu, the ride goes on', () => { const F = ride(); F.scr = SCR.TEND; F.sel = 0; return { F }; }],
-  ['tend-wk', 'Trainer menu in a workout: + / - 5 W, offset +25', () => { const F = wkRide(); F.scr = SCR.TEND; F.sel = 1; return { F }; }],
-  ['tend-conf', 'Trainer: discard ride?', () => { const F = ride(); F.scr = SCR.TEND; F.tConf = true; F.sel = 1; return { F }; }],
   ['thr', 'Trainer: heart rate found', () => { const F = trainer('ready'); F.scr = SCR.THR; return { F }; }],
   ['thr-none', 'Trainer: no heart rate yet', () => { const F = trainer('ready'); F.hr = 0; F.scr = SCR.THR; return { F }; }],
   ['trec-nohr', 'Trainer ride: lost, no heart rate', () => { const F = ride(); F.link.st = 'lost'; F.hr = 0; return { F }; }],
@@ -212,13 +219,13 @@ export const SCENES = [
   ['pick-drag', 'Exercise list mid-drag (half a row on)', () => { const F = go(mk(), ['start', 'start']); F.sel = 1; return drag(F, .45); }],
   ['pick-drag-up', 'Exercise list mid-drag (half a row back)', () => { const F = onSet('incline', { kg: 102.5, reps: 100, logged: 3, plan: true }); F.scr = SCR.PICK; F.sel = 2; return drag(F, -.45); }],
   ['pick-over', 'Exercise list pulled past the top', () => { const F = go(mk(), ['start', 'start']); F.sel = 0; return drag(F, -.3); }],
-  ['tend-drag', 'Ride menu mid-drag (half a row on)', () => { const F = ride(); F.scr = SCR.TEND; F.sel = 1; return drag(F, .45); }],
-  ['tend-drag-up', 'Ride menu mid-drag (half a row back)', () => { const F = ride({ paused: true }); F.scr = SCR.TEND; F.sel = 3; return drag(F, -.45); }],
+  ['pause-drag', 'Pause list mid-drag (half a row on)', () => { const F = tPaused(ride()); F.sel = 1; return drag(F, .45); }],
+  ['pause-drag-up', 'Pause list mid-drag (half a row back)', () => { const F = rec('ride'); go(F, ['start']); F.sel = 2; return drag(F, -.45); }],
   ['menu-ms', 'Menu: the frame time in the title (1.13.1, worst case 999 ms)', () => { const F = onSet('incline', { kg: 102.5, reps: 100, logged: 3, plan: true }); go(F, ['menu']); F.sel = 1; F.frameMs = 999; return { F }; }],
   ['menu-drag', 'Menu mid-drag', () => { const F = onSet('incline', { kg: 102.5, reps: 100, logged: 3, plan: true }); go(F, ['menu']); F.sel = 1; return drag(F, .3); }],
   ['tpick-drag', 'Trainer workouts mid-drag', () => { const F = trainer('ready'); F.rides = RSET; F.scr = SCR.TPICK; F.tlev = 2; F.tcat = 'v'; F.sel = 1; return drag(F, -.45); }],
   ...[0, .2, .4, .6, .8].map((x, k) => ['film-pick-' + (k + 1), 'Filmstrip ' + (k + 1) + '/5: exercise list, one row on (' + x + ')', () => { const F = go(mk(), ['start', 'start']); F.sel = 1; return drag(F, x); }]),
-  ...[0, .2, .4, .6, .8].map((x, k) => ['film-tend-' + (k + 1), 'Filmstrip ' + (k + 1) + '/5: ride menu, one row on (' + x + ')', () => { const F = ride(); F.scr = SCR.TEND; F.sel = 1; return drag(F, x); }]),
+  ...[0, .2, .4, .6, .8].map((x, k) => ['film-pause-' + (k + 1), 'Filmstrip ' + (k + 1) + '/5: pause list, one row on (' + x + ')', () => { const F = rec('ride'); go(F, ['start']); F.sel = 0; return drag(F, x); }]),
   ...[0, .2, .4, .6, .8].map((x, k) => ['film-home-' + (k + 1), 'Filmstrip ' + (k + 1) + '/5: start menu, one row on (' + x + ')', () => drag(mk(), 1 + x, { sum: SUM })]),
   /* ---- 27.11.6 DESIGN ONLY (no flow yet): the indoor trainer's chooser after the trainer and the heart rate are connected ---- */
   ['design-tchoose', 'DESIGN: chooser Free ride / Training / Routes', () => design(['Free ride', 'Training', 'Routes'], 1, 'Workouts by type|By type')],
@@ -390,6 +397,12 @@ function dRide(pg, o = {}) {
   return F;
 }
 function dLap() { const F = dRide(1); F.cues = []; lap(F, NOW); return F; }
+/** 1.13.2: the trainer riding today's 4 x 8 min, 25 min in (page pg: 0 target, 1 workout, 2 SKIP STEP) */
+function dTRide(pg = 0) {
+  const F = ride({ tgt: 260 }); L_pl(F.link); F.link.pw = 258; F.rides = [D_RIDE]; const W = F.wk = newWk(D_RIDE); wkAt(W, 1500);
+  Object.assign(F.tr, { t: 1500, tgt: 260, step: 5, pg, pwSum: 205 * 1500, pwMax: 312, kj: 307, np4: 228 ** 4 * 10, npN: 10, cadSum: 90 * 1500, cadN: 1500, hrSum: 146 * 1500, hrN: 1500, hrMax: 171, bT0: 1380, bSum: 259 * 120, bN: 120 });
+  F.hr = 158; return F;
+}
 export const DESIGN = [
   ['1_start_today.png', 'Start: the training of today', [
     ['d-home-today', '1 Start menu: TODAY card on top (plan has a workout)', () => dHome(D_TODAY, D_SUG)],
@@ -429,6 +442,14 @@ export const DESIGN = [
     ['d-drink', 'DRINK banner (10 s, BACK closes)', () => { const F = dRide(0); F.rec.drk = F.rec.t + 900; F.fuel = { k: 'drink', until: NOW + FUEL_S }; return { F }; }],
     ['d-eat', 'EAT banner over page 3', () => { const F = dRide(2); F.rec.eak = F.rec.t + 2700; F.fuel = { k: 'eat', until: NOW + FUEL_S }; return { F }; }],
     ['d-route', '6 With a route: the route page last', () => { const F = dRide(0); setRoute(F, routeOf()); F.rec.d = 23456; F.rec.pg = routeIx(F); return { F }; }],
+  ]],
+  ['7_pause.png', 'Stop, save, discard', [
+    ['d-stop-rec', '1 Riding outdoors: START (top right) stops', () => ({ F: dRide(0) })],
+    ['d-stop-list', '2 One list: Resume / Save / Discard (BACK = Resume)', () => ({ F: go(dRide(0), ['start']) })],
+    ['d-stop-conf', '3 Discard asks once: Keep / Discard (BACK = Keep)', () => ({ F: go(dRide(0), ['start', ['item', 2]]) })],
+    ['d-stop-trec', '4 Trainer ride: START stops (BACK does nothing)', () => ({ F: dTRide(0) })],
+    ['d-stop-tlist', '5 Trainer: the same list', () => ({ F: go(dTRide(0), ['start']) })],
+    ['d-stop-skip', '6 SKIP STEP page stays (UP / DOWN: pages)', () => ({ F: dTRide(2) })],
   ]],
 ];
 

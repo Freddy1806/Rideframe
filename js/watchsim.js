@@ -4,7 +4,7 @@
 // 19.11.: the ready screen's Route choice: the paired watch's routes (Bearer), else the signed-in phone account's (X-RF-Token), else demo routes.
 // Drawn like the watch draws (dc.fillCircle / drawText / drawArc in garmin/source/Draw.mc), driven by the five buttons,
 // touch (tap, swipe) or the keyboard, with demo data or against the real API (tools/watch-api.mjs) after pairing.
-// 23.11.: the indoor trainer (TSCAN, TREC, TEND, TSUM) against a pretend KICKR CORE 2 (js/watchkickr.js; the panel: in range, another app).
+// 23.11.: the indoor trainer (TSCAN, TREC, TSUM; 1.13.2: its menu TEND is gone, START = the pause screen) against a pretend KICKR CORE 2 (js/watchkickr.js; the panel: in range, another app).
 // 1.12.1: the outdoor ride's power meter: a pretend Assioma DUO on the app's own link (M, 'pble'), or one paired in the watch's Sensors menu
 // (the panel's box: 'spw' once a second, like RideframeApp.onTick sends Activity.Info.currentPower).
 // 23.11.: the fenix 8 Solar face, drag scrolling on lists (pointermove), START held (button or Enter, 700 ms), the rest
@@ -13,9 +13,9 @@
 // no strength ready screen: Strength on the start menu opens the choice / the exercise list at once.
 // 23.11.7: the wheel (a finger dragged over kg / reps / the trainer's target steps it, the neighbours show small above and below), lists
 // track the finger 1:1 (dragRow), a drag is never also a tap or a swipe; the six standard workouts (watchflow STD_W) instead of demo ones.
-import { newFlow, handle, SCR, tPage, tsPages, curEx, setNo, restLeft, clock, sent, paired, setSetup, setConfig, setRoute, setRoutes, routeFace, routeInfo, recPages, homeItems, listItems, workouts, planItem, HOME, HOME_FIT, HOME_LAY, homeTop, holdPart, pausedTime, HOLD_S,
+import { newFlow, handle, SCR, tPage, tsPages, curEx, setNo, restLeft, clock, sent, paired, setSetup, setConfig, setRoute, setRoutes, routeFace, routeInfo, recPages, homeItems, listItems, workouts, planItem, HOME, HOME_FIT, HOME_LAY, homeTop, pausedTime,
   LIST_LAY, healthBody, DEMO_HEALTH, dragRow, pickRows, doneOf, prefillOf, lastSet, lastTxt, loading, VERSION, stepOf, WHEEL_STEP, WHEEL_SHOW, DRAG_MIN, setRides,
-  pxList, animating, stepDue, prWait, needsFrame, ANIM_MS, PRESS_MS, spwOn, todayList, NEXT_VER, frameDone } from './watchflow.js';
+  pxList, animating, stepDue, prWait, ANIM_MS, PRESS_MS, spwOn, todayList, NEXT_VER, frameDone, keyNow, newKeys, keyDown, keyTimer, keyUp, K_UP, K_DOWN, K_START, K_BACK } from './watchflow.js';
 import { nextTarget } from './watchtrainer.js';
 import { compact, defaults, fieldText, labelOf, TOP } from './watchfields.js';
 import { shown, live as tLive } from './watchtrainer.js';
@@ -176,15 +176,14 @@ async function pairNow(code) {
 }
 const ev = (e, arg) => { if (e === 'ble' && F.link.st === 'off' || e === 'pble' && F.pm.st === 'off') return; // an answer that comes after the trainer / meter was let go
  evIn(e, arg); };
-const evIn = (e, arg) => { const was = F.scr, rid = F.routeId; handle(F, e, now(), arg); if (was === SCR.RPICK && F.scr === SCR.READY && rid != null && F.routeId == null) demoNone = true; drain(); paint(); animate(); };
+const evIn = (e, arg) => { const was = F.scr, rid = F.routeId; F.ms = ms(); handle(F, e, now(), arg); if (was === SCR.RPICK && F.scr === SCR.READY && rid != null && F.routeId == null) demoNone = true; drain(); paint(); animate(); };
 /* ---- 27.11.6 (RideframeApp.onTick / retime): every input redraws at once; the 200 ms tick redraws only when the second changed (the
- *      clocks), the pause hold runs or the wheel's neighbours go; while a list moves or a tap flashes the timer runs every ANIM_MS ---- */
+ *      clocks) or the wheel's neighbours go; while a list moves or a tap flashes the timer runs every ANIM_MS ---- */
 const ms = () => Math.round(performance.now());
 let animT = 0, drawnSec = -1, drawnScr = '';
 function animate() { if (animT || !stepDue(F, ms())) return; animT = setTimeout(() => { animT = 0; if (stepDue(F, ms())) evIn('anim', ms()); }, ANIM_MS); }
 
 /* ---- drawing: js/watchscreens.js (garmin/source/Draw.mc line by line) on a js/watchdc.js Dc that measures like each watch ---- */
-const PAUSE_LAY = { discard: .68, pill: .82 }; // the pause screen's Discard row and touch pill (Draw.mc drawPause, the tap table)
 let wheelUi = { c: -1, scr: '', until: 0 };
 let shown8 = { texts: [], boxes: [] }; // the texts drawn on the fenix 8 face (the UI test: __watch.texts / boxes)
 
@@ -209,26 +208,27 @@ function mount() {
 function scale() { // phones: the watch shrinks to fit (the buttons stay clickable, taps are mapped back to watch pixels)
   for (const v of views) { const room = Math.min(document.documentElement.clientWidth - 32, 900), need = v.f.S + 170, k = Math.min(1, room / need); v.fig.style.setProperty('--k', k); }
 }
-function holdable(el, k, f) { // UP / DOWN: short = one step, held = big steps every 350 ms; BACK held = menu
-  let t = 0, rep = 0, held = false;
-  const down = e => { e.preventDefault(); if (f) F.stepL = !!f.mip; el.classList.add('on'); // 1.13.1: the MIP face's buttons step (the watch: Flow.stepLists) held = false; clearTimeout(t); clearInterval(rep); if (k === 'back') ev('holdStart'); // the pause screen's hold to finish
-    if (k === 'up' || k === 'down') t = setTimeout(() => { held = true; ev(k + 'Hold'); rep = setInterval(() => ev(k + 'Hold'), 350); }, 500);
-    if (k === 'back') t = setTimeout(() => { held = true; ev('menu'); }, 700);
-    if (k === 'start') t = setTimeout(() => { held = true; ev('startHold'); }, 700); }; // the set screen: weight <-> reps
-  const up = e => { if (!el.classList.contains('on')) return; el.classList.remove('on'); clearTimeout(t); clearInterval(rep); if (k === 'back') ev('holdEnd'); if (held) return;
-    if (k === 'light') { light = !light; paint(); return; } ev(k); };
-  el.addEventListener('pointerdown', down); el.addEventListener('pointerup', up); el.addEventListener('pointerleave', () => { if (el.classList.contains('on')) { el.classList.remove('on'); clearTimeout(t); clearInterval(rep); if (k === 'back') ev('holdEnd'); } });
+/* ---- 1.13.2: the buttons (FlowDelegate.mc onKeyPressed / onKeyHold / onKeyReleased): js/watchflow.js keyDown / keyTimer / keyUp decide,
+ *      a key with no hold meaning on the screen acts when it goes down (keyNow), a hold is only taken by a timer that runs on time ---- */
+const KS = newKeys(), KMAP = { up: K_UP, down: K_DOWN, start: K_START, back: K_BACK };
+let kT = 0;
+function kArm() { clearTimeout(kT); kT = 0; if (KS.due) kT = setTimeout(() => { kT = 0; const e = keyTimer(KS, ms()); if (e) ev(e); kArm(); }, Math.max(1, KS.due - ms())); }
+function kDown(name) { const k = KMAP[name]; const e = keyDown(KS, k, ms(), keyNow(F.scr, k)); if (e) ev(e); kArm(); }
+function kUp(name) { const k = KMAP[name]; if (KS.k !== k) return; clearTimeout(kT); kT = 0; const e = keyUp(KS, k, ms()); if (e) ev(e); }
+function kCancel(name) { if (KS.k === KMAP[name]) { clearTimeout(kT); kT = 0; KS.k = -1; KS.due = 0; } } // the pointer left the button: nothing
+function holdable(el, k, f) { // UP / DOWN: short = one step, held = big steps every 350 ms; BACK held = menu; START, BACK on a recording: at once
+  const down = e => { e.preventDefault(); if (f) F.stepL = !!f.mip; el.classList.add('on'); if (k !== 'light') kDown(k); }; // 1.13.1: the MIP face's buttons step (the watch: Flow.stepLists)
+  const up = e => { if (!el.classList.contains('on')) return; el.classList.remove('on'); if (k === 'light') { light = !light; paint(); return; } kUp(k); };
+  el.addEventListener('pointerdown', down); el.addEventListener('pointerup', up); el.addEventListener('pointerleave', () => { if (el.classList.contains('on')) { el.classList.remove('on'); kCancel(k); } });
   el.addEventListener('contextmenu', e => e.preventDefault());
 }
 function touch(cv, f) {
   let p0 = null;
-  let pillHold = false; // the pause screen's "Hold to finish" pill (touch face): pressed = holdStart, lifted = holdEnd
-  const onPill = e => { const r = cv.getBoundingClientRect(), u = (e.clientX - r.left) / r.width, v = (e.clientY - r.top) / r.height; return !f.mip && F.scr === SCR.PAUSE && F.pz && !F.pz.conf && v > PAUSE_LAY.pill - .07 && Math.abs(u - .5) < .27; };
-  cv.addEventListener('pointerdown', e => { F.stepL = !!f.mip; p0 = { x: e.clientX, y: e.clientY, y1: e.clientY, mode: '', col: 0, any: false }; // 1.13.1: the MIP face steps by rows, the touch face slides cv.setPointerCapture?.(e.pointerId); if (onPill(e)) { pillHold = true; ev('holdStart'); } });
+  cv.addEventListener('pointerdown', e => { F.stepL = !!f.mip; p0 = { x: e.clientX, y: e.clientY, y1: e.clientY, mode: '', col: 0, any: false }; cv.setPointerCapture?.(e.pointerId); }); // 1.13.1: the MIP face steps by rows, the touch face slides
   // 23.11.7 (FlowDelegate.onDrag on the watch): once the finger has moved DRAG_MIN up or down the drag is decided by where it started:
   // over the set screen's numbers / the trainer's target the wheel (one step per WHEEL_STEP, finger up = more), on a list the list
   // (one row per row distance as drawn); the movement is summed (the remainder kept), and the lift after it is no tap and no swipe
-  cv.addEventListener('pointermove', e => { if (!p0 || pillHold || p0.mode === 'none') return; const r = cv.getBoundingClientRect(), k = f.S / r.width;
+  cv.addEventListener('pointermove', e => { if (!p0 || p0.mode === 'none') return; const r = cv.getBoundingClientRect(), k = f.S / r.width;
     if (!p0.mode) { const dx = Math.abs(e.clientX - p0.x) * k, dy = Math.abs(e.clientY - p0.y) * k; if (Math.max(dx, dy) < f.S * DRAG_MIN) return;
       if (prWait(F)) ev('anim', ms() + PRESS_MS); // 27.11.6: a tapped row's action first (FlowDelegate.onDrag)
       const m = dy > dx ? dragMode((p0.x - r.left) / r.width, (p0.y - r.top) / r.height, f) : null; p0.mode = m ? m[0] : 'none'; if (!m) return; p0.col = m[1];
@@ -237,9 +237,8 @@ function touch(cv, f) {
     const wh = p0.mode === 'wheel', step = f.S * (wh ? WHEEL_STEP : dragRow(F.scr)), n = Math.trunc((p0.y1 - e.clientY) * k / step);
     if (n) { p0.y1 -= n * step / k; p0.any = true; ev(wh ? 'wheel' : 'scroll', wh ? [p0.col, n] : n); } });
   const lift = () => { if (p0 && p0.mode === 'wheel') { wheelUi.until = now() + WHEEL_SHOW; setTimeout(paint, WHEEL_SHOW * 1000 + 30); } if (p0 && p0.px) ev('dragEnd', ms()); };
-  cv.addEventListener('pointercancel', () => { if (pillHold) { pillHold = false; ev('holdEnd'); } lift(); p0 = null; });
+  cv.addEventListener('pointercancel', () => { lift(); p0 = null; });
   cv.addEventListener('pointerup', e => {
-    if (pillHold) { pillHold = false; p0 = null; ev('holdEnd'); return; }
     if (!p0) return; lift(); const r = cv.getBoundingClientRect(), k = f.S / r.width, dx = (e.clientX - p0.x) * k, dy = (e.clientY - p0.y) * k, drag = (p0.mode === 'wheel' || p0.mode === 'list') && p0.any; p0 = null; if (drag) return; // 1.13.1: a drag that moved nothing is a tap (FlowDelegate.dragAny)
     if (Math.hypot(dx, dy) > f.S * .08) return ev(Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'swipeLeft' : 'swipeRight') : (dy < 0 ? 'swipeUp' : 'swipeDown'));
     tapAt((e.clientX - r.left) * k / f.S, (e.clientY - r.top) * k / f.S, f);
@@ -254,7 +253,7 @@ function dragMode(u, v, f) {
   return scrollable() ? ['list', 0] : null;
 }
 /** the screens a dragged finger scrolls (FlowDelegate.scrollable) */
-const scrollable = () => ([SCR.PICK, SCR.MENU, SCR.HOME, SCR.MORE, SCR.SMODE, SCR.RPICK, SCR.END, SCR.SAVEQ, SCR.SUM, SCR.TEND, SCR.TPICK].includes(F.scr) || F.scr === SCR.TSCAN && tList() || F.scr === SCR.PSCAN && pList()) && !F.flash;
+const scrollable = () => ([SCR.PICK, SCR.MENU, SCR.HOME, SCR.MORE, SCR.SMODE, SCR.RPICK, SCR.END, SCR.SAVEQ, SCR.SUM, SCR.PAUSE, SCR.TPICK].includes(F.scr) || F.scr === SCR.TSCAN && tList() || F.scr === SCR.PSCAN && pList()) && !F.flash;
 /** the trainer screen shows the list (searching), not one trainer's state */
 const tList = () => ['scan', 'off'].includes(shown(F.link));
 /** 1.12.: the power meter step shows its list (searching, meters found, not the watch's own meter) (FlowDelegate.pList) */
@@ -277,22 +276,17 @@ function tapAt(u, v, f) {
   if (s === SCR.THR || s === SCR.TSCAN && !tList() || s === SCR.PSCAN && !pList()) return ev('tap');
   if (s === SCR.TODAY) { const r = rowAt(L.rows, v), n = todayList(F).length, i = r ? F.sel + r[0] : -1; return i >= 0 && i < n ? press('row', i, 'item', i, true) : ev('tap'); } // 1.12.: START / a suggestion as drawn
   if (s === SCR.TSUM) { const n = tsPages(F).length; return ev(F.sel % n === n - 1 && v > .78 ? 'done' : 'tap'); } // 27.11.4: the last page's DONE: done, else the next page
-  if (s === SCR.PAUSE) { const P = F.pz || {}; // conf: the Discard pill = yes, elsewhere = no; else Discard row = ask, the top = resume
-    if (P.conf) return ev(Math.abs(v - PAUSE_LAY.discard) < .06 ? 'start' : 'back');
-    if (Math.abs(v - PAUSE_LAY.discard) < .055) return ev('item', 1); if (v < .62) return ev('item', 0); return; }
-  const menu = [SCR.MENU, SCR.END, SCR.SAVEQ, SCR.TEND].includes(s), pick = [SCR.PICK, SCR.MORE, SCR.SMODE, SCR.RPICK, SCR.TSCAN, SCR.TPICK, SCR.PSCAN].includes(s);
+  const menu = [SCR.MENU, SCR.END, SCR.SAVEQ, SCR.PAUSE].includes(s), pick = [SCR.PICK, SCR.MORE, SCR.SMODE, SCR.RPICK, SCR.TSCAN, SCR.TPICK, SCR.PSCAN].includes(s);
   if (s === SCR.HOME || menu || pick) { const r = rowAt(L.rows, v), n = listItems(F).length, i = r ? F.sel + r[0] : -1; // the rows as drawn (the title, the counter: no row)
     if (i >= 0 && i < n) press('row', i, 'item', i, true); return; }
   if (s === SCR.PAIR) { if (v > .4 && v < .6 && u > .13 && u < .87) return ev('focus', Math.min(5, Math.max(0, Math.floor((u - .146) / .118)))); return ev('tap'); }
   ev('tap');
 }
 const KEYS = { ArrowUp: 'up', ArrowDown: 'down', Enter: 'start', ' ': 'start', Escape: 'back', Backspace: 'back' };
-function keys() {
-  const st = {};
+function keys() { // the keyboard: the same key logic as the buttons (kDown / kUp)
   addEventListener('keydown', e => { if (e.target.closest?.('input, textarea, select')) return; const k = KEYS[e.key]; if (e.key === 'ArrowLeft') { e.preventDefault(); return ev('swipeLeft'); } if (e.key === 'ArrowRight') { e.preventDefault(); return ev('swipeRight'); }
-    if (e.key === 'm') return ev('menu'); if (!k) return; e.preventDefault(); if (e.repeat) return; if (k === 'back') ev('holdStart');
-    st[k] = { at: Date.now(), held: false, t: setTimeout(function hold() { st[k].held = true; if (k === 'back') return ev('menu'); if (k === 'start') return ev('startHold'); if (k === 'up' || k === 'down') { ev(k + 'Hold'); st[k].t = setTimeout(hold, 350); } }, k === 'back' || k === 'start' ? 700 : 500) }; });
-  addEventListener('keyup', e => { const k = KEYS[e.key]; if (!k || !st[k]) return; clearTimeout(st[k].t); const h = st[k].held; delete st[k]; if (k === 'back') ev('holdEnd'); if (!h) ev(k); });
+    if (e.key === 'm') return ev('menu'); if (!k) return; e.preventDefault(); if (e.repeat) return; kDown(k); });
+  addEventListener('keyup', e => { const k = KEYS[e.key]; if (k) kUp(k); });
 }
 
 /* ---- vibration shown on the page: the watch shakes, a ring pulses ---- */
@@ -349,7 +343,7 @@ function wirePanel() {
 
 mount(); keys(); wirePanel(); boot();
 setInterval(() => { const sc = F.scr; handle(F, 'tick', now()); drain(); if (stepDue(F, ms())) animate();
-  if (Math.floor(now()) !== drawnSec || F.scr !== sc || F.scr !== drawnScr || needsFrame(F) || (wheelUi.until !== Infinity && wheelUi.until > now() - .3)) paint(); }, 200);
+  if (Math.floor(now()) !== drawnSec || F.scr !== sc || F.scr !== drawnScr || (wheelUi.until !== Infinity && wheelUi.until > now() - .3)) paint(); }, 200);
 setInterval(() => { const base = F.scr === SCR.REST ? 128 - Math.min(30, (now() - (F.restEnd - F.restLen)) * .5) : F.start ? 112 : 72; ev('hr', Math.round(base + Math.random() * 6)); }, 2000); // a simulated heart rate (Sensor on the watch)
 setInterval(() => { if (F.queue.length && near) push(); }, 30e3); // retry, like the watch does on its timer
 setInterval(() => { if (F.rec && F.rec.st === 'run') ev('sample', simSample(fast ? 10 : 1)); }, 1000);

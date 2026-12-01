@@ -11,7 +11,7 @@
 // for the list (GET /api/watch/routes), O_ROUTE for one route; the app answers with setRoutes / setRoute. The route is kept in
 // the flat form of Feed.mc RouteTrack.face; routeNav takes the watch's own position on it.
 // 23.11.: the indoor trainer (ERG, js/watchflow.js tOpen ... onTRec): HOME -> S_TSCAN (find / connect, Trainer.mc TLink) -> S_TREC (target, - / +,
-// power, cadence, heart rate; 28.11.: the pages of tPages) <-> S_TEND (Back to ride / Resume, +5 W, -5 W, Finish & save, Discard) -> S_TSUM. E_BLE carries the radio's
+// power, cadence, heart rate; 28.11.: the pages of tPages) <-> S_PAUSE (1.13.2: START; the ride menu is gone) -> S_TSUM. E_BLE carries the radio's
 // events (TrainerBle.mc), O_TRAINER keeps the trainer's name and the last target, O_SAVEACT with tsum saves the ride (tbody = the upload).
 // 23.11.7: E_WHEEL (a finger turning kg / reps / the trainer's target, wheel), lists 1:1 with the finger (dragRow), a swipe without drag
 // events moves a list SWIPE_ROWS rows, the six standard workouts (stdWorkouts) after the saved ones.
@@ -32,6 +32,11 @@
 // event; step mode (stepLists: a MIP watch, or frames slower than 80 ms, RideframeApp): lists move by whole rows (E_SCROLL), no slide,
 // coast or snap; UP / DOWN held on a list = a row per repeat; frameMs (the app's frame time, the menu title shows it); the trainer's SKIP
 // page (tPages "skip", wkSkip, the pill E_ITEM 3).
+// 1.13.2 (the owner: "I cannot stop. I pressed every button"; js/watchflow.js PAUSE_ROWS ... keyUp): one pause list in every mode. START
+// (top right) pauses on S_REC, S_TREC and strength's rest (strength's menu: Pause) and opens S_PAUSE: Resume (selected) / Save / Discard,
+// the sport and the time on top; Discard asks once there (Keep / Discard). BACK = Resume (the confirm step: Keep). No hold to finish, no
+// ride menu: the watts only on the target page. BACK = lap outdoors, nothing on the trainer. The keys act when they go down
+// (FlowDelegate.mc KeyPad); taps within CONF_MS of the pause screen opening / changing step are dropped (ms: the app's System.getTimer()).
 import Toybox.Lang;
 import Toybox.Math;
 
@@ -56,7 +61,7 @@ const S_END = 17;          // 23.11.: BACK on the exercise list with sets logged
 const S_SAVEQ = 18;        // 23.11.: after the summary: save the session as a workout
 const S_TSCAN = 19;        // 23.11.: the indoor trainer: the trainers nearby, or the state of the one chosen
 const S_TREC = 20;         // the ERG ride
-const S_TEND = 21;         // its menu (BACK)
+// 21: the ride menu until 1.13.1, free
 const S_TSUM = 22;         // its summary
 // 23.11.7 (js DRAG_ROW, DRAG_MENU, SWIPE_ROWS): a finger moves a list one row per distance between two rows as drawn (lists 0.2 of the
 // screen, menus 0.17, the start menu HOME_DY), summed over the drag events; a swipe without drag events moves SWIPE_ROWS rows
@@ -97,8 +102,7 @@ const E_HR = 15;
 const E_TICK = 16;
 const E_SAMPLE = 17;
 const E_SEG = 18;
-const E_HOLD_START = 19;   // BACK pressed (arg = System.getTimer() ms), or a finger on the pause screen's "Hold to finish" pill
-const E_HOLD_END = 20;     // released
+// 19, 20: E_HOLD_START / E_HOLD_END until 1.13.1 (the pause screen's hold to finish), free
 const E_SCROLL = 21;       // 23.11.: a finger dragged over a list or the summary, arg = rows (+ = on down the list)
 const E_DONE = 22;         // 23.11.: the set screen's DONE pill (logs at once; START goes weight -> reps -> logged)
 const E_START_HOLD = 23;   // 23.11.: START held: weight <-> reps
@@ -175,15 +179,12 @@ const TRAINING = "Training";
 const CAT_K = ["e", "t", "v", "a", "f", "o"];
 const CAT_N = ["Endurance", "Threshold", "VO2max", "Anaerobic", "FTP test", "Other"];
 const WK_DONE_S = 30;                  // "Workout done" shows this long
-// 28.11. (js TEND_ROWS, TEND_RESUME, TP_DEF): the ride menu's rows ("Resume" only for a paused ride: the menu never pauses), the ride's pages
-// after the target page while the config has none ("tp")
-const TEND_BACK = "Back to ride";
-const TEND_RESUME = "Resume";
-// 27.11.5 (js TEND_W): the menu's + / - (the fenix 8's held UP / DOWN are system keys): 5 W like the target page's + / - at the 5 W step (a
-// workout: its offset), the menu stays open for the next press
-const TEND_W = 5;
+// 1.13.2 (js PAUSE_ROWS, PAUSE_CONF, CONF_MS): the pause list, its confirm step, the ms a tap is dropped after it opened / changed step
+const PAUSE_ROWS = ["Resume", "Save", "Discard"];
+const PAUSE_CONF = ["Keep", "Discard"];
+const CONF_MS = 600;
 // js/watchflow.js VERSION: the menu title shows it
-const RF_VERSION = "1.13.1";
+const RF_VERSION = "1.13.2";
 // pairing states / sum states
 const P_ENTER = 0;
 const P_SENDING = 1;
@@ -212,9 +213,6 @@ const PR_SECS = 3;
 const LAP_SECS = 5;
 const SEG_SECS = 5;
 const PAUSE_MS = 0.7;
-// the pause screen (js: HOLD_S, HINT_S): BACK held 3 s saves (timed in ms: Time.now() has whole seconds), the short-press hint 2 s
-const HOLD_MS = 3000;
-const HINT_S = 2;
 // 1.12. (js EL_M ... FUEL_S, SKIP, SUG_MAX, SPW_S): the elevation profile (a point each EL_M metres, at most EL_MAX, then every other one
 // goes and the step doubles); the gradient over the last GRADE_M metres (points at least GRADE_DM apart), shown from GRADE_MIN metres on;
 // the fuel banner FUEL_S seconds; the scan lists' last row; the suggestions kept; the watch's own power older than SPW_S s is gone
@@ -493,24 +491,22 @@ class Flow {
     // watch only
     var holdAt as Number = 0;
     var holdCued as Boolean = false;
-    // the pause screen, every mode (js: F.pz { from, sel0, at, sel, conf, hold, hint } and F.pauseT)
+    // the pause screen, every mode (js: F.pz { from, sel0, at, conf, ms } and F.pauseT; pzOn = F.pz != null)
     var pauseT as Number = 0;                                   // strength: seconds paused in this session
+    var pzOn as Boolean = false;
     var pzFrom as Number = S_HOME;
     var pzSel0 as Number = 0;
     var pzAt as Number = 0;
-    var pzSel as Number = 0;                                    // 0 = resume, 1 = Discard selected
-    var pzConf as Boolean = false;                              // "Discard? START yes, BACK no"
-    var pzHolding as Boolean = false;
-    var pzHold as Number = 0;                                   // System.getTimer() at the hold start
-    var pzHint as Number = 0;
+    var pzConf as Boolean = false;                              // the confirm step: Keep / Discard
+    var pzMs as Number = 0;                                     // System.getTimer() when it opened / changed step (taps dropped for CONF_MS)
+    var msNow as Number = 0;                                    // js F.ms: System.getTimer() of the input being handled (RideframeApp sets it)
     var gps as Number = 0;                                      // 0 none, 1 poor, 2 usable / good (set by Recorder)
-    // 23.11.: the indoor trainer (js: F.link, F.tr, F.tsum, F.tbody, F.tTgt, F.tConf)
+    // 23.11.: the indoor trainer (js: F.link, F.tr, F.tsum, F.tbody, F.tTgt)
     var link as TLink;
     var tr as TRide or Null = null;
     var tsum as Dictionary or Null = null;                      // TRide.sum() + "name"
     var tbody as Dictionary or Null = null;                     // POST /api/watch/activity of the ride just saved (Recorder takes it)
     var tTgt as Number = TW_START;
-    var tConf as Boolean = false;
     // 27.11.: the trainer's workouts (js: F.rides, F.ftp, F.wk, F.tw, F.wkDone)
     var rides as Array<Dictionary> = [] as Array<Dictionary>;
     var ftp as Number = 0;
@@ -782,14 +778,14 @@ class Flow {
         }
     }
     // js: dragRow(s): the finger distance (screen fraction) that moves the list on screen s by one row
-    /* ---- 27.11.6: lists follow the finger (js/watchflow.js lDrag ... needsFrame, the same numbers) ---- */
+    /* ---- 27.11.6: lists follow the finger (js/watchflow.js lDrag ... dragRow, the same numbers) ---- */
     // js pxList(F): the screen shows a list that follows the finger (FlowDelegate sends E_DRAG there, else E_SCROLL rows)
     function pxList() as Boolean {
         var s = scr;
         if (flash != null || stepLists) { return false; } // 1.13.1: step mode: whole rows (E_SCROLL), nothing animated
         if (s == S_TSCAN) { var v = link.shown(); return v == TL_SCAN || v == TL_OFF; }
         if (s == S_PSCAN) { var v2 = pm.shown(); return v2 == TL_SCAN || v2 == TL_OFF; }
-        return s == S_PICK || s == S_MENU || s == S_HOME || s == S_MORE || s == S_SMODE || s == S_RPICK || s == S_END || s == S_SAVEQ || s == S_TEND || s == S_TPICK;
+        return s == S_PICK || s == S_MENU || s == S_HOME || s == S_MORE || s == S_SMODE || s == S_RPICK || s == S_END || s == S_SAVEQ || s == S_PAUSE || s == S_TPICK;
     }
     function lCount() as Number { return pxList() ? listItems().size() : 0; }
     function lSel(n as Number) as Number { var r = rnd(lpos); return r < 0 ? 0 : (r > n - 1 ? n - 1 : r); }
@@ -862,11 +858,9 @@ class Flow {
     function stepDue(ms as Number) as Boolean { return animating() || (lmode == 1 && ms - lat > DRAG_IDLE_MS); }
     // js prWait(F): a tapped row waits for its flash (FlowDelegate drops taps meanwhile)
     function prWait() as Boolean { return prK != 0 && prEv >= 0; }
-    // js needsFrame(F): the screen changes between whole seconds (the pause screen's hold to finish)
-    function needsFrame() as Boolean { return scr == S_PAUSE && pzHolding; }
     function dragRow() as Float {
         if (scr == S_HOME) { return HOME_DY; }
-        if (scr == S_MENU || scr == S_END || scr == S_SAVEQ || scr == S_TEND) { return DRAG_MENU; }
+        if (scr == S_MENU || scr == S_END || scr == S_SAVEQ || scr == S_PAUSE) { return DRAG_MENU; }
         return DRAG_ROW;
     }
     function menuFor() as Array<String> {
@@ -1065,7 +1059,7 @@ class Flow {
         sel = 0; scr = S_SUM; cues.add(C_DONE); out.add({ "k" => O_KEEP } as Dictionary); out.add({ "k" => O_SEND } as Dictionary);
     }
     function reset() as Void {
-        sets = [] as Array<Dictionary>; start = 0; pauseT = 0; pzConf = false; pzHolding = false; restEnd = 0; plan = null; planSkip = [] as Array<Number>;
+        sets = [] as Array<Dictionary>; start = 0; pauseT = 0; pzConf = false; pzOn = false; restEnd = 0; plan = null; planSkip = [] as Array<Number>;
         flash = null; sum = null; saveq = null; endConf = false; holdAt = 0; sel = 0; scr = S_HOME; // 24.11.: the start menu, Strength on top
     }
     // js: strength(F, now) (24.11., no strength ready screen): Strength on the start menu opens the choice (Exercises + saved workouts) or,
@@ -1418,63 +1412,63 @@ class Flow {
     }
     function discardRec() as Void { rec = null; seg = null; flash = null; fuel = null; pm.stop(); sel = 0; scr = S_HOME; }
 
-    /* ---- js: pause, the same in every mode: START resumes, BACK held 3 s saves (an orange ring fills with 3-2-1; released early =
-     *      nothing), DOWN / a tap reaches Discard with a confirm step; a short BACK only shows the hint ---- */
-    // js: pause(F, now): run / ride / more: START; strength: the menu's Pause. Strength: the clock and a running rest stop.
+    /* ---- 1.13.2 (js: pause ... pausedTime): one pause list in every mode. START (S_REC, S_TREC, strength's rest) or strength's menu Pause
+     *      opens it: Resume (selected) / Save / Discard; Discard asks once on the same screen (Keep / Discard). BACK = Resume / Keep ---- */
+    // js: pause(F, now). Strength: the clock and a running rest stop; the trainer goes down to TW_PAUSE
     function pause(now as Number) as Void {
-        pzFrom = scr == S_MENU ? back : scr; pzSel0 = sel; pzAt = now; pzSel = 0; pzConf = false; pzHolding = false; pzHold = 0; pzHint = 0;
+        pzFrom = scr == S_MENU ? back : scr; pzSel0 = sel; pzAt = now; pzConf = false; pzOn = true; pzMs = msNow;
         var R = rec;
-        if (R != null) { R.st = RS_PAUSE; }
-        flash = null; sel = 0; scr = S_PAUSE; cue(C_STOP);
+        if (R != null) { R.st = RS_PAUSE; cue(C_STOP); } else if (tr != null) { tPause(now); } else { cue(C_STOP); }
+        flash = null; sel = 0; scr = S_PAUSE;
     }
     function resume(now as Number) as Void {
-        pzHolding = false; pzConf = false;
+        pzOn = false; pzConf = false;
         var R = rec;
-        if (R != null) { R.st = RS_RUN; scr = S_REC; }
+        if (R != null) { R.st = RS_RUN; scr = S_REC; cue(C_START); }
+        else if (tr != null) { tResume(now); scr = S_TREC; }
         else {
             var d = now - pzAt; if (d < 0) { d = 0; }
             pauseT += d;
             if (restEnd != 0) { restEnd += d; }
             if (holdAt > 0) { holdAt += d; }
-            scr = pzFrom; sel = pzSel0;
+            scr = pzFrom; sel = pzSel0; cue(C_START);
         }
-        cue(C_START);
     }
-    // the hold is full: saved (run / ride / more: the activity; strength: the session, its time without the pauses)
-    function endPaused(now as Number) as Void {
-        pzHolding = false; pzConf = false;
+    // js: savePaused(F, now): run / ride / more: the activity; the trainer: the ride; strength: the session, its time without the pauses
+    function savePaused(now as Number) as Void {
+        pzOn = false; pzConf = false;
         if (rec != null) { saveRec(now); }
+        else if (tr != null) { tFinish(now); }
         else { var d = now - pzAt; if (d > 0) { pauseT += d; } finish(now); }
     }
     function discardPaused() as Void {
-        pzHolding = false; pzConf = false;
-        if (rec != null) { discardRec(); } else { reset(); }
+        pzOn = false; pzConf = false;
+        if (rec != null) { discardRec(); } else if (tr != null) { tDiscard(); } else { reset(); }
     }
-    // js: holdPart(F, now).p: how full the finish ring is (0..1), -1 when no hold runs; ms = System.getTimer()
-    function holdPart(ms as Number) as Float {
-        if (scr != S_PAUSE || !pzHolding) { return -1.0; }
-        var p = (ms - pzHold).toFloat() / HOLD_MS;
-        return p < 0.0 ? 0.0 : (p > 1.0 ? 1.0 : p);
+    // js: pzItem(F, i, now): the row i (START, a tap)
+    function pzItem(i as Number, now as Number) as Void {
+        if (pzConf) { if (i == 1) { discardPaused(); } else { pzConf = false; sel = 0; pzMs = msNow; } }
+        else if (i == 0) { resume(now); }
+        else if (i == 1) { savePaused(now); }
+        else { pzConf = true; sel = 0; pzMs = msNow; }
     }
-    // js: holdPart(F, now).n: the 3-2-1 count
-    function holdCount(ms as Number) as Number {
-        var left = HOLD_MS - (ms - pzHold), n = (left + 999) / 1000;
-        return n < 1 ? 1 : (n > 3 ? 3 : n);
+    // js: pzBack(F, now): BACK = Resume; on the confirm step = Keep
+    function pzBack(now as Number) as Void {
+        if (pzConf) { pzConf = false; sel = 0; pzMs = msNow; } else { resume(now); }
     }
-    // js: pausedTime(F): the moving time, strength: the session time without pauses
+    // js: pzGuard(F, ms): a tap on the pause screen within CONF_MS of it opening / changing step (ms = the tap's System.getTimer())
+    function pzGuard(t as Number) as Boolean {
+        return scr == S_PAUSE && pzOn && t >= pzMs && t - pzMs < CONF_MS;
+    }
+    // js: pausedTime(F): the moving time, the trainer's ride time, strength: the session time without pauses
     function pausedTime() as Number {
         var R = rec;
         if (R != null) { return R.t; }
+        var T = tr;
+        if (T != null) { return T.t; }
+        if (!pzOn) { return 0; }
         var t = pzAt - start - pauseT;
         return t > 0 ? t : 0;
-    }
-    // js: onPause(F, ev, now, arg)
-    function onPause(ev as Number, now as Number, arg) as Void {
-        if (pzConf) { if (ev == E_START) { discardPaused(); } else if (ev == E_BACK) { pzConf = false; } return; }
-        if (ev == E_UP || ev == E_DOWN) { pzSel = pzSel != 0 ? 0 : 1; }
-        else if (ev == E_START || ev == E_TAP) { if (pzSel != 0) { pzConf = true; } else { resume(now); } }
-        else if (ev == E_ITEM) { if (numOf(arg) == 1) { pzSel = 1; pzConf = true; } else { resume(now); } }
-        else if (ev == E_BACK) { pzHint = now + HINT_S; }
     }
 
     /* ---- 27.11.: the trainer's workouts (js/watchflow.js setRides, rides, tBegin, wkApply, wkEnd, wkSec, wkStep, tPick, tChoose) ---- */
@@ -1614,7 +1608,7 @@ class Flow {
         tw = -1; wk = W; wkSum = W; wkDone = 0;
         var w0 = tTgt;
         if (W != null) { w0 = clampW(W.target(0)); }
-        var R = new TRide(now, w0); R.zb = hrZ; tr = R; tsum = null; tbody = null; tConf = false;
+        var R = new TRide(now, w0); R.zb = hrZ; tr = R; tsum = null; tbody = null;
         link.setTarget(R.tgt, now); last = "trainer"; scr = S_TREC; cues.add(C_START);
     }
     // a new target: shown at once, sent when the line is free (latest wins); while paused it waits for the resume
@@ -1647,7 +1641,7 @@ class Flow {
         out.add({ "k" => O_SAVEACT } as Dictionary); out.add({ "k" => O_TRAINER } as Dictionary);
         link.stop(); tr = null; sel = 0; scr = S_TSUM; cues.add(C_DONE);
     }
-    function tDiscard() as Void { link.stop(); tr = null; wk = null; wkSum = null; wkDone = 0; tConf = false; tnone = false; sel = 0; scr = S_HOME; }
+    function tDiscard() as Void { link.stop(); tr = null; wk = null; wkSum = null; wkDone = 0; pzOn = false; pzConf = false; tnone = false; sel = 0; scr = S_HOME; }
     // the ride's seconds up to now (at most 5 at once, a longer gap is not made up)
     function tSecs(now as Number) as Void {
         var R = tr;
@@ -1745,9 +1739,9 @@ class Flow {
         else if (ev == E_ITEM) { R.nextStep(); }
         else if (ev == E_UP || ev == E_SWIPE_DOWN) { R.pg = (R.pg % n + n - 1) % n; }
         else if (ev == E_DOWN || ev == E_SWIPE_UP) { R.pg = (R.pg % n + 1) % n; }
-        else if (ev == E_START) { if (R.st == RS_RUN) { tPause(now); } else { tResume(now); } }
+        else if (ev == E_START) { pause(now); } // 1.13.2: the pause list (Resume / Save / Discard)
         else if (ev == E_TAP) { R.pg = 0; } // another page: a tap goes back to the target page
-        else if (ev == E_BACK || ev == E_MENU) { tConf = false; sel = 0; scr = S_TEND; }
+        // 1.13.2: BACK does nothing on the ride (no laps on the trainer; the ride menu is gone)
     }
 
     // js: handle(F, ev, now, arg). 27.11.7 (the Mac build: "Stack Overflow Error" through handle -> flushPress -> handle): flat. A tapped
@@ -1770,7 +1764,7 @@ class Flow {
             step(e2, now, x2); lInval();
         }
         if (ev == E_PRESS) {
-            if (arg instanceof Array) { var a = arg as Array; if (press(a)) { step(numOf(a[2]), now, a[3]); } }
+            if (arg instanceof Array) { var a = arg as Array; if (pzGuard(numOf(a[4]))) { return; } if (press(a)) { step(numOf(a[2]), now, a[3]); } } // 1.13.2: a tap right after the pause screen opened / changed step: dropped
             lInval();
             return;
         }
@@ -1802,12 +1796,6 @@ class Flow {
             if (arg instanceof Dictionary) { var w2 = pm.want; pm.bleEv(now, arg as Dictionary); if (pm.want.length() > 0 && !pm.want.equals(w2)) { out.add({ "k" => O_PM } as Dictionary); } }
             return;
         }
-        if (ev == E_HOLD_START || ev == E_HOLD_END) { // BACK pressed / released (and the touch pill): only the pause screen listens
-            if (scr != S_PAUSE || pzConf) { return; }
-            if (ev == E_HOLD_START) { pzHolding = true; pzHold = numOf(arg); }
-            else if (pzHolding) { pzHolding = false; pzHint = now + HINT_S; } // released early: nothing, the hint
-            return;
-        }
         if (ev == E_TICK) { // arg = System.getTimer() (RideframeApp.onTick)
             link.tick(now); pm.tick(now); tSecs(now); pScanIf(now); // 1.12.1: the watch's power gone: the own scan
             if (scr == S_THR) { if (!hrOn(now)) { thr = 0; } else if (thr == 0) { thr = now; } if (thr != 0 && now - thr >= HR_SHOW_S) { hrNext(now); return; } }
@@ -1820,7 +1808,6 @@ class Flow {
             }
             var fu = fuel;
             if (fu != null) { if (now >= numOf(fu["until"])) { fuel = null; } }
-            if (scr == S_PAUSE && pzHolding && numOf(arg) - pzHold >= HOLD_MS) { endPaused(now); return; }
             var f = flash;
             if (f != null) { if (now >= numOf(f["until"])) { flash = null; } }
             var g = seg;
@@ -1832,13 +1819,13 @@ class Flow {
         if (ev == E_DRAG) { if (flash == null && arg instanceof Array) { lDrag(fltOf((arg as Array)[0]), numOf((arg as Array)[1])); } return; }
         if (ev == E_DRAG_END) { lRelease(numOf(arg)); return; }
         lStop(); // any other input stops a moving list where it is
-        if (flash != null) { flash = null; if (ev != E_MENU) { return; } } // the first touch after a record only clears the flash
+        if (flash != null) { flash = null; if (ev != E_MENU && !(ev == E_START && (scr == S_REC || scr == S_TREC))) { return; } } // the first touch after a record only clears the flash (1.13.2: START still pauses)
         if (ev == E_WHEEL) { wheel(now, arg); return; }
         if (ev == E_SWIPE_LEFT) { ev = E_MENU; }
         if (ev == E_SWIPE_RIGHT) { ev = E_BACK; }
         var s = scr;
-        var isList = s == S_PICK || s == S_MENU || s == S_HOME || s == S_MORE || s == S_SMODE || s == S_RPICK || s == S_END || s == S_SAVEQ || s == S_TEND || s == S_TPICK;
-        var paged = isList || s == S_REC || s == S_PAUSE || s == S_SUM || s == S_TSCAN;
+        var isList = s == S_PICK || s == S_MENU || s == S_HOME || s == S_MORE || s == S_SMODE || s == S_RPICK || s == S_END || s == S_SAVEQ || s == S_PAUSE || s == S_TPICK;
+        var paged = isList || s == S_REC || s == S_SUM || s == S_TSCAN;
         if (s == S_THR) { onTHr(ev, now); return; }
         if (s == S_TREC) { onTRec(ev, now, arg); return; } // before the swipe mapping: swipe up / down pages there like UP / DOWN
         if (s == S_TSUM) { onTSum(ev); return; }
@@ -1858,7 +1845,7 @@ class Flow {
             return;
         }
         if (ev == E_MENU) { if (s == S_HOME || s == S_PICK || s == S_SET || s == S_REST) { openMenu(); } return; }
-        if (s == S_PAUSE) { if (rec != null || start != 0) { onPause(ev, now, arg); } else { scr = S_HOME; } return; }
+        if (s == S_PAUSE && !pzOn) { scr = rec != null ? S_REC : (tr != null ? S_TREC : S_HOME); return; }
         if (s == S_GLANCE) { if (ev == E_START || ev == E_TAP) { sel = 0; scr = paired ? S_HOME : S_PAIR; } return; }
         if (s == S_READY) {
             if (ev == E_START || ev == E_TAP) { begin(now); }
@@ -1896,7 +1883,7 @@ class Flow {
             }
             if (ev == E_UP) { sel = (sel + n - 1) % n; lBtn(-1); }
             else if (ev == E_DOWN) { sel = (sel + 1) % n; lBtn(1); }
-            else if (ev == E_START || ev == E_ITEM || (ev == E_TAP && s != S_PICK && s != S_MENU)) {
+            else if (ev == E_START || ev == E_ITEM || (ev == E_TAP && s != S_PICK && s != S_MENU && s != S_PAUSE)) {
                 var i = ev == E_ITEM ? numOf(arg) : sel;
                 pickItem(i < 0 ? 0 : (i > n - 1 ? n - 1 : i), now);
             } else if (ev == E_BACK) {
@@ -1906,7 +1893,7 @@ class Flow {
                 else if (s == S_RPICK) { sel = 0; scr = S_READY; }
                 else if (s == S_PICK) { pickBack(); }
                 else if (s == S_END) { if (endConf) { endConf = false; sel = 2; } else { toPick(true); } } // BACK = keep training
-                else if (s == S_TEND) { if (tConf) { tConf = false; sel = 4; } else { scr = S_TREC; } }  // BACK = back to the ride (paused stays paused)
+                else if (s == S_PAUSE) { pzBack(now); }                                                 // 1.13.2: BACK = Resume (the confirm step: Keep)
                 else if (s == S_TPICK) { tUp(); }                                                       // 27.11.6: one step up
                 else { reset(); } // SMODE: the strength screen; SAVEQ: = No
             }
@@ -1928,7 +1915,8 @@ class Flow {
             return;
         }
         if (s == S_REST) {
-            if (ev == E_START || ev == E_TAP) { endRest(false); }
+            if (ev == E_START) { pause(now); }                // 1.13.2: START pauses (the pause list), a tap skips the rest
+            else if (ev == E_TAP) { endRest(false); }
             else if (ev == E_BACK) { toPick(true); }
             else if (ev == E_UP) { restEnd += REST_STEP; restLen += REST_STEP; }
             else if (ev == E_DOWN) { var e2 = restEnd - REST_STEP; restEnd = e2 > now + 1 ? e2 : now + 1; }
@@ -2039,11 +2027,7 @@ class Flow {
             else { r = ["Keep training", "Finish & save", "Discard"] as Array<String>; }
         }
         else if (s == S_SAVEQ) { var q = saveq; if (q != null) { return q["rows"] as Array<String>; } }
-        else if (s == S_TEND) {
-            var R = tr;
-            if (tConf) { r = ["Keep riding", "Discard ride"] as Array<String>; }
-            else { r = [R != null && R.st != RS_RUN ? TEND_RESUME : TEND_BACK, "+5 W", "-5 W", "Finish & save", "Discard"] as Array<String>; }
-        }
+        else if (s == S_PAUSE) { return (pzOn && pzConf ? PAUSE_CONF : PAUSE_ROWS) as Array<String>; }
         else if (s == S_TSCAN) { for (var i = 0; i < link.list.size(); i++) { r.add(strOf(link.list[i]["name"])); } if (r.size() > 0) { r.add(SKIP_ROW); } } // 1.12.: Skip last
         else if (s == S_PSCAN) { for (var i = 0; i < pm.list.size(); i++) { r.add(strOf(pm.list[i]["name"])); } if (r.size() > 0) { r.add(SKIP_ROW); } }
         else if (s == S_TPICK) {
@@ -2076,14 +2060,7 @@ class Flow {
             if (endConf) { if (i == 1) { reset(); } else { endConf = false; sel = 2; } } // the second step: Discard for real, or keep
             else if (i == 0) { toPick(true); } else if (i == 1) { finish(now); } else { endConf = true; sel = 0; }
         }
-        else if (s == S_TEND) {
-            var R = tr;
-            if (tConf) { if (i == 1) { tDiscard(); } else { tConf = false; sel = 4; } }   // the second step: Discard for real, or keep riding
-            else if (R == null) { scr = S_HOME; }
-            else if (i == 0) { scr = S_TREC; if (R.st != RS_RUN) { tResume(now); } }    // Back to ride (Resume: a paused one goes on)
-            else if (i == 1 || i == 2) { tPlus(i == 1 ? TEND_W : -TEND_W, now); }   // 27.11.5: + / - 5 W, the menu stays
-            else if (i == 3) { tFinish(now); } else { tConf = true; sel = 0; }
-        }
+        else if (s == S_PAUSE) { pzItem(i, now); }
         else if (s == S_TPICK) { tSel(i, now); }
         else if (s == S_SAVEQ) { // the last row is No
             var q = saveq;

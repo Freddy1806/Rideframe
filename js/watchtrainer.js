@@ -1,5 +1,5 @@
 // RIDEFRAME on a Garmin watch, 23.11.: the indoor trainer (ERG) as pure state machines, no Bluetooth, no DOM. garmin/source/Trainer.mc
-// is the same code in Monkey C, one function per function; js/watchflow.js drives it (screens TSCAN, TREC, TEND, TSUM) and
+// is the same code in Monkey C, one function per function; js/watchflow.js drives it (screens TSCAN, TREC, TSUM; 1.13.2: the ride menu TEND is gone) and
 // tools/watchtrainer-test.mjs tests it. The protocol is the one js/trainer.js speaks over Web Bluetooth:
 //   FTMS (0x1826): Indoor Bike Data 0x2AD2 (notify), Fitness Machine Control Point 0x2AD9 (write with response + indicate):
 //     0x00 request control, 0x07 start / resume, 0x05 + watts (uint16 LE) = ERG target; answers 0x80, op, result (0x01 = ok).

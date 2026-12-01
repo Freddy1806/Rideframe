@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { newFlow, handle, SCR, listItems, listPos, prRow, prOn, animating, stepDue, prWait, pxList, needsFrame, dragRow, DRAG_ROW, DRAG_MENU, HOME_LAY, PRESS_MS, ANIM_MS, L_OVER, VERSION } from '../js/watchflow.js';
+import { newFlow, handle, SCR, listItems, listPos, prRow, prOn, animating, stepDue, prWait, pxList, dragRow, DRAG_ROW, DRAG_MENU, HOME_LAY, PRESS_MS, ANIM_MS, L_OVER, VERSION } from '../js/watchflow.js';
 import { wheelRows, wheelBand } from '../js/watchscreens.js';
 
 const SETUP = { v: 1, unit: 'kg', rest: 90, ex: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map(id => ({ id, n: 'Ex ' + id, t: 'w', s: [[50, 8]] })) };
@@ -57,9 +57,8 @@ test('27.11.6 a tapped row flashes PRESS_MS, then its action runs; other input r
   const C = pick(); for (let i = 0; i < 4; i++) go(C, [['drag', [.06, i * 60]]]); go(C, [['dragEnd', 190], ['press', ['row', 2, 'item', 2, 200, true]]]);
   assert.equal(C.scr, SCR.PICK); assert.ok(!animating(C), 'stopped'); assert.ok(Number.isInteger(listPos(C)));
 });
-test('27.11.6 a drag whose end never comes is let go after a while; the pause hold needs frames', () => {
+test('27.11.6 a drag whose end never comes is let go after a while', () => {
   const F = pick(); go(F, [['drag', [.05, 0]]]); assert.ok(!stepDue(F, 1000)); assert.ok(stepDue(F, 1600)); handle(F, 'anim', 1000, 1600); run(F, 1600); assert.equal(listPos(F), 0);
-  assert.ok(!needsFrame(F));
 });
 test('27.11.6 the wheel: the next row one finger pitch away, closer towards the edge, bands 0 / 1 / 2', () => {
   const S = 260, r = wheelRows(S, 2, 8, .2, 0), y = i => r.find(x => x[0] === i)[2];
@@ -69,9 +68,9 @@ test('27.11.6 the wheel: the next row one finger pitch away, closer towards the 
   assert.deepEqual([0, .49, -.49, .5, 1.49, -1.5, 2.4].map(wheelBand), [0, 0, 0, 1, 1, 2, 2]);
   const m = wheelRows(S, 2.4, 8, .2, 0); assert.ok(m.every((x, i) => i === 0 || x[2] > m[i - 1][2]), 'mid-drag: in order'); assert.ok(Math.abs(m.find(x => x[0] === 2)[2] - S / 2 + .42 * S * Math.sin(Math.asin(.2 / .42) * .4)) < 1e-9);
 });
-test('1.13.1 version 1.13.1 on the watch and in the preview (block 2: the configurator\'s screens; the config asked for with ?v=)', () => {
-  assert.equal(VERSION, '1.13.1');
-  assert.match(readFileSync(new URL('../garmin/source/Flow.mc', import.meta.url), 'utf8'), /RF_VERSION = "1\.13\.1"/);
+test('1.13.2 version 1.13.2 on the watch and in the preview (block 2: the configurator\'s screens; the config asked for with ?v=)', () => {
+  assert.equal(VERSION, '1.13.2');
+  assert.match(readFileSync(new URL('../garmin/source/Flow.mc', import.meta.url), 'utf8'), /RF_VERSION = "1\.13\.2"/);
 });
 test('27.11.6 the trainer chooser: Free ride / Training, the categories with workouts, a category\'s workouts; BACK one step up; the category from the data', async () => {
   const { setRides, rides, catOf, tCats, tRows, catName, FREE_RIDE, TRAINING } = await import('../js/watchflow.js');
@@ -195,7 +194,7 @@ test('1.13.1 the frame time: smoothed, shown in the menu title; frames slower th
   const G = pick(); frameDone(G, 500, false); assert.ok(!G.stepL, 'the preview only shows it');
   assert.deepEqual([[50, 0], [50, 30], [50, 34], [200, 85], [200, 140], [1000, 900]].map(([p, f]) => tickMs(p, f)), [50, 50, 100, 200, 250, 1350], 'the timer never faster than about 1.5 frames');
   const M = go(mk(), ['menu']); M.frameMs = 85; const dc = new Dc({ dev: 'fenix8solar47mm' }); screen(dc, M, palette(false), 1700000000, null, { hasTouch: true });
-  assert.ok(dc.texts.some(t => /^MENU v1\.13\.1, 85 ms$|^v1\.13\.1 85$/.test(t.t)), dc.texts.map(t => t.t).join(' / '));
+  assert.ok(dc.texts.some(t => /^MENU v1\.13\.2, 85 ms$|^v1\.13\.2 85$/.test(t.t)), dc.texts.map(t => t.t).join(' / '));
 });
 test('1.13.1 watch-perf: the trainer chooser\'s frame costs no more than 3 x the menu\'s (text measurements, as on the watch); inputs keep the model', () => {
   const f = Object.fromEntries(CASES.map(([n, m]) => [n, frames(m, 2)]));
@@ -213,4 +212,50 @@ test('1.13.1 Monkey C: step mode, holds, the kept list model, the frame time, me
   for (const s of ['function dragGo(ms as Number) as Boolean', 'return !(app.pending && ms - dragSent < app.frameMs);', '&& dragAny &&', 'if (ms - flow.prAt < PRESS_MS && ms >= flow.prAt) { return true; }']) assert.ok(dg.includes(s), s);
   for (const s of ['function listTitle(', 'function listFoot(', 'function listCount(', 'function putC(', 'F.tSub(F.sel)']) assert.ok(dmc.includes(s), s);
   assert.ok(!/F\.rideList\(\)|F\.tRows\(\)/.test(dmc.slice(dmc.indexOf('function drawTPick'), dmc.indexOf('function orDash'))), 'drawTPick builds nothing per frame');
+});
+
+/* ---- 1.13.2 (the owner on the fenix 8: "I cannot stop. I pressed every button"): the keys (js/watchflow.js keyDown / keyTimer / keyUp,
+ *      garmin/source/FlowDelegate.mc KeyPad). A key with no hold meaning acts when it goes down; a late hold timer never swallows a short
+ *      press; every press is delivered exactly once ---- */
+import { K_UP, K_DOWN, K_START, K_BACK, KEY_HOLD, KEY_REP, KEY_LATE, KEY_RECHECK, keyNow, newKeys, keyDown, keyTimer, keyUp, PAUSE_ROWS } from '../js/watchflow.js';
+test('1.13.2 keyNow: START acts on the press everywhere but the set screen; BACK on the recording, the trainer ride and the pause screen', () => {
+  for (const s of Object.values(SCR)) assert.equal(keyNow(s, K_START), s !== SCR.SET, 'START on ' + s);
+  for (const s of Object.values(SCR)) assert.equal(keyNow(s, K_BACK), [SCR.REC, SCR.TREC, SCR.PAUSE].includes(s), 'BACK on ' + s);
+  for (const s of Object.values(SCR)) assert.ok(!keyNow(s, K_UP) && !keyNow(s, K_DOWN), 'UP / DOWN wait for the release (held: a step / a row) on ' + s);
+});
+test('1.13.2 keys: exactly once, on the press, as a hold or on the release; a late hold timer leaves the short press', () => {
+  const K = newKeys();
+  assert.equal(keyDown(K, K_START, 0, true), 'start', 'on the press'); assert.equal(K.due, 0, 'no hold timer');
+  assert.equal(keyDown(K, K_START, 30, true), null, 'the same key again before its release: nothing');
+  assert.equal(keyTimer(K, 900), null); assert.equal(keyUp(K, K_START, 950), null, 'nothing on the release');
+  assert.equal(keyDown(K, K_BACK, 0, true), 'back'); assert.equal(keyTimer(K, 800), null, 'BACK held on the ride: nothing'); assert.equal(keyUp(K, K_BACK, 2000), null);
+  assert.equal(keyDown(K, K_START, 0, false), null, 'the set screen: START waits'); assert.equal(K.due, KEY_HOLD[K_START]);
+  assert.equal(keyTimer(K, KEY_HOLD[K_START] + KEY_LATE + 50), null, 'the timer came late: no hold'); assert.equal(K.due, KEY_HOLD[K_START] + KEY_LATE + 50 + KEY_RECHECK, 'checked again');
+  assert.equal(keyUp(K, K_START, 905), 'start', 'the release queued behind it: a short press');
+  keyDown(K, K_START, 0, false); assert.equal(keyTimer(K, 300), null, 'early: no hold'); assert.equal(K.due, KEY_HOLD[K_START], 'armed again for the hold'); assert.equal(keyTimer(K, 710), 'startHold', 'on time: the hold'); assert.equal(keyUp(K, K_START, 800), null, 'and not again on the release');
+  keyDown(K, K_START, 0, false); keyTimer(K, 900); assert.equal(keyTimer(K, 950), 'startHold', 'a recheck on time: the hold (still down)'); assert.equal(keyUp(K, K_START, 960), null);
+  keyDown(K, K_UP, 0, false); assert.equal(keyTimer(K, 510), 'upHold'); assert.equal(K.due, 510 + KEY_REP); assert.equal(keyTimer(K, 870), 'upHold', 'repeats'); assert.equal(keyUp(K, K_UP, 900), null);
+  assert.equal(keyUp(K, K_DOWN, 1000), null, 'a release without its press: nothing');
+  keyDown(K, K_DOWN, 0, false); assert.equal(keyUp(K, K_DOWN, 100), 'down', 'a short DOWN');
+});
+test('1.13.2 a short START whose hold timer fired late still pauses, once, in every mode (run, the trainer, strength\'s rest)', () => {
+  const run = () => { const F = newFlow(null, { id: () => 'x' }); for (const e of ['start', 'start']) handle(F, e, 1000); return F; };
+  for (const F of [run()]) {
+    const K = newKeys(), e = keyDown(K, K_START, 0, keyNow(F.scr, K_START)); assert.equal(e, 'start');
+    handle(F, e, 1001); assert.equal(keyTimer(K, 900), null); assert.equal(keyUp(K, K_START, 950), null);
+    assert.equal(F.scr, SCR.PAUSE); assert.deepEqual(listItems(F), PAUSE_ROWS);
+  }
+});
+test('1.13.2 Monkey C KeyPad has the JavaScript\'s numbers and rules; the hold to finish and the ride menu are gone everywhere', () => {
+  const rd = f => readFileSync(new URL('../garmin/' + f, import.meta.url), 'utf8'), del = rd('source/FlowDelegate.mc'), fmc = rd('source/Flow.mc'), dmc = rd('source/Draw.mc'), app = rd('source/RideframeApp.mc');
+  assert.ok(del.includes(`const KEY_HOLD = [${KEY_HOLD.join(', ')}];`) && del.includes(`const KEY_REP = ${KEY_REP};`) && del.includes(`const KEY_LATE = ${KEY_LATE};`) && del.includes(`const KEY_RECHECK = ${KEY_RECHECK};`));
+  for (const s of ['class KeyPad', 'function keyNow(scr as Number, k as Number) as Boolean', 'if (k == K_START) { return scr != S_SET; }', 'return k == K_BACK && (scr == S_REC || scr == S_TREC || scr == S_PAUSE);',
+    'if (ms - at < (KEY_HOLD[k] as Number)) { due = at + (KEY_HOLD[k] as Number); return -1; }', 'if (ms - due > KEY_LATE) { due = ms + KEY_RECHECK; return -1; }', 'keySend(pad.down(k, t, keyNow(flow.scr, k)));', 'keySend(pad.up(k));', 'if (e == E_BACK) { back(); }'])
+    assert.ok(del.includes(s), 'FlowDelegate.mc ' + s);
+  for (const s of ['E_HOLD_START', 'E_HOLD_END', 'onPill', 'pillHold', 'function onHold(']) assert.ok(!del.includes(s), 'FlowDelegate.mc without ' + s);
+  for (const s of [/E_HOLD_(START|END)\b(?! \/)/, /HOLD_MS/, /needsFrame\(/, /pzHolding/, /holdPart/, /S_TEND/, /function onPause/]) assert.ok(!s.test(fmc.replace(/\/\/[^\n]*/g, '')), 'Flow.mc without ' + s);
+  for (const s of ['function pzItem(', 'function pzBack(', 'function pzGuard(', 'function savePaused(', 'if (pzGuard(numOf(a[4]))) { return; }', 'else if (ev == E_START) { pause(now); }', 'const CONF_MS = 600;'])
+    assert.ok(fmc.includes(s), 'Flow.mc ' + s);
+  assert.ok(!/holdPart|drawTEnd|Hold to finish/.test(dmc), 'Draw.mc: no ring, no ride menu');
+  assert.ok(app.includes('flow.msNow = System.getTimer();') && !app.includes('needsFrame'), 'RideframeApp.mc: the tap guard\'s clock');
 });

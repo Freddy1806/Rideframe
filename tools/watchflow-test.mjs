@@ -2,7 +2,7 @@
 // prefill, record detection, queue and retry. Usage: node --test tools/watchflow-test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newFlow, handle, SCR, MENU, END_ROWS, LIST_LAY, DRAG_ROW, curEx, setNo, doneOf, tplOf, saveOffer, pickRows, restLeft, sent, paired, setSetup, clock, homeItems, HOME_FIT, HOME_LAY, homeTop, listItems, recPages, routeInfo, setRoute, NEXT_VER, setRoutes, routeFace, routeNav, setConfig, order, planItem, LAP_M, HOLD_S, holdPart, pausedTime, lastSet, lastParts, lastTxt, keepLast, loading, stepOf, dragRow, DRAG_MENU, SWIPE_ROWS, WHEEL_STEP, STD_W, workouts, savedW, VERSION, healthBody, HEALTH_KEYS, DEMO_HEALTH } from '../js/watchflow.js';
+import { newFlow, handle, SCR, MENU, END_ROWS, LIST_LAY, DRAG_ROW, curEx, setNo, doneOf, tplOf, saveOffer, pickRows, restLeft, sent, paired, setSetup, clock, homeItems, HOME_FIT, HOME_LAY, homeTop, listItems, recPages, routeInfo, setRoute, NEXT_VER, setRoutes, routeFace, routeNav, setConfig, order, planItem, LAP_M, PAUSE_ROWS, PAUSE_CONF, CONF_MS, pausedTime, lastSet, lastParts, lastTxt, keepLast, loading, stepOf, dragRow, DRAG_MENU, SWIPE_ROWS, WHEEL_STEP, STD_W, workouts, savedW, VERSION, healthBody, HEALTH_KEYS, DEMO_HEALTH } from '../js/watchflow.js';
 import { readFileSync } from 'node:fs';
 import { FIELDS, defaults, validate, compact, fieldText, zoneOf, MORE, TOP } from '../js/watchfields.js';
 
@@ -44,7 +44,7 @@ test('23.11. set screen: touch picks the field, START weight -> reps -> logged, 
   go(F, [['focus', 1]]); assert.equal(F.focus, 1, 'tap on the reps'); go(F, [['focus', 0]]); assert.equal(F.focus, 0, 'tap on the weight');
   go(F, ['startHold']); assert.equal(F.focus, 1, 'START held: reps'); go(F, ['startHold']); assert.equal(F.focus, 0, 'and back'); assert.equal(F.scr, SCR.SET);
   go(F, ['start']); assert.equal(F.focus, 1); assert.equal(F.scr, SCR.SET); go(F, ['start']); assert.equal(F.scr, SCR.REST, 'second START logs'); assert.equal(F.sets.length, 1);
-  go(F, ['start']); assert.equal(F.focus, 0, 'next set: weight first again');
+  go(F, ['tap']); assert.equal(F.focus, 0, 'next set: weight first again (1.13.2: a tap ends the rest)');
   go(F, ['done']); assert.equal(F.scr, SCR.REST, 'the DONE pill logs from the weight too'); assert.equal(F.sets.length, 2);
   const B = go(mk(), ['start', 'start', ['item', 2]]); assert.equal(B.focus, 1); go(B, ['start']); assert.equal(B.scr, SCR.REST, 'bodyweight: one START logs');
   const T = newFlow({ ex: [{ id: 'plank', n: 'Plank', t: 'time' }] }, { scr: SCR.HOME, last: 'kraft' }); go(T, ['start', 'start', 'start', 'startHold']); assert.equal(T.focus, 1, 'timed: only seconds');
@@ -75,10 +75,11 @@ test('set done -> rest with the rest setting, auto return with a vibration, next
   handle(F, 'tick', 1099); assert.equal(F.scr, SCR.REST);
   handle(F, 'tick', 1100); assert.equal(F.scr, SCR.SET); assert.deepEqual(F.cues, ['set', 'rest']); assert.equal(setNo(F), 2); assert.deepEqual([F.kg, F.reps], [82.5, 8]);
 });
-test('rest: START skips without a cue, UP / DOWN ±15 s, BACK goes to the exercise list', () => {
+test('rest: a tap skips without a cue (1.13.2: START = the pause screen), UP / DOWN ±15 s, BACK goes to the exercise list', () => {
   const F = go(mk(), ['start', 'start', 'start', 'done']); F.cues = [];
   go(F, ['up'], 1000); assert.equal(restLeft(F, 1000), 105); go(F, ['down', 'down'], 1000); assert.equal(restLeft(F, 1000), 75);
-  go(F, ['start'], 1001); assert.equal(F.scr, SCR.SET); assert.deepEqual(F.cues, []);
+  go(F, ['start'], 1000); assert.equal(F.scr, SCR.PAUSE, '1.13.2: START stops the session'); go(F, ['back'], 1000); assert.equal(F.scr, SCR.REST, 'BACK = Resume'); F.cues = [];
+  go(F, ['tap'], 1001); assert.equal(F.scr, SCR.SET); assert.deepEqual(F.cues, []);
   go(F, ['done', 'back']); assert.equal(F.scr, SCR.PICK); assert.equal(F.sel, 0); assert.equal(F.restEnd, 0, 'the rest is over');
   go(F, ['start']); assert.equal(F.scr, SCR.SET, 'START on the list: the exercise again'); assert.equal(setNo(F), 3);
 });
@@ -86,16 +87,16 @@ test('zero reps is not a set', () => { const F = go(mk(), ['start', 'start', 'st
 test('record: flashes when a set beats the stored best and the session so far, once per new high', () => {
   const F = go(mk(), ['start', 'start', 'start']); // bench best e1RM 110
   F.kg = 100; F.reps = 3; go(F, ['done']); assert.equal(F.flash, null, '110 is not more than 110'); assert.ok(!F.sets[0].pr);
-  go(F, ['start']); F.kg = 100; F.reps = 5; F.cues = []; handle(F, 'done', 1000); assert.equal(F.flash.k, 'pr'); assert.ok(F.sets[1].pr); assert.deepEqual(F.cues, ['pr']); // 116.7
+  go(F, ['tap']); F.kg = 100; F.reps = 5; F.cues = []; handle(F, 'done', 1000); assert.equal(F.flash.k, 'pr'); assert.ok(F.sets[1].pr); assert.deepEqual(F.cues, ['pr']); // 116.7
   handle(F, 'start', 1001); assert.equal(F.flash, null, 'first key clears the flash'); assert.equal(F.scr, SCR.REST);
-  handle(F, 'tick', 1004); go(F, ['start'], 1005); F.kg = 100; F.reps = 5; handle(F, 'done', 1006); assert.equal(F.flash, null, 'same again: no flash');
+  handle(F, 'tick', 1004); go(F, ['tap'], 1005); F.kg = 100; F.reps = 5; handle(F, 'done', 1006); assert.equal(F.flash, null, 'same again: no flash');
   handle(F, 'tick', 1009.5); assert.equal(F.flash, null);
   const G = go(mk(), ['start', 'start', 'down', 'down', 'down', 'start']); G.kg = 200; G.reps = 1; go(G, ['done']); assert.equal(G.flash, null, 'no stored best: no record');
   const H = go(mk(), ['start', 'start', ['item', 2]]); H.reps = 13; go(H, ['start']); assert.equal(H.flash.k, 'pr', 'bodyweight: more reps');
   const K = go(mk(), ['start', 'start', 'start']); K.kg = 110; K.reps = 1; handle(K, 'done', 1000); handle(K, 'tick', 1003); assert.equal(K.flash, null, 'equal is no record');
 });
 test('menu on BACK hold or swipe left: change exercise, undo, finish', () => {
-  const F = go(mk(), ['start', 'start', 'start', 'done', 'start', 'done']); // two bench sets, resting
+  const F = go(mk(), ['start', 'start', 'start', 'done', 'tap', 'done']); // two bench sets, resting
   assert.equal(F.sets.length, 2); go(F, ['menu']); assert.equal(F.scr, SCR.MENU); assert.deepEqual(F.menu, [MENU.EX, MENU.UNDO, MENU.FIN, MENU.PAUSE]);
   go(F, ['back']); assert.equal(F.scr, SCR.REST, 'BACK closes the menu'); go(F, ['swipeLeft', 'down', 'start']); // undo
   assert.equal(F.sets.length, 1); assert.equal(F.scr, SCR.SET); assert.deepEqual([F.kg, F.reps], [80, 8]); assert.equal(setNo(F), 2);
@@ -110,7 +111,7 @@ test('undo of a set of another exercise goes back to that exercise', () => {
 });
 test('finish: session into the queue with seconds, summary with heart rate and every set; send ok -> saved', () => {
   const F = mk(); handle(F, 'start', 1000); handle(F, 'start', 1000); handle(F, 'hr', 1000, 95); handle(F, 'start', 1001); handle(F, 'done', 1060); handle(F, 'hr', 1070, 140);
-  handle(F, 'start', 1100); handle(F, 'down', 1100); handle(F, 'done', 1120); handle(F, 'menu', 1200); handle(F, 'down', 1200); handle(F, 'down', 1200); handle(F, 'start', 1300);
+  handle(F, 'tap', 1100); handle(F, 'down', 1100); handle(F, 'done', 1120); handle(F, 'menu', 1200); handle(F, 'down', 1200); handle(F, 'down', 1200); handle(F, 'start', 1300);
   assert.equal(F.scr, SCR.SUM); assert.equal(F.queue.length, 1);
   const q = F.queue[0]; assert.deepEqual(q, { id: q.id, start: 1000, duration: 300, sets: [{ ex: 'bench', kg: 80, reps: 8, t: 60 }, { ex: 'bench', kg: 77.5, reps: 8, t: 120 }], hr: { avg: 118, max: 140 } });
   assert.deepEqual({ ...F.sum, id: 0 }, { id: 0, dur: 300, sets: 2, vol: 1260, exs: 1, prs: 0, st: 'sending', hr: { avg: 118, max: 140 }, ex: [{ id: 'bench', n: 'Bench press', t: 'w', s: [[80, 8, 0], [77.5, 8, 0]] }] });
@@ -179,20 +180,37 @@ test('run: ready, data pages from the config, values tick, UP / DOWN switch page
   go(F, ['down']); assert.equal(F.rec.pg, 1); go(F, ['down']); assert.equal(F.rec.pg, 0, 'wraps'); go(F, ['swipeUp']); assert.equal(F.rec.pg, 1, 'swipe up = next page');
   go(F, ['back']); assert.equal(F.rec.laps.length, 2, 'BACK = manual lap'); assert.ok(F.flash);
 });
-test('pause, resume, save by holding BACK, discard; auto pause stops the clock on the bike', () => {
+test('1.13.2 pause list: START stops, Resume / Save / Discard (asks: Keep / Discard), BACK = Resume; auto pause stops the clock on the bike', () => {
   const F = fl(); go(F, ['start', 'start']); move(F, 60, 3); F.cues = [];
   go(F, ['start']); assert.equal(F.scr, SCR.PAUSE); assert.equal(F.rec.st, 'pause'); assert.deepEqual(F.cues, ['stop']); assert.equal(pausedTime(F), 60);
-  move(F, 30, 3); assert.equal(F.rec.t, 60, 'paused: nothing counts'); go(F, ['back']); assert.equal(F.scr, SCR.PAUSE, 'a short BACK resumes nothing, exits nothing'); assert.ok(F.pz.hint > 1000, 'it shows the hint');
-  go(F, ['start']); assert.equal(F.scr, SCR.REC, 'START resumes'); assert.equal(F.rec.st, 'run');
-  go(F, ['start']); handle(F, 'holdStart', 3000); handle(F, 'tick', 3001.5); assert.equal(F.scr, SCR.PAUSE); assert.deepEqual(holdPart(F, 3001.5), { p: .5, n: 2 }, 'half full, count 2');
-  handle(F, 'tick', 3000 + HOLD_S); assert.equal(F.scr, SCR.RSUM, 'held 3 s: saved'); assert.equal(F.rsum.t, 60); assert.equal(Math.round(F.rsum.d), 180); assert.equal(F.out.at(-1).k, 'saveAct'); assert.equal(F.rec, null); assert.equal(F.cues.at(-1), 'done');
-  handle(F, 'holdEnd', 3003.2); assert.equal(F.scr, SCR.RSUM, 'the release after the save changes nothing');
+  assert.deepEqual(listItems(F), PAUSE_ROWS); assert.deepEqual(PAUSE_ROWS, ['Resume', 'Save', 'Discard']); assert.equal(F.sel, 0, 'Resume selected');
+  move(F, 30, 3); assert.equal(F.rec.t, 60, 'paused: nothing counts'); go(F, ['back']); assert.equal(F.scr, SCR.REC, 'BACK = Resume'); assert.equal(F.rec.st, 'run');
+  go(F, ['start']); go(F, ['start']); assert.equal(F.scr, SCR.REC, 'START, START: paused and resumed');
+  go(F, ['start', 'swipeRight']); assert.equal(F.scr, SCR.REC, 'a swipe right is BACK: Resume');
+  go(F, ['start', 'down', 'start']); assert.equal(F.scr, SCR.RSUM, 'Save: saved at once'); assert.equal(F.rsum.t, 60); assert.equal(Math.round(F.rsum.d), 180); assert.equal(F.out.at(-1).k, 'saveAct'); assert.equal(F.rec, null); assert.equal(F.cues.at(-1), 'done');
   go(F, ['start']); assert.equal(F.scr, SCR.HOME);
   const G = fl({ last: 'ride' }); go(G, RIDE_GO); assert.equal(G.sp, 'ride'); assert.deepEqual(recPages(G)[0], ['time', 'power3s', 'speed', 'hr', 'dist'], '1.12.: the new main page');
   move(G, 40, 9); move(G, 20, .3, {}, 2040); assert.equal(G.rec.t, 40, 'auto pause below 0.7 m/s'); assert.ok(G.rec.auto); assert.equal(G.scr, SCR.REC, 'auto pause is not the pause screen'); move(G, 1, 9, {}, 2060); assert.equal(G.rec.t, 41);
   assert.equal(fieldText('speed', G.rec, 0), '32.4'); assert.equal(fieldText('power3s', G.rec, 0), '240'); assert.equal(fieldText('np', G.rec, 0), '240'); assert.equal(fieldText('avgPower', G.rec, 0), '240');
-  go(G, ['start', 'down', 'start']); assert.equal(G.scr, SCR.PAUSE, 'Discard asks first'); assert.ok(G.pz.conf); go(G, ['back']); assert.ok(!G.pz.conf, 'BACK: no'); assert.ok(G.rec);
-  go(G, ['start']); assert.ok(G.pz.conf, 'Discard still selected: START asks again'); go(G, ['start']); assert.equal(G.scr, SCR.HOME, 'START: yes, discarded'); assert.equal(G.rec, null); assert.ok(!G.out.some(o => o.k === 'saveAct'));
+  go(G, ['start', 'up', 'start']); assert.equal(G.scr, SCR.PAUSE, 'Discard (UP wraps to it) asks first'); assert.ok(G.pz.conf); assert.deepEqual(listItems(G), PAUSE_CONF); assert.equal(G.sel, 0, 'Keep selected');
+  go(G, ['back']); assert.ok(!G.pz.conf, 'BACK: Keep'); assert.equal(G.scr, SCR.PAUSE); assert.deepEqual(listItems(G), PAUSE_ROWS); assert.ok(G.rec);
+  go(G, [['item', 2], 'start']); assert.equal(G.scr, SCR.PAUSE, 'START on Keep: kept'); assert.ok(!G.pz.conf); assert.equal(G.sel, 0);
+  go(G, [['item', 2], 'down', 'start']); assert.equal(G.scr, SCR.HOME, 'Discard, Discard: gone'); assert.equal(G.rec, null); assert.ok(!G.out.some(o => o.k === 'saveAct'));
+});
+test('1.13.2 BACK on a recording is a lap and never ends anything; START after a lap (its banner) still stops; no hold to finish', () => {
+  const F = fl(); go(F, ['start', 'start']); move(F, 60, 3);
+  for (let i = 0; i < 5; i++) go(F, ['back']); assert.equal(F.scr, SCR.REC, 'BACK five times: still recording'); assert.ok(F.rec.laps.length >= 1);
+  go(F, ['menu', 'swipeLeft']); assert.equal(F.scr, SCR.REC, 'BACK held / MENU / swipe left: nothing');
+  go(F, ['back']); assert.ok(F.flash || F.rec.lpg, 'a lap shows'); go(F, ['start']); assert.equal(F.scr, SCR.PAUSE, 'START during the lap banner stops at once'); assert.equal(F.flash, null);
+  handle(F, 'tick', 1010); handle(F, 'tick', 1100); assert.equal(F.scr, SCR.PAUSE, 'nothing ends by itself on the pause screen');
+});
+test('1.13.2 the pause screen drops taps for CONF_MS after it opens or changes step; a tap on Discard always asks', () => {
+  const F = fl(); go(F, ['start', 'start']); move(F, 30, 3); F.ms = 10000; go(F, ['start']); assert.equal(F.pz.ms, 10000);
+  handle(F, 'press', 1000, ['row', 2, 'item', 2, 10000 + CONF_MS - 1, true]); assert.equal(F.pr, null, 'a tap right after the pause: dropped'); assert.equal(F.scr, SCR.PAUSE);
+  handle(F, 'press', 1000, ['row', 2, 'item', 2, 10000 + CONF_MS, true]); assert.ok(F.pr, 'later: taken (the row flashes)');
+  F.ms = 10800; handle(F, 'anim', 1000, 10800); assert.ok(F.pz.conf, 'Discard asks (never discards at once)'); assert.equal(F.pz.ms, 10800); assert.ok(F.rec);
+  handle(F, 'press', 1000, ['row', 1, 'item', 1, 11000, true]); assert.equal(F.pr, null, 'a second tap on the confirm\'s Discard within CONF_MS: dropped'); assert.ok(F.rec);
+  handle(F, 'press', 1000, ['row', 1, 'item', 1, 11500, true]); F.ms = 11700; handle(F, 'anim', 1000, 11700); assert.equal(F.scr, SCR.HOME, 'then it discards'); assert.equal(F.rec, null);
 });
 /** the four recording modes on the watch, each brought to its recording state; returns [flow, what resumes] */
 const MODES4 = {
@@ -202,23 +220,22 @@ const MODES4 = {
   strength: () => { const F = fl({ last: 'kraft' }); go(F, ['start', 'start', 'start']); assert.equal(F.scr, SCR.SET); go(F, ['done']); assert.equal(F.scr, SCR.REST); return [F, SCR.REST]; },
   workout: () => { const F = fl({ last: 'kraft' }); go(F, ['start', 'down', 'start']); assert.ok(F.plan); go(F, ['done']); assert.equal(F.scr, SCR.REST); return [F, SCR.REST]; },
 };
-const doPause = (F, t = 1000) => { if (F.rec) handle(F, 'start', t); else { handle(F, 'menu', t); handle(F, 'item', t, F.menu.indexOf(MENU.PAUSE)); } };
-for (const [k, mk4] of Object.entries(MODES4)) test(`pause in every mode (${k}): resume, early release, hold to finish, discard with confirm`, () => {
+/** run / ride / more: START; strength: START on the rest, or the menu's Pause (alt) */
+const doPause = (F, t = 1000, alt = false) => { if (F.rec || !alt) handle(F, 'start', t); else { handle(F, 'menu', t); handle(F, 'item', t, F.menu.indexOf(MENU.PAUSE)); } };
+for (const [k, mk4] of Object.entries(MODES4)) test(`1.13.2 pause in every mode (${k}): the same list; resume, save, discard with Keep / Discard`, () => {
   let [F, back] = mk4(); const strength = !F.rec;
-  doPause(F, 1000); assert.equal(F.scr, SCR.PAUSE); assert.equal(F.cues.at(-1), 'stop');
+  doPause(F, 1000); assert.equal(F.scr, SCR.PAUSE); assert.equal(F.cues.at(-1), 'stop'); assert.deepEqual(listItems(F), PAUSE_ROWS);
   if (strength) { const left = F.restEnd - 1000; handle(F, 'tick', 1000 + 500); assert.equal(F.scr, SCR.PAUSE, 'the rest does not run out while paused');
-    handle(F, 'start', 1500); assert.equal(F.scr, back, 'resumed where it was'); assert.equal(F.restEnd - 1500, left, 'the rest goes on from where it stopped'); assert.equal(F.pauseT, 500, 'the session clock stopped'); }
+    handle(F, 'start', 1500); assert.equal(F.scr, back, 'Resume: where it was'); assert.equal(F.restEnd - 1500, left, 'the rest goes on from where it stopped'); assert.equal(F.pauseT, 500, 'the session clock stopped');
+    doPause(F, 1500, true); assert.equal(F.scr, SCR.PAUSE, 'the menu\'s Pause: the same screen'); assert.deepEqual(listItems(F), PAUSE_ROWS); handle(F, 'back', 1500); assert.equal(F.scr, back); }
   else { move(F, 20, 3, {}, 1100); const t = F.rec.t; handle(F, 'start', 1200); assert.equal(F.scr, back); assert.equal(F.rec.t, t, 'nothing counted while paused'); }
-  doPause(F, 2000); handle(F, 'holdStart', 2000); handle(F, 'tick', 2002); assert.equal(holdPart(F, 2002).n, 1); handle(F, 'holdEnd', 2002.5);
-  assert.equal(F.scr, SCR.PAUSE, 'released early: nothing'); assert.equal(holdPart(F, 2003), null, 'the ring is empty again'); assert.ok(F.pz.hint > 2002.5, 'the hint shows');
-  handle(F, 'tick', 2010); assert.equal(F.scr, SCR.PAUSE, 'no late finish after the release');
-  handle(F, 'down', 2010); handle(F, 'start', 2010); assert.ok(F.pz.conf, 'Discard: confirm'); handle(F, 'holdStart', 2010); handle(F, 'tick', 2014); assert.equal(F.scr, SCR.PAUSE, 'no finish while the confirm shows');
-  handle(F, 'back', 2014); handle(F, 'up', 2014); assert.equal(F.pz.sel, 0);
-  handle(F, 'holdStart', 2020); handle(F, 'tick', 2020 + HOLD_S);
-  if (strength) { assert.equal(F.scr, SCR.SUM, 'held 3 s: the session is saved'); assert.equal(F.queue.length, 1); assert.equal(F.queue[0].duration, 500, 'its time without the pauses (1000 to 2000, 500 s of it paused)'); }
-  else { assert.equal(F.scr, SCR.RSUM, 'held 3 s: saved'); assert.equal(F.out.at(-1).k, 'saveAct'); }
-  [F] = mk4(); doPause(F, 3000); handle(F, 'item', 3000, 1); assert.ok(F.pz.conf, 'a tap on Discard asks'); handle(F, 'start', 3000);
-  assert.equal(F.scr, strength ? SCR.HOME : SCR.HOME, 'discarded'); assert.equal(F.rec, null); assert.equal(F.queue.length, 0); assert.ok(!F.out.some(o => o.k === 'saveAct'));
+  doPause(F, 2000); handle(F, 'down', 2000); handle(F, 'down', 2000); handle(F, 'start', 2000); assert.ok(F.pz.conf, 'Discard: confirm');
+  handle(F, 'tick', 2014); assert.equal(F.scr, SCR.PAUSE, 'nothing ends by itself'); handle(F, 'start', 2014); assert.ok(!F.pz.conf, 'Keep');
+  handle(F, 'down', 2020); handle(F, 'start', 2020);
+  if (strength) { assert.equal(F.scr, SCR.SUM, 'Save: the session is saved'); assert.equal(F.queue.length, 1); assert.equal(F.queue[0].duration, 500, 'its time without the pauses (1000 to 2000, 500 s of it paused)'); }
+  else { assert.equal(F.scr, SCR.RSUM, 'Save: saved'); assert.equal(F.out.at(-1).k, 'saveAct'); }
+  [F] = mk4(); doPause(F, 3000); handle(F, 'item', 3000, 2); assert.ok(F.pz.conf, 'Discard asks'); handle(F, 'item', 3000, 1);
+  assert.equal(F.scr, SCR.HOME, 'discarded'); assert.equal(F.rec, null); assert.equal(F.queue.length, 0); assert.ok(!F.out.some(o => o.k === 'saveAct'));
 });
 test('route page: only with a route and the switch on; position, distance left, next turn', () => {
   const F = fl(); go(F, ['start', 'start']); assert.equal(routeInfo(F), null); assert.equal(recPages(F).length, 2, 'an older watch\'s form, no route: no route page');
@@ -266,11 +283,11 @@ test('workout: guided set by set with its kg, reps and rest, next exercise, time
   handle(F, 'item', 5000, 1); assert.equal(F.scr, SCR.SET); assert.equal(curEx(F).id, 'bench'); assert.deepEqual([F.kg, F.reps, setNo(F)], [85, 6, 1]); assert.equal(F.start, 1000, 'the session started on the strength screen');
   handle(F, 'done', 5060); assert.equal(F.scr, SCR.REST); assert.equal(F.restLen, 120, 'rest from the workout'); assert.deepEqual(F.plan, { w: 0, i: 0, on: true, skip: [] }); assert.equal(F.sets[0].pi, 0);
   handle(F, 'tick', 5180); assert.equal(F.scr, SCR.SET); assert.deepEqual([curEx(F).id, F.kg, F.reps, setNo(F)], ['bench', 85, 6, 2]);
-  go(F, ['down']); handle(F, 'done', 5200); assert.equal(F.sets.at(-1).kg, 82.5); handle(F, 'start', 5201); assert.equal(curEx(F).id, 'curl', 'next exercise after its sets');
+  go(F, ['down']); handle(F, 'done', 5200); assert.equal(F.sets.at(-1).kg, 82.5); handle(F, 'tap', 5201); assert.equal(curEx(F).id, 'curl', 'next exercise after its sets');
   assert.deepEqual([F.kg, F.reps, setNo(F)], [20, 12, 1], 'no kg in the plan: from history, else a start value'); assert.deepEqual(planItem(F), ['curl', 1, 12, 0, 45]);
   go(F, ['menu']); assert.deepEqual(F.menu, [MENU.EX, MENU.SKIP, MENU.UNDO, MENU.FIN, MENU.PAUSE]); go(F, ['down', 'down', 'start']); assert.equal(curEx(F).id, 'bench', 'undo goes back into the plan');
-  assert.deepEqual([setNo(F), F.kg], [2, 82.5]); handle(F, 'done', 5300); handle(F, 'start', 5301);
-  handle(F, 'done', 5350); assert.equal(F.restLen, 45); handle(F, 'start', 5351);
+  assert.deepEqual([setNo(F), F.kg], [2, 82.5]); handle(F, 'done', 5300); handle(F, 'tap', 5301);
+  handle(F, 'done', 5350); assert.equal(F.restLen, 45); handle(F, 'tap', 5351);
   assert.equal(curEx(F).id, 'plank'); assert.equal(curEx(F).t, 'time'); assert.equal(F.focus, 1); assert.equal(F.reps, 60); go(F, ['up']); assert.equal(F.reps, 65, 'seconds in 5 s steps');
   handle(F, 'start', 5420); assert.equal(F.scr, SCR.SUM, 'the last planned set ends the workout'); assert.equal(F.queue.at(-1).sets.length, 4); assert.deepEqual(F.queue.at(-1).sets.at(-1), { ex: 'plank', kg: 0, reps: 65, t: 4420 });
   assert.equal(F.saveq, null, 'done as planned: no question'); go(F, ['start']); assert.equal(F.scr, SCR.HOME);
@@ -286,21 +303,21 @@ test('23.11. inside a workout: BACK -> its exercise list (not the workouts), jum
   go(F, [['item', 1]]); assert.equal(curEx(F).id, 'curl'); assert.deepEqual([F.kg, F.reps], [20, 12]); go(F, ['done']); assert.equal(F.sets[0].pi, 1);
   assert.equal(F.scr, SCR.REST); assert.equal(planItem(F)[0], 'plank', 'curl done (1 set): on to the next open item');
   go(F, ['back', ['item', 3]]); assert.equal(curEx(F).id, 'pull'); assert.equal(planItem(F), null, 'a free exercise in between'); go(F, ['done']); assert.equal(F.sets.at(-1).pi, undefined); assert.equal(F.restLen, 90);
-  go(F, ['start']); assert.equal(curEx(F).id, 'pull', 'the rest returns to the free exercise');
+  go(F, ['tap']); assert.equal(curEx(F).id, 'pull', 'the rest returns to the free exercise');
   go(F, ['back', ['item', 0]]); assert.equal(curEx(F).id, 'bench'); assert.deepEqual([F.kg, F.reps, setNo(F)], [85, 6, 1], 'back into the plan');
-  go(F, ['done', 'start', 'done']); assert.equal(F.scr, SCR.REST); assert.equal(planItem(F)[0], 'plank'); go(F, ['start', 'done']);
+  go(F, ['done', 'tap', 'done']); assert.equal(F.scr, SCR.REST); assert.equal(planItem(F)[0], 'plank'); go(F, ['tap', 'done']);
   assert.equal(F.scr, SCR.SUM, 'every planned set done: finished'); assert.ok(F.saveq, 'a free exercise was added: ask'); assert.deepEqual(F.saveq.rows, ['Update Push day', 'Save as new', 'No']);
   assert.deepEqual(F.saveq.it, [['curl', 1, 12, 20, 45], ['pull', 1, 10, 0, 90], ['bench', 2, 6, 85, 120], ['plank', 1, 60, 0, 90]], 'the session in the order done');
   const D = fl({ last: 'kraft' }); go(D, ['start', 'down', 'start', 'done', 'back']); go(D, [['item', 0]]); assert.equal(setNo(D), 2, 'a done set counts when the item is picked again');
 });
 test('23.11. save as workout: free session -> asked, saved on the watch and queued for the account; unchanged saved workout -> not asked; update and new', () => {
-  const F = fl({ last: 'kraft' }); n = 0; go(F, ['start', 'start', 'start', 'done', 'start', 'done', 'back', ['item', 1], 'done', 'menu']); go(F, [['item', F.menu.indexOf(MENU.FIN)]]);
+  const F = fl({ last: 'kraft' }); n = 0; go(F, ['start', 'start', 'start', 'done', 'tap', 'done', 'back', ['item', 1], 'done', 'menu']); go(F, [['item', F.menu.indexOf(MENU.FIN)]]);
   assert.equal(F.scr, SCR.SUM); assert.deepEqual(F.saveq.rows, ['Save as workout', 'No']); assert.equal(F.saveq.n, 'Pull-ups + Squat');
   assert.deepEqual(F.saveq.it, [['pull', 2, 10, 0, 90], ['squat', 1, 5, 100, 90]]);
   go(F, ['start']); assert.equal(F.scr, SCR.SAVEQ); const q0 = F.queue.length; go(F, ['start']); assert.equal(F.scr, SCR.HOME);
   assert.equal(F.queue.length, q0 + 1); const t = F.queue.at(-1); assert.ok(t.tpl && /^w/.test(t.tpl.id)); assert.deepEqual({ ...t.tpl, id: 0 }, { id: 0, n: 'Pull-ups + Squat', it: [['pull', 2, 10, 0, 90], ['squat', 1, 5, 100, 90]] });
   assert.deepEqual(F.out.slice(-2), [{ k: 'tpl' }, { k: 'send' }]); assert.deepEqual(listItems({ ...F, scr: SCR.SMODE }).slice(0, 3), ['Free', 'Push day', 'Pull-ups + Squat'], 'on the watch at once, before the standard ones');
-  go(F, ['start']); handle(F, 'item', 3000, 2); assert.equal(curEx(F).id, 'pull'); go(F, ['done', 'start', 'done']); assert.equal(F.scr, SCR.REST); go(F, ['start', 'start']); assert.equal(curEx(F).id, 'squat'); go(F, ['done']);
+  go(F, ['start']); handle(F, 'item', 3000, 2); assert.equal(curEx(F).id, 'pull'); go(F, ['done', 'tap', 'done']); assert.equal(F.scr, SCR.REST); go(F, ['tap', 'start']); assert.equal(curEx(F).id, 'squat'); go(F, ['done']);
   assert.equal(F.scr, SCR.SUM); assert.equal(F.saveq, null, 'the saved workout done as saved: no question'); go(F, ['start']); assert.equal(F.scr, SCR.HOME);
   const U = fl({ last: 'kraft' }); go(U, ['start', 'down', 'start', 'done', 'menu']); go(U, [['item', U.menu.indexOf(MENU.FIN)]]); assert.deepEqual(U.saveq.rows, ['Update Push day', 'Save as new', 'No'], 'workout ended early: changed');
   go(U, ['start', 'start']); assert.equal(U.queue.at(-1).tpl.id, 'w1', 'Update keeps the id'); assert.equal(U.queue.at(-1).tpl.n, 'Push day'); assert.deepEqual(U.cfg.w[0].it, [['bench', 1, 6, 85, 120]]);
@@ -353,8 +370,8 @@ test('route choice (19.11.): READY asks for the list, UP / DOWN opens it, None o
 // 24.11. (Freddy on his fenix 8): last time's sets on the set screen and in the exercise list, kept fresh without a phone
 test('last time: the set with the same number, past the count its final set, first time nothing', () => {
   const F = go(mk(), ['start', 'start', 'start']); assert.equal(curEx(F).id, 'bench');
-  assert.deepEqual(lastSet(F), [80, 8], 'set 1'); go(F, ['start', 'start', 'start']); assert.equal(setNo(F), 2); assert.deepEqual(lastSet(F), [80, 7], 'set 2');
-  go(F, ['start', 'start', 'start']); assert.deepEqual(lastSet(F), [75, 8], 'set 3'); go(F, ['start', 'start', 'start']); assert.equal(setNo(F), 4); assert.deepEqual(lastSet(F), [75, 8], 'set 4: last time had 3, its final one');
+  assert.deepEqual(lastSet(F), [80, 8], 'set 1'); go(F, ['start', 'start', 'tap']); assert.equal(setNo(F), 2); assert.deepEqual(lastSet(F), [80, 7], 'set 2');
+  go(F, ['start', 'start', 'tap']); assert.deepEqual(lastSet(F), [75, 8], 'set 3'); go(F, ['start', 'start', 'tap']); assert.equal(setNo(F), 4); assert.deepEqual(lastSet(F), [75, 8], 'set 4: last time had 3, its final one');
   assert.equal(lastSet(F, F.setup.ex.find(e => e.id === 'curl')), null, 'never done: nothing');
   assert.deepEqual(lastSet(F, F.setup.ex.find(e => e.id === 'pull')), [0, 10]);
 });
@@ -373,7 +390,7 @@ test('last time, short: a weight only when it changes, bodyweight reps, timed cl
   assert.equal(lastTxt('w', []), '');
 });
 test('a finished session is last time at once: setup updated, kept (out keep), best raised, recent and last', () => {
-  const F = go(mk(), ['start', 'start', 'start']); F.kg = 85; F.reps = 6; go(F, ['start', 'start'], 1100); go(F, ['start'], 1200); F.kg = 85; F.reps = 5; go(F, ['start', 'start'], 1300);
+  const F = go(mk(), ['start', 'start', 'start']); F.kg = 85; F.reps = 6; go(F, ['start', 'start'], 1100); go(F, ['tap'], 1200); F.kg = 85; F.reps = 5; go(F, ['start', 'start'], 1300);
   go(F, ['back', ['item', 2]], 1400); assert.equal(curEx(F).id, 'pull'); F.reps = 13; go(F, ['start'], 1500);
   go(F, ['menu'], 1600); go(F, [['item', F.menu.indexOf(MENU.FIN)]], 1600); assert.equal(F.scr, SCR.SUM);
   assert.ok(F.out.some(o => o.k === 'keep'), 'the app stores the setup');
@@ -446,13 +463,13 @@ test('standard workouts: no account, no phone: Strength lists Free + the six; Pu
   go(F, ['down', 'start']); assert.equal(F.scr, SCR.SET); assert.deepEqual([curEx(F).id, curEx(F).n, F.kg, F.reps, setNo(F)], ['bench', 'Bench press', 20, 6, 1], 'kg 0: the start value; the plan\'s reps');
   assert.deepEqual(listItems({ ...F, scr: SCR.PICK }).slice(0, 6), ['Bench press', 'Overhead press', 'Incline bench press', 'Dips', 'Lateral raise', 'Triceps pushdown'], 'its exercises are added to the empty setup');
   assert.equal(F.setup.ex.find(e => e.id === 'dip').t, 'bw', 'with their type');
-  let t = 1000; for (let i = 0; i < 4; i++) { handle(F, 'done', t += 10); assert.equal(F.restLen, 120); handle(F, 'start', t += 1); }
+  let t = 1000; for (let i = 0; i < 4; i++) { handle(F, 'done', t += 10); assert.equal(F.restLen, 120); handle(F, 'tap', t += 1); }
   assert.equal(curEx(F).id, 'ohp', 'four sets of bench, then the overhead press'); assert.equal(F.reps, 8);
   const G = fl({ last: 'kraft' }); go(G, ['start']); const i = listItems(G).indexOf('Leg day'); go(G, [['item', i]]); assert.equal(curEx(G).id, 'squat'); assert.deepEqual([G.kg, G.reps], [100, 6], 'kg 0: last time\'s weight');
 });
 test('standard workouts: unchanged = not asked; changed = saved under its name, then it replaces the standard one; not counted in the 30', () => {
   const F = fl({ last: 'kraft' }); go(F, ['start']); go(F, [['item', listItems(F).indexOf('Full body')]]);
-  for (let k = 0; k < 15; k++) { assert.equal(F.scr, SCR.SET, 'set ' + k); handle(F, 'done', 2000 + k); for (let j = 0; j < 3 && F.scr === SCR.REST; j++) handle(F, 'start', 2000 + k); } // a record flash takes one touch first
+  for (let k = 0; k < 15; k++) { assert.equal(F.scr, SCR.SET, 'set ' + k); handle(F, 'done', 2000 + k); for (let j = 0; j < 3 && F.scr === SCR.REST; j++) handle(F, 'tap', 2000 + k); } // a record flash takes one touch first
   assert.equal(F.scr, SCR.SUM); assert.equal(F.saveq, null, 'a standard workout done as planned: not asked');
   const G = fl({ last: 'kraft' }); go(G, ['start']); go(G, [['item', listItems(G).indexOf('Pull day')], 'done', 'menu']); go(G, [['item', G.menu.indexOf(MENU.FIN)]]);
   assert.deepEqual(G.saveq.rows, ['Save as workout', 'No'], 'changed (ended early)'); assert.equal(G.saveq.n, 'Pull day'); assert.equal(G.saveq.w, null);

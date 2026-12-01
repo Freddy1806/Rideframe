@@ -70,9 +70,9 @@ checker is too strict at first, VS Code Settings → Monkey C → Type Check Lev
 
 **On-device tests (23.11.8).** `tests/` holds only `(:test)` code (left out of the app build): `smokeWalk` drives the flow with
 random buttons, taps, swipes, drags and wheel turns plus scripted trips through the indoor trainer (a pretend FTMS trainer over
-`E_BLE`) and a saved run, and draws every screen with `Draw.screen` on the watch's own fonts (it fails when TREC, TEND, TSUM, RSUM
+`E_BLE`) and a saved run, and draws every screen with `Draw.screen` on the watch's own fonts (it fails when TREC, PAUSE, TSUM, RSUM
 or another main screen was never reached); `measureFonts` logs the fonts' height / ascent / descent and worst-case widths (to compare
-with `js/watchfontdata.js`); `layoutCheck` checks the layout helpers on worst-case texts. Run them per watch, also with the fenix 8's
+with `js/watchfontdata.js`); `layoutCheck` checks the layout helpers on worst-case texts. `ZzPauseTest.mc` (1.13.2): the pause list in four modes (run, trainer free ride, trainer workout, strength: Resume, Save with its upload, Discard → Keep, Discard → Discard), BACK = lap, the tap guard, and `KeyPad` (once per press; a late hold timer keeps the short press). Run them per watch, also with the fenix 8's
 font size setting at its largest:
 
 ```sh
@@ -155,10 +155,10 @@ API:
 
 Flow additions (`SCR`): `HOME` (start menu: Run, Ride, Strength, More, the last used on top, week points) → `READY` (GPS ready,
 START) → `REC` (data pages from `cfg`, then the fixed route page when `map` is on and a route is loaded; UP / DOWN = page,
-START = pause, BACK = lap, or first closes the segment popup) ⇄ `PAUSE` → `RSUM`. `PAUSE` is one screen in every mode (strength:
-the menu's Pause; its clock and a running rest stop): START resumes, BACK held 3 s saves (an orange ring with 3-2-1, released
-early = nothing; on the touch face also a finger on the "Hold to finish" pill; events `holdStart` / `holdEnd`), a short BACK
-only shows the hint, DOWN / a tap reaches Discard with a confirm step (START yes, BACK no). `MORE` lists
+START = pause, BACK = lap, or first closes the segment popup) ⇄ `PAUSE` → `RSUM`. `PAUSE` (1.13.2) is one list in every
+mode (run, ride, more, the trainer, strength: START on the rest or the menu's Pause; its clock and a running rest stop):
+**Resume** (selected) / **Save** / **Discard**, the title the sport and the time. Save saves at once (the summary); Discard asks
+once on the same screen (**Keep** selected / Discard). No hold to finish. See the key table below. `MORE` lists
 `cfg.more`, its sports record one fixed page. Strength (23.11.): `HOME` → `START` → `SMODE` (one list: **Exercises**, then the saved workouts; skipped when there are none) →
 `PICK` (a workout's exercises first with "1/4 sets", then the rest: recent, top 21, the others) ⇄ `SET` → `REST` → `SET` ….
 `SET`: START on kg goes to reps, START on reps logs; the DONE pill (touch) logs at once; START held 0.7 s (`startHold`)
@@ -167,6 +167,19 @@ switches kg / reps; a tap on a value focuses it. BACK in `SET` / `REST` → `PIC
 Finish → `SUM` (paged: totals with avg / max heart rate, then one page per exercise) → `SAVEQ` "Save as workout?" (Update
 <name> / Save as new / No; not asked when a saved workout was done exactly as planned) → `HOME`. Lists scroll with the finger
 (`scroll` event, one row per 0.1 of the screen dragged, `DRAG_ROW`); a swipe still moves one row.
+**Keys and gestures while recording (1.13.2).** A key with no hold meaning on the screen acts when it goes down (START
+everywhere but `SET`; BACK on `REC`, `TREC`, `PAUSE`); the others on the release; a hold only counts when its timer came on time
+(`KeyPad` in `FlowDelegate.mc`, `keyDown` / `keyTimer` / `keyUp` in `js/watchflow.js`), so a short press is never lost.
+
+| Screen | START | BACK | BACK held | UP / DOWN | UP / DOWN held | tap | swipe up / down |
+|---|---|---|---|---|---|---|---|
+| `REC` (run, ride, more) | pause list | lap (first closes the fuel banner / segment popup) | nothing | page | page | closes the banner / popup | page |
+| `TREC` (trainer) | pause list | nothing (no laps) | nothing | page | + / − one step (a workout: its offset) | target page: − / + zones, the target = step size; SKIP page: the SKIP pill; other pages: back to the target page | page |
+| `REST` (strength) | pause list | exercise list | menu (Pause in it) | rest + / − 15 s | – | skips the rest | – |
+| `SET` (strength) | kg → reps → logged | exercise list | menu | value | value fast | DONE / a value | – |
+| `PAUSE` list | the row | Resume | nothing | row | row | the row (dropped within 600 ms of the screen opening / changing) | rows |
+| `PAUSE` confirm | the row | Keep | nothing | row | row | the row (the same 600 ms guard) | rows |
+
 Events: `sample` `{ dt, v, hr, pw, cad, up }` once a second from Position / Sensor (auto lap, auto pause, NP),
 `seg` `{ k: "warn" | "live" | "end" | "none", name, len, eta, done, delta, need, time, pr, ref }` for the segment popup (result 5 s).
 Outputs: cues `start`, `stop`, `lap`, `seg` (suppressed while recording with `vib: 0`), `out` `saveAct` (save the activity),
@@ -183,7 +196,7 @@ Ported from `js/watchflow.js` / `js/watchfields.js` / `js/watchsim.js` / `js/wat
   as `cfg` in Storage; until then (or when the cache is unusable) `Fields.defaultCfg()`, identical to
   `compact(defaults(), null, NEXT_VER)` in `js/watchfields.js` (tools/watchoutdoor-test.mjs compares them). A new config changes the pages only while nothing records.
 - **Run, Ride, More sports**: READY (GPS state for outdoor sports, heart rate for indoor ones, START) → REC → PAUSE
-  (START resume, BACK held 3 s = save, Discard with a confirm) → RSUM. Data pages from the config with the 1 to 4 field layouts of `js/watchdraw.js`, UP /
+  (Resume / Save / Discard, Discard asks once) → RSUM. Data pages from the config with the 1 to 4 field layouts of `js/watchdraw.js`, UP /
   DOWN (and swipe up / down) switch pages, START pauses, BACK = manual lap, BACK held = nothing while recording.
   Auto lap (1 km run, 5 km ride; the more sports have none, like the preview) with the 5 s banner and a vibration, auto pause below
   0.7 m/s when switched on (run / ride only). `Recorder.mc` keeps an `ActivityRecording` session in step: started on
@@ -289,9 +302,8 @@ Connecting, Connected (ERG ready, or "Power only, no ERG"), **Refuses control** 
 ERG), **Lost · reconnecting** (keeps trying the whole ride, the target is sent again when it is back). START rides:
 the target big (start = the last target, default 100 W, 30 to 1000 W), UP / DOWN = ± the step (held: 25 W), a tap on the
 left / right half = − / +, a tap on the target = step 5 / 10 / 25 W; power, cadence, heart rate and the time below. START =
-pause (the clock stops, the trainer goes to 30 W) / resume. Swipe up / down = the stats page (this target's time and
-average, the ride's avg / max / NP / kJ / cadence / heart rate). BACK = the menu (Resume, Stats page, Finish & save,
-Discard with a second step); the menu does not pause. Finish & save: the summary (time, avg / max power, kJ, cadence,
+pause (the clock stops, the trainer goes to 30 W) and the pause list (Resume / Save / Discard). UP / DOWN and swipe up / down =
+the pages. BACK does nothing (1.13.2: the ride menu is gone; the watts change only on the target page). Save: the summary (time, avg / max power, kJ, cadence,
 avg / max heart rate), the trainer is let go (the laptop can take it).
 
 **Recording.** `Recorder.openTrainer`: a native `ActivityRecording` session, `SPORT_CYCLING` / `SUB_SPORT_INDOOR_CYCLING`,
@@ -400,7 +412,7 @@ The JSON answers (< 8 KB, < 12 KB) are dropped after they are turned into these 
 - **Api.mc** (3): device label; JSON body / GET without body / negative codes in `makeWebRequest`; a query string in
   the URL of a GET with null params.
 - **FlowDelegate.mc** (4): returning true from `onKeyPressed` / `onKeyReleased` stops onSelect / onBack / onNextPage;
-  `onHold` / `onRelease`; 23.11.: START held (`KEY_ENTER`) reaches the app; `onDrag` / `DragEvent` (API 3.3.0) on the fenix 8.
+  1.13.2: `onKeyPressed` always comes before its `onKeyReleased`; the START key is `KEY_ENTER` on the fenix 8; 23.11.: START held (`KEY_ENTER`) reaches the app; `onDrag` / `DragEvent` (API 3.3.0) on the fenix 8.
 - **RideframeApp.mc** (8): pause / resume of the strength `ActivityRecording`; `(:glance)` on the app class; what onStart may do in the glance; the system closing the app
   mid-workout; the size limit of one Storage value (queue); which exception a too large value throws (`store`, `saveActs`);
   sets as laps in the native strength activity.
@@ -427,7 +439,7 @@ Build for `fr265` and again for `fenix7xpro`, run, pair (or put a `token` into F
 3. **Run**: Simulation → Activity Data (or File → playback of a FIT / GPX file of a run): READY shows "GPS search",
    then "GPS ready" with a fix (Simulation → Set Position / GPS quality if the menu has it). START: the page with pace,
    distance, time, heart rate; UP / DOWN and swipe up / down: page 2; BACK: lap banner "LAP 1" for 5 s with a long
-   vibration; after 1 km of playback: an auto lap. START: the PAUSED screen; START resumes; START, then BACK held 3 s (the ring fills, 3-2-1): SAVED with time, km,
+   vibration; after 1 km of playback: an auto lap. START: the pause list (Resume / Save / Discard); START resumes; START, DOWN, START (Save): SAVED with time, km,
    pace, kcal; the simulator writes the FIT file of the saved activity (check where on the Mac).
 4. **Ride**: as 3 with a ride FIT file (power, cadence): auto pause shows "AUTO PAUSE" and the ring turns dim while the
    playback stands still; auto lap at 5 km; the summary shows km/h and AVG W. Discard: back on the start menu, nothing saved.
@@ -499,7 +511,7 @@ Not compiled here; the JS mirror (`js/watchflow.js`, `tools/watchflow-test.mjs`,
    `ds has :isTouchScreen` in `Draw.hasTouch`; Dictionary / Array casts in `Flow.saveOffer`, `Flow.sumEx`, `Flow.saveTpl`.
 2. **Touch on the fenix 8 at all**: first the watch's own setting (Settings → System → Touch, and the per-activity /
    per-app touch toggle; a "touch off during activities" setting would explain the first run). `Draw.hasTouch()`
-   (`DeviceSettings.isTouchScreen`) decides the DONE / "Hold to finish" pills.
+   (`DeviceSettings.isTouchScreen`) decides the DONE pill.
 3. **Taps**: every list row (4 rows, tap zones ≥ 44 px), the DONE pill, kg / reps on the set screen, the rows of END, SAVEQ and the menu.
 4. **Drag scroll** (`onDrag`, API 3.3.0): a list follows the finger, one row per 26 px on 260 px; lifting the finger does
    not also count as a tap or a swipe (`dragEnd`, 500 ms). If the fenix 8 sends no drag events, swipes still step one row.

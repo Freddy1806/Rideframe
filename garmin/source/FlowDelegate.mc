@@ -1,20 +1,23 @@
 // RIDEFRAME Strength: buttons and touch -> Flow events. The same mapping as js/watchsim.js (holdable, tapAt, touch):
-//   START = select / skip rest; on a set: weight -> reps -> set logged; START held = weight <-> reps (23.11.)
+//   START = select (1.13.2: on the rest = pause, a tap skips it); on a set: weight -> reps -> set logged; START held = weight <-> reps (23.11.)
 //   UP, DOWN = scroll / change value (held: 10 kg or 5 reps, repeating)
 //   BACK = back (23.11.: on a set or the rest: the exercise list; on the list with sets: Keep / Finish / Discard)
-//   BACK held = menu        swipe left = menu, swipe right = back
+//   BACK held = menu (not while recording)        swipe left = menu, swipe right = back
 //   tap = the thing under the finger (a list row, a value, DONE (logs at once), a digit); 27.11.6: a finger dragged over a list moves it
 //   by its pixels (Flow E_DRAG), the lift lets it coast and snap onto a row (E_DRAG_END, the app's timer E_ANIM); a tapped row / button
 //   flashes PRESS_MS (E_PRESS), a row's action runs after the flash (taps in between are dropped: the screen may change)
 //   23.11.7: a finger dragged up / down over kg / reps (the trainer's target) turns it like a wheel, one step per WHEEL_STEP, up = more;
 //   a drag is never also a tap or a swipe
-//   recording: UP / DOWN = page, START = pause, BACK = lap (first it closes the segment popup); swipe up / down = page
+//   recording: UP / DOWN = page, START = pause (the pause list), BACK = lap (first it closes the fuel banner / segment popup); BACK held
+//   = nothing; swipe up / down = page
 //   ready (run / ride): UP / DOWN or a tap on the route line = the Route choice (RPICK)
-//   pause screen (every mode): START = resume, BACK held 3 s = save (a short BACK only shows the hint), DOWN / tap = Discard (confirm);
-//   on the AMOLED touch face a finger resting on the "Hold to finish" pill = BACK held
+//   1.13.2: pause screen (every mode): a list in menu style, Resume (selected) / Save / Discard; UP / DOWN move, START or a tap does the
+//   row, BACK = Resume; Discard asks once: Keep (selected) / Discard, BACK = Keep. Taps within CONF_MS of it opening / changing are dropped
 //   indoor trainer ride (28.11., 27.11.3): UP / DOWN = the previous / next page (wrapping, like Garmin's activity pages), UP / DOWN held =
 //   + / - one step (repeating every 350 ms), on the target page a tap on the left / right third = - / +, on the target = the step 5 / 10 / 25,
-//   a tap on another page = the target page, START = pause / resume, BACK = the ride menu (the ride goes on), swipe up / down = page
+//   a tap on another page = the target page, START = pause (the pause list), BACK = nothing (no laps), swipe up / down = page
+//   1.13.2 (KeyPad): a key with no hold meaning on the screen acts when it goes down (keyNow: START everywhere but the set screen, BACK on
+//   the recording, the trainer's ride and the pause screen); the others on the release, a hold only by a timer that came on time
 //   1.12.: TODAY: a tap on START / a suggestion's row = that one (E_ITEM), elsewhere like START; the power meter step: its list like the
 //   trainer's (rows, drag), one meter's state like START; the ride's fuel banner: a tap closes it (E_TAP)
 import Toybox.Lang;
@@ -42,15 +45,69 @@ function rowAt(v as Float) as Array? {
 // behaviour (onBack) or the BACK key must not step back twice: whichever comes second within BACK_DEDUP_MS is dropped.
 const BACK_DEDUP_MS = 300;
 
+// 1.13.2 (js/watchflow.js K_UP ... keyUp, the same numbers; the owner on the fenix 8: a short START came out as "START held" and was lost:
+// the app acted on the release, the hold timer had marked the key held, and the slow watch handled the release after the timer). The keys
+// by index; what a short press and a hold send
+const K_UP = 0;
+const K_DOWN = 1;
+const K_START = 2;
+const K_BACK = 3;
+const KEY_HOLD = [500, 500, 700, 700];
+const KEY_REP = 350;      // UP / DOWN held: the next step
+const KEY_LATE = 150;     // a hold timer more late than this is not trusted (a release may be queued behind it): it checks again
+const KEY_RECHECK = 50;   // ... this much later (Connect IQ's shortest timer)
+const KEY_EV = [E_UP, E_DOWN, E_START, E_BACK];
+const KEY_HELD = [E_UP_HOLD, E_DOWN_HOLD, E_START_HOLD, E_MENU];
+// js keyNow(scr, k): the key acts when it goes down on screen scr (it has no hold meaning there)
+function keyNow(scr as Number, k as Number) as Boolean {
+    if (k == K_START) { return scr != S_SET; }
+    return k == K_BACK && (scr == S_REC || scr == S_TREC || scr == S_PAUSE);
+}
+// js newKeys / keyDown / keyTimer / keyUp: the key down (-1 none), since when (ms), held (its hold event went), sent (it acted on the
+// press), due (the hold timer's next check, 0 none). Every press is delivered exactly once: on the press, as a hold, or on the release
+class KeyPad {
+    var k as Number = -1;
+    var at as Number = 0;
+    var held as Boolean = false;
+    var sent as Boolean = false;
+    var due as Number = 0;
+    function initialize() {}
+    // key kk went down at ms; now = it acts now (keyNow). The event to send now, or -1; due: arm the timer for then
+    function down(kk as Number, ms as Number, now as Boolean) as Number {
+        if (k == kk) { return -1; } // the same key again before its release: once
+        k = kk; at = ms; held = false; sent = now; due = now ? 0 : ms + (KEY_HOLD[kk] as Number);
+        return now ? (KEY_EV[kk] as Number) : -1;
+    }
+    // the hold timer ran at ms: the hold event, or -1 (early, or late: checked again at due)
+    function timer(ms as Number) as Number {
+        if (k < 0 || due == 0) { return -1; }
+        if (ms - at < (KEY_HOLD[k] as Number)) { due = at + (KEY_HOLD[k] as Number); return -1; } // early: armed again for the hold
+        if (ms - due > KEY_LATE) { due = ms + KEY_RECHECK; return -1; }                          // late: a release may be queued behind it
+        held = true; due = k == K_UP || k == K_DOWN ? ms + KEY_REP : 0;
+        return KEY_HELD[k] as Number;
+    }
+    // key kk came up: the short press, or -1 (it acted on the press, or was held, or is not the key down)
+    function up(kk as Number) as Number {
+        if (kk != k) { return -1; }
+        var quick = !sent && !held;
+        k = -1; due = 0;
+        return quick ? (KEY_EV[kk] as Number) : -1;
+    }
+}
+// the Connect IQ key as a KeyPad index, -1 for the keys the app leaves to the system (LIGHT)
+function keyIdx(key) as Number {
+    if (key == WatchUi.KEY_UP) { return K_UP; }
+    if (key == WatchUi.KEY_DOWN) { return K_DOWN; }
+    if (key == WatchUi.KEY_ENTER) { return K_START; }
+    if (key == WatchUi.KEY_ESC) { return K_BACK; }
+    return -1;
+}
+
 class FlowDelegate extends WatchUi.BehaviorDelegate {
     var flow as Flow;
     var app;
-    var downKey = null;      // the key held right now
-    var downAt as Number = 0;
-    var held as Boolean = false;
+    var pad as KeyPad = new KeyPad(); // 1.13.2: the keys (press / hold / release)
     var holdTimer = null;
-    var pillHold as Boolean = false; // a finger on the pause screen's "Hold to finish" pill
-    var pillUp as Number = 0;        // when it lifted (a tap right after a hold is not a tap)
     // 23.11.7 (js/watchsim.js touch): one drag: where it started, the anchor of the next step (moved by whole steps, so no movement is
     // lost between events), what it does (DM_*), the wheel's column, when it ended (the swipe / tap that ends it is swallowed)
     var dragOn as Boolean = false;
@@ -80,39 +137,48 @@ class FlowDelegate extends WatchUi.BehaviorDelegate {
         scrS = System.getDeviceSettings().screenWidth.toFloat();
     }
 
-    // ---- buttons: pressed / released, so a hold can be told from a press ----
+    // ---- buttons: pressed / released (1.13.2: KeyPad; a key acts on the press where it has no hold meaning) ----
     // VERIFY (Toybox.WatchUi.InputDelegate onKeyPressed / onKeyReleased): returning true here keeps the system from also
-    // sending onSelect / onBack / onNextPage / onPreviousPage. If not, those four must return true and do nothing.
+    // sending onSelect / onBack / onNextPage / onPreviousPage (onBack drops one within 1 s of the BACK key anyway: escAt); onKeyPressed
+    // comes before its onKeyReleased (a release without its press is dropped: KeyPad.up)
     function onKeyPressed(evt as WatchUi.KeyEvent) as Boolean {
-        var k = evt.getKey();
-        if (k != WatchUi.KEY_UP && k != WatchUi.KEY_DOWN && k != WatchUi.KEY_ESC && k != WatchUi.KEY_ENTER) { return false; } // LIGHT stays the system's
-        downKey = k; downAt = System.getTimer(); held = false;
-        if (k == WatchUi.KEY_ESC) { escAt = downAt; app.input(E_HOLD_START, downAt); } // the pause screen's hold to finish (the flow ignores it elsewhere)
-        if (holdTimer == null) { holdTimer = new Timer.Timer(); }
-        // VERIFY on the device: START held (KEY_ENTER) reaches the app on the fenix 8 and is not taken by the system
-        holdTimer.start(method(:onKeyHold), k == WatchUi.KEY_ESC || k == WatchUi.KEY_ENTER ? 700 : 500, false);
+        var k = keyIdx(evt.getKey());
+        if (k < 0) { return false; } // LIGHT stays the system's
+        var t = System.getTimer();
+        if (k == K_BACK) { escAt = t; }
+        keySend(pad.down(k, t, keyNow(flow.scr, k)));
+        keyArm(t);
         return true;
     }
+    // the hold timer (once, re-armed for the next check / repeat)
     function onKeyHold() as Void {
-        if (downKey == null) { return; }
-        held = true;
-        if (downKey == WatchUi.KEY_ESC) { app.input(E_MENU, null); return; }
-        if (downKey == WatchUi.KEY_ENTER) { app.input(E_START_HOLD, null); return; } // the set screen: weight <-> reps (once, no repeat)
-        app.input(downKey == WatchUi.KEY_UP ? E_UP_HOLD : E_DOWN_HOLD, null);
-        holdTimer.start(method(:onKeyHold), 350, false); // keeps stepping while held
+        var t = System.getTimer();
+        keySend(pad.timer(t));
+        keyArm(t);
     }
     function onKeyReleased(evt as WatchUi.KeyEvent) as Boolean {
-        var k = evt.getKey();
-        if (k != downKey) { return false; }
+        var k = keyIdx(evt.getKey());
+        if (k < 0) { return false; }
+        var t = System.getTimer();
+        keyAt = t;
+        if (k == K_BACK) { escAt = t; }
+        if (k != pad.k) { return true; }
         if (holdTimer != null) { holdTimer.stop(); }
-        downKey = null; keyAt = System.getTimer();
-        if (k == WatchUi.KEY_ESC) { escAt = keyAt; app.input(E_HOLD_END, escAt); }
-        if (held) { return true; }
-        if (k == WatchUi.KEY_ENTER) { app.input(E_START, null); }
-        else if (k == WatchUi.KEY_ESC) { back(); }
-        else if (k == WatchUi.KEY_UP) { app.input(E_UP, null); }
-        else if (k == WatchUi.KEY_DOWN) { app.input(E_DOWN, null); }
+        keySend(pad.up(k));
         return true;
+    }
+    // the timer for KeyPad.due (at least 50 ms: Connect IQ's shortest), or none
+    function keyArm(t as Number) as Void {
+        if (holdTimer == null) { holdTimer = new Timer.Timer(); }
+        holdTimer.stop();
+        if (pad.due == 0) { return; }
+        var d = pad.due - t;
+        holdTimer.start(method(:onKeyHold), d < 50 ? 50 : d, false);
+    }
+    // one key event to the flow (BACK through back(): one back per gesture)
+    function keySend(e as Number) as Void {
+        if (e < 0) { return; }
+        if (e == E_BACK) { back(); } else { app.input(e, null); }
     }
     // behaviours the keys above already cover (and that touch devices also send for swipes): swallowed
     // 23.11. (Freddy on the fenix 8: no touch anywhere): a BehaviorDelegate that returns true for a behaviour stops the matching
@@ -138,7 +204,7 @@ class FlowDelegate extends WatchUi.BehaviorDelegate {
     // step on the ride, so a menu behaviour while one of our keys is down (or just released) belongs to that key and is dropped; a real
     // MENU key (other watches: not handled in onKeyPressed) still opens the menu
     function onMenu() as Boolean {
-        if (downKey != null || System.getTimer() - keyAt < 600) { return true; }
+        if (pad.k >= 0 || System.getTimer() - keyAt < 600) { return true; }
         app.input(E_MENU, null); return true;
     }
 
@@ -160,7 +226,7 @@ class FlowDelegate extends WatchUi.BehaviorDelegate {
     function scrollable() as Boolean {
         var s = flow.scr;
         return flow.flash == null && (s == S_PICK || s == S_MENU || s == S_HOME || s == S_MORE || s == S_SMODE || s == S_RPICK || s == S_END || s == S_SAVEQ || s == S_SUM
-            || s == S_TEND || s == S_TPICK || (s == S_TSCAN && tList()) || (s == S_PSCAN && pList()));
+            || s == S_PAUSE || s == S_TPICK || (s == S_TSCAN && tList()) || (s == S_PSCAN && pList()));
     }
     // 23.11.: the trainer screen shows the list (searching), not one trainer's state (js tList)
     function tList() as Boolean { var v = flow.link.shown(); return v == TL_SCAN || v == TL_OFF; }
@@ -228,24 +294,6 @@ class FlowDelegate extends WatchUi.BehaviorDelegate {
     function dragGo(ms as Number) as Boolean {
         return !(app.pending && ms - dragSent < app.frameMs);
     }
-    // the "Hold to finish" pill (js/watchsim.js touch: pointerdown / pointerup on the pill)
-    // VERIFY (Toybox.WatchUi.InputDelegate onHold / onRelease, API 1.0 / 3.x): onHold comes after the system's hold delay (so the
-    // 3 s run from there), onRelease when the finger lifts, and no onTap follows a hold; if one does, pillUp skips it
-    function onPill(evt as WatchUi.ClickEvent) as Boolean {
-        var xy = evt.getCoordinates(), S = scrS;
-        var u = xy[0] / S, v = xy[1] / S;
-        return flow.scr == S_PAUSE && !flow.pzConf && hasTouch() && v > 0.75 && absF(u - 0.5) < 0.27;
-    }
-    function onHold(evt as WatchUi.ClickEvent) as Boolean {
-        if (!onPill(evt)) { return false; }
-        pillHold = true; app.input(E_HOLD_START, System.getTimer());
-        return true;
-    }
-    function onRelease(evt as WatchUi.ClickEvent) as Boolean {
-        if (!pillHold) { return false; }
-        pillHold = false; pillUp = System.getTimer(); app.input(E_HOLD_END, pillUp);
-        return true;
-    }
     // js/watchsim.js tapAt: the same table, in screen fractions
     function onTap(evt as WatchUi.ClickEvent) as Boolean {
         var xy = evt.getCoordinates(), S = scrS;
@@ -258,13 +306,6 @@ class FlowDelegate extends WatchUi.BehaviorDelegate {
             if (ms - flow.prAt < PRESS_MS && ms >= flow.prAt) { return true; }
             app.input(E_ANIM, ms);
             if (flow.scr != sc || flow.prWait()) { return true; }
-        }
-        if (s == S_PAUSE) { // js PAUSE_LAY: confirm: the Discard pill = yes, elsewhere = no; else the Discard row = ask, the top = resume
-            if (pillHold || System.getTimer() - pillUp < 400) { return true; }
-            if (flow.pzConf) { app.input(absF(v - 0.68) < 0.06 ? E_START : E_BACK, null); }
-            else if (absF(v - 0.68) < 0.055) { app.input(E_ITEM, 1); }
-            else if (v < 0.62) { app.input(E_ITEM, 0); }
-            return true;
         }
         if (s == S_SET) {
             if (v > 0.72 && absF(u - 0.5) < 0.24) { press(PK_DONE, -1, E_DONE, null, true); } // DONE logs at once (START goes weight -> reps first), after its flash
@@ -289,7 +330,7 @@ class FlowDelegate extends WatchUi.BehaviorDelegate {
             return true;
         }
         if (s == S_TSUM) { var n = flow.tsPages().size(); app.input(flow.sel % n == n - 1 && v > 0.78 ? E_DONE : E_TAP, null); return true; } // 27.11.4: the last page's DONE: done, else the next page
-        var menu = s == S_MENU || s == S_END || s == S_SAVEQ || s == S_TEND, pick = s == S_PICK || s == S_MORE || s == S_SMODE || s == S_RPICK || s == S_TSCAN || s == S_TPICK || s == S_PSCAN;
+        var menu = s == S_MENU || s == S_END || s == S_SAVEQ || s == S_PAUSE, pick = s == S_PICK || s == S_MORE || s == S_SMODE || s == S_RPICK || s == S_TSCAN || s == S_TPICK || s == S_PSCAN;
         if (s == S_HOME || menu || pick) { // 23.11.8: the rows as Draw.list / drawHome drew them (gRows: [offset, y / S]); the title and the counter are no row
             var r = rowAt(v), n = flow.listItems().size(), idx = r == null ? -1 : flow.sel + (r[0] as Number);
             if (idx >= 0 && idx < n) { press(PK_ROW, idx, E_ITEM, idx, true); } // 27.11.6: the row flashes, then it is chosen

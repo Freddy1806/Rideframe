@@ -1,6 +1,6 @@
 // 23.11.8: the on-device smoke walk (monkeyc -t, then the simulator's Run No Evil / Test): Flow driven by random buttons, touches, wheel
 // turns and drags on a set-up with worst-case names and numbers, plus scripted trips through the indoor trainer (a pretend FTMS trainer
-// answering over E_BLE) and a run saved by holding BACK, so every screen is drawn by Draw.screen on this watch's own fonts: TREC, TEND,
+// answering over E_BLE) and a run saved from the pause list, so every screen is drawn by Draw.screen on this watch's own fonts: TREC, PAUSE,
 // TSUM and RSUM included. Fails when a screen it must reach was never drawn; a crash in Draw / Flow fails it too.
 // Only in test builds: (:test) code is left out of every other build (monkey.jungle).
 import Toybox.Graphics;
@@ -72,7 +72,7 @@ module SmokeKit {
 function smokeWalkRandom(logger as Logger) as Boolean { // 1. random walks
     var dc = SmokeKit.smokeDc(), P = new Palette(), setup = SmokeKit.smokeSetup(), seen = {} as Dictionary, steps = 0;
     var evs = [E_UP, E_DOWN, E_START, E_START, E_START, E_BACK, E_TAP, E_ITEM, E_SCROLL, E_DONE, E_FOCUS, E_START_HOLD, E_TICK, E_HR, E_SWIPE_UP,
-        E_SWIPE_DOWN, E_SWIPE_LEFT, E_SWIPE_RIGHT, E_UP_HOLD, E_DOWN_HOLD, E_HOLD_START, E_HOLD_END, E_MENU, E_WHEEL, E_WHEEL,
+        E_SWIPE_DOWN, E_SWIPE_LEFT, E_SWIPE_RIGHT, E_UP_HOLD, E_DOWN_HOLD, E_MENU, E_WHEEL, E_WHEEL,
         E_DRAG, E_DRAG, E_DRAG, E_DRAG_END, E_ANIM, E_ANIM, E_PRESS] as Array<Number>;
     var wm = 0; // 27.11.6: the ms the drags, the lifts, the timer and the taps carry
     // 1. random walks (buttons, taps, swipes, drags over lists = E_SCROLL, the wheel over kg / reps / the target = E_WHEEL)
@@ -86,7 +86,7 @@ function smokeWalkRandom(logger as Logger) as Boolean { // 1. random walks
             else if (ev == E_FOCUS) { arg = Math.rand() % 2; }
             else if (ev == E_HR) { arg = 60 + Math.rand() % 140; }
             else if (ev == E_WHEEL) { arg = [Math.rand() % 2, (Math.rand() % 9) - 4]; gWheel = (arg as Array)[0] as Number; gWheelScr = F.scr; gWheelEnd = 0; }
-            else if (ev == E_HOLD_START || ev == E_HOLD_END || ev == E_TICK) { arg = System.getTimer(); }
+            else if (ev == E_TICK) { arg = System.getTimer(); }
             else if (ev == E_DRAG) { wm += 20 + Math.rand() % 80; arg = [((Math.rand() % 21) - 10) / 100.0, wm]; }
             else if (ev == E_DRAG_END || ev == E_ANIM) { wm += 20 + Math.rand() % 80; arg = wm; }
             else if (ev == E_PRESS) { wm += 20 + Math.rand() % 80; var pi = Math.rand() % 5; arg = [PK_ROW, pi, E_ITEM, pi, wm, Math.rand() % 2 == 0]; }
@@ -103,7 +103,7 @@ function smokeWalkRandom(logger as Logger) as Boolean { // 1. random walks
 (:test)
 function smokeWalkTrainer(logger as Logger) as Boolean { // 2. indoor trainer, free ride
     var dc = SmokeKit.smokeDc(), P = new Palette(), setup = SmokeKit.smokeSetup(), seen = {} as Dictionary;
-    // 2. the indoor trainer: ride, the wheel on the target, every page (28.11.: DOWN pages, held UP = + one step), pause, its menu, Finish & save
+    // 2. the indoor trainer: ride, the wheel on the target, every page (28.11.: DOWN pages, held UP = + one step), the pause list, Save
     var T = new Flow(setup, true, [], null, null, null, null, null), tn = 1700000000;
     T.setHrZones([100, 120, 140, 155, 170, 190]); // 27.11.4: the summary's zones (on the watch: the profile's, Health.mc bikeZones)
     SmokeKit.smokeEv(T, dc, P, seen, E_ITEM, tn, T.homeItems().indexOf("trainer"));
@@ -119,26 +119,21 @@ function smokeWalkTrainer(logger as Logger) as Boolean { // 2. indoor trainer, f
         if (i == 12) { SmokeKit.smokeEv(T, dc, P, seen, E_SWIPE_UP, tn, null); }   // wraps to the target page
         if (i == 13) { SmokeKit.smokeEv(T, dc, P, seen, E_UP, tn, null); SmokeKit.smokeEv(T, dc, P, seen, E_UP_HOLD, tn, null); SmokeKit.smokeEv(T, dc, P, seen, E_DOWN_HOLD, tn, null); }
         if (i == 14) { SmokeKit.smokeEv(T, dc, P, seen, E_TAP, tn, null); }        // back to the target
-        if (i == 20) { SmokeKit.smokeEv(T, dc, P, seen, E_START, tn, null); }      // pause
+        if (i == 20) { SmokeKit.smokeEv(T, dc, P, seen, E_START, tn, null); }      // pause: the pause list
         if (i == 24) { SmokeKit.smokeEv(T, dc, P, seen, E_BLE, tn, { "k" => "drop" }); }
-        if (i == 28) { SmokeKit.smokeEv(T, dc, P, seen, E_START, tn, null); }      // resume
+        if (i == 28) { SmokeKit.smokeEv(T, dc, P, seen, E_START, tn, null); }      // Resume (selected)
     }
-    SmokeKit.smokeEv(T, dc, P, seen, E_BACK, tn, null);                         // its menu (the ride goes on)
-    Test.assertMessage(T.listItems()[0].equals("Back to ride"), "TEND: Back to ride");
-    // 27.11.5: the menu's +5 W / -5 W: the target moves, the menu stays open
-    var w0 = T.tr != null ? (T.tr as TRide).tgt : 0;
-    SmokeKit.smokeEv(T, dc, P, seen, E_ITEM, tn, T.listItems().indexOf("+5 W"));
-    SmokeKit.smokeEv(T, dc, P, seen, E_ITEM, tn, T.listItems().indexOf("+5 W"));
-    SmokeKit.smokeEv(T, dc, P, seen, E_ITEM, tn, T.listItems().indexOf("-5 W"));
-    Test.assertMessage(T.scr == S_TEND && T.tr != null && (T.tr as TRide).tgt != w0, "TEND: +5 W / -5 W move the target, the menu stays");
-    SmokeKit.smokeEv(T, dc, P, seen, E_ITEM, tn, T.listItems().indexOf("Finish & save"));
+    SmokeKit.smokeEv(T, dc, P, seen, E_BACK, tn, null);                         // 1.13.2: BACK does nothing on the ride
+    Test.assertMessage(T.scr == S_TREC && T.tr != null, "BACK on the ride: nothing");
+    SmokeKit.smokeEv(T, dc, P, seen, E_START, tn, null);
+    SmokeKit.smokeEv(T, dc, P, seen, E_ITEM, tn, 1);                            // Save
     // 27.11.4: the summary's pages (a free ride: overview, heart rate, power): DOWN, wrapping, swipes, UP, a tap; START done
     Test.assertMessage(T.scr == S_TSUM && T.tsPages().size() == 3, "a free ride's summary: three pages");
     SmokeKit.smokeWalkSum(T, dc, P, seen, tn);
     SmokeKit.smokeEv(T, dc, P, seen, E_START, tn, null);
     Test.assertMessage(T.scr == S_HOME, "START on the summary: done");
     logger.debug("smokeWalkTrainer screens seen " + seen.keys().toString());
-    SmokeKit.mustSee(seen, [S_TSCAN, S_TREC, S_TEND, S_TSUM, S_HOME] as Array<Number>);
+    SmokeKit.mustSee(seen, [S_TSCAN, S_TREC, S_PAUSE, S_TSUM, S_HOME] as Array<Number>);
     return true;
 }
 (:test)
@@ -171,7 +166,7 @@ function smokeWalkWorkout(logger as Logger) as Boolean { // 2b. trainer workout 
     var UR = U.tr as TRide, UW = U.wk as TWork, i0 = UW.i;
     UR.pg = U.tPages().indexOf("skip");
     SmokeKit.smokeEv(U, dc, P, seen, E_UP_HOLD, un, null);
-    SmokeKit.smokeEv(U, dc, P, seen, E_START, un, null); SmokeKit.smokeEv(U, dc, P, seen, E_START, un, null); // pause, resume
+    SmokeKit.smokeEv(U, dc, P, seen, E_START, un, null); SmokeKit.smokeEv(U, dc, P, seen, E_START, un, null); // the pause list, Resume
     Test.assertMessage(UW.i == i0 && U.tPage().equals("skip"), "SKIP: buttons do not skip");
     SmokeKit.smokeEv(U, dc, P, seen, E_ITEM, un, 3);
     Test.assertMessage(UW.i == i0 + 1 && UW.s0 == UR.t && U.tPage().equals("skip"), "SKIP: the pill skips at once, the page stays");
@@ -179,18 +174,17 @@ function smokeWalkWorkout(logger as Logger) as Boolean { // 2b. trainer workout 
     Test.assertMessage(UW.i == UW.dur.size() - 1, "SKIP: up to the last step");
     SmokeKit.smokeEv(U, dc, P, seen, E_ITEM, un, 3);
     Test.assertMessage(UW.i == UW.dur.size() - 1 && U.wk != null, "SKIP: the last step stays (Last step)");
-    // 27.11.4: Finish & save (in the middle of the workout): the summary with the intervals page, every page, the last page's DONE
-    SmokeKit.smokeEv(U, dc, P, seen, E_MENU, un, null);
-    SmokeKit.smokeEv(U, dc, P, seen, E_ITEM, un, U.listItems().indexOf("+5 W"));      // 27.11.5: the workout's offset from the menu
-    Test.assertMessage(U.scr == S_TEND, "TEND in a workout: +5 W keeps the menu");
-    SmokeKit.smokeEv(U, dc, P, seen, E_ITEM, un, U.listItems().indexOf("Finish & save"));
+    // 27.11.4: Save (in the middle of the workout): the summary with the intervals page, every page, the last page's DONE
+    SmokeKit.smokeEv(U, dc, P, seen, E_START, un, null);
+    SmokeKit.smokeEv(U, dc, P, seen, E_DOWN, un, null);
+    SmokeKit.smokeEv(U, dc, P, seen, E_START, un, null);                        // 1.13.2: the pause list's Save
     Test.assertMessage(U.scr == S_TSUM && U.tsPages().size() == 4 && U.tsPages()[1].equals("iv"), "a workout's summary: four pages with the intervals");
     SmokeKit.smokeWalkSum(U, dc, P, seen, un);
     for (var k = 0; k < 4 && U.sel % 4 != 3; k++) { SmokeKit.smokeEv(U, dc, P, seen, E_DOWN, un, null); }
     SmokeKit.smokeEv(U, dc, P, seen, E_DONE, un, null);
     Test.assertMessage(U.scr == S_HOME, "the last page's DONE: done");
     logger.debug("smokeWalkWorkout screens seen " + seen.keys().toString());
-    SmokeKit.mustSee(seen, [S_TSCAN, S_TPICK, S_TREC, S_TEND, S_TSUM, S_HOME] as Array<Number>);
+    SmokeKit.mustSee(seen, [S_TSCAN, S_TPICK, S_TREC, S_PAUSE, S_TSUM, S_HOME] as Array<Number>);
     return true;
 }
 (:test)
@@ -226,16 +220,14 @@ function smokeWalkList(logger as Logger) as Boolean { // 2c. exercise list drag
 (:test)
 function smokeWalkRun(logger as Logger) as Boolean { // 3. a run
     var dc = SmokeKit.smokeDc(), P = new Palette(), setup = SmokeKit.smokeSetup(), seen = {} as Dictionary;
-    // 3. a run: ready, recording, pause, BACK held 3 s: saved, the summary
+    // 3. a run: ready, recording, the pause list, Save: the summary
     var R = new Flow(setup, true, [], null, null, null, null, null), rn = 1700000000;
     SmokeKit.smokeEv(R, dc, P, seen, E_ITEM, rn, R.homeItems().indexOf("run"));
     SmokeKit.smokeEv(R, dc, P, seen, E_START, rn, null);
     for (var i = 0; i < 30; i++) { rn++; SmokeKit.smokeEv(R, dc, P, seen, E_TICK, rn, System.getTimer()); if (i % 7 == 0) { SmokeKit.smokeEv(R, dc, P, seen, E_DOWN, rn, null); } }
-    SmokeKit.smokeEv(R, dc, P, seen, E_START, rn, null);                        // paused
-    var t0 = System.getTimer();
-    SmokeKit.smokeEv(R, dc, P, seen, E_HOLD_START, rn, t0);
-    SmokeKit.smokeEv(R, dc, P, seen, E_TICK, rn, t0 + 1500);                    // the ring half full
-    SmokeKit.smokeEv(R, dc, P, seen, E_TICK, rn, t0 + 3100);                    // saved
+    SmokeKit.smokeEv(R, dc, P, seen, E_START, rn, null);                        // paused: the pause list
+    SmokeKit.smokeEv(R, dc, P, seen, E_DOWN, rn, null);
+    SmokeKit.smokeEv(R, dc, P, seen, E_START, rn, null);                        // Save
     logger.debug("smokeWalkRun screens seen " + seen.keys().toString());
     SmokeKit.mustSee(seen, [S_READY, S_REC, S_PAUSE, S_RSUM] as Array<Number>);
     return true;
@@ -315,10 +307,8 @@ function smokeWalkOutdoor(logger as Logger) as Boolean { // 5. outdoor ride: pow
         if (i == 300) { SmokeKit.smokeEv(O, dc, P, seen, E_BACK, on, null); }     // a lap by hand: the lap page
     }
     Test.assertMessage(fuelSeen && lapSeen, "the fuel banner and the lap page came");
-    SmokeKit.smokeEv(O, dc, P, seen, E_START, on, null);                        // paused
-    var t1 = System.getTimer();
-    SmokeKit.smokeEv(O, dc, P, seen, E_HOLD_START, on, t1);
-    SmokeKit.smokeEv(O, dc, P, seen, E_TICK, on, t1 + 3100);                    // saved
+    SmokeKit.smokeEv(O, dc, P, seen, E_START, on, null);                        // paused: the pause list
+    SmokeKit.smokeEv(O, dc, P, seen, E_ITEM, on, 1);                            // Save
     Test.assertMessage(O.scr == S_RSUM && O.pm.st == TL_OFF, "saved, the power meter let go");
     logger.debug("smokeWalkOutdoor screens seen " + seen.keys().toString());
     SmokeKit.mustSee(seen, [S_PSCAN, S_THR, S_READY, S_REC, S_PAUSE, S_RSUM] as Array<Number>);
@@ -459,8 +449,8 @@ function smokeTrainerLong(logger as Logger) as Boolean {
     Test.assertMessage(R.t >= 1800 - paused - 6 && R.t <= 1800 - paused + 1, "every second counted (" + R.t + ")");
     Test.assertMessage(R.sPw.size() <= T_SER_MAX && R.sPw.size() == R.sHr.size(), "the upload's series stay bounded");
     Test.assertMessage(m1 - m0 < 65536, "the memory does not run away (" + (m1 - m0) + " bytes)");
-    SmokeKit.smokeEv(T, dc, P, seen, E_MENU, tn, null);
-    SmokeKit.smokeEv(T, dc, P, seen, E_ITEM, tn, T.listItems().indexOf("Finish & save"));
+    SmokeKit.smokeEv(T, dc, P, seen, E_START, tn, null);
+    SmokeKit.smokeEv(T, dc, P, seen, E_ITEM, tn, T.listItems().indexOf("Save"));
     Test.assertMessage(T.scr == S_TSUM && T.tbody != null, "saved with its upload");
     return true;
 }

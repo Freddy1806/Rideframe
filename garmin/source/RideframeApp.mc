@@ -45,9 +45,9 @@ class RideframeApp extends Application.AppBase {
     var hrPoll as Number = 0;   // and of the last poll (once a second while the events are silent)
     var healthAt as Number = 0; // 25.11.: Time.now() seconds of the last recovery snapshot sent
     // 27.11.6 (touch-concept.md: 5 full redraws a second competed with the drag events): one timer, three speeds (retime): ANIM_MS while a
-    // list moves or a tap flashes, TICK_MS on the live screens (pause hold, rest, a recording / ride / strength session, the wheel), IDLE_MS
+    // list moves or a tap flashes, TICK_MS on the live screens (pause, rest, a recording / ride / strength session, the wheel), IDLE_MS
     // on the others. Input redraws at once (input); the timer redraws only when the second changed (every clock on screen counts whole
-    // seconds), the screen changed in the tick, the pause hold runs (Flow.needsFrame) or the wheel's neighbours are due to go.
+    // seconds), the screen changed in the tick or the wheel's neighbours are due to go.
     var tickP as Number = 0;    // the timer's period now
     var slowAt as Number = 0;   // System.getTimer() of the last full tick
     var drawnSec as Number = -1; // Time.now() of the last frame (FlowView.onUpdate)
@@ -116,6 +116,7 @@ class RideframeApp extends Application.AppBase {
     // ---- inputs from the delegate and the timer ----
     function input(ev as Number, arg) as Void {
         var wasStart = flow.start;
+        flow.msNow = System.getTimer(); // 1.13.2: the pause screen's tap guard (Flow.pzMs, CONF_MS)
         flow.handle(ev, now(), arg);
         if (wasStart == 0 && flow.start != 0) { startRecording(); }
         drain();
@@ -149,7 +150,8 @@ class RideframeApp extends Application.AppBase {
         if (tickP < TICK_MS && ms - slowAt < TICK_MS - 20) { return; } // the rest only every TICK_MS (1.13.1: also at a slower animation tick)
         slowAt = ms;
         var t = now(), sc = flow.scr;
-        flow.handle(E_TICK, t, ms); // ms for the pause screen's 3 s hold (t has whole seconds)
+        flow.msNow = ms;
+        flow.handle(E_TICK, t, ms);
         recorder.tick(ms, t);
         pollHr(ms);
         pollPw(ms, t);
@@ -165,7 +167,7 @@ class RideframeApp extends Application.AppBase {
         // the wheel's neighbours go WHEEL_SHOW_MS after the lift (one frame then); the wheel is done after that
         var wheelDue = gWheelEnd != 0 && gWheelEnd != wheelSeen && ms - gWheelEnd >= WHEEL_SHOW_MS;
         if (wheelDue) { wheelSeen = gWheelEnd; gWheel = -1; }
-        if (t != drawnSec || flow.scr != sc || flow.needsFrame() || wheelDue) { pending = true; WatchUi.requestUpdate(); }
+        if (t != drawnSec || flow.scr != sc || wheelDue) { pending = true; WatchUi.requestUpdate(); }
         retime();
     }
     // 23.11.: an event of the trainer's radio (TrainerBle callbacks); 1.12.: the power meter's while its link is on (never both at once)

@@ -8,10 +8,12 @@
 // Screens: HOME (start menu) -> SMODE (Exercises or a saved workout; 24.11.: no START ready screen any more) -> PICK <-> SET <-> REST -> SUM -> SAVEQ -> HOME;
 // 23.11. (Freddy on his fenix 8): BACK goes back (SET / REST -> PICK -> END with sets logged), touch everywhere, the summary, save as workout.
 // HOME -> MORE (other sports) -> READY; HOME -> READY (run / ride) -> REC (data pages, route page) <-> PAUSE -> RSUM.
+// 1.13.2 (the owner: "I cannot stop, I pressed every button"): one PAUSE screen in every mode (run, ride, more, the trainer, strength):
+// START stops the recording and opens a list Resume / Save / Discard (Discard asks once: Keep / Discard); no hold to finish, no ride menu.
 // 19.11.: READY (run / ride) -> RPICK (UP / DOWN or a tap on the route line): None or a route sent from the phone
 // (GET /api/watch/routes; out 'routes' asks for the list, out 'route' for one route, setRoutes / setRoute answer).
 // 23.11. (second priority after strength): HOME -> TSCAN (find / connect the indoor trainer, js/watchtrainer.js) -> TREC (ERG: target, + / -,
-// power, cadence, heart rate; 28.11.: the pages of tPages, UP / DOWN page) <-> TEND (Back to ride / Resume, +5 W, -5 W, Finish & save, Discard; never a pause) -> TSUM. Out 'trainer' keeps the trainer's
+// power, cadence, heart rate; 28.11.: the pages of tPages, UP / DOWN page) <-> PAUSE (1.13.2: START; the ride menu TEND is gone) -> TSUM. Out 'trainer' keeps the trainer's
 // name and the last target, 'saveAct' with sum.sp 'trainer' saves the ride (F.tbody = the upload).
 // 1.12. DESIGN STEP (js twin first, garmin/source not yet): HOME's first row "Today" (F.today, the plan's workout, or F.sug, up to two
 // suggestions; setToday) -> TODAY (START = the workout, the rows = a suggestion) -> its sport's start; a trainer workout goes TSCAN -> THR
@@ -24,19 +26,14 @@ export const NEXT_VER = LAY_VER.join('.');
 import { newLink, scan as tScan, connect as tConnect, stop as tStop, setTarget, bleEv, linkTick, live, hasCad, shown, newRide, nextTarget, nextStep, newBlock, rideSec, rideSum, rideBody, W_START, W_MIN, W_MAX, W_PAUSE,
   newWk, wkAt, wkTarget, wkTune, nextBy, wkLeft, wkEasy, wkFallback, WK_FB_ID, wkRec, wkClose, rideReport, hrZones, wkSkip, wkDur } from './watchtrainer.js';
 export const SCR = { HOME: 'home', START: 'start', SMODE: 'smode', PICK: 'pick', SET: 'set', REST: 'rest', MENU: 'menu', SUM: 'sum', PAIR: 'pair', GLANCE: 'glance',
-  MORE: 'more', READY: 'ready', REC: 'rec', PAUSE: 'pause', RSUM: 'rsum', RPICK: 'rpick', END: 'end', SAVEQ: 'saveq', TSCAN: 'tscan', TREC: 'trec', TEND: 'tend', TSUM: 'tsum', TPICK: 'tpick', THR: 'thr',
+  MORE: 'more', READY: 'ready', REC: 'rec', PAUSE: 'pause', RSUM: 'rsum', RPICK: 'rpick', END: 'end', SAVEQ: 'saveq', TSCAN: 'tscan', TREC: 'trec', TSUM: 'tsum', TPICK: 'tpick', THR: 'thr',
   TODAY: 'today', PSCAN: 'pscan' };
 export const KG_STEP = 2.5, KG_HOLD = 10, KG_MAX = 500, REPS_HOLD = 5, REPS_MAX = 100, SEC_STEP = 5, SEC_HOLD = 15, SEC_MAX = 600, REST_STEP = 15, PR_SECS = 3;
 export const LAP_M = { run: 1000, ride: 5000, other: 1000 }, LAP_SECS = 5, SEG_SECS = 5, PAUSE_MS = .7; // auto lap distance, banner and result seconds, auto pause below 0.7 m/s
 export const MENU = { EX: 'Change exercise', SKIP: 'Skip exercise', UNDO: 'Undo last set', FIN: 'Finish', PAUSE: 'Pause', SYNC: 'Sync now', PAIR: 'Pair with phone' };
 export const HOME = { run: 'Run', ride: 'Ride', trainer: 'Indoor trainer', kraft: 'Strength', more: 'More' };
-/** 23.11.: the trainer ride's menu (BACK): it does not pause (a stray BACK must not drop the watts), START pauses. 28.11. (the owner on his
- *  first ride: "BACK pauses too"): it never did, but its first row said "Resume" and the ride was out of sight; now the first row says
- *  "Back to ride" while it runs (only a paused ride shows "Resume"), the title RIDE MENU and the line under it "Riding 12:34, 180 W" */
-export const TEND_ROWS = ['Back to ride', '+5 W', '-5 W', 'Finish & save', 'Discard'], TEND_RESUME = 'Resume';
-/** 27.11.5: the menu's + / - (the fenix 8's held UP / DOWN are system keys): 5 W like the target page's + / - at the 5 W step (a workout:
- *  its offset), the menu stays open for the next press */
-export const TEND_W = 5;
+/** 1.13.2: the ride menu (TEND: Back to ride, +5 W, -5 W, Finish & save, Discard) is gone: START opens the pause screen (PAUSE_ROWS) like
+ *  every other recording, the watts change on the target page only (its - / + zones, UP / DOWN held) */
 /** 28.11.: the ride's pages: the target page (the overview) always first, then the ones switched on in the phone's editor (watch config
  *  "tp", js/watchfields.js TRAINER_PAGES; a config without it: TP_DEF), the workout page only while a workout runs */
 export const TP_DEF = ['wk', 'body', 'stats'];
@@ -56,11 +53,9 @@ export function setHrZones(F, z) { F.hrZ = hrZones(z); }
 /** 23.11.: the strength list: the exercises (free), then the saved workouts (the phone's and those saved on the watch) */
 export const FREE = 'Free';
 /** shown in the menu title on the watch and in the preview, so the user can tell which file is on the watch; raise it with every watch file (garmin/source/Flow.mc VERSION) */
-export const VERSION = '1.13.1';
+export const VERSION = '1.13.2';
 /** BACK from the exercise list once sets are logged: nothing is lost without a second step */
 export const END_ROWS = ['Keep training', 'Finish & save', 'Discard'];
-/** the pause screen (every mode): BACK held this long (or a finger on the "Hold to finish" pill) saves; the short-press hint shows this long */
-export const HOLD_S = 3, HINT_S = 2;
 /** 23.11.: every list in screen fractions (watchsim list / tapAt, garmin Draw.list / FlowDelegate.onTap): title, counter, rows [offset, y]
  *  (at least 0.17 S apart around the selected row = 44 px touch targets on the 260 px fenix 8), the selected row's sub line;
  *  menus (3 rows with a pill); a finger dragged over a list moves it one row per DRAG_ROW of the screen */
@@ -86,7 +81,7 @@ export function newFlow(setup, o = {}) {
     scr: o.scr || SCR.HOME, back: SCR.HOME, sel: 0, menu: [], cur: 0, focus: 0, kg: 0, reps: 0, sets: [], start: 0, restEnd: 0, restLen: 0, plan: null, endConf: false, saveq: null,
     flash: null, sum: null, pz: null, pauseT: 0, hr: 0, hrAt: 0, thr: 0, hrN: 0, hrSum: 0, hrMax: 0, pair: { d: [0, 0, 0, 0, 0, 0], i: 0, st: 'enter' }, cues: [], out: [],
     sp: 'run', type: '', rec: null, seg: null, route: null, rsum: null, routes: null, routeId: null, nav: null,
-    link: newLink(o.trainer || ''), tr: null, tsum: null, tbody: null, tTgt: o.tgt >= W_MIN && o.tgt <= W_MAX ? o.tgt : W_START, tConf: false,
+    link: newLink(o.trainer || ''), tr: null, tsum: null, tbody: null, tTgt: o.tgt >= W_MIN && o.tgt <= W_MAX ? o.tgt : W_START, ms: 0,
     rides: [], ftp: 0, wk: null, tw: -1, wkDone: 0, wkSum: null, hrZ: null,
     lpos: 0, lvel: 0, lmode: 0, lscr: '', ltgt: 0, lt: 0, lat: 0, l0: 0, lbtn: false, pr: null, tlev: 0, tcat: '',
     today: null, sug: [], twd: -1, tnone: false, hrTo: 'tpick', pm: newLink(o.pm || '', true), fuel: null, spw: -1, spwAt: -1e9,
@@ -242,7 +237,7 @@ export const listPos = F => F.lmode && F.lscr === F.scr ? F.lpos : F.sel;
 export const prRow = F => F.pr && F.pr.k === 'row' && F.pr.scr === F.scr ? F.pr.i : -1;
 /** 27.11.6: a tapped button (k: done, minus, plus, tgt, resume) flashes right now (Flow.prOn) */
 export const prOn = (F, k) => !!F.pr && F.pr.k === k && F.pr.scr === F.scr;
-export const dragRow = s => s === SCR.HOME ? HOME_LAY.dy : [SCR.MENU, SCR.END, SCR.SAVEQ, SCR.TEND].includes(s) ? DRAG_MENU : DRAG_ROW;
+export const dragRow = s => s === SCR.HOME ? HOME_LAY.dy : [SCR.MENU, SCR.END, SCR.SAVEQ, SCR.PAUSE].includes(s) ? DRAG_MENU : DRAG_ROW;
 /* ---- 27.11.6 (the owner: "like the first touch phone, medieval"): lists follow the finger. Every list (the wheel, js/watchscreens.js
  *      wheelRows) is drawn at a position in rows, F.lpos, while F.lmode is 1 (a finger drags it: 'drag' [screen fraction, + = on down the
  *      list, ms]), 2 (it coasts after the lift: 'dragEnd' ms, the speed decays over COAST_TAU ms, at most COAST_MS) or 3 (it snaps onto
@@ -250,7 +245,7 @@ export const dragRow = s => s === SCR.HOME ? HOME_LAY.dy : [SCR.MENU, SCR.END, S
  *      slides there (lbtn: the selection is already the new one). The time comes in as ms ('anim' ms from the app's timer), so it is
  *      deterministic. A tap on a row or a button flashes it PRESS_MS ('press'), a row's action runs after the flash. Flow.mc lDrag ... ---- */
 export const PRESS_MS = 130, ANIM_MS = 50, L_OVER = .3, V_COAST = 3, V_STOP = 1.5, V_MAX = 25, COAST_TAU = 200, COAST_MS = 500, SNAP_TAU = 60, DRAG_IDLE_MS = 1500;
-const LISTS = [SCR.PICK, SCR.MENU, SCR.HOME, SCR.MORE, SCR.SMODE, SCR.RPICK, SCR.END, SCR.SAVEQ, SCR.TEND, SCR.TPICK];
+const LISTS = [SCR.PICK, SCR.MENU, SCR.HOME, SCR.MORE, SCR.SMODE, SCR.RPICK, SCR.END, SCR.SAVEQ, SCR.PAUSE, SCR.TPICK];
 /** the screen shows a list that follows the finger (FlowDelegate / watchsim send 'drag' there, else 'scroll' rows) */
 export const pxList = F => !F.flash && !F.stepL && (LISTS.includes(F.scr) || F.scr === SCR.TSCAN && ['scan', 'off'].includes(shown(F.link)) || F.scr === SCR.PSCAN && ['scan', 'off'].includes(shown(F.pm)));
 const lCount = F => pxList(F) ? listItems(F).length : 0;
@@ -311,8 +306,6 @@ export const animating = F => F.lmode === 2 || F.lmode === 3 || !!F.pr;
 export const stepDue = (F, ms) => animating(F) || (F.lmode === 1 && ms - F.lat > DRAG_IDLE_MS);
 /** a tapped row waits for its flash (FlowDelegate / watchsim drop taps meanwhile: the screen may change) */
 export const prWait = F => !!F.pr && F.pr.ev != null;
-/** the screen changes between whole seconds (the app's timer redraws then too): the pause screen's hold to finish (Flow.needsFrame) */
-export const needsFrame = F => F.scr === SCR.PAUSE && !!F.pz && !!F.pz.hold;
 function menuFor(F) {
   if (F.start) return [MENU.EX, ...(planItem(F) ? [MENU.SKIP] : []), ...(F.sets.length ? [MENU.UNDO] : []), MENU.FIN, MENU.PAUSE];
   return F.paired ? [MENU.SYNC, MENU.PAIR] : [MENU.PAIR];
@@ -601,44 +594,80 @@ function saveRec(F, now) {
   F.out.push({ k: 'saveAct', sum: F.rsum }); F.rec = null; F.seg = null; F.flash = null; F.fuel = null; tStop(F.pm); F.scr = SCR.RSUM; F.cues.push('done');
 }
 
-/* ---- pause, the same in every mode (run, ride, more, strength free and guided): START resumes, BACK held 3 s saves (Polar style,
- *      an orange ring fills with 3-2-1; released early = nothing), DOWN / a tap reaches Discard with a confirm step.
- *      A short BACK only shows the hint, so the app is never left with a recording running or lost. ---- */
-/** pauses the recording (run / ride / more: START; strength: the menu's Pause). Strength: the clock and a running rest stop. */
+/* ---- 1.13.2 (the owner on the fenix 8: "I cannot stop. I pressed every button. I want: when I pause, press top right once, and then
+ *      choose Save or Discard or continue"): one pause screen in every mode (run, ride, more, the trainer's ride, strength free and guided).
+ *      START (top right) stops the recording (the clock, auto lap, the trainer down to W_PAUSE) and opens it: a list in menu style, Resume
+ *      (selected) / Save / Discard, its title the sport and the time. UP / DOWN move, START or a tap does the row, BACK = Resume. Save
+ *      saves at once (the summary); Discard asks once on the same screen: Keep (selected) / Discard, BACK = Keep. No hold to finish any
+ *      more. Taps within CONF_MS of the screen opening or changing step are dropped (a finger already on the glass). Flow.mc pause ... ---- */
+export const PAUSE_ROWS = ['Resume', 'Save', 'Discard'], PAUSE_CONF = ['Keep', 'Discard'], CONF_MS = 600;
+/** pauses the recording (run / ride / more / the trainer: START; strength: the menu's Pause, START on the rest). Strength: the clock and a running rest stop. */
 export function pause(F, now) {
   const from = F.scr === SCR.MENU ? F.back : F.scr;
-  F.pz = { from, sel0: F.sel, at: now, sel: 0, conf: false, hold: 0, hint: 0 }; if (F.rec) F.rec.st = 'pause';
-  F.flash = null; F.sel = 0; F.scr = SCR.PAUSE; cue(F, 'stop');
+  F.pz = { from, sel0: F.sel, at: now, conf: false, ms: F.ms || 0 };
+  if (F.rec) { F.rec.st = 'pause'; cue(F, 'stop'); } else if (F.tr) tPause(F, now); else cue(F, 'stop');
+  F.flash = null; F.sel = 0; F.scr = SCR.PAUSE;
 }
 function resume(F, now) {
   const P = F.pz; F.pz = null;
-  if (F.rec) { F.rec.st = 'run'; F.scr = SCR.REC; }
-  else { const d = Math.max(0, now - P.at); F.pauseT += d; if (F.restEnd) F.restEnd += d; F.scr = P.from; F.sel = P.sel0; }
-  cue(F, 'start');
+  if (F.rec) { F.rec.st = 'run'; F.scr = SCR.REC; cue(F, 'start'); }
+  else if (F.tr) { tResume(F, now); F.scr = SCR.TREC; }
+  else { const d = Math.max(0, now - P.at); F.pauseT += d; if (F.restEnd) F.restEnd += d; F.scr = P.from; F.sel = P.sel0; cue(F, 'start'); }
 }
-/** the hold is full: saved (run / ride / more: the activity; strength: the session, its time without the pauses) */
-function endPaused(F, now) {
+/** Save: run / ride / more: the activity; the trainer: the ride (tFinish); strength: the session, its time without the pauses */
+function savePaused(F, now) {
   const P = F.pz; F.pz = null;
-  if (F.rec) saveRec(F, now); else { F.pauseT += Math.max(0, now - P.at); finish(F, now); }
+  if (F.rec) saveRec(F, now); else if (F.tr) tFinish(F, now); else { F.pauseT += Math.max(0, now - P.at); finish(F, now); }
 }
 function discardPaused(F) {
   F.pz = null;
-  if (F.rec) { F.rec = null; F.seg = null; F.flash = null; F.fuel = null; tStop(F.pm); F.sel = 0; F.scr = SCR.HOME; } else reset(F);
+  if (F.rec) { F.rec = null; F.seg = null; F.flash = null; F.fuel = null; tStop(F.pm); F.sel = 0; F.scr = SCR.HOME; } else if (F.tr) tDiscard(F); else reset(F);
 }
-/** how full the finish ring is (0..1) and the 3-2-1 count; null when no hold runs */
-export function holdPart(F, now) {
-  const P = F.scr === SCR.PAUSE && F.pz; if (!P || !P.hold) return null;
-  const p = Math.max(0, Math.min(1, (now - P.hold) / HOLD_S)); return { p, n: Math.max(1, Math.ceil(HOLD_S - (now - P.hold) - 1e-9)) };
-}
-/** the elapsed time shown on the pause screen: the moving time, strength: the session time without pauses */
-export const pausedTime = F => F.rec ? F.rec.t : F.pz ? Math.max(0, F.pz.at - F.start - F.pauseT) : 0;
-function onPause(F, ev, now, arg) {
+/** the pause list's row i (START, a tap): Resume / Save / Discard (asks), on the confirm step Keep / Discard */
+function pzItem(F, i, now) {
   const P = F.pz;
-  if (P.conf) { if (ev === 'start') discardPaused(F); else if (ev === 'back') P.conf = false; return; } // "Discard? START yes · BACK no"
-  if (ev === 'up' || ev === 'down') P.sel = P.sel ? 0 : 1;
-  else if (ev === 'start' || ev === 'tap') { if (P.sel) P.conf = true; else resume(F, now); }
-  else if (ev === 'item') { if (arg === 1) { P.sel = 1; P.conf = true; } else resume(F, now); }
-  else if (ev === 'back') P.hint = now + HINT_S;
+  if (P.conf) { if (i === 1) discardPaused(F); else { P.conf = false; F.sel = 0; P.ms = F.ms || 0; } }
+  else if (i === 0) resume(F, now); else if (i === 1) savePaused(F, now); else { P.conf = true; F.sel = 0; P.ms = F.ms || 0; }
+}
+/** BACK on the pause list: Resume; on the confirm step: Keep */
+function pzBack(F, now) { const P = F.pz; if (P.conf) { P.conf = false; F.sel = 0; P.ms = F.ms || 0; } else resume(F, now); }
+/** a tap on the pause screen within CONF_MS of it opening or changing step (ms = the tap's System.getTimer()): dropped */
+export const pzGuard = (F, ms) => F.scr === SCR.PAUSE && !!F.pz && ms >= F.pz.ms && ms - F.pz.ms < CONF_MS;
+/** the elapsed time shown on the pause screen: the moving time, the trainer's ride time, strength: the session time without pauses */
+export const pausedTime = F => F.rec ? F.rec.t : F.tr ? F.tr.t : F.pz ? Math.max(0, F.pz.at - F.start - F.pauseT) : 0;
+
+/* ---- 1.13.2: the buttons, pressed and released (garmin/source/FlowDelegate.mc KeyPad, js/watchsim.js kDown / kUp). The owner's
+ *      fenix 8: a short START came out as "START held" (it acts only on the set screen) and was lost: the app acted on the release, a hold
+ *      timer marked the key held, and a slow watch handled the release after the timer. Now a key with no hold meaning on the screen acts
+ *      when it goes down (keyNow: START everywhere but the set screen, BACK while recording, on the trainer's ride and the pause screen);
+ *      the others wait: a hold is only taken by a timer that runs on time (at most KEY_LATE ms after it was due), a late one checks again
+ *      KEY_RECHECK later, so a release queued behind it comes first and is a short press. Every press is delivered exactly once. ---- */
+export const K_UP = 0, K_DOWN = 1, K_START = 2, K_BACK = 3;
+export const KEY_HOLD = [500, 500, 700, 700], KEY_REP = 350, KEY_LATE = 150, KEY_RECHECK = 50;
+const KEY_EV = ['up', 'down', 'start', 'back'], KEY_HELD = ['upHold', 'downHold', 'startHold', 'menu'];
+/** the key acts when it goes down on screen scr (it has no hold meaning there) */
+export const keyNow = (scr, k) => k === K_START ? scr !== SCR.SET : k === K_BACK && (scr === SCR.REC || scr === SCR.TREC || scr === SCR.PAUSE);
+/** the buttons' state: the key down (-1 none), since when (ms), held (its hold event went), sent (it acted on the press), due (the hold timer's next check, 0 none) */
+export const newKeys = () => ({ k: -1, at: 0, held: false, sent: false, due: 0 });
+/** key k went down at ms; at = it acts now (keyNow). The event to send now, or null; K.due: arm the timer for then */
+export function keyDown(K, k, ms, at) {
+  if (K.k === k) return null; // the same key again before its release (a repeat, or the key and its behaviour): once
+  K.k = k; K.at = ms; K.held = false; K.sent = !!at; K.due = at ? 0 : ms + KEY_HOLD[k];
+  return at ? KEY_EV[k] : null;
+}
+/** the hold timer ran at ms: the hold event, or null (early, or late: checked again at K.due) */
+export function keyTimer(K, ms) {
+  if (K.k < 0 || !K.due) return null;
+  if (ms - K.at < KEY_HOLD[K.k]) { K.due = K.at + KEY_HOLD[K.k]; return null; } // early: armed again for the hold
+  if (ms - K.due > KEY_LATE) { K.due = ms + KEY_RECHECK; return null; }           // late: a release may be queued behind it
+  K.held = true; K.due = K.k === K_UP || K.k === K_DOWN ? ms + KEY_REP : 0; // UP / DOWN repeat while held, START / BACK once
+  return KEY_HELD[K.k];
+}
+/** key k came up at ms: the short press (null: it acted on the press, or was held, or is not the key down) */
+export function keyUp(K, k, ms) {
+  if (k !== K.k) return null;
+  const short = !K.sent && !K.held; K.k = -1; K.due = 0;
+  return short ? KEY_EV[k] : null;
 }
 
 /* ---- 23.11.: the indoor trainer (ERG). The link (js/watchtrainer.js) finds, connects and controls the trainer; the ride counts one
@@ -649,7 +678,7 @@ function tSkip(F, now) { tStop(F.link); F.tnone = true; tHr(F, now, 'tpick'); }
 /** the ride starts: free ERG at the last target, or the workout chosen on TPICK (F.tw: 0 = free, k = rides(F)[k - 1]) at its first target */
 function tBegin(F, now) {
   const k = F.tw, l = rides(F), W = k > 0 && k <= l.length ? newWk(l[k - 1]) : null; F.tw = -1; F.wk = W; F.wkSum = W; F.wkDone = 0;
-  F.tr = newRide(now, W ? clamp(wkTarget(W, 0), W_MIN, W_MAX) : F.tTgt); F.tr.zb = F.hrZ; F.tsum = null; F.tbody = null; F.tConf = false; setTarget(F.link, F.tr.tgt, now); F.last = 'trainer'; F.scr = SCR.TREC; F.cues.push('start');
+  F.tr = newRide(now, W ? clamp(wkTarget(W, 0), W_MIN, W_MAX) : F.tTgt); F.tr.zb = F.hrZ; F.tsum = null; F.tbody = null; setTarget(F.link, F.tr.tgt, now); F.last = 'trainer'; F.scr = SCR.TREC; F.cues.push('start');
 }
 /* ---- 27.11.: a workout on the trainer (js/watchtrainer.js newWk ...): the watch steps through it by the ride's clock (R.t, so a pause keeps
  *      the place), each new target goes to the trainer at once (a ramp once a second), 3-2-1 before a hard step ('set'), one at its end
@@ -671,7 +700,7 @@ function wkStep(F, d, now) { wkTune(F.wk, d); wkApply(F, now); }
 /** 1.13.1: the SKIP page's pill: the step now ends, the next one starts at once (its target to the trainer, a tap felt); the page stays,
  *  so more steps can be skipped; on the last step nothing (js/watchtrainer.js wkSkip: ended early, not done) */
 function wkSkipNow(F, now) { const W = F.wk, R = F.tr; if (!W || !R || !wkSkip(W, R.t, F.hr)) return; newBlock(R); F.cues.push('tap'); wkApply(F, now); }
-/** + / - d W (the target page's + / -, the menu's + / - 5 W): a workout the offset of the step now (27.11.), a free ride the target on
+/** + / - d W (the target page's + / -, UP / DOWN held): a workout the offset of the step now (27.11.), a free ride the target on
  *  the grid of |d| */
 function tPlus(F, d, now) { const R = F.tr; if (F.wk) wkStep(F, d, now); else tTarget(F, nextBy(R.tgt, d > 0 ? 1 : -1, d > 0 ? d : -d), now); }
 /** a new target: shown at once, sent when the line is free (latest wins); while paused it waits for the resume */
@@ -685,7 +714,7 @@ function tFinish(F, now) {
   F.wk = null; F.wkSum = null; F.wkDone = 0; const sum = rideSum(R); F.tbody = rideBody(R, sum, F.newId(), now); F.tsum = rideReport({ ...sum, name: F.link.name }, R, W);
   F.out.push({ k: 'saveAct', sum: { sp: 'trainer', ...sum } }, { k: 'trainer' }); tStop(F.link); F.tr = null; F.sel = 0; F.scr = SCR.TSUM; F.cues.push('done');
 }
-function tDiscard(F) { tStop(F.link); F.tr = null; F.wk = null; F.wkSum = null; F.wkDone = 0; F.tConf = false; F.tnone = false; F.sel = 0; F.scr = SCR.HOME; }
+function tDiscard(F) { tStop(F.link); F.tr = null; F.wk = null; F.wkSum = null; F.wkDone = 0; F.tnone = false; F.sel = 0; F.scr = SCR.HOME; }
 /** the ride's seconds up to now (at most 5 at once, a longer gap is not made up) */
 function tSecs(F, now) {
   const R = F.tr; if (!R) return; if (now - R.ts > 5) R.ts = Math.floor(now) - 5;
@@ -746,7 +775,8 @@ function tChoose(F, i, now) { F.tw = i; const v = shown(F.link); if (v === 'read
 /** TREC (28.11., the owner's first ride: "UP / DOWN must page like Garmin's own activity screens"): UP / DOWN = the previous / next page
  *  (wrapping; swipe down / up the same), UP / DOWN held = + / - one step of the current size (repeating while held, 'tick' each), the - / +
  *  touch zones of the target page (item 0 / 1) = one step, a tap on its target (item 2) = step size 5 / 10 / 25; a tap on another page =
- *  back to the target page; START = pause / resume; BACK (BACK held, swipe left / right) = the menu, which does not pause */
+ *  back to the target page; 1.13.2: START = the pause screen (Resume / Save / Discard); BACK, swipes left / right, MENU: nothing (the ride
+ *  has no laps; the menu TEND is gone, a stray BACK changes nothing) */
 function onTRec(F, ev, now, arg) {
   const R = F.tr; if (!R) { F.scr = SCR.HOME; return; }
   const n = tPages(F).length, plus = ev === 'upHold' || (ev === 'item' && arg === 1), minus = ev === 'downHold' || (ev === 'item' && arg === 0);
@@ -759,9 +789,8 @@ function onTRec(F, ev, now, arg) {
   else if (ev === 'item') R.step = nextStep(R.step);
   else if (ev === 'up' || ev === 'swipeDown') R.pg = (R.pg % n + n - 1) % n;
   else if (ev === 'down' || ev === 'swipeUp') R.pg = (R.pg % n + 1) % n;
-  else if (ev === 'start') { if (R.st === 'run') tPause(F, now); else tResume(F, now); }
+  else if (ev === 'start') pause(F, now); // 1.13.2: the pause screen (a paused ride is never on this screen)
   else if (ev === 'tap') R.pg = 0; // another page: a tap goes back to the target page
-  else if (ev === 'back' || ev === 'menu') { F.tConf = false; F.sel = 0; F.scr = SCR.TEND; }
 }
 
 /** 27.11.4: the summary after a trainer ride (tsPages): UP / DOWN (swipe down / up) = the previous / next page, wrapping, a tap = the next
@@ -776,8 +805,8 @@ function onTSum(F, ev) {
 /** every input: ev = up, down, upHold, downHold, start, startHold (START held: weight <-> reps), done (the set screen's DONE pill), back, menu,
  *  swipeUp, swipeDown, swipeLeft, swipeRight, scroll (a finger dragged over a list or the summary, arg = rows, + = on down the list), tap, item (arg = index),
  *  wheel (23.11.7: a finger dragged over the set screen's kg / reps or the trainer's target, arg = [column 0 kg / 1 reps, steps, + = finger up = more]),
- *  focus (arg = 0 kg / 1 reps / digit), hr (arg = bpm), tick, sample (arg = one second of movement), seg (arg = segment state),
- *  holdStart / holdEnd (BACK pressed / released, or a finger on the pause screen's "Hold to finish" pill) */
+ *  focus (arg = 0 kg / 1 reps / digit), hr (arg = bpm), tick, sample (arg = one second of movement), seg (arg = segment state).
+ *  F.ms (1.13.2): the app's System.getTimer() at this input (the watch sets it before every input; the pause screen's tap guard) */
 export function handle(F, ev, now, arg) { depth++; if (depth > maxDepth) maxDepth = depth; try { input(F, ev, now, arg); } finally { depth--; } }
 /** 27.11.7: how deep handle() was ever entered (1 = never from inside itself; tools/watchtouch-test.mjs) */
 let depth = 0, maxDepth = 0;
@@ -790,7 +819,7 @@ function input(F, ev, now, arg) {
     lStep(F, arg); return;
   }
   if (prWait(F) && !QUIET.includes(ev)) { const p = F.pr; F.pr = null; step(F, p.ev, now, p.arg); lInval(F); } // a tapped row's action comes before the next input
-  if (ev === 'press') { if (press(F, arg)) step(F, arg[2], now, arg[3]); lInval(F); return; }
+  if (ev === 'press') { if (pzGuard(F, arg[4])) return; if (press(F, arg)) step(F, arg[2], now, arg[3]); lInval(F); return; } // 1.13.2: a tap right after the pause screen opened / changed step: dropped
   step(F, ev, now, arg);
   if (!MOVES.includes(ev) && !((ev === 'ble' || ev === 'pble') && arg && arg.k === 'ind')) lInval(F); // 1.13.1: anything but a movement or the
   // radio's data (several a second on S_TPICK with the trainer connected) may change the list's rows (the screen / step change is in its key)
@@ -808,11 +837,6 @@ function step(F, ev, now, arg) {
   if (ev === 'ble') { const w = F.link.want; bleEv(F.link, now, arg); if (F.link.want && F.link.want !== w) F.out.push({ k: 'trainer' }); return; } // the trainer's radio (js/watchtrainer.js)
   if (ev === 'spw') { sysPw(F, now, arg); return; } // 1.12.1: the watch's own power (Activity.Info.currentPower), null = none
   if (ev === 'pble') { const w = F.pm.want; bleEv(F.pm, now, arg); if (F.pm.want && F.pm.want !== w) F.out.push({ k: 'pm' }); return; } // 1.12.: the power meter's radio; out 'pm' keeps its name
-  if (ev === 'holdStart' || ev === 'holdEnd') { // BACK pressed / released (and the touch pill): only the pause screen listens
-    const P = F.scr === SCR.PAUSE && F.pz; if (!P || P.conf) return;
-    if (ev === 'holdStart') P.hold = now; else if (P.hold) { P.hold = 0; P.hint = now + HINT_S; } // released early: nothing, the hint
-    return;
-  }
   if (ev === 'tick') {
     linkTick(F.link, now); linkTick(F.pm, now); tSecs(F, now); pScanIf(F, now); // 1.12.1: the watch's power gone: the own scan
     if (F.scr === SCR.THR) { const on = hrOn(F, now); if (!on) F.thr = 0; else if (!F.thr) F.thr = now; if (F.thr && now - F.thr >= HR_SHOW_S) { hrNext(F, now); return; } }
@@ -820,7 +844,6 @@ function step(F, ev, now, arg) {
     if (R && R.lpg && now >= R.lpg.until) { if (R.pg === lapPage(F)) R.pg = R.lpg.back; R.lpg = null; }
     if (R && R.lv && now >= R.lv.until) R.lv = null;
     if (F.fuel && now >= F.fuel.until) F.fuel = null;
-    if (F.scr === SCR.PAUSE && F.pz && F.pz.hold && now - F.pz.hold >= HOLD_S) { endPaused(F, now); return; }
     if (F.flash && now >= F.flash.until) F.flash = null;
     if (F.seg && F.seg.k === 'end' && now >= F.seg.until) F.seg = null;
     if (F.scr === SCR.REST && now >= F.restEnd) endRest(F, true);
@@ -829,11 +852,12 @@ function step(F, ev, now, arg) {
   if (ev === 'drag') { if (!F.flash) lDrag(F, +arg[0] || 0, arg[1]); return; }
   if (ev === 'dragEnd') { lRelease(F, arg); return; }
   lStop(F); // any other input stops a moving list where it is
-  if (F.flash) { F.flash = null; if (ev !== 'menu') return; } // the first touch after a record only clears the flash
+  if (F.flash) { F.flash = null; if (ev !== 'menu' && !(ev === 'start' && (F.scr === SCR.REC || F.scr === SCR.TREC))) return; } // the first touch after a record only clears the flash
+  // 1.13.2: START on a recording always stops it (the lap banner after BACK swallowed the next START: "nothing stops")
   if (ev === 'wheel') { wheel(F, now, arg); return; }
   if (ev === 'swipeLeft') ev = 'menu';
   if (ev === 'swipeRight') ev = 'back';
-  const s = F.scr, list = [SCR.PICK, SCR.MENU, SCR.HOME, SCR.MORE, SCR.SMODE, SCR.RPICK, SCR.END, SCR.SAVEQ, SCR.TEND, SCR.TPICK].includes(s), paged = list || s === SCR.REC || s === SCR.PAUSE || s === SCR.SUM || s === SCR.TSCAN;
+  const s = F.scr, list = LISTS.includes(s), paged = list || s === SCR.REC || s === SCR.SUM || s === SCR.TSCAN;
   if (s === SCR.THR) { onTHr(F, ev, now); return; }
   if (s === SCR.TREC) { onTRec(F, ev, now, arg); return; } // before the swipe mapping: swipe up / down pages there like UP / DOWN
   if (s === SCR.TSUM) { onTSum(F, ev); return; }
@@ -850,7 +874,7 @@ function step(F, ev, now, arg) {
     return;
   }
   if (ev === 'menu') { if (s === SCR.HOME || s === SCR.PICK || s === SCR.SET || s === SCR.REST) openMenu(F); return; }
-  if (s === SCR.PAUSE) { if (F.pz) onPause(F, ev, now, arg); else F.scr = F.rec ? SCR.REC : SCR.HOME; return; }
+  if (s === SCR.PAUSE && !F.pz) { F.scr = F.rec ? SCR.REC : F.tr ? SCR.TREC : SCR.HOME; return; }
   if (s === SCR.GLANCE) { if (ev === 'start' || ev === 'tap') { F.sel = 0; F.scr = F.paired ? SCR.HOME : SCR.PAIR; } return; }
   if (s === SCR.READY) {
     if (ev === 'start' || ev === 'tap') begin(F, now);
@@ -872,7 +896,7 @@ function step(F, ev, now, arg) {
     if (!n) { if (ev === 'back') { if (s === SCR.MENU) F.scr = F.back; else if (s === SCR.MORE) F.scr = SCR.HOME; else if (s === SCR.HOME) F.out.push({ k: 'exit' }); else if (s === SCR.RPICK) F.scr = SCR.READY; else if (s === SCR.PICK) pickBack(F); else reset(F); } return; }
     if (ev === 'up') { F.sel = (F.sel + n - 1) % n; lBtn(F, -1); }
     else if (ev === 'down') { F.sel = (F.sel + 1) % n; lBtn(F, 1); }
-    else if (ev === 'start' || ev === 'item' || (ev === 'tap' && s !== SCR.PICK && s !== SCR.MENU)) pickItem(F, ev === 'item' ? clamp(arg | 0, 0, n - 1) : F.sel, now);
+    else if (ev === 'start' || ev === 'item' || (ev === 'tap' && s !== SCR.PICK && s !== SCR.MENU && s !== SCR.PAUSE)) pickItem(F, ev === 'item' ? clamp(arg | 0, 0, n - 1) : F.sel, now);
     else if (ev === 'back') {
       if (s === SCR.MENU) F.scr = F.back;
       else if (s === SCR.HOME) F.out.push({ k: 'exit' });
@@ -881,7 +905,7 @@ function step(F, ev, now, arg) {
       else if (s === SCR.PICK) pickBack(F);
       else if (s === SCR.END) { if (F.endConf) { F.endConf = false; F.sel = 2; } else toPick(F, true); } // BACK = keep training
       else if (s === SCR.SAVEQ) reset(F); // = No
-      else if (s === SCR.TEND) { if (F.tConf) { F.tConf = false; F.sel = 4; } else F.scr = SCR.TREC; } // BACK = back to the ride (a paused one stays paused)
+      else if (s === SCR.PAUSE) pzBack(F, now); // 1.13.2: BACK = Resume (the confirm step: Keep)
       else if (s === SCR.TPICK) tUp(F);
       else reset(F); // SMODE: the strength screen
     }
@@ -900,7 +924,8 @@ function step(F, ev, now, arg) {
     return;
   }
   if (s === SCR.REST) {
-    if (ev === 'start' || ev === 'tap') endRest(F, false);
+    if (ev === 'start') pause(F, now); // 1.13.2: START stops the session (the pause screen); a tap still ends the rest
+    else if (ev === 'tap') endRest(F, false);
     else if (ev === 'back') toPick(F, true);
     else if (ev === 'up') { F.restEnd += REST_STEP; F.restLen += REST_STEP; }
     else if (ev === 'down') F.restEnd = Math.max(now + 1, F.restEnd - REST_STEP);
@@ -980,7 +1005,7 @@ function listBuild(F) {
   if (s === SCR.RPICK) return ['None', ...(F.routes || []).map(r => r.name)];
   if (s === SCR.END) return F.endConf ? ['Keep', `Discard ${F.sets.length} ${F.sets.length === 1 ? 'set' : 'sets'}`] : END_ROWS;
   if (s === SCR.SAVEQ) return F.saveq ? F.saveq.rows : [];
-  if (s === SCR.TEND) return F.tConf ? ['Keep riding', 'Discard ride'] : TEND_ROWS.map((r, i) => i === 0 && F.tr && F.tr.st !== 'run' ? TEND_RESUME : r);
+  if (s === SCR.PAUSE) return F.pz && F.pz.conf ? PAUSE_CONF : PAUSE_ROWS;
   if (s === SCR.TSCAN) return F.link.list.length ? [...F.link.list.map(x => x.name), SKIP] : []; // 1.12.: Skip last
   if (s === SCR.PSCAN) return F.pm.list.length ? [...F.pm.list.map(x => x.name), SKIP] : [];
   if (s === SCR.TPICK) { const l = rides(F); return F.tlev === 0 ? [FREE_RIDE, TRAINING] : F.tlev === 1 ? tCats(F).map(catName) : tRows(F).map(i => l[i].n); }
@@ -998,12 +1023,7 @@ function pickItem(F, i, now) {
     if (F.endConf) { if (i === 1) reset(F); else { F.endConf = false; F.sel = 2; } } // the second step: Discard for real, or keep
     else if (i === 0) toPick(F, true); else if (i === 1) finish(F, now); else { F.endConf = true; F.sel = 0; }
   }
-  else if (s === SCR.TEND) {
-    if (F.tConf) { if (i === 1) tDiscard(F); else { F.tConf = false; F.sel = 4; } } // the second step: Discard for real, or keep riding
-    else if (i === 0) { F.scr = SCR.TREC; if (F.tr.st !== 'run') tResume(F, now); } // Back to ride (Resume: a paused one goes on)
-    else if (i === 1 || i === 2) tPlus(F, i === 1 ? TEND_W : -TEND_W, now); // 27.11.5: + / - 5 W, the menu stays
-    else if (i === 3) tFinish(F, now); else { F.tConf = true; F.sel = 0; }
-  }
+  else if (s === SCR.PAUSE) pzItem(F, i, now);
   else if (s === SCR.TPICK) tSel(F, i, now);
   else if (s === SCR.SAVEQ) { const q = F.saveq, k = q.rows.length - 1; if (i < k) saveTpl(F, !q.w || i === 1); reset(F); } // the last row is No
 }

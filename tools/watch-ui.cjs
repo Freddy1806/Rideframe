@@ -64,11 +64,12 @@ let fails = 0; const ok = (c, m) => { console.log(`${c ? '✓' : '✗'} ${m}`); 
     await hold('up', 950); s = await F(); ok(s.kg >= 90, `UP held: 10 kg steps (${s.kg})`); while ((await F()).kg > 82.5) await btn('down');
     await snap('set'); await btn('start'); s = await F(); ok(s.scr === 'set' && s.focus === 1 && s.sets === 0, 'START on kg: on to reps, nothing logged yet'); await btn('start'); s = await F(); ok(s.scr === 'rest' && s.flash, '82.5 x 8 beats 80 x 8: record flash'); await snap('pr');
     await btn('start'); s = await F(); ok(s.scr === 'rest' && !s.flash, 'first key clears the flash'); await snap('rest');
-    await btn('start'); s = await F(); ok(s.scr === 'set' && s.kg === 82.5 && s.reps === 8, 'START skips the rest, set 2 prefilled from set 1');
+    await btn('start'); s = await F(); ok(s.scr === 'pause', '1.13.2: START on the rest: the pause list'); await btn('back'); s = await F(); ok(s.scr === 'rest', 'BACK = Resume: the rest again');
+    await W.evaluate(() => __watch.ev('tap')); s = await F(); ok(s.scr === 'set' && s.kg === 82.5 && s.reps === 8, 'a tap skips the rest, set 2 prefilled from set 1');
     s = await F(); ok(s.focus === 0, 'the next set starts on kg again'); await btn('start'); await btn('down'); s = await F(); ok(s.focus === 1 && s.reps === 7, 'START switches to reps (BACK does not), DOWN = 7'); await snap('set_reps');
     await btn('start'); await btn('back'); s = await F(); ok(s.scr === 'pick', 'BACK in the rest: picker'); const pull = await W.evaluate(() => __watch.F.list.indexOf(__watch.F.setup.ex.findIndex(e => e.id === 'pull')) - __watch.F.sel);
     await btn('down', pull); await btn('start'); s = await F(); ok(s.ex === 'pull' && s.reps === 10 && s.focus === 1, 'pull-ups: bodyweight, reps focused');
-    await btn('start'); await btn('start'); await hold('back', 900); s = await F(); ok(s.scr === 'menu', 'BACK held: menu'); await snap('menu');
+    await btn('start'); await W.evaluate(() => __watch.ev('tap')); await hold('back', 900); s = await F(); ok(s.scr === 'menu', 'BACK held: menu'); await snap('menu');
     await btn('down'); await btn('start'); s = await F(); ok(s.scr === 'set' && s.sets === 2 && s.ex === 'pull', 'undo last set');
     await btn('up', 2); await btn('start'); await hold('back', 900); await btn('down', 2); await btn('start');
     s = await F(); ok(s.scr === 'sum' && s.sum.sets === 3, 'finish: summary with 3 sets');
@@ -143,8 +144,8 @@ let fails = 0; const ok = (c, m) => { console.log(`${c ? '✓' : '✗'} ${m}`); 
     ok(await until(() => __watch.F.seg?.k === 'end'), 'segment: the result'); await dsnap('09_segment_result'); ok(await until(() => !__watch.F.seg, 7000), 'the result goes after 5 s');
     await dbtn('back'); d = await G(); ok(d.laps === 2, 'BACK: manual lap'); await dbtn('down');
     await dbtn('start'); d = await G(); ok(d.scr === 'pause', 'START: paused'); await dsnap('10_run_paused');
-    { const el = D.locator('[data-face="fr265"] .wbtn.back'), bb = await el.boundingBox(); await D.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2); await D.mouse.down(); await D.waitForTimeout(3400); await D.mouse.up(); await D.waitForTimeout(100); }
-    d = await G(); ok(d.scr === 'rsum', 'BACK held 3 s on the pause screen: saved, the summary'); await dsnap('11_run_saved');
+    await dbtn('down'); await dbtn('start');
+    d = await G(); ok(d.scr === 'rsum', 'the pause list\'s Save: saved, the summary'); await dsnap('11_run_saved');
     await dbtn('start'); d = await G(); ok(d.scr === 'home', 'back to the start menu'); ok((await D.evaluate(() => __watch.F.last)) === 'run', 'Run stays on top');
     // 1.12.1: Ride = the power meter step (here the one paired in the watch's Sensors menu: Connected, NEXT), the heart rate step, READY
     await D.check('#wMSys'); await dbtn('down'); await dbtn('start'); d = await G(); ok(d.scr === 'pscan' && d.sp === 'ride', 'Ride: the power meter step');
@@ -153,10 +154,10 @@ let fails = 0; const ok = (c, m) => { console.log(`${c ? '✓' : '✗'} ${m}`); 
     d = await G(); ok(d.scr === 'rec' && d.sp === 'ride', 'Ride: recording');
     await D.evaluate(() => { for (let i = 0; i < 40; i++) __watch.ev('sample', { dt: 1, v: 9.6, hr: 144, cad: 90, pw: 245, up: .1 }); __watch.F.flash = null; }); await dsnap('12_ride_page1');
     await D.click('#wSeg'); ok(await until(() => __watch.F.seg?.k === 'live'), 'ride segment: live'); await dsnap('13_ride_segment_live'); await dbtn('back'); ok((await G()).seg === 'live' && await D.evaluate(() => __watch.F.seg.hide), 'BACK hides the popup');
-    await dbtn('start'); await dbtn('down'); await dbtn('start'); await dbtn('start'); d = await G(); ok(d.scr === 'home', 'Discard, START yes: start menu'); await D.uncheck('#wMSys');
+    await dbtn('start'); await dbtn('down', 2); await dbtn('start'); await dbtn('down'); await dbtn('start'); d = await G(); ok(d.scr === 'home', 'Discard, Discard: start menu'); await D.uncheck('#wMSys');
     await dbtn('down', (await D.evaluate(async () => (await import('/js/watchflow.js')).homeItems(__watch.F))).indexOf('more')); await dbtn('start'); d = await G(); ok(d.scr === 'more', 'More: the sports list'); await dsnap('14_more_list'); await dbtn('down', 2); await dbtn('start'); d = await G(); ok(d.scr === 'ready' && d.sp === 'other' && d.type === 'Yoga', 'Yoga: ready');
     await dbtn('start'); await D.evaluate(() => { for (let i = 0; i < 30; i++) __watch.ev('sample', { dt: 60, v: 0, hr: 112 }); }); d = await G(); ok(d.scr === 'rec', 'Yoga: recording, one page'); await dsnap('15_other_sport');
-    await dbtn('start'); await dbtn('down'); await dbtn('start'); await dbtn('start');
+    await dbtn('start'); await dbtn('down', 2); await dbtn('start'); await dbtn('down'); await dbtn('start');
     // strength: Workout -> Push day, guided
     d = await G(); const home = await D.evaluate(async () => (await import('/js/watchflow.js')).homeItems(__watch.F)); await dbtn('down', home.indexOf('kraft')); await dbtn('start');
     const DT = () => D.evaluate(() => __watch.texts.join(' | ')), DM = f => D.evaluate(async f => { const m = await import('/js/watchflow.js'); return m[f](__watch.F); }, f);
@@ -167,7 +168,7 @@ let fails = 0; const ok = (c, m) => { console.log(`${c ? '✓' : '✗'} ${m}`); 
     ok(/SET 1 OF 4 \| 80 \| 8 \|/.test(await DT()), 'set 1: last time\'s set 1 small on the SET row (80, 8)');
     await dbtn('start'); await dbtn('start'); d = await G(); if (d.flash) { await dbtn('start'); d = await G(); } ok(d.scr === 'rest' && d.restLen === 120, 'START, START: logged, rest from the workout: 2:00'); await dsnap('19_guided_rest');
     ok(/NEXT: SET 2 (OF |\/)4/.test(await DT()), 'rest: what comes next (set 2 of 4)');
-    await dbtn('start'); d = await G(); ok(d.scr === 'set' && await DM('setNo') === 2, 'set 2 of 4'); await dsnap('18b_guided_set2_last');
+    await D.evaluate(() => __watch.ev('tap')); d = await G(); ok(d.scr === 'set' && await DM('setNo') === 2, 'set 2 of 4'); await dsnap('18b_guided_set2_last');
     ok(/SET 2 OF 4 \| 77\.5 \| 7 \|/.test(await DT()), 'set 2: last time\'s set 2 (77.5, 7)');
     await dbtn('back'); d = await G(); ok(d.scr === 'pick' && d.plan?.w === 0, 'BACK in a set: the workout\'s exercise list (not the workout list)'); await dsnap('19b_workout_list');
     ok(/1\/\d+ · 1 set done|1 set done/.test(await DT()), 'list: status line with the sets done');
@@ -191,17 +192,17 @@ let fails = 0; const ok = (c, m) => { console.log(`${c ? '✓' : '✗'} ${m}`); 
     await toEx('bench'); await D.waitForTimeout(250); ok(/Bench press \|.*\| Last 80x6/.test(await DT()), 'list: bench shows the guided session just finished (80×6), not the old 77.5');
     await toEx('pull'); await D.waitForTimeout(250); ok(/Pull-ups \|.*\| Last 10, 9 reps/.test(await DT()), 'list: pull-ups, all of last time\'s sets ("Last 10, 9 reps")'); await dsnap('22_list_last_all');
     await D.evaluate(() => __watch.ev('item', __watch.F.sel)); await D.waitForTimeout(250); ok(/SET 1 \| BW \| 10 \|/.test(await DT()), 'bodyweight set 1: last time BW, 10'); await dsnap('23_bw_set1_last');
-    for (let i = 0; i < 2; i++) { await D.evaluate(() => { __watch.ev('done'); __watch.F.flash = null; __watch.ev('start'); }); }
+    for (let i = 0; i < 2; i++) { await D.evaluate(() => { __watch.ev('done'); __watch.F.flash = null; __watch.ev('tap'); }); }
     await D.waitForTimeout(250); ok((await DM('setNo')) === 3 && /SET 3 \| BW \| 9 \|/.test(await DT()), 'set 3, last time had 2: its final set (BW, 9)'); await dsnap('24_beyond_last');
     await D.evaluate(() => __watch.ev('back')); await toEx('legpress'); await D.evaluate(() => __watch.ev('item', __watch.F.sel)); await D.waitForTimeout(250);
     ok(/Leg press \| SET 1 \| DONE \|/.test(await DT()), 'first time (leg press): nothing above the numbers'); await dsnap('25_first_time');
     ok(!derr.length, 'no page errors in the new flows' + (derr.length ? ': ' + derr.join(' | ') : '')); await demo.close();
 
-    // ---- pause in every mode, Polar style: BACK held 3 s saves, released early nothing; on the page clock (no real waiting) ----
+    // ---- 1.13.2: pause in every mode, one list: Resume / Save / Discard (Discard asks once: Keep / Discard); on the page clock ----
     const pc = await b.newContext({ viewport: { width: 1280, height: 1150 }, deviceScaleFactor: 2, hasTouch: true });
     const Q = await pc.newPage(); const qerr = []; Q.on('pageerror', e => qerr.push(e.message)); await Q.clock.install();
     await Q.goto(BASE + '/watch.html'); await Q.clock.runFor(800); await Q.waitForFunction(() => window.__watch?.F);
-    const qs = () => Q.evaluate(() => ({ scr: __watch.F.scr, rec: !!__watch.F.rec, conf: !!__watch.F.pz?.conf, hint: !!(__watch.F.pz?.hint), q: __watch.F.sum ? 1 : 0, start: __watch.F.start }));
+    const qs = () => Q.evaluate(() => ({ scr: __watch.F.scr, rec: !!__watch.F.rec, conf: !!__watch.F.pz?.conf, sel: __watch.F.sel, q: __watch.F.sum ? 1 : 0, start: __watch.F.start }));
     const qb = async (k, n = 1) => { for (let i = 0; i < n; i++) { await Q.click(`[data-face="fr265"] .wbtn.${k}`); await Q.clock.runFor(100); } };
     const qhold = async (ms, face = 'fr265') => { const bb = await Q.locator(`[data-face="${face}"] .wbtn.back`).boundingBox(); await Q.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2); await Q.mouse.down(); await Q.clock.runFor(ms); };
     const qup = async () => { await Q.mouse.up(); await Q.clock.runFor(150); };
@@ -215,18 +216,14 @@ let fails = 0; const ok = (c, m) => { console.log(`${c ? '✓' : '✗'} ${m}`); 
     for (const [k, go] of modes) {
       await toHome(); await go(); await Q.clock.runFor(20000);
       if (k === 'strength') { await Q.evaluate(() => __watch.ev('menu')); const i = await Q.evaluate(() => __watch.F.menu.indexOf('Pause')); await qb('down', i); await qb('start'); } else await qb('start');
-      let q = await qs(); ok(q.scr === 'pause', `${k}: paused`);
-      await qb('back'); q = await qs(); ok(q.scr === 'pause' && q.hint, `${k}: a short BACK keeps the pause screen and shows the hint`);
-      await qhold(1500); if (k === 'run') await qshot('ring_half'); q = await qs(); ok(q.scr === 'pause', `${k}: 1.5 s held, still paused (ring half full)`);
-      await qup(); await Q.clock.runFor(3000); q = await qs(); ok(q.scr === 'pause', `${k}: released early, nothing saved`);
-      await qb('down'); await qb('start'); q = await qs(); ok(q.conf, `${k}: Discard asks first`); if (k === 'run') await qshot('discard_confirm'); await qb('back'); q = await qs(); ok(q.scr === 'pause' && !q.conf, `${k}: BACK = keep`);
-      await qhold(3300, 'fenix7xpro'); await qup(); q = await qs(); ok(k === 'strength' ? q.scr === 'sum' && q.q >= 1 : q.scr === 'rsum', `${k}: BACK held 3 s: saved, the summary`);
+      let q = await qs(); ok(q.scr === 'pause' && q.sel === 0, `${k}: paused, Resume selected`); if (k === 'run') await qshot('list');
+      await qb('back'); q = await qs(); ok(q.scr !== 'pause', `${k}: BACK = Resume`);
+      if (k === 'strength') { await Q.evaluate(() => __watch.ev('menu')); const i = await Q.evaluate(() => __watch.F.menu.indexOf('Pause')); await qb('down', i); await qb('start'); } else await qb('start');
+      await qb('down', 2); await qb('start'); q = await qs(); ok(q.conf && q.sel === 0, `${k}: Discard asks first, Keep selected`); if (k === 'run') await qshot('discard_confirm');
+      await qb('back'); q = await qs(); ok(q.scr === 'pause' && !q.conf, `${k}: BACK = Keep`);
+      await qb('down'); await qb('start'); q = await qs(); ok(k === 'strength' ? q.scr === 'sum' && q.q >= 1 : q.scr === 'rsum', `${k}: Save: saved, the summary`);
     }
-    // the touch pill on the fr265: a finger resting on "Hold to finish"
-    await toHome(); await pick('run'); await qb('start'); await Q.clock.runFor(5000); await qb('start');
-    { const cv = Q.locator('[data-face="fr265"] canvas'), bx = await cv.boundingBox(); await Q.mouse.move(bx.x + bx.width / 2, bx.y + bx.height * .82); await Q.mouse.down(); await Q.clock.runFor(3300); await Q.mouse.up(); await Q.clock.runFor(100); }
-    ok((await qs()).scr === 'rsum', 'touch: holding the "Hold to finish" pill saves');
-    await toHome(); await rideGo(); await qb('start'); await qb('down'); await qb('start'); await qb('start'); ok((await qs()).scr === 'home' && !(await qs()).rec, 'Discard, START yes: gone, the start menu');
+    await toHome(); await rideGo(); await qb('start'); await qb('down', 2); await qb('start'); await qb('down'); await qb('start'); ok((await qs()).scr === 'home' && !(await qs()).rec, 'Discard, Discard: gone, the start menu');
     ok(!qerr.length, 'no page errors in the pause flows' + (qerr.length ? ': ' + qerr.join(' | ') : '')); await pc.close();
 
     // ---- 23.11.: the indoor trainer (ERG) against the pretend KICKR CORE 2, on the page clock; the fenix 8 face's buttons and touch ----
@@ -271,15 +268,15 @@ let fails = 0; const ok = (c, m) => { console.log(`${c ? '✓' : '✗'} ${m}`); 
     }
     await tswipe(); x = await ts(); ok(x.pg === 1, 'swipe up: the stats page'); await tshot('stats_page'); ok(/AVG W/.test(await tt()) && /at this target/.test(await tt()), 'stats: this target and the ride');
     await ttap(.5, .5); x = await ts(); ok(x.pg === 0, 'a tap: back to the ERG page');
-    await tb('start'); x = await ts(); ok(x.paused && x.kt === 30, 'START: paused, the trainer at 30 W'); await tshot('paused'); const tp = x.t; await T.clock.runFor(5000); ok((await ts()).t === tp, 'the clock stands while paused');
-    await ttap(.5, .85); x = await ts(); ok(!x.paused && x.kt === x.tgt, 'the resume pill: riding, the target again');
+    await tb('start'); x = await ts(); ok(x.scr === 'pause' && x.paused && x.kt === 30, 'START: the pause list, the trainer at 30 W'); await tshot('paused'); const tp = x.t; await T.clock.runFor(5000); ok((await ts()).t === tp, 'the clock stands while paused');
+    await tb('start'); x = await ts(); ok(x.scr === 'trec' && !x.paused && x.kt === x.tgt, 'Resume: riding, the target again');
     await T.check('#wKRefuse'); await tb('up'); x = await ts(); ok(x.st === 'refused', 'another app takes the trainer: the target is refused'); await tshot('refused'); ok(/NO CONTROL/.test(await tt()), '"NO CONTROL · OTHER APP"');
     await T.uncheck('#wKRefuse'); await T.clock.runFor(6000); x = await ts(); ok(x.st === 'ready' && x.kt === x.tgt, 'control again after the other app let go, the newest target sent');
     await T.uncheck('#wKOn'); await T.clock.runFor(500); x = await ts(); ok(x.st === 'lost' && x.scr === 'trec', 'out of range: lost, the ride goes on'); await tshot('lost'); ok(/LOST/.test(await tt()), '"LOST · RECONNECTING"');
     await tb('down'); await T.check('#wKOn'); await T.clock.runFor(17000); x = await ts(); ok(x.st === 'ready' && x.kt === x.tgt, `back in range: reconnected, the target sent again (${x.kt} W)`);
-    await tb('back'); x = await ts(); ok(x.scr === 'tend', 'BACK: the menu'); await tshot('menu');
-    await tb('down', 3); await tb('start'); ok((await tt()).includes('Discard ride'), 'Discard asks once more'); await tshot('discard_confirm'); await tb('back'); await tb('up'); await tb('start');
-    x = await ts(); ok(x.scr === 'tsum', 'Finish & save: the summary'); await tshot('summary'); const tsum = await T.evaluate(() => __watch.F.tsum);
+    await tb('back'); x = await ts(); ok(x.scr === 'trec' && !x.paused, 'BACK: nothing (no laps on the trainer)');
+    await tb('start'); await tb('down', 2); await tb('start'); ok(await T.evaluate(() => !!__watch.F.pz?.conf) && /DISCARD/.test(await tt()), 'Discard asks once more'); await tshot('discard_confirm'); await tb('back'); await tb('down'); await tb('start');
+    x = await ts(); ok(x.scr === 'tsum', 'Save: the summary'); await tshot('summary'); const tsum = await T.evaluate(() => __watch.F.tsum);
     ok(tsum.avgPw > 50 && tsum.maxPw >= tsum.avgPw && tsum.kj > 0 && tsum.cad > 80, `summary: ${tsum.avgPw} W avg, ${tsum.maxPw} max, ${tsum.kj} kJ, ${tsum.cad} rpm, ${tsum.hr} bpm`);
     ok(/AVG W/.test(await tt()) && /MAX HR/.test(await tt()), 'summary: avg / max power, kJ, cadence, heart rate'); ok(!(await T.evaluate(() => __watch.kickr.paired)), 'the trainer is let go after the ride');
     const tbody = await T.evaluate(() => __watch.F.tbody); ok(tbody.type === 'VirtualRide' && tbody.s.pw.length > 1, `upload body: VirtualRide with ${tbody.s.pw.length} power values`);

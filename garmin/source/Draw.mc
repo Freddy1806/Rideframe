@@ -296,7 +296,6 @@ module Draw {
         else if (s == S_RPICK) { drawRpick(dc, F, S, P); }
         else if (s == S_TSCAN) { drawTScan(dc, F, S, P); }
         else if (s == S_TREC) { drawTRec(dc, F, S, P, now); }
-        else if (s == S_TEND) { drawTEnd(dc, F, S, P); }
         else if (s == S_TPICK) { drawTPick(dc, F, S, P); }
         else if (s == S_THR) { drawTHr(dc, F, S, P, now); }
         else if (s == S_TSUM) { drawTSum(dc, F, S, P); }
@@ -835,57 +834,11 @@ module Draw {
     }
 
     /* ---- run, ride, other ---- */
-    // the pause screen (every mode): PAUSED, the sport, the time, START resume, Hold BACK to finish, Discard (confirm step); while BACK is
-    // held an orange ring fills with 3-2-1. Discard and the touch pill stay at 0.68 / 0.82 (the tap table); the lines above them are
-    // stacked, the sport, then "Hold BACK to finish" (the touch pill says it too), then "START resume" left out where there is no room.
+    // 1.13.2 (js drawPause): the pause screen (every mode) is a list in menu style: Resume / Save / Discard under the sport and the time
+    // ("RUN 12:34"; where it does not fit the time alone); the confirm step: Keep / Discard under "DISCARD RUN?"
     function drawPause(dc as Dc, F as Flow, S as Number, P as Palette, now as Number) as Void {
-        var c = S / 2, ms = System.getTimer(), part = F.holdPart(ms), touch = hasTouch(), G = gap(S);
-        var ri = part >= 0.0 ? 0.5 - 0.035 - 0.025 - 0.015 : R0;
-        if (part >= 0.0) {
-            var r = c - (S * 0.035).toNumber();
-            dc.setPenWidth(pw(S * 0.05)); dc.setColor(P.faint, Graphics.COLOR_TRANSPARENT); dc.drawCircle(c, c, r);
-            if (part > 0.01) {
-                dc.setColor(P.acc, Graphics.COLOR_TRANSPARENT);
-                if (part >= 0.99) { dc.drawCircle(c, c, r); }
-                else { var a = 90 - (part * 360).toNumber(); if (a < 0) { a += 360; } dc.drawArc(c, c, r, Graphics.ARC_CLOCKWISE, 90, a); }
-            }
-            dc.setPenWidth(1);
-        }
-        var tf = byInk(dc, [SM, XT], S * 0.1), ty = S * 0.17 > up(dc, tf) + S * 0.09 ? S * 0.17 : up(dc, tf) + S * 0.09;
-        put(dc, c, ty, tf, "PAUSED", S, P.acc, false, ri);
-        var sp = F.rec != null ? sportName(F) : "Strength";
-        if (F.pzConf) {
-            var py = S * 0.68, ph = pillH(dc, S * 0.1), qy = S * 0.82, bt = py - ph / 2.0 - G;
-            pill(dc, c, py, S * 0.46, ph, P.acc); put(dc, c, py, inPill(dc, "Discard", [SM, XT], S * 0.42, ph), "Discard", S, P.ink, false, ri);
-            if (touch) { pill(dc, c, qy, S * 0.4, ph, P.faint); put(dc, c, qy, inPill(dc, "Keep", [SM, XT], S * 0.36, ph), "Keep", S, P.fg, false, ri); }
-            var hy = above(dc, bt + G, XT, "yes", S * 0.5), m = roomC(dc, c, hy, XT, "y", ri), ht = alt(dc, "START yes, BACK no", "START: yes", XT, m);
-            put(dc, c, hy, XT, ht, S, P.lbl, false, ri);
-            var qt = hy - up(dc, XT) - G, qf = fontIn(dc, "Discard?", [LA, ME, SM, XT], (S * 0.8).toNumber(), qt - (ty + dn(dc, tf, "P")) - 2 * G);
-            txt(dc, c, (ty + dn(dc, tf, "P") + qt) / 2.0 + (up(dc, qf) - dn(dc, qf, "D")) / 2.0, qf, "Discard?", P.fg);
-            return;
-        }
-        var dy = S * 0.68, dh = pillH(dc, S * 0.1), dt = dy - dh / 2.0 - G;
-        if (F.pzSel != 0) { var w = S * 0.46; dc.setColor(P.acc, Graphics.COLOR_TRANSPARENT); dc.setPenWidth(2); dc.drawRoundedRectangle(c - w / 2.0, dy - dh / 2.0, w, dh, dh / 2.0); dc.setPenWidth(1); }
-        put(dc, c, dy, inPill(dc, "Discard", [SM, XT], S * 0.42, dh), "Discard", S, F.pzSel != 0 ? P.fg : P.dim, false, ri);
-        if (touch) { var on = part >= 0.0, qh = pillH(dc, S * 0.11); pill(dc, c, S * 0.82, S * 0.5, qh, on ? P.acc : P.faint); put(dc, c, S * 0.82, inPill(dc, "Hold", [XT], S * 0.46, qh), "Hold to finish|Hold to end|Hold", S * 0.46, on ? P.ink : P.fg, false, R0); }
-        var tt = part >= 0.0 ? F.holdCount(ms).toString() : clock(F.pausedTime()), hint = F.pzHint > now || part >= 0.0 ? P.acc : P.lbl;
-        var rf = byInk(dc, [SM, XT], S * 0.1);
-        for (var lvl = 0; lvl < 4; lvl++) {
-            var showSp = lvl < 1, showH2 = lvl < 2 || !touch, showH1 = lvl < 3;
-            var yb = ty + dn(dc, tf, "P"), sy = 0.0, h1 = 0.0, h2 = 0.0;
-            if (showSp) { sy = below(dc, yb, XT, S * 0.235); yb = sy + dn(dc, XT, sp); }
-            var room = dt - yb - G - (showH1 ? inkH(dc, rf) + G : 0) - (showH2 ? inkH(dc, XT) + G : 0);
-            var nf = part >= 0.0 ? fontIn(dc, tt, [NHO, NME, NMI, ME], (S * 0.5).toNumber(), room) : fontIn(dc, tt, [NME, NMI, ME], (S * 0.7).toNumber(), room);
-            if (up(dc, nf) + dn(dc, nf, "0") > room && lvl < 3) { continue; }
-            var ny = numY(dc, nf, yb + G, yb + G + room); yb = ny + dn(dc, nf, "0");
-            if (showH1) { h1 = below(dc, yb, rf, 0); yb = h1 + dn(dc, rf, "p"); }
-            if (showH2) { h2 = below(dc, yb, XT, 0); yb = h2 + dn(dc, XT, "g"); }
-            if (showSp) { put(dc, c, sy, XT, sp, (S * 0.5).toNumber(), P.lbl, true, ri); }
-            txt(dc, c, ny, nf, tt, part >= 0.0 ? P.acc : P.fg);
-            if (showH1) { put(dc, c, h1, rf, "START resume", (S * 0.7).toNumber(), P.fg, false, ri); }
-            if (showH2) { var m2 = roomC(dc, c, h2, XT, "g", ri); put(dc, c, h2, XT, alt(dc, "Hold BACK to finish", "Hold BACK: finish", XT, m2), S, hint, false, ri); }
-            return;
-        }
+        var t = clock(F.pausedTime()), sp = (F.rec != null ? sportName(F) : (F.tr != null ? "Trainer" : "Strength")).toUpper(), conf = F.pzOn && F.pzConf;
+        list(dc, F, S, P, F.listItems(), conf ? "DISCARD " + sp + "?" : sp + " " + t, conf ? "DISCARD?" : t, true, null, null, []);
     }
     function sportName(F as Flow) as String { return F.sp.equals("other") ? F.tname : F.homeLabel(F.sp); }
     // run / ride / more: the sport, GPS (or the heart rate), the pages, the route line (UP / DOWN or a tap: RPICK; gRouteY), START
@@ -1442,19 +1395,6 @@ module Draw {
             if (c1 > 0 && two) { cols(dc, S, P, v2, l2, c1, 0, S * 0.9, fs, true); }
             return;
         }
-    }
-    // BACK on the ride (28.11.: "it must be obvious this is a menu and not a pause"): RIDE MENU, the line under the rows says the ride goes
-    // on ("Riding 12:34, 180 W", green; "Paused 12:34", orange); Back to ride (Resume when paused), +5 W, -5 W (27.11.5), Finish & save,
-    // Discard (asks once more)
-    function drawTEnd(dc as Dc, F as Flow, S as Number, P as Palette) as Void {
-        var R = F.tr, ex = [] as Array;
-        // 27.11.5: the target the menu's + / - change, in a workout with its offset: "Riding 12:34, 285 W (+10)"
-        if (R != null) {
-            var run = R.st == RS_RUN, a = (run ? "Riding " : "Paused ") + clock(R.t), W = F.wk, aj = W != null ? W.adj() : 0;
-            var w = R.tgt.toString() + " W" + (aj != 0 ? " (" + sgnTxt(aj) + ")" : "");
-            ex = [[a + ", " + w + "|" + w, run ? P.good : P.acc, false]] as Array;
-        }
-        list(dc, F, S, P, F.listItems(), F.tConf ? "DISCARD RIDE?" : "RIDE MENU", F.tConf ? "DISCARD?" : "MENU", true, null, null, ex);
     }
     /* ---- 27.11.4: the summary after a trainer ride, one question per page (js drawTSum ... tsPw; Flow.tsPages, F.sel = the page): what
      *      did I do (ov), did I hit the targets, did I fade (iv: a workout), how hard was it for my body (hr), what were my numbers (pw, the

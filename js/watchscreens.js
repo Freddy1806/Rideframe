@@ -4,7 +4,7 @@
 // tools/watch-layout-test.mjs compares the numbers of both files function by function.
 import { G } from './watchdc.js';
 import { SCR, HOME, curEx, setNo, restLeft, clock, homeItems, homeTop, listItems, workouts, planItem, pickRows, doneOf, prefillOf, lastSet, lastTxt, recPages, routeInfo,
-  holdPart, pausedTime, stepOf, HOME_FIT, VERSION, loading, rides, hrOn, tPages, tsPages, listPos, prRow, prOn, dragRow, tCats, catOf, catName, tRows,
+  pausedTime, stepOf, HOME_FIT, VERSION, loading, rides, hrOn, tPages, tsPages, listPos, prRow, prOn, dragRow, tCats, catOf, catName, tRows,
   todayList, todaySteps, TODAY_SPN, lapView, spwOn, tSub } from './watchflow.js';
 import { FIELDS, fieldText, labelOf, isWidget } from './watchfields.js';
 import { shown, live as tLive, hasCad, nextTarget, wkLeft, wkTotLeft, wkShown, wkNextW, wkAdj, wkRamp, wkPlat, newWk, REC_NONE } from './watchtrainer.js';
@@ -175,12 +175,11 @@ export function screen(dc, F, P, now, sum, ui = {}) {
   else if (s === SCR.PAIR) drawPair(dc, F, S, P);
   else if (s === SCR.READY) drawReady(dc, F, S, P);
   else if (s === SCR.REC) drawRec(dc, F, S, P, now);
-  else if (s === SCR.PAUSE) drawPause(dc, F, S, P, now, ui);
+  else if (s === SCR.PAUSE) drawPause(dc, F, S, P);
   else if (s === SCR.RSUM) drawRsum(dc, F, S, P);
   else if (s === SCR.RPICK) drawRpick(dc, F, S, P);
   else if (s === SCR.TSCAN) drawTScan(dc, F, S, P);
   else if (s === SCR.TREC) drawTRec(dc, F, S, P, now, ui);
-  else if (s === SCR.TEND) drawTEnd(dc, F, S, P);
   else if (s === SCR.TSUM) drawTSum(dc, F, S, P);
   else if (s === SCR.TPICK) drawTPick(dc, F, S, P);
   else if (s === SCR.THR) drawTHr(dc, F, S, P, now);
@@ -629,53 +628,11 @@ function drawPair(dc, F, S, P) {
   const py = below(dc, sy + dn(dc, XT, st), XT, S * .82), pm = roomC(dc, c, py, XT, 'p', R0), pt = alt(dc, 'Phone: Settings > Devices', 'Settings > Devices', XT, pm);
   if (py + dn(dc, XT, pt) <= S * (.5 + R0) && dc.getTextWidthInPixels(pt, XT) <= pm) put(dc, c, py, XT, pt, S, P.dim, false, R0);
 }
-// the pause screen (every mode): PAUSED, the sport, the time, START resume, Hold BACK to finish, Discard (confirm step); while BACK is
-// held an orange ring fills with 3-2-1. Discard and the touch pill stay at PAUSE_LAY (the tap table); the lines above them are stacked,
-// the sport, then "Hold BACK to finish" (the touch pill says it too), then "START resume" left out where there is no room.
-function drawPause(dc, F, S, P, now, ui) {
-  const c = S / 2, h = holdPart(F, now), part = h ? h.p : -1, touch = ui.hasTouch !== false, Z = F.pz || { sel: 0, conf: false, hint: 0 }, G = gap(S);
-  const ri = part >= 0 ? .5 - .035 - .025 - .015 : R0;
-  if (part >= 0) {
-    const r = c - T(S * .035);
-    dc.setPenWidth(pw(S * .05)); dc.setColor(P.faint); dc.drawCircle(c, c, r);
-    if (part > .01) { dc.setColor(P.acc); if (part >= .99) dc.drawCircle(c, c, r); else { let a = 90 - T(part * 360); if (a < 0) a += 360; dc.drawArc(c, c, r, ARC_CW, 90, a); } }
-    dc.setPenWidth(1);
-  }
-  const tf = byInk(dc, [SM, XT], S * .1), ty = S * .17 > up(dc, tf) + S * .09 ? S * .17 : up(dc, tf) + S * .09;
-  put(dc, c, ty, tf, 'PAUSED', S, P.acc, false, ri);
-  const sp = F.rec ? sportName(F) : 'Strength';
-  if (Z.conf) {
-    const py = S * .68, ph = pillH(dc, S * .1), qy = S * .82, bt = py - ph / 2 - G;
-    pill(dc, c, py, S * .46, ph, P.acc); put(dc, c, py, inPill(dc, 'Discard', [SM, XT], S * .42, ph), 'Discard', S, P.ink, false, ri);
-    if (touch) { pill(dc, c, qy, S * .4, ph, P.faint); put(dc, c, qy, inPill(dc, 'Keep', [SM, XT], S * .36, ph), 'Keep', S, P.fg, false, ri); }
-    const hy = above(dc, bt + G, XT, 'yes', S * .5), m = roomC(dc, c, hy, XT, 'y', ri), ht = alt(dc, 'START yes, BACK no', 'START: yes', XT, m);
-    put(dc, c, hy, XT, ht, S, P.lbl, false, ri);
-    const qt = hy - up(dc, XT) - G, qf = fontIn(dc, 'Discard?', [LA, ME, SM, XT], T(S * .8), qt - (ty + dn(dc, tf, 'P')) - 2 * G);
-    txt(dc, c, (ty + dn(dc, tf, 'P') + qt) / 2 + (up(dc, qf) - dn(dc, qf, 'D')) / 2, qf, 'Discard?', P.fg);
-    return;
-  }
-  const dy = S * .68, dh = pillH(dc, S * .1), dt = dy - dh / 2 - G;
-  if (Z.sel !== 0) { const w = S * .46; dc.setColor(P.acc); dc.setPenWidth(2); dc.drawRoundedRectangle(c - w / 2, dy - dh / 2, w, dh, dh / 2); dc.setPenWidth(1); }
-  put(dc, c, dy, inPill(dc, 'Discard', [SM, XT], S * .42, dh), 'Discard', S, Z.sel !== 0 ? P.fg : P.dim, false, ri);
-  if (touch) { const on = part >= 0, qh = pillH(dc, S * .11); pill(dc, c, S * .82, S * .5, qh, on ? P.acc : P.faint); put(dc, c, S * .82, inPill(dc, 'Hold', [XT], S * .46, qh), 'Hold to finish|Hold to end|Hold', S * .46, on ? P.ink : P.fg, false, R0); }
-  const tt = part >= 0 ? String(h.n) : clock(pausedTime(F)), hint = Z.hint > now || part >= 0 ? P.acc : P.lbl;
-  const rf = byInk(dc, [SM, XT], S * .1);
-  for (let lvl = 0; lvl < 4; lvl++) {
-    const showSp = lvl < 1, showH2 = lvl < 2 || !touch, showH1 = lvl < 3;
-    let yb = ty + dn(dc, tf, 'P'), sy = 0, h1 = 0, h2 = 0;
-    if (showSp) { sy = below(dc, yb, XT, S * .235); yb = sy + dn(dc, XT, sp); }
-    const room = dt - yb - G - (showH1 ? inkH(dc, rf) + G : 0) - (showH2 ? inkH(dc, XT) + G : 0);
-    const nf = part >= 0 ? fontIn(dc, tt, [NHO, NME, NMI, ME], T(S * .5), room) : fontIn(dc, tt, [NME, NMI, ME], T(S * .7), room);
-    if (up(dc, nf) + dn(dc, nf, '0') > room && lvl < 3) continue;
-    const ny = numY(dc, nf, yb + G, yb + G + room); yb = ny + dn(dc, nf, '0');
-    if (showH1) { h1 = below(dc, yb, rf, 0); yb = h1 + dn(dc, rf, 'p'); }
-    if (showH2) { h2 = below(dc, yb, XT, 0); yb = h2 + dn(dc, XT, 'g'); }
-    if (showSp) put(dc, c, sy, XT, sp, T(S * .5), P.lbl, true, ri);
-    txt(dc, c, ny, nf, tt, part >= 0 ? P.acc : P.fg);
-    if (showH1) put(dc, c, h1, rf, 'START resume', T(S * .7), P.fg, false, ri);
-    if (showH2) { const m = roomC(dc, c, h2, XT, 'g', ri); put(dc, c, h2, XT, alt(dc, 'Hold BACK to finish', 'Hold BACK: finish', XT, m), S, hint, false, ri); }
-    return;
-  }
+// 1.13.2: the pause screen (every mode, js/watchflow.js pause): a menu list Resume / Save / Discard (the pills of list(): its model and
+// its title are kept, so it costs no more than any menu), the title the sport and the time; Discard asks once: Keep / Discard
+function drawPause(dc, F, S, P) {
+  const t = clock(pausedTime(F)), sp = (F.rec ? sportName(F) : (F.tr ? 'Trainer' : 'Strength')).toUpperCase(), conf = !!(F.pz && F.pz.conf);
+  list(dc, F, S, P, listItems(F), conf ? 'DISCARD ' + sp + '?' : sp + ' ' + t, conf ? 'DISCARD?' : t, true, null, null, []);
 }
 // run / ride / more: the sport, GPS (or the heart rate), the pages, the route line (UP / DOWN or a tap: RPICK), START
 function drawReady(dc, F, S, P) {
@@ -1170,15 +1127,6 @@ function trStats(dc, S, P, R) {
     if (c1 > 0 && two) cols(dc, S, P, v2, l2, c1, 0, S * .9, fs, true);
     return;
   }
-}
-// BACK on the ride (28.11.: "it must be obvious this is a menu and not a pause"): RIDE MENU, the line under the rows says the ride goes on
-// ("Riding 12:34, 180 W", green; "Paused 12:34", orange); Back to ride (Resume when paused), +5 W, -5 W (27.11.5), Finish & save,
-// Discard (with a confirm step)
-function drawTEnd(dc, F, S, P) {
-  const R = F.tr, run = R && R.st === 'run', a = R ? (run ? 'Riding ' : 'Paused ') + clock(R.t) : '';
-  // 27.11.5: the target the menu's + / - change, in a workout with its offset: "Riding 12:34, 285 W (+10)"
-  const aj = F.wk ? wkAdj(F.wk) : 0, w = R ? R.tgt + ' W' + (aj !== 0 ? ' (' + sgnTxt(aj) + ')' : '') : '';
-  list(dc, F, S, P, listItems(F), F.tConf ? 'DISCARD RIDE?' : 'RIDE MENU', F.tConf ? 'DISCARD?' : 'MENU', true, null, null, R ? [[a + ', ' + w + '|' + w, run ? P.good : P.acc, false]] : []);
 }
 /* ---- 27.11.4: the summary after a trainer ride, one question per page (js/watchflow.js tsPages; F.sel = the page): what did I do (ov),
  *      did I hit the targets, did I fade (iv: a workout), how hard was it for my body (hr), what were my numbers (pw, the last: DONE).

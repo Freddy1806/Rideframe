@@ -74,7 +74,7 @@ test('power meter step: the one used last connects (NEXT), the heart rate step, 
   ev(F, null, M, 1001, 'back'); assert.equal(F.scr, SCR.PSCAN, 'BACK on READY: the power meter step'); ev(F, null, M, 1001, 'start', 'start', 'start'); assert.equal(F.scr, SCR.REC);
   handle(F, 'pble', 1002, M.data(275, 92)); handle(F, 'sample', 1002, { dt: 1, v: 9, hr: 150, pw: 0, cad: 0, batt: 81, alt: 400 });
   assert.equal(F.rec.pw, 275, 'the power meter\'s power over the sample\'s'); assert.equal(fieldText('pmBatt', F.rec, 1002), '64'); assert.equal(fieldText('batt', F.rec, 1002), '81');
-  handle(F, 'start', 1003); handle(F, 'holdStart', 1003); handle(F, 'tick', 1006); assert.equal(F.scr, SCR.RSUM); assert.equal(shown(F.pm), 'off', 'saved: the meter is let go');
+  handle(F, 'start', 1003); handle(F, 'down', 1003); handle(F, 'start', 1003); assert.equal(F.scr, SCR.RSUM, '1.13.2: START, Save'); assert.equal(shown(F.pm), 'off', 'saved: the meter is let go');
 });
 
 test('power meter step: the meters found + Skip, SKIP while nothing is found, the name kept', () => {
