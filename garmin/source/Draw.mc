@@ -75,6 +75,9 @@ var gPf as Dictionary = {} as Dictionary;
 var gMx as Dictionary = {} as Dictionary;
 var gPs as Array or Null = null;
 var gFmS as Number = 0;
+// 1.13.5 (js LC.fb, LC.fl): the fuel banner's layout (fuelLay) and the lap / PR flash's (flashLay), measured once per banner
+var gFb as Array or Null = null;
+var gFl as Array or Null = null;
 var gFmH as Number = 0;
 
 // The screen constants (S_START ...) are globals from Flow.mc.
@@ -221,7 +224,7 @@ module Draw {
     function cacheFor(dc as Dc) as Void {
         var S = dc.getWidth(), h = dc.getFontHeight(XT);
         if (S == $.gFmS && h == $.gFmH) { return; }
-        $.gFmS = S; $.gFmH = h; $.gFm = {} as Dictionary; $.gPf = {} as Dictionary; $.gMx = {} as Dictionary; $.gLt = null; $.gLc = null; $.gLf = null; $.gPs = null;
+        $.gFmS = S; $.gFmH = h; $.gFm = {} as Dictionary; $.gPf = {} as Dictionary; $.gMx = {} as Dictionary; $.gLt = null; $.gLc = null; $.gLf = null; $.gPs = null; $.gFb = null; $.gFl = null;
         var fs = [XT, TI, SM, ME, LA, NMI, NME, NHO, NTH] as Array;
         for (var i = 0; i < fs.size(); i++) { $.gFm[fs[i]] = fmk(dc, fs[i]); }
     }
@@ -820,25 +823,43 @@ module Draw {
             put(dc, c, ny + dn(dc, XT, nm) + G + up(dc, XT) + j2 * dy, XT, ln, (S * 0.64).toNumber(), P.fg, false, ri);
         }
     }
+    /* ---- 1.13.5 (the owner's fenix 8 closed the app 30 min into a ride: a stack overflow is the suspect): the banners over a recording
+     *      are flat. Their texts, fonts and lines are measured once per banner (flashLay, fuelLay: kept in gFl / gFb, js LC.fl / LC.fb) and
+     *      every frame draws them with plain calls (fill, txt): no put / pf / numIn per frame, one level under Draw.screen. ---- */
     function prFlash(dc as Dc, S as Number, P as Palette, f as Dictionary) as Void {
-        var c = S / 2, t = strOf(f["t"]), kg = fltOf(f["kg"]), r = numOf(f["reps"]);
-        var v = t.equals("bw") ? r.toString() + " reps" : (t.equals("time") ? clock(r) : kgTxt(kg) + " x " + r.toString());
+        var q = $.gFl, u = numOf(f["until"]);
+        if (q == null || (q[0] as Number) != u || (q[1] as Number) != S || (q[2] as Number) != 0) { q = flashLay(dc, null, S, f, 0); $.gFl = q; }
+        var c = S / 2;
         dc.setColor(P.acc, Graphics.COLOR_TRANSPARENT); dc.fillCircle(c, c, c);
-        var a = byInk(dc, [SM, XT], S * 0.12), b = fontIn(dc, "PR", [LA, ME, SM], S, S * 0.2), d = fontIn(dc, v, [ME, SM, XT], (S * 0.74).toNumber(), S * 0.14);
-        put(dc, c, S * 0.27, a, "NEW RECORD", S, P.ink, false, R0); txt(dc, c, S * 0.5, b, "PR", P.ink); put(dc, c, S * 0.72, d, v, (S * 0.74).toNumber(), P.ink, false, R0);
+        txt(dc, c, q[4], q[3], q[5], P.ink); txt(dc, c, q[7], q[6], q[8], P.ink); txt(dc, c, q[10], q[9], q[11], P.ink);
     }
     // the lap banner for 5 s
     function lapFlash(dc as Dc, F as Flow, S as Number, P as Palette, f as Dictionary) as Void {
-        var c = S / 2, t = numOf(f["t"]), d = fltOf(f["d"]), l = "";
+        var q = $.gFl, u = numOf(f["until"]);
+        if (q == null || (q[0] as Number) != u || (q[1] as Number) != S || (q[2] as Number) != 1) { q = flashLay(dc, F, S, f, 1); $.gFl = q; }
+        var c = S / 2;
         dc.setColor(P.acc, Graphics.COLOR_TRANSPARENT); dc.fillCircle(c, c, c);
-        if (F.sp.equals("ride")) { l = (t > 0 ? d / t * 3.6 : 0.0).format("%.1f") + " km/h"; }
-        else if (F.sp.equals("run")) { l = Fields.pace(t.toFloat(), d) + " /km"; }
-        else { l = kmTxt(d) + " km"; }
-        var a = byInk(dc, [ME, SM, XT], S * 0.13), ay = S * 0.26, ct = clock(t);
-        put(dc, c, ay, a, "LAP " + numOf(f["n"]).toString(), S, P.ink, false, R0);
-        var lf = fontIn(dc, l, [ME, SM, XT], (S * 0.8).toNumber(), S * 0.13), ly = S * 0.69;
-        var top = ay + dn(dc, a, "LAP") + gap(S), bot = ly - up(dc, lf) - gap(S), nf = numIn(dc, [ct], [NHO, NME, NMI], [(S * 0.84).toNumber()], [c], top, bot, R0);
-        txt(dc, c, numY(dc, nf, top, bot), nf, ct, P.ink); put(dc, c, ly, lf, l, (S * 0.8).toNumber(), P.ink, false, R0);
+        txt(dc, c, q[4], q[3], q[5], P.ink); txt(dc, c, q[7], q[6], q[8], P.ink); txt(dc, c, q[10], q[9], q[11], P.ink);
+    }
+    // the flash's three lines, measured once (lap 1: "LAP n", the lap's time, its speed / pace / km; lap 0: NEW RECORD, PR, the set):
+    // [until, S, lap, then font, y, text three times]
+    function flashLay(dc as Dc, F, S as Number, f as Dictionary, lap as Number) as Array {
+        var c = S / 2, u = numOf(f["until"]);
+        if (lap == 0 || F == null) {
+            var t = strOf(f["t"]), kg = fltOf(f["kg"]), r = numOf(f["reps"]);
+            var v = t.equals("bw") ? r.toString() + " reps" : (t.equals("time") ? clock(r) : kgTxt(kg) + " x " + r.toString());
+            var a = byInk(dc, [SM, XT], S * 0.12), b = fontIn(dc, "PR", [LA, ME, SM], S, S * 0.2), d = fontIn(dc, v, [ME, SM, XT], (S * 0.74).toNumber(), S * 0.14);
+            var am = roomC(dc, c, S * 0.27, a, "NEW RECORD", R0), dm = roomC(dc, c, S * 0.72, d, v, R0), dw = (S * 0.74).toNumber() < dm ? (S * 0.74).toNumber() : dm;
+            return [u, S, 0, a, S * 0.27, pf(dc, "NEW RECORD", a, am, false), b, S * 0.5, "PR", d, S * 0.72, pf(dc, v, d, dw, false)] as Array;
+        }
+        var Fl = F as Flow, t1 = numOf(f["t"]), d1 = fltOf(f["d"]), l = "";
+        if (Fl.sp.equals("ride")) { l = (t1 > 0 ? d1 / t1 * 3.6 : 0.0).format("%.1f") + " km/h"; }
+        else if (Fl.sp.equals("run")) { l = Fields.pace(t1.toFloat(), d1) + " /km"; }
+        else { l = kmTxt(d1) + " km"; }
+        var a1 = byInk(dc, [ME, SM, XT], S * 0.13), ay = S * 0.26, ct = clock(t1), lt = "LAP " + numOf(f["n"]).toString(), am1 = roomC(dc, c, ay, a1, lt, R0);
+        var lf = fontIn(dc, l, [ME, SM, XT], (S * 0.8).toNumber(), S * 0.13), ly = S * 0.69, lm = roomC(dc, c, ly, lf, l, R0);
+        var top = ay + dn(dc, a1, "LAP") + gap(S), bot = ly - up(dc, lf) - gap(S), nf = numPick(dc, [ct], [NHO, NME, NMI], [(S * 0.84).toNumber()], [c], top, bot, R0);
+        return [u, S, 1, a1, ay, pf(dc, lt, a1, am1, false), nf, numY(dc, nf, top, bot), ct, lf, ly, pf(dc, l, lf, (S * 0.8).toNumber() < lm ? (S * 0.8).toNumber() : lm, false)] as Array;
     }
     // the summary: page 0 the totals, then one page per exercise with every set (as many as fit, then "+ n more")
     function drawSum(dc as Dc, F as Flow, S as Number, P as Palette) as Void {
@@ -986,10 +1007,10 @@ module Draw {
         // 1.12.: the fuel banner over the page; a page with 5 fields or a widget = the big-number page (bigPage). 1.13.0: js dataPage, inlined
         // here (one stack frame less under the big pages): the route page (an older config's), the map screen ["map"] (with a route the route
         // page, else the track), 6 fields (gridPage), a graphic alone (widgetPage), bigPage, else 1 to 4 fields (drawPage)
-        if (i >= F.pages.size()) { if (fon) { fuelBanner(dc, F, S, P, [] as Array<String>, R, now); } else { routePage(dc, F, S, P); } }
+        if (i >= F.pages.size()) { if (fon) { fuelBanner(dc, F, S, P, R); } else { routePage(dc, F, S, P); } }
         else {
             var ids = F.pages[i], k = ids.size();
-            if (fon) { fuelBanner(dc, F, S, P, ids, R, now); }
+            if (fon) { fuelBanner(dc, F, S, P, R); }
             else if (k == 1 && ids[0].equals("map")) { if (F.route != null) { routePage(dc, F, S, P); } else { trackPage(dc, S, P, R); } }
             else if (k == 6) { gridPage(dc, F, S, P, ids, R, now); }
             else if (k == 1 && Fields.isWidget(ids[0])) { widgetPage(dc, F, S, P, ids[0], R); }
@@ -2169,19 +2190,28 @@ module Draw {
             dc.setColor(i == n - 1 ? P.acc : P.dim, Graphics.COLOR_TRANSPARENT); dc.fillRectangle(x0 + i * cw, b - h, cw > 2 ? cw - 1 : cw, h);
         }
     }
-    // 1.12.: DRINK / EAT over the page for FUEL_S seconds (a tap or BACK closes it): the page's header line, an orange band with the word and
-    // when the next one is due, "BACK: ok" under it
-    function fuelBanner(dc as Dc, F as Flow, S as Number, P as Palette, ids as Array<String>, R as Rec, now as Number) as Void {
+    // 1.12.: DRINK / EAT over the page for FUEL_S seconds (a tap or BACK closes it): an orange band with the word and when the next one is
+    // due, "BACK: ok" under it. 1.13.5: flat (see prFlash): no header line any more (the page's bigHead under it was the deepest path), the
+    // layout measured once per reminder and minute (fuelLay, gFb), the frame only fills and writes
+    function fuelBanner(dc as Dc, F as Flow, S as Number, P as Palette, R as Rec) as Void {
         var fu = F.fuel;
         if (fu == null) { return; }
-        var c = S / 2, G = gap(S), k = strOf(fu["k"]), w = k.equals("eat") ? "EAT" : (k.equals("both") ? "EAT & DRINK|EAT + DRINK|FUEL" : "DRINK");
-        if (ids.size() > 4) { bigHead(dc, S, P, ids[0], R, now); }
-        var by = S * 0.5, bh = S * 0.34, bw = 2 * half(S, by - bh / 2, by + bh / 2, R0) - S * 0.12; pill(dc, c, by, bw, bh, P.acc); // clear of the page dots
-        var nx = k.equals("drink") ? R.drk - R.t : R.eak - R.t, nt = "Next in " + ((nx + 59) / 60).toString() + " min", nf = XT, ny = by + bh / 2 - 3 * G - dn(dc, nf, nt); // clear of the pill's round ends
-        var w0 = first(w), wf = fontIn(dc, w0, [LA, ME, SM], (bw - S * 0.08).toNumber(), ny - up(dc, nf) - G - (by - bh / 2 + G)), wy = (by - bh / 2 + G + ny - up(dc, nf) - G) / 2 + (up(dc, wf) - dn(dc, wf, "D")) / 2;
-        put(dc, c, wy, wf, w, (bw - S * 0.08).toNumber(), P.ink, false, R0); put(dc, c, ny, nf, nt, (bw - S * 0.08).toNumber(), P.ink, false, R0);
-        var hy = below(dc, by + bh / 2, XT, 0);
-        if (hy + dn(dc, XT, "B") <= S * 0.9) { put(dc, c, hy, XT, "BACK: ok", S, P.lbl, false, R0); }
+        var k = fu["k"], kc = "eat".equals(k) ? 1 : ("both".equals(k) ? 2 : 0), nx = kc == 0 ? R.drk - R.t : R.eak - R.t, mins = (nx + 59) / 60;
+        var q = $.gFb;
+        if (q == null || (q[0] as Number) != kc || (q[1] as Number) != mins || (q[2] as Number) != S) { q = fuelLay(dc, S, kc, mins); $.gFb = q; }
+        var c = S / 2;
+        pill(dc, c, S * 0.5, q[3], S * 0.34, P.acc); // clear of the page dots
+        txt(dc, c, q[5], q[4], q[6], P.ink); txt(dc, c, q[8], XT, q[7], P.ink);
+        if ((q[9] as Float) > 0) { txt(dc, c, q[9], XT, q[10], P.lbl); }
+    }
+    // the band's layout: [kind, minutes, S, band width, word font, word y, word, next text, its y, "BACK: ok" y (0 none), its text]
+    function fuelLay(dc as Dc, S as Number, kc as Number, mins as Number) as Array {
+        var c = S / 2, G = gap(S), w = kc == 1 ? "EAT" : (kc == 2 ? "EAT & DRINK|EAT + DRINK|FUEL" : "DRINK"), w0 = first(w);
+        var by = S * 0.5, bh = S * 0.34, bw = 2 * half(S, by - bh / 2, by + bh / 2, R0) - S * 0.12, mw = (bw - S * 0.08).toNumber();
+        var nt = "Next in " + mins.toString() + " min", ny = by + bh / 2 - 3 * G - dn(dc, XT, nt); // clear of the pill's round ends
+        var wf = fontIn(dc, w0, [LA, ME, SM], mw, ny - up(dc, XT) - G - (by - bh / 2 + G)), wy = (by - bh / 2 + G + ny - up(dc, XT) - G) / 2 + (up(dc, wf) - dn(dc, wf, "D")) / 2;
+        var wm = roomC(dc, c, wy, wf, w0, R0), nm = roomC(dc, c, ny, XT, nt, R0), hy = below(dc, by + bh / 2, XT, 0), hm = roomC(dc, c, hy, XT, "BACK: ok", R0);
+        return [kc, mins, S, bw, wf, wy, pf(dc, w, wf, mw < wm ? mw : wm, false), pf(dc, nt, XT, mw < nm ? mw : nm, false), ny, hy + dn(dc, XT, "B") <= S * 0.9 ? hy : 0.0, pf(dc, "BACK: ok", XT, hm, false)] as Array;
     }
     /* ---- 1.13.0 (js 1.12.2, the configurator): the 6-field screen, a graphic alone, the map screen without a route ---- */
     // six numbers: one in the narrow top, two pairs in the wide middle (the separator between), one in the narrow bottom; a single as

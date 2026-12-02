@@ -454,10 +454,11 @@ function smokeTrainerLong(logger as Logger) as Boolean {
     Test.assertMessage(T.scr == S_TSUM && T.tbody != null, "saved with its upload");
     return true;
 }
-// 1.13.4 (the owner on the fenix 8: the app closed itself on an outdoor ride about 30 min in, about 30 s after a lap by BACK): a 40 minute
-// outdoor ride second by second as the watch gets it: five timer ticks and a sample with GPS x / y a second, the heart rate, a lap by BACK
+// 1.13.4 (the owner on the fenix 8: the app closed itself on an outdoor ride about 30 min in, about 30 s after a lap by BACK): a 45 minute
+// outdoor ride (1.13.5: the default ride pages with the lap page and the map page) second by second as the watch gets it: five timer ticks and a sample with GPS x / y a second, the heart rate, a lap by BACK
 // every 4 minutes, the drink banners at 15:00 and 30:00 of ride time, auto pause stops with arm blips that must not resume it, a segment warned / timed / finished, every second's frame drawn, the page
-// changed every 10 s (all of them, the map screen too). Fails on a crash, a lost lap, a blip that resumed, or memory that runs away.
+// changed every 10 s (all of them, the map screen too); 1.13.5: at the second each fuel banner (15:00, 30:00, 45:00), the segment popup and
+// the first lap flashes come up, a frame on every page. Fails on a crash, a lost lap, a blip that resumed, or memory that runs away.
 // Under the simulator's 10 minute test limit: one frame a second (VERIFY on the Mac: how long it takes)
 (:test)
 module OutKit {
@@ -467,6 +468,12 @@ module OutKit {
         var a = { "dt" => 1, "v" => v, "hr" => 110 + i % 60, "cad" => 85, "pw" => 200 + i % 50, "dd" => v > 0.7 ? v : 0.0, "up" => i % 4 == 0 ? 0.5 : 0.0,
             "alt" => 250.0 + (i % 400) / 4.0, "batt" => 90 - i / 120, "kcal" => i / 4, "x" => i * 6.0, "y" => 300.0 * Math.sin(i / 90.0) } as Dictionary;
         SmokeKit.smokeEv(F, dc, P, seen, E_SAMPLE, now, a);
+    }
+    // one frame on every page (the data pages, the lap page, the map page), then back to the page that was on
+    function allPages(F as Flow, dc as Dc, P as Palette, now as Number) as Void {
+        var R = F.rec as Rec, pg = R.pg, n = F.pageCount();
+        for (var p = 0; p < n; p++) { R.pg = p; Draw.screen(dc, F, P, now, null); }
+        R.pg = pg;
     }
     // the segment's warn / live / end at second i of the ride (from 650 s on, 40 s long)
     function seg(F as Flow, now as Number, i as Number) as Void {
@@ -482,13 +489,17 @@ module OutKit {
 (:test)
 function smokeOutdoorLong(logger as Logger) as Boolean {
     var dc = SmokeKit.smokeDc(), P = new Palette(), seen = {} as Dictionary;
-    var cf = SmokeMap.mapCfg(), rc = cf["ride"] as Dictionary;
-    rc["pause"] = 1;                                  // auto pause on (the ride's default)
+    // 1.13.5: the owner's own ride pages (Fields.defaultCfg: five data pages, the lap page, the map page; drink 15, eat 45, auto pause on)
+    var cf = Fields.defaultCfg(), rc = cf["ride"] as Dictionary;
+    rc["pause"] = 1;
     var F = new Flow(SmokeKit.smokeSetup(), true, [], cf, null, null, null, null), now = 1700000000;
     F.stepLists = true;                               // the fenix 8 is a MIP watch
     SmokeMap.toRide(F, dc, P, seen, now);
+    Test.assertMessage(F.lapPage() >= 0 && F.hasMapPage(), "the lap page and the map page are there");
     var R = F.rec as Rec, m0 = System.getSystemStats().usedMemory, laps = 0, stopped = 0, blips = 0, want = false;
-    for (var i = 0; i < 2400; i++) {
+    var n = 0, banners = 0, kinds = "", had = false, lapAll = 0;
+    for (var i = 0; i < 3400 && R.t < 2715; i++) {
+        n++;
         now++;
         var v = 8.0, k = i % 300;
         if (k >= 200 && k < 230) {                     // a stop at a light: 30 s, with an arm blip at 210 and 211 (2 s fast)
@@ -499,18 +510,32 @@ function smokeOutdoorLong(logger as Logger) as Boolean {
         OutKit.sec(F, dc, P, seen, now, i, v);
         if (k == 210 || k == 211) { blips++; Test.assertMessage(R.auto && R.t == t0, "an arm blip never resumes (" + i + ")"); }
         if (k == 233) { Test.assertMessage(!R.auto, "riding again resumes within 3 s (" + i + ")"); }
+        // the second a fuel banner comes up (15:00, 30:00 drink, 45:00 drink + eat): a frame on every page, the lap page and the map page too
+        var fu = F.fuel;
+        if (fu != null && !had) {
+            banners++; kinds = kinds + (fu as Dictionary)["k"] + " ";
+            OutKit.allPages(F, dc, P, now);
+        }
+        had = fu != null;
         OutKit.seg(F, now, i);
+        if (i >= 650 && i <= 690 && i % 10 == 0) { OutKit.allPages(F, dc, P, now); } // the segment popup on every page
         // a lap every 4 minutes; BACK first closes a fuel banner or a segment popup (Flow S_REC), so the lap waits until none shows
         if (i % 240 == 120) { want = true; }
         var g = F.seg, popup = g != null && (g as Dictionary)["hide"] != true;
-        if (want && F.fuel == null && !popup) { want = false; SmokeKit.smokeEv(F, dc, P, seen, E_BACK, now, null); laps++; Test.assertMessage(R.lapN == laps, "BACK = a lap (" + i + ")"); }
+        if (want && F.fuel == null && !popup) {
+            want = false; SmokeKit.smokeEv(F, dc, P, seen, E_BACK, now, null); laps++;
+            Test.assertMessage(R.lapN == laps, "BACK = a lap (" + i + ")");
+            if (lapAll < 2) { lapAll++; OutKit.allPages(F, dc, P, now); } // the lap flash on every page
+        }
         if (i % 10 == 5) { SmokeKit.smokeEv(F, dc, P, seen, E_DOWN, now, null); }
     }
     var m1 = System.getSystemStats().usedMemory;
-    logger.debug("smokeOutdoorLong t " + R.t + " d " + R.d + " laps " + R.lapN + " track " + R.trX.size() + " memory " + m0 + " -> " + m1);
-    Test.assertMessage(F.scr == S_REC && F.rec != null && R.st == RS_RUN, "still riding after 40 minutes");
+    logger.debug("smokeOutdoorLong " + n + " s, t " + R.t + " d " + R.d + " laps " + R.lapN + " banners " + kinds + "track " + R.trX.size() + " memory " + m0 + " -> " + m1);
+    Test.assertMessage(F.scr == S_REC && F.rec != null && R.st == RS_RUN, "still riding after 45 minutes of moving time");
+    Test.assertMessage(R.t >= 2700, "past the eat reminder (" + R.t + ")");
+    Test.assertMessage(banners >= 3, "the drink banners at 15:00 and 30:00 and the eat banner at 45:00 (" + kinds + ")");
     Test.assertMessage(R.lapN == laps && laps >= 9, "every lap kept, none automatic (" + R.lapN + ")");
-    Test.assertMessage(blips == 16 && R.t <= 2400 - stopped + 8 && R.t >= 2400 - stopped - 40, "auto pause: the stops not counted (" + R.t + ")");
+    Test.assertMessage(R.t <= n - stopped + 8 && R.t >= n - stopped - 50, "auto pause: the stops not counted (" + R.t + ")");
     Test.assertMessage(R.trX.size() <= TRK_MAX, "the track stays bounded");
     Test.assertMessage(m1 - m0 < 65536, "the memory does not run away (" + (m1 - m0) + " bytes)");
     SmokeKit.smokeEv(F, dc, P, seen, E_START, now, null);

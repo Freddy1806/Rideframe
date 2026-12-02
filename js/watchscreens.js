@@ -173,7 +173,7 @@ export const LAY = { rows: [], route: 0, t0: 0, t1: 0, k0: 0, k1: 0, kw: 0 }; //
 /** 1.13.1 (Draw.mc gLt, gLc, gLf, gFit): what list() measured once and keeps per list: the title, the counter, the lines at the bottom, the
  *  rows' cut texts. The keys hold the watch and its font size (the layout check draws many watches in a row); a cut text is marked cut
  *  again on every Dc it is drawn on (the layout check reads the marks) */
-export const LC = { t: null, c: null, f: null, ps: null };
+export const LC = { t: null, c: null, f: null, ps: null, fb: null, fl: null }; // 1.13.5: fb the fuel banner's layout (fuelLay), fl the lap / PR flash's (flashLay)
 /** 1.13.3 (the owner on the fenix 8: "much slower than Garmin's own apps"; Draw.mc gFm, gPf, gMx, cacheFor): what a frame measured is kept
  *  for the next: the fonts' metrics (FM: up, dn; two watch calls per up / dn, hundreds a frame before), the fitted texts (PF: fit of pick
  *  by text, font, width), valIn's and colDx's choices (MX: by the values' shape, their digits as 0: the watch fonts' digits are one width,
@@ -181,7 +181,7 @@ export const LC = { t: null, c: null, f: null, ps: null };
  *  setting) empties them */
 export const FM = { k: '', m: {} }, PF = { m: new Map() }, MX = { m: new Map() };
 export const PF_MAX = 48, MX_MAX = 48;
-export function cacheFor(dc) { const k = dcKey(dc); if (FM.k === k) return; FM.k = k; FM.m = {}; PF.m = new Map(); MX.m = new Map(); LC.t = null; LC.c = null; LC.f = null; LC.ps = null; }
+export function cacheFor(dc) { const k = dcKey(dc); if (FM.k === k) return; FM.k = k; FM.m = {}; PF.m = new Map(); MX.m = new Map(); LC.t = null; LC.c = null; LC.f = null; LC.ps = null; LC.fb = null; LC.fl = null; }
 /** the shape of a value: its digits as 0 (a clock that ticks keeps its shape) */
 export function shape(t) { let r = ''; for (let i = 0; i < t.length; i++) { const c = t[i]; r += c >= '1' && c <= '9' ? '0' : c; } return r; }
 const dcKey = dc => '@' + dc.dev + '@' + dc.k;
@@ -579,21 +579,35 @@ function drawRest(dc, F, S, P, now) {
     put(dc, c, ny + dn(dc, XT, nm) + G + up(dc, XT) + j * dy, XT, ln, T(S * .64), P.fg, false, ri);
   }
 }
+/* ---- 1.13.5 (the owner's fenix 8 closed the app 30 min into a ride: a stack overflow is the suspect): the banners over a recording are
+ *      flat. Their texts, fonts and lines are measured once per banner (flashLay, fuelLay: kept in LC.fl / LC.fb, Draw.mc gFl / gFb) and
+ *      every frame draws them with plain calls (fill, txt): no put / pf / numIn per frame, one level under the screen. ---- */
 function prFlash(dc, S, P, f) {
-  const c = S / 2, t = f.t, kg = f.kg, r = f.reps, v = t === 'bw' ? r + ' reps' : (t === 'time' ? clock(r) : kgTxt(kg) + ' x ' + r);
-  dc.setColor(P.acc); dc.fillCircle(c, c, c);
-  const a = byInk(dc, [SM, XT], S * .12), b = fontIn(dc, 'PR', [LA, ME, SM], S, S * .2), d = fontIn(dc, v, [ME, SM, XT], T(S * .74), S * .14);
-  put(dc, c, S * .27, a, 'NEW RECORD', S, P.ink, false, R0); txt(dc, c, S * .5, b, 'PR', P.ink); put(dc, c, S * .72, d, v, T(S * .74), P.ink, false, R0);
+  let q = LC.fl; if (!q || q[0] !== f.until || q[1] !== S || q[2] !== 0) { q = flashLay(dc, null, S, f, 0); LC.fl = q; }
+  const c = S / 2; dc.setColor(P.acc); dc.fillCircle(c, c, c);
+  txt(dc, c, q[4], q[3], q[5], P.ink); txt(dc, c, q[7], q[6], q[8], P.ink); txt(dc, c, q[10], q[9], q[11], P.ink);
 }
 function lapFlash(dc, F, S, P, f) {
-  const c = S / 2, t = f.t, d = f.d; let l = '';
-  dc.setColor(P.acc); dc.fillCircle(c, c, c);
+  let q = LC.fl; if (!q || q[0] !== f.until || q[1] !== S || q[2] !== 1) { q = flashLay(dc, F, S, f, 1); LC.fl = q; }
+  const c = S / 2; dc.setColor(P.acc); dc.fillCircle(c, c, c);
+  txt(dc, c, q[4], q[3], q[5], P.ink); txt(dc, c, q[7], q[6], q[8], P.ink); txt(dc, c, q[10], q[9], q[11], P.ink);
+}
+/** the flash's three lines, measured once (lap 1: "LAP n", the lap's time, its speed / pace / km; lap 0: NEW RECORD, PR, the set):
+ *  [until, S, lap, font, y, text] x 3 from index 3 */
+function flashLay(dc, F, S, f, lap) {
+  const c = S / 2;
+  if (lap === 0) {
+    const t = f.t, kg = f.kg, r = f.reps, v = t === 'bw' ? r + ' reps' : (t === 'time' ? clock(r) : kgTxt(kg) + ' x ' + r);
+    const a = byInk(dc, [SM, XT], S * .12), b = fontIn(dc, 'PR', [LA, ME, SM], S, S * .2), d = fontIn(dc, v, [ME, SM, XT], T(S * .74), S * .14);
+    const am = roomC(dc, c, S * .27, a, 'NEW RECORD', R0), dm = roomC(dc, c, S * .72, d, v, R0), dw = T(S * .74) < dm ? T(S * .74) : dm;
+    return [f.until, S, 0, a, S * .27, pf(dc, 'NEW RECORD', a, am, false), b, S * .5, 'PR', d, S * .72, pf(dc, v, d, dw, false)];
+  }
+  const t = f.t, d = f.d; let l = '';
   if (F.sp === 'ride') l = (t > 0 ? d / t * 3.6 : 0).toFixed(1) + ' km/h'; else if (F.sp === 'run') l = pace(t, d) + ' /km'; else l = kmTxt(d) + ' km';
-  const a = byInk(dc, [ME, SM, XT], S * .13), ay = S * .26, ct = clock(t);
-  put(dc, c, ay, a, 'LAP ' + f.n, S, P.ink, false, R0);
-  const lf = fontIn(dc, l, [ME, SM, XT], T(S * .8), S * .13), ly = S * .69;
-  const top = ay + dn(dc, a, 'LAP') + gap(S), bot = ly - up(dc, lf) - gap(S), nf = numIn(dc, [ct], [NHO, NME, NMI], [T(S * .84)], [c], top, bot, R0);
-  txt(dc, c, numY(dc, nf, top, bot), nf, ct, P.ink); put(dc, c, ly, lf, l, T(S * .8), P.ink, false, R0);
+  const a = byInk(dc, [ME, SM, XT], S * .13), ay = S * .26, ct = clock(t), lt = 'LAP ' + f.n, am = roomC(dc, c, ay, a, lt, R0);
+  const lf = fontIn(dc, l, [ME, SM, XT], T(S * .8), S * .13), ly = S * .69, lm = roomC(dc, c, ly, lf, l, R0);
+  const top = ay + dn(dc, a, 'LAP') + gap(S), bot = ly - up(dc, lf) - gap(S), nf = numPick(dc, [ct], [NHO, NME, NMI], [T(S * .84)], [c], top, bot, R0);
+  return [f.until, S, 1, a, ay, pf(dc, lt, a, am, false), nf, numY(dc, nf, top, bot), ct, lf, ly, pf(dc, l, lf, T(S * .8) < lm ? T(S * .8) : lm, false)];
 }
 // the summary: page 0 the totals, then one page per exercise with every set (as many as fit, then "+ n more")
 function drawSum(dc, F, S, P) {
@@ -720,7 +734,7 @@ function drawRec(dc, F, S, P, now) {
   const g = F.seg; if (g && !g.hide) { segScreen(dc, F, S, P, g); return; }
   const pages = recPages(F), n = pages.length, i = R.pg % n;
   // 1.12.: the fuel banner over the page; a page with 5 fields or a widget = the big-number page (bigPage)
-  if (F.fuel && now < F.fuel.until) fuelBanner(dc, F, S, P, pages[i] === 'route' ? [] : pages[i], R, now);
+  if (F.fuel && now < F.fuel.until) fuelBanner(dc, F, S, P, R);
   else dataPage(dc, F, S, P, pages[i], R, now);
   recRing(dc, S, P, !R.auto); pageDots(dc, S, P, n, i);
 }
@@ -1719,16 +1733,24 @@ function elevW(dc, S, P, R, a, b) {
   if (hi - lo < 20) { const m = (hi + lo) / 2; lo = m - 10; hi = m + 10; }
   for (let i = 0; i < n; i++) { const h = 2 + (b - top - 2) * (el[i] - lo) / (hi - lo); dc.setColor(i === n - 1 ? P.acc : P.dim); dc.fillRectangle(x0 + i * cw, b - h, cw > 2 ? cw - 1 : cw, h); }
 }
-// 1.12.: DRINK / EAT over the page for FUEL_S seconds (a tap or BACK closes it): the page's header line, an orange band with the word and
-// when the next one is due, "BACK: ok" under it
-function fuelBanner(dc, F, S, P, ids, R, now) {
-  const c = S / 2, G = gap(S), k = F.fuel.k, w = k === 'eat' ? 'EAT' : (k === 'both' ? 'EAT & DRINK|EAT + DRINK|FUEL' : 'DRINK');
-  if (Array.isArray(ids) && ids.length > 4) bigHead(dc, S, P, ids[0], R, now);
-  const by = S * .5, bh = S * .34, bw = 2 * half(S, by - bh / 2, by + bh / 2, R0) - S * .12; pill(dc, c, by, bw, bh, P.acc); // clear of the page dots
-  const nx = k === 'drink' ? R.drk - R.t : R.eak - R.t, nt = 'Next in ' + T((nx + 59) / 60) + ' min', nf = XT, ny = by + bh / 2 - 3 * G - dn(dc, nf, nt); // clear of the pill's round ends
-  const wf = fontIn(dc, w.split('|')[0], [LA, ME, SM], T(bw - S * .08), ny - up(dc, nf) - G - (by - bh / 2 + G)), wy = (by - bh / 2 + G + ny - up(dc, nf) - G) / 2 + (up(dc, wf) - dn(dc, wf, 'D')) / 2;
-  put(dc, c, wy, wf, w, T(bw - S * .08), P.ink, false, R0); put(dc, c, ny, nf, nt, T(bw - S * .08), P.ink, false, R0);
-  const hy = below(dc, by + bh / 2, XT, 0); if (hy + dn(dc, XT, 'B') <= S * .9) put(dc, c, hy, XT, 'BACK: ok', S, P.lbl, false, R0);
+// 1.12.: DRINK / EAT over the page for FUEL_S seconds (a tap or BACK closes it): an orange band with the word and when the next one is due,
+// "BACK: ok" under it. 1.13.5: flat (see prFlash): no header line any more (the page's bigHead under it was the deepest path), the layout
+// measured once per reminder and minute (fuelLay, LC.fb), the frame only fills and writes
+function fuelBanner(dc, F, S, P, R) {
+  const k = F.fuel.k, kc = k === 'eat' ? 1 : (k === 'both' ? 2 : 0), nx = kc === 0 ? R.drk - R.t : R.eak - R.t, mins = T((nx + 59) / 60);
+  let q = LC.fb; if (!q || q[0] !== kc || q[1] !== mins || q[2] !== S) { q = fuelLay(dc, S, kc, mins); LC.fb = q; }
+  const c = S / 2; pill(dc, c, S * .5, q[3], S * .34, P.acc); // clear of the page dots
+  txt(dc, c, q[5], q[4], q[6], P.ink); txt(dc, c, q[8], XT, q[7], P.ink);
+  if (q[9] > 0) txt(dc, c, q[9], XT, q[10], P.lbl);
+}
+/** the band's layout: [kind, minutes, S, band width, word font, word y, word, next text, its y, "BACK: ok" y (0 none), its text] */
+function fuelLay(dc, S, kc, mins) {
+  const c = S / 2, G = gap(S), w = kc === 1 ? 'EAT' : (kc === 2 ? 'EAT & DRINK|EAT + DRINK|FUEL' : 'DRINK'), w0 = w.split('|')[0];
+  const by = S * .5, bh = S * .34, bw = 2 * half(S, by - bh / 2, by + bh / 2, R0) - S * .12, mw = T(bw - S * .08);
+  const nt = 'Next in ' + mins + ' min', ny = by + bh / 2 - 3 * G - dn(dc, XT, nt); // clear of the pill's round ends
+  const wf = fontIn(dc, w0, [LA, ME, SM], mw, ny - up(dc, XT) - G - (by - bh / 2 + G)), wy = (by - bh / 2 + G + ny - up(dc, XT) - G) / 2 + (up(dc, wf) - dn(dc, wf, 'D')) / 2;
+  const wm = roomC(dc, c, wy, wf, w0, R0), nm = roomC(dc, c, ny, XT, nt, R0), hy = below(dc, by + bh / 2, XT, 0), hm = roomC(dc, c, hy, XT, 'BACK: ok', R0);
+  return [kc, mins, S, bw, wf, wy, pf(dc, w, wf, mw < wm ? mw : wm, false), pf(dc, nt, XT, mw < nm ? mw : nm, false), ny, hy + dn(dc, XT, 'B') <= S * .9 ? hy : 0, pf(dc, 'BACK: ok', XT, hm, false)];
 }
 
 /* ---- 1.12.2 (the configurator): the 6-field screen and the map screen without a route ---- */
