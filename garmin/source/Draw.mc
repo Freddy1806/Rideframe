@@ -374,6 +374,8 @@ module Draw {
         else if (s == S_TSUM) { drawTSum(dc, F, S, P); }
         else if (s == S_TODAY) { todayScr(dc, F, S, P); }
         else if (s == S_PSCAN) { pscanScr(dc, F, S, P, now); }
+        else if (s == S_HIST) { drawHist(dc, F, S, P); } // 1.13.5
+        else if (s == S_HDET) { drawHdet(dc, F, S, P); }
         else { drawHome(dc, F, S, P, sum); }
     }
     // RIDE in white, FRAME in the accent, moved down until it fits the circle
@@ -1153,16 +1155,21 @@ module Draw {
         return r;
     }
     function drawRsum(dc as Dc, F as Flow, S as Number, P as Palette) as Void {
-        var s = F.rsum, c = S / 2;
+        var s = F.rsum;
         if (s == null) { return; }
         var sp = strOf(s["sp"]), t = numOf(s["t"]), d = fltOf(s["d"]), kc = rnd(fltOf(s["kcal"]));
         var v = [kmTxt(d), "", ""] as Array<String>, l = ["KM", "", ""] as Array<String>;
         if (sp.equals("ride")) { v[1] = (t > 0 ? d / t * 3.6 : 0.0).format("%.1f"); l[1] = "KM/H"; v[2] = rnd(fltOf(s["avgPw"])).toString(); l[2] = "AVG W"; }
         else if (sp.equals("run")) { v[1] = Fields.pace(t.toFloat(), d); l[1] = "/KM"; v[2] = kc.toString(); l[2] = "KCAL"; }
         else { v[1] = kc.toString(); l[1] = "KCAL"; v[2] = numOf(s["laps"]).toString(); l[2] = "LAPS"; }
-        var sf = byInk(dc, [SM, XT], S * 0.1), sy = S * 0.16 > up(dc, sf) + S * 0.1 ? S * 0.16 : up(dc, sf) + S * 0.1; put(dc, c, sy, sf, "SAVED", S, P.acc, false, R0);
-        var dy = S * 0.87, bt = dy - up(dc, XT) - gap(S), nm = sp.equals("other") ? strOf(s["name"]) : F.homeLabel(sp), ct = clock(t);
-        // the time, TIME, three numbers with labels, the sport, DONE: TIME goes first, then DONE, then the time gets smaller, then the sport goes
+        sumBody(dc, S, P, "SAVED", t, v, l, sp.equals("other") ? strOf(s["name"]) : F.homeLabel(sp), "DONE");
+    }
+    // 1.13.5 (js sumBody): the run / ride summary's layout, also the history's entry: the head (orange), the time, three numbers with labels,
+    // the name (orange), the foot. TIME goes first, then the foot, then the time gets smaller, then the name goes
+    function sumBody(dc as Dc, S as Number, P as Palette, head as String, t as Number, v as Array<String>, l as Array<String>, nm as String, foot as String) as Void {
+        var c = S / 2;
+        var sf = byInk(dc, [SM, XT], S * 0.1), sy = S * 0.16 > up(dc, sf) + S * 0.1 ? S * 0.16 : up(dc, sf) + S * 0.1; put(dc, c, sy, sf, head, S, P.acc, false, R0);
+        var dy = S * 0.87, bt = dy - up(dc, XT) - gap(S), ct = clock(t);
         for (var lvl = 0; lvl < 4; lvl++) {
             var tl = lvl < 1, dn0 = lvl < 2, nmOn = lvl < 3, tf = topFont(dc, ct, lvl < 2 ? [NME, NMI, ME] : [NMI, ME, SM], (S * 0.8).toNumber(), lvl < 2 ? S * 0.2 : S * 0.12, sy + dn(dc, sf, "S"), S * 0.33);
             var ty = below(dc, sy + dn(dc, sf, "S"), tf, S * 0.33), ly = below(dc, ty + dn(dc, tf, "0"), XT, S * 0.435), lim = dn0 ? bt : S * (0.5 + R0);
@@ -1174,9 +1181,30 @@ module Draw {
             cols(dc, S, P, v, l, cy0, S * 0.52, lim, [ME, SM, XT], true);
             if (!nmOn) { return; }
             put(dc, c, ny, nf, nm, (S * 0.6).toNumber(), P.acc, true, R0);
-            if (dn0) { put(dc, c, dy, XT, "DONE", S, P.lbl, false, R0); }
+            if (dn0) { put(dc, c, dy, XT, foot, S, P.lbl, false, R0); }
             return;
         }
+    }
+    /* ---- 1.13.5 (js drawHist, drawHdet): the history (Flow.histAdd): the list (the sport, the day, time and distance / key number of
+     *      the row in the centre) and one entry in the summary's layout (its day and time on top, SENT / SAVED at the foot) ---- */
+    function drawHist(dc as Dc, F as Flow, S as Number, P as Palette) as Void {
+        var h = F.hist, n = h.size(), sub = null;
+        if (n > 0) { sub = F.histSub(h[F.sel < n ? F.sel : n - 1] as Array); }
+        list(dc, F, S, P, F.listItems(), "HISTORY", "HISTORY", false, sub, null, []);
+    }
+    function drawHdet(dc as Dc, F as Flow, S as Number, P as Palette) as Void {
+        var h = F.hist, n = h.size();
+        if (n == 0) { return; }
+        var e = h[F.hi < n ? F.hi : n - 1] as Array, k = strOf(e[H_K]), hv = numOf(e[H_HR]), hr = hv > 0 ? hv.toString() : "--";
+        var v = [hr, "", ""] as Array<String>, l = ["AVG HR", "", ""] as Array<String>;
+        var t = numOf(e[H_T]), d = numOf(e[H_D]).toFloat(), pw = numOf(e[H_PW]), np = numOf(e[H_NP]), hx = numOf(e[H_HX]);
+        if (k.equals("run")) { v[0] = kmTxt(d); l[0] = "KM"; v[1] = Fields.pace(t.toFloat(), d); l[1] = "/KM"; v[2] = hr; l[2] = "AVG HR"; }
+        else if (k.equals("ride")) { v[0] = kmTxt(d); l[0] = "KM"; v[1] = pw.toString(); l[1] = "AVG W"; v[2] = hr; l[2] = "AVG HR"; }
+        else if (k.equals("trainer")) { v[0] = pw.toString(); l[0] = "AVG W"; v[1] = np > 0 ? np.toString() : "--"; l[1] = "NP"; v[2] = hr; l[2] = "AVG HR"; }
+        else if (k.equals("kraft")) { v[0] = numOf(e[H_SETS]).toString(); l[0] = "SETS"; v[1] = numOf(e[H_LAPS]).toString(); l[1] = "EXERCISES"; v[2] = hr; l[2] = "AVG HR"; }
+        else { v[1] = hx > 0 ? hx.toString() : "--"; l[1] = "MAX HR"; v[2] = numOf(e[H_KC]).toString(); l[2] = "KCAL"; }
+        var wn = strOf(e[H_N]), nm = k.equals("trainer") && wn.length() > 0 ? wn : F.histLab(e);
+        sumBody(dc, S, P, F.histWhen(numOf(e[H_LT])), t, v, l, nm, numOf(e[H_UP]) == 1 ? "SENT" : "SAVED");
     }
     /* ---- 23.11.: the indoor trainer ---- */
     // the trainers nearby (FTMS first) while searching, else the state of the one chosen with START to ride

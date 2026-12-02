@@ -104,7 +104,7 @@ test('menu on BACK hold or swipe left: change exercise, undo, finish', () => {
   go(F, ['menu', 'start']); assert.equal(F.scr, SCR.PICK); go(F, ['down', 'start']); assert.equal(curEx(F).id, 'squat'); assert.deepEqual([F.kg, F.reps], [100, 5]);
   const G = go(mk(), ['start', 'start', 'start', 'menu']); assert.deepEqual(G.menu, [MENU.EX, MENU.FIN, MENU.PAUSE], 'no undo without sets');
   go(G, ['down', 'start']); assert.equal(G.scr, SCR.HOME, 'finish without sets saves nothing'); assert.equal(G.queue.length, 0);
-  const S = go(mk(), ['menu']); assert.deepEqual(S.menu, [MENU.SYNC, MENU.PAIR]); go(S, ['start']); assert.deepEqual(S.out.map(o => o.k), ['setup', 'send']); assert.equal(S.scr, SCR.HOME);
+  const S = go(mk(), ['menu']); assert.deepEqual(S.menu, [MENU.HIST, MENU.SYNC, MENU.PAIR]); go(S, ['down', 'start']); assert.deepEqual(S.out.map(o => o.k), ['setup', 'send']); assert.equal(S.scr, SCR.HOME);
 });
 test('undo of a set of another exercise goes back to that exercise', () => {
   const F = go(mk(), ['start', 'start', 'start', 'done', 'back', 'down', 'start']); assert.equal(curEx(F).id, 'squat');
@@ -115,8 +115,8 @@ test('finish: session into the queue with seconds, summary with heart rate and e
   handle(F, 'tap', 1100); handle(F, 'down', 1100); handle(F, 'done', 1120); handle(F, 'menu', 1200); handle(F, 'down', 1200); handle(F, 'down', 1200); handle(F, 'start', 1300);
   assert.equal(F.scr, SCR.SUM); assert.equal(F.queue.length, 1);
   const q = F.queue[0]; assert.deepEqual(q, { id: q.id, start: 1000, duration: 300, sets: [{ ex: 'bench', kg: 80, reps: 8, t: 60 }, { ex: 'bench', kg: 77.5, reps: 8, t: 120 }], hr: { avg: 118, max: 140 } });
-  assert.deepEqual({ ...F.sum, id: 0 }, { id: 0, dur: 300, sets: 2, vol: 1260, exs: 1, prs: 0, st: 'sending', hr: { avg: 118, max: 140 }, ex: [{ id: 'bench', n: 'Bench press', t: 'w', s: [[80, 8, 0], [77.5, 8, 0]] }] });
-  assert.deepEqual(F.out.at(-1), { k: 'send' }); assert.ok(F.cues.includes('done'));
+  assert.deepEqual({ ...F.sum, id: 0 }, { id: 0, dur: 300, sets: 2, vol: 1260, exs: 1, prs: 0, st: 'sending', hr: { avg: 118, max: 140 }, ex: [{ id: 'bench', n: 'Bench press', t: 'w', s: [[80, 8, 0], [77.5, 8, 0]] }], at: 1000 });
+  assert.deepEqual(F.out.slice(-2), [{ k: 'send' }, { k: 'hist', w: 'sum' }]); assert.ok(F.cues.includes('done'));
   sent(F, q.id, 'ok'); assert.equal(F.sum.st, 'saved'); assert.equal(F.queue.length, 0);
   handle(F, 'start', 1301); assert.equal(F.scr, SCR.SAVEQ, 'done: save it as a workout?'); assert.deepEqual(listItems(F), ['Save as workout', 'No']);
   handle(F, 'start', 1302); assert.equal(F.scr, SCR.HOME); assert.equal(F.sets.length, 0);
@@ -167,7 +167,7 @@ test('start menu: run, ride, indoor trainer, strength, more with the last used o
   go(G, ['back']); assert.deepEqual(G.out.at(-1), { k: 'exit' });
   assert.deepEqual(homeItems(fl({ last: 'trainer' })).slice(0, 2), ['trainer', 'run'], 'the trainer used last is on top');
   go(F, [['item', 4]]); assert.equal(F.scr, SCR.MORE); assert.deepEqual(listItems(F), ['Basketball', 'Yoga']); go(F, ['back']); assert.equal(F.scr, SCR.HOME);
-  go(F, ['menu']); assert.equal(F.scr, SCR.MENU); assert.deepEqual(F.menu, [MENU.SYNC, MENU.PAIR]); go(F, ['back']); assert.equal(F.scr, SCR.HOME);
+  go(F, ['menu']); assert.equal(F.scr, SCR.MENU); assert.deepEqual(F.menu, [MENU.HIST, MENU.SYNC, MENU.PAIR]); go(F, ['back']); assert.equal(F.scr, SCR.HOME);
 });
 test('run: ready, data pages from the config, values tick, UP / DOWN switch pages, no auto lap (1.13.4), BACK = lap banner', () => {
   const F = fl(); go(F, ['start']); assert.equal(F.scr, SCR.READY); assert.equal(F.sp, 'run');
@@ -190,7 +190,7 @@ test('1.13.2 pause list: START stops, Resume / Save / Discard (asks: Keep / Disc
   move(F, 30, 3); assert.equal(F.rec.t, 60, 'paused: nothing counts'); go(F, ['back']); assert.equal(F.scr, SCR.REC, 'BACK = Resume'); assert.equal(F.rec.st, 'run');
   go(F, ['start']); go(F, ['start']); assert.equal(F.scr, SCR.REC, 'START, START: paused and resumed');
   go(F, ['start', 'swipeRight']); assert.equal(F.scr, SCR.REC, 'a swipe right is BACK: Resume');
-  go(F, ['start', 'down', 'start']); assert.equal(F.scr, SCR.RSUM, 'Save: saved at once'); assert.equal(F.rsum.t, 60); assert.equal(Math.round(F.rsum.d), 180); assert.equal(F.out.at(-1).k, 'saveAct'); assert.equal(F.rec, null); assert.equal(F.cues.at(-1), 'done');
+  go(F, ['start', 'down', 'start']); assert.equal(F.scr, SCR.RSUM, 'Save: saved at once'); assert.equal(F.rsum.t, 60); assert.equal(Math.round(F.rsum.d), 180); assert.deepEqual(F.out.slice(-2).map(o => o.k), ['saveAct', 'hist'], 'the native save first, then the history'); assert.equal(F.rec, null); assert.equal(F.cues.at(-1), 'done');
   go(F, ['start']); assert.equal(F.scr, SCR.HOME);
   const G = fl({ last: 'ride' }); go(G, RIDE_GO); assert.equal(G.sp, 'ride'); assert.deepEqual(recPages(G)[0], ['time', 'power3s', 'speed', 'hr', 'dist'], '1.12.: the new main page');
   move(G, 40, 9); move(G, 20, .3, {}, 2040); assert.equal(G.rec.t, 40, 'auto pause below 0.7 m/s'); assert.ok(G.rec.auto); assert.equal(G.scr, SCR.REC, 'auto pause is not the pause screen'); move(G, 1, 9, {}, 2060); assert.equal(G.rec.t, 40, '1.13.4: one fast sample does not resume'); assert.ok(G.rec.auto); move(G, RESUME_N - 1, 9, {}, 2061); assert.ok(!G.rec.auto, 'RESUME_N in a row resume'); assert.equal(G.rec.t, 41, 'the sample that resumes counts');
@@ -220,9 +220,9 @@ test('1.13.4 auto pause: pauses at once below PAUSE_MS; an arm-move blip of 1 or
 });
 test('1.13.4 the crash guard\'s last error: the first row of the start menu, START on it clears it (errClr); at most ERR_MAX characters', () => {
   const F = fl({ err: 'onTick: UnexpectedTypeException ' + 'x'.repeat(100) }); assert.equal(F.err.length, ERR_MAX);
-  go(F, ['menu']); assert.equal(F.scr, SCR.MENU); assert.equal(F.menu.length, 3); assert.ok(F.menu[0].startsWith(ERR_ROW + 'onTick: Unexpected')); assert.deepEqual(F.menu.slice(1), [MENU.SYNC, MENU.PAIR]);
+  go(F, ['menu']); assert.equal(F.scr, SCR.MENU); assert.equal(F.menu.length, 4); assert.ok(F.menu[0].startsWith(ERR_ROW + 'onTick: Unexpected')); assert.deepEqual(F.menu.slice(1), [MENU.HIST, MENU.SYNC, MENU.PAIR]);
   go(F, ['start']); assert.equal(F.err, ''); assert.equal(F.scr, SCR.HOME); assert.deepEqual(F.out.at(-1), { k: 'errClr' });
-  go(F, ['menu']); assert.deepEqual(F.menu, [MENU.SYNC, MENU.PAIR], 'read: gone');
+  go(F, ['menu']); assert.deepEqual(F.menu, [MENU.HIST, MENU.SYNC, MENU.PAIR], 'read: gone');
   const G = fl({ err: 42 }); assert.equal(G.err, '', 'not a text: none');
 });
 test('1.13.2 BACK on a recording is a lap and never ends anything; START after a lap (its banner) still stops; no hold to finish', () => {
@@ -261,7 +261,7 @@ for (const [k, mk4] of Object.entries(MODES4)) test(`1.13.2 pause in every mode 
   handle(F, 'tick', 2014); assert.equal(F.scr, SCR.PAUSE, 'nothing ends by itself'); handle(F, 'start', 2014); assert.ok(!F.pz.conf, 'Keep');
   handle(F, 'down', 2020); handle(F, 'start', 2020);
   if (strength) { assert.equal(F.scr, SCR.SUM, 'Save: the session is saved'); assert.equal(F.queue.length, 1); assert.equal(F.queue[0].duration, 500, 'its time without the pauses (1000 to 2000, 500 s of it paused)'); }
-  else { assert.equal(F.scr, SCR.RSUM, 'Save: saved'); assert.equal(F.out.at(-1).k, 'saveAct'); }
+  else { assert.equal(F.scr, SCR.RSUM, 'Save: saved'); assert.deepEqual(F.out.slice(-2).map(o => o.k), ['saveAct', 'hist']); }
   [F] = mk4(); doPause(F, 3000); handle(F, 'item', 3000, 2); assert.ok(F.pz.conf, 'Discard asks'); handle(F, 'item', 3000, 1);
   assert.equal(F.scr, SCR.HOME, 'discarded'); assert.equal(F.rec, null); assert.equal(F.queue.length, 0); assert.ok(!F.out.some(o => o.k === 'saveAct'));
 });

@@ -234,7 +234,7 @@ class FlowDelegate extends WatchUi.BehaviorDelegate {
     function scrollable() as Boolean {
         var s = flow.scr;
         return flow.flash == null && (s == S_PICK || s == S_MENU || s == S_HOME || s == S_MORE || s == S_SMODE || s == S_RPICK || s == S_END || s == S_SAVEQ || s == S_SUM
-            || s == S_PAUSE || s == S_TPICK || (s == S_TSCAN && tList()) || (s == S_PSCAN && pList()));
+            || s == S_PAUSE || s == S_TPICK || s == S_HIST || (s == S_TSCAN && tList()) || (s == S_PSCAN && pList()));
     }
     // 23.11.: the trainer screen shows the list (searching), not one trainer's state (js tList)
     function tList() as Boolean { var v = flow.link.shown(); return v == TL_SCAN || v == TL_OFF; }

@@ -20,21 +20,21 @@
 // -> the ride, past the chooser. The outdoor ride: HOME -> PSCAN (the power meter, F.pm a second link of js/watchtrainer.js, SKIP) -> THR
 // (F.hrTo 'ready') -> READY -> REC with the new pages (js/watchfields.js RIDE_PAGES: lap fields, gradient, batteries, the fuel reminder with
 // its banner F.fuel, the lap page for LAP_SECS after a lap). TSCAN got a SKIP too (a ride without a trainer, F.tnone).
-import { compact, defaults, FIELDS, TOP, FUEL_DEF, LAY_VER } from './watchfields.js';
+import { compact, defaults, FIELDS, TOP, FUEL_DEF, LAY_VER, labelOf } from './watchfields.js';
 /** 1.12.2: the twin draws what the next watch app draws (6 fields, the map screen, swim): the config in that version's form */
 export const NEXT_VER = LAY_VER.join('.');
 import { newLink, scan as tScan, connect as tConnect, stop as tStop, setTarget, bleEv, linkTick, live, hasCad, shown, newRide, nextTarget, nextStep, newBlock, rideSec, rideSum, rideBody, W_START, W_MIN, W_MAX, W_PAUSE,
   newWk, wkAt, wkTarget, wkTune, nextBy, wkLeft, wkEasy, wkFallback, WK_FB_ID, wkRec, wkClose, rideReport, hrZones, wkSkip, wkDur } from './watchtrainer.js';
 export const SCR = { HOME: 'home', START: 'start', SMODE: 'smode', PICK: 'pick', SET: 'set', REST: 'rest', MENU: 'menu', SUM: 'sum', PAIR: 'pair', GLANCE: 'glance',
   MORE: 'more', READY: 'ready', REC: 'rec', PAUSE: 'pause', RSUM: 'rsum', RPICK: 'rpick', END: 'end', SAVEQ: 'saveq', TSCAN: 'tscan', TREC: 'trec', TSUM: 'tsum', TPICK: 'tpick', THR: 'thr',
-  TODAY: 'today', PSCAN: 'pscan' };
+  TODAY: 'today', PSCAN: 'pscan', HIST: 'hist', HDET: 'hdet' };
 export const KG_STEP = 2.5, KG_HOLD = 10, KG_MAX = 500, REPS_HOLD = 5, REPS_MAX = 100, SEC_STEP = 5, SEC_HOLD = 15, SEC_MAX = 600, REST_STEP = 15, PR_SECS = 3;
 export const LAP_SECS = 5, SEG_SECS = 5, PAUSE_MS = .7; // the lap banner and the segment result seconds, auto pause below 0.7 m/s
 /** 1.13.4 (the owner: auto pause resumed as soon as he moved his arm): it pauses below PAUSE_MS at once, but resumes only after RESUME_N samples
  *  in a row at RESUME_MS or more (hysteresis: a 1-2 s blip of the speed while standing does not resume; riding resumes within RESUME_N s).
  *  1.13.4: no auto lap any more (the owner: "die automatische Lap-Funktion soll raus"), laps only by BACK */
 export const RESUME_MS = 1.5, RESUME_N = 3;
-export const MENU = { EX: 'Change exercise', SKIP: 'Skip exercise', UNDO: 'Undo last set', FIN: 'Finish', PAUSE: 'Pause', SYNC: 'Sync now', PAIR: 'Pair with phone' };
+export const MENU = { EX: 'Change exercise', SKIP: 'Skip exercise', UNDO: 'Undo last set', FIN: 'Finish', PAUSE: 'Pause', SYNC: 'Sync now', PAIR: 'Pair with phone', HIST: 'History' };
 export const HOME = { run: 'Run', ride: 'Ride', trainer: 'Indoor trainer', kraft: 'Strength', more: 'More' };
 /** 1.13.2: the ride menu (TEND: Back to ride, +5 W, -5 W, Finish & save, Discard) is gone: START opens the pause screen (PAUSE_ROWS) like
  *  every other recording, the watts change on the target page only (its - / + zones, UP / DOWN held) */
@@ -89,8 +89,8 @@ export function newFlow(setup, o = {}) {
     rides: [], ftp: 0, wk: null, tw: -1, wkDone: 0, wkSum: null, hrZ: null,
     lpos: 0, lvel: 0, lmode: 0, lscr: '', ltgt: 0, lt: 0, lat: 0, l0: 0, lbtn: false, pr: null, tlev: 0, tcat: '',
     today: null, sug: [], twd: -1, tnone: false, hrTo: 'tpick', pm: newLink(o.pm || '', true), fuel: null, spw: -1, spwAt: -1e9,
-    stepL: !!o.step, frameMs: 0, lc: null, err: '' }; // 1.13.1: step mode (o.step: a MIP watch, or slow frames), the frame time (the menu title), the list model's cache // 1.12.: today, the power meter, the fuel banner; 1.12.1: the watch's own power (spw)
-  setSetup(F, setup); setErr(F, o.err); // 1.13.4: the crash guard's last error (Storage "err")
+    stepL: !!o.step, frameMs: 0, lc: null, err: '', hist: [], hi: 0 }; // 1.13.1: step mode (o.step: a MIP watch, or slow frames), the frame time (the menu title), the list model's cache // 1.12.: today, the power meter, the fuel banner; 1.12.1: the watch's own power (spw)
+  setSetup(F, setup); setErr(F, o.err); setHist(F, o.hist); // 1.13.4: the crash guard's last error (Storage "err")
   if (!F.paired) F.scr = SCR.PAIR;
   return F;
 }
@@ -249,7 +249,7 @@ export const dragRow = s => s === SCR.HOME ? HOME_LAY.dy : [SCR.MENU, SCR.END, S
  *      slides there (lbtn: the selection is already the new one). The time comes in as ms ('anim' ms from the app's timer), so it is
  *      deterministic. A tap on a row or a button flashes it PRESS_MS ('press'), a row's action runs after the flash. Flow.mc lDrag ... ---- */
 export const PRESS_MS = 130, ANIM_MS = 50, L_OVER = .3, V_COAST = 3, V_STOP = 1.5, V_MAX = 25, COAST_TAU = 200, COAST_MS = 500, SNAP_TAU = 60, DRAG_IDLE_MS = 1500;
-const LISTS = [SCR.PICK, SCR.MENU, SCR.HOME, SCR.MORE, SCR.SMODE, SCR.RPICK, SCR.END, SCR.SAVEQ, SCR.PAUSE, SCR.TPICK];
+const LISTS = [SCR.PICK, SCR.MENU, SCR.HOME, SCR.MORE, SCR.SMODE, SCR.RPICK, SCR.END, SCR.SAVEQ, SCR.PAUSE, SCR.TPICK, SCR.HIST];
 /** the screen shows a list that follows the finger (FlowDelegate / watchsim send 'drag' there, else 'scroll' rows) */
 export const pxList = F => !F.flash && !F.stepL && (LISTS.includes(F.scr) || F.scr === SCR.TSCAN && ['scan', 'off'].includes(shown(F.link)) || F.scr === SCR.PSCAN && ['scan', 'off'].includes(shown(F.pm)));
 const lCount = F => pxList(F) ? listItems(F).length : 0;
@@ -312,7 +312,7 @@ export const stepDue = (F, ms) => animating(F) || (F.lmode === 1 && ms - F.lat >
 export const prWait = F => !!F.pr && F.pr.ev != null;
 function menuFor(F) {
   if (F.start) return [MENU.EX, ...(planItem(F) ? [MENU.SKIP] : []), ...(F.sets.length ? [MENU.UNDO] : []), MENU.FIN, MENU.PAUSE];
-  return [...(F.err ? [ERR_ROW + F.err] : []), ...(F.paired ? [MENU.SYNC, MENU.PAIR] : [MENU.PAIR])];
+  return [...(F.err ? [ERR_ROW + F.err] : []), MENU.HIST, ...(F.paired ? [MENU.SYNC, MENU.PAIR] : [MENU.PAIR])]; // 1.13.5: History
 }
 /** 1.13.4: the crash guard's last error (garmin/source/RideframeApp.mc guard: "<entry>: <message>", set by setErr) as the start menu's
  *  first menu row; START on it clears it (out 'errClr': the app deletes it from Storage) */
@@ -389,10 +389,10 @@ export function finish(F, now) {
   const id = F.newId(), dur = Math.max(1, Math.round(now - F.start - F.pauseT)), sess = { id, start: Math.round(F.start), duration: dur, sets: F.sets.map(({ ex, kg, reps, t }) => ({ ex, kg, reps, t })) };
   const hr = F.hrN ? { avg: Math.round(F.hrSum / F.hrN), max: F.hrMax } : null; if (hr) sess.hr = hr;
   F.queue.push(sess); keepLast(F.setup, sess); F.list = order(F.setup); // 24.11.: the next session shows these sets as last time's, phone or not
-  F.sum = { id, dur, sets: F.sets.length, vol: volume(F.sets), exs: exCount(F.sets), prs: F.sets.filter(s => s.pr).length, st: F.paired ? 'sending' : 'queued', hr, ex: sumEx(F) };
+  F.sum = { id, dur, sets: F.sets.length, vol: volume(F.sets), exs: exCount(F.sets), prs: F.sets.filter(s => s.pr).length, st: F.paired ? 'sending' : 'queued', hr, ex: sumEx(F), at: Math.round(F.start) };
   F.saveq = saveOffer(F);
   F.sets = []; F.start = 0; F.pauseT = 0; F.restEnd = 0; F.plan = null; F.hrN = F.hrSum = F.hrMax = 0;
-  F.sel = 0; F.scr = SCR.SUM; F.cues.push('done'); F.out.push({ k: 'keep' }, { k: 'send' });
+  F.sel = 0; F.scr = SCR.SUM; F.cues.push('done'); F.out.push({ k: 'keep' }, { k: 'send' }, { k: 'hist', w: 'sum' }); // 1.13.5: then the history
 }
 /** 24.11.: a finished or discarded session (and BACK out of strength) ends on the start menu, Strength on top (there is no strength ready screen any more) */
 function reset(F) { F.sets = []; F.start = 0; F.pauseT = 0; F.pz = null; F.restEnd = 0; F.plan = null; F.flash = null; F.sum = null; F.saveq = null; F.endConf = false; F.sel = 0; F.scr = SCR.HOME; }
@@ -411,12 +411,77 @@ function saveTpl(F, asNew) {
   for (const l of [F.setup.workouts, F.cfg.w].filter((l, i, a) => Array.isArray(l) && a.indexOf(l) === i)) { const k = l.findIndex(x => x.id === w.id); if (k >= 0) l[k] = { ...w }; else l.push({ ...w }); }
   F.queue.push({ id: 't' + F.newId(), tpl: w }); F.out.push({ k: 'tpl' }, { k: 'send' }); F.cues.push('done');
 }
+/* ---- 1.13.5 (the owner: "that you can see your last activities on the watch"): the history. After a save the flow asks for it (out
+ *      'hist' with w: 'rec' run / ride / more, 'tr' the trainer, 'sum' strength) after the native save ('saveAct' / 'keep'); the app makes
+ *      the entry (histAdd) inside its crash guard's try and keeps F.hist in Storage "hist" (a failure there never touches the save). The
+ *      newest first, at most HIST_MAX. An entry has a fixed shape (HN values, ~80 bytes in Storage, ~1 KB for all): [sport, name (more:
+ *      its label, the trainer: the workout), start (Unix s), local time (MMDDhhmm, from the app), moving s, metres, avg HR, max HR, avg W,
+ *      NP, kcal (the trainer: kJ), laps (strength: exercises), sets, 1 = uploaded to RIDEFRAME, the upload's id]. The start menu's MENU
+ *      has History (HIST, a list: the sport, its sub line the day, time and distance / key number); START (a tap) opens the entry (HDET),
+ *      UP / DOWN go to the one before / after, BACK (START) back to the list; BACK on the list = the menu. Flow.mc histAdd ... ---- */
+export const HIST_MAX = 10, HN = 15;
+export const H_K = 0, H_N = 1, H_AT = 2, H_LT = 3, H_T = 4, H_D = 5, H_HR = 6, H_HX = 7, H_PW = 8, H_NP = 9, H_KC = 10, H_LAPS = 11, H_SETS = 12, H_UP = 13, H_ID = 14;
+export const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const HLAB = { run: 'Run', ride: 'Ride', trainer: 'Trainer', kraft: 'Strength' };
+const hn = v => typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : 0;
+/** a kept entry is used only in its exact shape (an older or broken one is dropped) */
+function histOk(e) {
+  if (!Array.isArray(e) || e.length !== HN || typeof e[H_K] !== 'string' || typeof e[H_N] !== 'string' || typeof e[H_ID] !== 'string') return false;
+  for (let i = H_AT; i <= H_UP; i++) if (typeof e[i] !== 'number') return false;
+  return true;
+}
+/** Storage "hist" at the start (the app) */
+export function setHist(F, l) { F.hist = Array.isArray(l) ? l.filter(histOk).slice(0, HIST_MAX) : []; F.hi = 0; lInval(F); }
+/** the entry of the summary just saved (w: 'rec', 'tr', 'sum'), null none; id = the upload's id ('' none), lt = the local MMDDhhmm */
+export function histEntry(F, w, id, lt) {
+  if (w === 'rec' && F.rsum) {
+    const s = F.rsum, k = s.sp, ride = k === 'ride', m = (F.cfg.more || []).find(x => x[0] === s.type);
+    return [k, k === 'other' ? (m ? String(m[1]) : labelOf(s.type)) : '', hn(s.start), hn(lt), hn(s.t), hn(s.d), hn(s.hr), hn(s.hx), ride ? hn(s.avgPw) : 0, ride ? hn(s.np) : 0, hn(s.kcal), hn(s.laps), 0, 0, String(id || '')];
+  }
+  if (w === 'tr' && F.tsum) { const s = F.tsum; return ['trainer', s.wn || '', hn(s.start), hn(lt), hn(s.t), 0, hn(s.hr), hn(s.maxHr), hn(s.avgPw), hn(s.np), hn(s.kj), 0, 0, 0, String(id || '')]; }
+  if (w === 'sum' && F.sum) { const s = F.sum, h = s.hr; return ['kraft', '', hn(s.at), hn(lt), hn(s.dur), 0, h ? hn(h.avg) : 0, h ? hn(h.max) : 0, 0, 0, 0, hn(s.exs), hn(s.sets), 0, String(s.id)]; }
+  return null;
+}
+/** adds it on top (at most HIST_MAX kept); false: nothing to add */
+export function histAdd(F, w, id, lt) {
+  const e = histEntry(F, w, id, lt); if (!e) return false;
+  F.hist = [e, ...F.hist].slice(0, HIST_MAX); lInval(F);
+  return true;
+}
+/** the upload with this id went through: its entry shows SENT; true when one changed (the app keeps "hist" again) */
+export function histUp(F, id) {
+  let r = false; if (!id) return r;
+  for (const e of F.hist) if (e[H_ID] === id && e[H_UP] !== 1) { e[H_UP] = 1; r = true; }
+  return r;
+}
+/** the list's row: the sport (more: its label) */
+export const histLab = e => HLAB[e[H_K]] || e[H_N] || 'Other';
+/** "2 Dec" and "2 Dec 14:05" of the local MMDDhhmm */
+export function histDay(lt) { const m = Math.trunc(lt / 1000000), d = Math.trunc(lt / 10000) % 100; return d + ' ' + MON[m >= 1 && m <= 12 ? m - 1 : 0]; }
+export function histWhen(lt) { const h = Math.trunc(lt / 100) % 100, m = lt % 100; return histDay(lt) + ' ' + h + ':' + String(m).padStart(2, '0'); }
+/** the row's sub line ("long|shorter|short"): the day, the time, the distance or its key number */
+export function histSub(e) {
+  const day = histDay(e[H_LT]), t = clock(e[H_T]), k = e[H_K];
+  const key = e[H_D] >= 100 ? (e[H_D] / 1000).toFixed(1) + ' km' : (k === 'trainer' && e[H_PW] > 0 ? e[H_PW] + ' W' : (k === 'kraft' ? e[H_SETS] + ' sets' : ''));
+  return key.length > 0 ? day + ', ' + t + ', ' + key + '|' + day + ', ' + key + '|' + day : day + ', ' + t + '|' + day;
+}
+/** the local MMDDhhmm of a Date (the app: Gregorian.info of Time.now(), RideframeApp.localStamp) */
+export const localStamp = d => (d.getMonth() + 1) * 1000000 + d.getDate() * 10000 + d.getHours() * 100 + d.getMinutes();
+/** BACK on the list: the menu, History selected */
+function histBack(F) { F.scr = SCR.MENU; F.sel = Math.max(0, F.menu.indexOf(MENU.HIST)); }
+/** HDET: UP / DOWN the entry before / after (no wrapping), BACK, START or a tap the list on this entry */
+function onHdet(F, ev) {
+  const n = F.hist.length;
+  if (ev === 'up' || ev === 'down') { if (n > 0) F.hi = clamp(F.hi + (ev === 'down' ? 1 : -1), 0, n - 1); }
+  else if (ev === 'back' || ev === 'start' || ev === 'tap') { F.sel = clamp(F.hi, 0, Math.max(0, n - 1)); F.scr = SCR.HIST; }
+}
 /** BACK on the exercise list: with sets logged the end question, else back to the choice (nothing to lose) */
 function pickBack(F) { if (F.sets.length) { F.endConf = false; F.sel = 0; F.scr = SCR.END; } else { const w = workouts(F).length; reset(F); if (w) F.scr = SCR.SMODE; } }
 /** answer of one send: res = 'ok' (stored, also for a duplicate), 'drop' (the server refused it for good) or 'retry' (no phone / no server) */
 export function sent(F, id, res) {
   if (res !== 'retry') F.queue = F.queue.filter(s => s.id !== id);
   if (F.sum && F.sum.id === id) F.sum.st = res === 'ok' ? 'saved' : res === 'drop' ? 'failed' : 'queued';
+  if (res === 'ok') histUp(F, id); // 1.13.5: the history's entry is uploaded
 }
 export function paired(F, ok, setup) {
   F.lc = null; if (!ok) { F.pair.st = 'fail'; return; }
@@ -459,7 +524,7 @@ export const recPages = F => { const c = sportCfg(F), fs = FIELDS[F.sp] || FIELD
 export function newRec(now) { return { st: 'run', start: now, t: 0, d: 0, v: 0, hr: 0, hrMax: 190, cad: 0, pw: 0, p3: [], pwSum: 0, p30: [], np4: 0, npN: 0, gain: 0, kcal: 0, auto: false, mv: 0, pg: 0, lapT0: 0, lapD0: 0, laps: [],
   // 1.12.: heart rate sums (the lap's average), the lap's start sums and max, the finished lap shown (lv) and the page it opened (lpg); the
   // altitude, the gradient's points and value, the elevation profile (el, a point every elDm metres from elD on); the batteries; the fuel times
-  hrS: 0, hrN: 0, lapP0: 0, lapH0: 0, lapN0: 0, lhMax: 0, lv: null, lpg: null, alt: null, gq: [], gr: null, el: [], elD: 0, elDm: EL_M, batt: -1, pmBatt: -1, drI: 0, drk: 0, eaI: 0, eak: 0,
+  hrS: 0, hrN: 0, hx: 0, lapP0: 0, lapH0: 0, lapN0: 0, lhMax: 0, lv: null, lpg: null, alt: null, gq: [], gr: null, el: [], elD: 0, elDm: EL_M, batt: -1, pmBatt: -1, drI: 0, drk: 0, eaI: 0, eak: 0,
   // 1.12.2: the track for the map screen (trk: [x east, y north] m from the start, a point every trDm metres from trD on); the pool swim
   trk: [], trD: 0, trDm: TRK_M, lens: 0, strk: 0, restS: -1 }; }
 /** 1.12.2: the map screen's track: a point each TRK_M metres, at most TRK_MAX (then every other one goes and the step doubles) */
@@ -556,7 +621,7 @@ function sample(F, now, a) {
   if (a.batt >= 0) R.batt = Math.round(a.batt); R.pmBatt = pm ? F.pm.batt : -1; if (Number.isFinite(a.alt)) R.alt = +a.alt; // 1.12.: the batteries, the altitude
   autoPause(R, !!c.pause && F.sp !== 'other', v); if (R.auto) return; // auto pause: the clock stops while standing
   R.t += dt; R.d += v * dt; R.pwSum += R.pw * dt; R.gain += Math.max(0, +a.up || 0);
-  if (R.hr > 0) { R.hrS += R.hr * dt; R.hrN += dt; if (R.hr > R.lhMax) R.lhMax = R.hr; }
+  if (R.hr > 0) { R.hrS += R.hr * dt; R.hrN += dt; if (R.hr > R.lhMax) R.lhMax = R.hr; if (R.hr > R.hx) R.hx = R.hr; } // 1.13.5: hx the ride's max (history)
   elevPt(R); trackPt(R, +a.x, +a.y); fuelChk(F, now);
   R.kcal += F.sp === 'ride' ? R.pw * dt / 1000 : F.sp === 'run' ? v * dt / 1000 * 70 : dt / 60 * (R.hr > 0 ? Math.max(3, (R.hr - 60) / 10) : 5); // ride: kJ ≈ kcal; run: ~70 kcal/km; else from the heart rate
   if (F.sp === 'ride') { R.p30.push(R.pw); if (R.p30.length > 30) R.p30.shift(); if (R.p30.length === 30) { const m = R.p30.reduce((x, y) => x + y, 0) / 30; R.np4 += m * m * m * m; R.npN++; } }
@@ -605,8 +670,9 @@ function begin(F, now) {
   cue(F, 'start');
 }
 function saveRec(F, now) {
-  const R = F.rec; F.rsum = { sp: F.sp, type: F.type, t: R.t, d: R.d, laps: R.laps.length + (R.d - R.lapD0 > 10 ? 1 : 0), kcal: R.kcal, avgPw: R.t ? R.pwSum / R.t : 0, gain: R.gain, start: R.start };
-  F.out.push({ k: 'saveAct', sum: F.rsum }); F.rec = null; F.seg = null; F.flash = null; F.fuel = null; tStop(F.pm); F.scr = SCR.RSUM; F.cues.push('done');
+  const R = F.rec; F.rsum = { sp: F.sp, type: F.type, t: R.t, d: R.d, laps: R.laps.length + (R.d - R.lapD0 > 10 ? 1 : 0), kcal: R.kcal, avgPw: R.t ? R.pwSum / R.t : 0, gain: R.gain, start: R.start,
+    hr: R.hrN > 0 ? Math.round(R.hrS / R.hrN) : 0, hx: R.hx, np: R.npN > 0 ? Math.round(Math.pow(R.np4 / R.npN, .25)) : 0 }; // 1.13.5: for the history
+  F.out.push({ k: 'saveAct', sum: F.rsum }, { k: 'hist', w: 'rec' }); F.rec = null; F.seg = null; F.flash = null; F.fuel = null; tStop(F.pm); F.scr = SCR.RSUM; F.cues.push('done'); // 1.13.5: the native save first, then the history
 }
 
 /* ---- 1.13.2 (the owner on the fenix 8: "I cannot stop. I pressed every button. I want: when I pause, press top right once, and then
@@ -727,7 +793,7 @@ function tFinish(F, now) {
   const R = F.tr; if (!R.t) { tDiscard(F); return; }
   const W = F.wkSum; if (W) wkClose(W); // 27.11.4: the workout's numbers stay for the summary (also once it is over: wkEnd)
   F.wk = null; F.wkSum = null; F.wkDone = 0; const sum = rideSum(R); F.tbody = rideBody(R, sum, F.newId(), now); F.tsum = rideReport({ ...sum, name: F.link.name }, R, W);
-  F.out.push({ k: 'saveAct', sum: { sp: 'trainer', ...sum } }, { k: 'trainer' }); tStop(F.link); F.tr = null; F.sel = 0; F.scr = SCR.TSUM; F.cues.push('done');
+  F.out.push({ k: 'saveAct', sum: { sp: 'trainer', ...sum } }, { k: 'trainer' }, { k: 'hist', w: 'tr' }); tStop(F.link); F.tr = null; F.sel = 0; F.scr = SCR.TSUM; F.cues.push('done');
 }
 function tDiscard(F) { tStop(F.link); F.tr = null; F.wk = null; F.wkSum = null; F.wkDone = 0; F.tnone = false; F.sel = 0; F.scr = SCR.HOME; }
 /** the ride's seconds up to now (at most 5 at once, a longer gap is not made up) */
@@ -885,6 +951,7 @@ function step(F, ev, now, arg) {
   if (s === SCR.TSCAN) { onTScan(F, ev, now, arg); return; }
   if (s === SCR.PSCAN) { onPScan(F, ev, now, arg); return; }
   if (s === SCR.TODAY) { onToday(F, ev, now, arg); return; }
+  if (s === SCR.HDET) { onHdet(F, ev); return; }
   if (ev === 'scroll') { // the finger dragged: the list follows it row by row (no wrapping)
     const d = Math.round(+arg || 0); if (list) F.sel = clamp(F.sel + d, 0, Math.max(0, listItems(F).length - 1)); else if (s === SCR.SUM && F.sum) F.sel = clamp(F.sel + d, 0, F.sum.ex.length);
     return;
@@ -909,7 +976,7 @@ function step(F, ev, now, arg) {
   if (list && (ev === 'upHold' || ev === 'downHold')) ev = ev === 'upHold' ? 'up' : 'down'; // 1.13.1: held UP / DOWN on a list: a row per repeat (a release the watch takes late is a hold)
   if (list) {
     const items = listItems(F), n = items.length;
-    if (!n) { if (ev === 'back') { if (s === SCR.MENU) F.scr = F.back; else if (s === SCR.MORE) F.scr = SCR.HOME; else if (s === SCR.HOME) F.out.push({ k: 'exit' }); else if (s === SCR.RPICK) F.scr = SCR.READY; else if (s === SCR.PICK) pickBack(F); else reset(F); } return; }
+    if (!n) { if (ev === 'back') { if (s === SCR.HIST) histBack(F); else if (s === SCR.MENU) F.scr = F.back; else if (s === SCR.MORE) F.scr = SCR.HOME; else if (s === SCR.HOME) F.out.push({ k: 'exit' }); else if (s === SCR.RPICK) F.scr = SCR.READY; else if (s === SCR.PICK) pickBack(F); else reset(F); } return; }
     if (ev === 'up') { F.sel = (F.sel + n - 1) % n; lBtn(F, -1); }
     else if (ev === 'down') { F.sel = (F.sel + 1) % n; lBtn(F, 1); }
     else if (ev === 'start' || ev === 'item' || (ev === 'tap' && s !== SCR.PICK && s !== SCR.MENU && s !== SCR.PAUSE)) pickItem(F, ev === 'item' ? clamp(arg | 0, 0, n - 1) : F.sel, now);
@@ -923,6 +990,7 @@ function step(F, ev, now, arg) {
       else if (s === SCR.SAVEQ) reset(F); // = No
       else if (s === SCR.PAUSE) pzBack(F, now); // 1.13.2: BACK = Resume (the confirm step: Keep)
       else if (s === SCR.TPICK) tUp(F);
+      else if (s === SCR.HIST) histBack(F); // 1.13.5: the menu, History selected
       else reset(F); // SMODE: the strength screen
     }
     return;
@@ -1024,6 +1092,7 @@ function listBuild(F) {
   if (s === SCR.PAUSE) return F.pz && F.pz.conf ? PAUSE_CONF : PAUSE_ROWS;
   if (s === SCR.TSCAN) return F.link.list.length ? [...F.link.list.map(x => x.name), SKIP] : []; // 1.12.: Skip last
   if (s === SCR.PSCAN) return F.pm.list.length ? [...F.pm.list.map(x => x.name), SKIP] : [];
+  if (s === SCR.HIST) return F.hist.map(histLab);
   if (s === SCR.TPICK) { const l = rides(F); return F.tlev === 0 ? [FREE_RIDE, TRAINING] : F.tlev === 1 ? tCats(F).map(catName) : tRows(F).map(i => l[i].n); }
   return [];
 }
@@ -1041,6 +1110,7 @@ function pickItem(F, i, now) {
   }
   else if (s === SCR.PAUSE) pzItem(F, i, now);
   else if (s === SCR.TPICK) tSel(F, i, now);
+  else if (s === SCR.HIST) { F.hi = i; F.scr = SCR.HDET; } // 1.13.5: the entry's numbers
   else if (s === SCR.SAVEQ) { const q = F.saveq, k = q.rows.length - 1; if (i < k) saveTpl(F, !q.w || i === 1); reset(F); } // the last row is No
 }
 function act(F, item, now) {
@@ -1050,6 +1120,7 @@ function act(F, item, now) {
   else if (item === MENU.FIN) finish(F, now);
   else if (item === MENU.PAUSE) pause(F, now);
   else if (item === MENU.SYNC) { F.out.push({ k: 'setup' }, { k: 'send' }); F.scr = F.back; }
+  else if (item === MENU.HIST) { F.sel = 0; F.scr = SCR.HIST; } // 1.13.5
   else if (item === MENU.PAIR) { F.pair = { d: [0, 0, 0, 0, 0, 0], i: 0, st: 'enter' }; F.scr = SCR.PAIR; }
   else if (item.startsWith(ERR_ROW)) { F.err = ''; F.out.push({ k: 'errClr' }); F.scr = F.back; } // 1.13.4: read: gone
 }

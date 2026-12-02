@@ -15,7 +15,7 @@
 // track the finger 1:1 (dragRow), a drag is never also a tap or a swipe; the six standard workouts (watchflow STD_W) instead of demo ones.
 import { newFlow, handle, SCR, tPage, tsPages, curEx, setNo, restLeft, clock, sent, paired, setSetup, setConfig, setRoute, setRoutes, routeFace, routeInfo, recPages, homeItems, listItems, workouts, planItem, HOME, HOME_FIT, HOME_LAY, homeTop, pausedTime,
   LIST_LAY, healthBody, DEMO_HEALTH, dragRow, pickRows, doneOf, prefillOf, lastSet, lastTxt, loading, VERSION, stepOf, WHEEL_STEP, WHEEL_SHOW, DRAG_MIN, setRides,
-  pxList, animating, stepDue, prWait, ANIM_MS, PRESS_MS, spwOn, todayList, NEXT_VER, frameDone, keyNow, newKeys, keyDown, keyTimer, keyUp, K_UP, K_DOWN, K_START, K_BACK } from './watchflow.js';
+  pxList, animating, stepDue, prWait, ANIM_MS, PRESS_MS, spwOn, todayList, NEXT_VER, frameDone, keyNow, newKeys, keyDown, keyTimer, keyUp, K_UP, K_DOWN, K_START, K_BACK, histAdd, localStamp } from './watchflow.js';
 import { nextTarget } from './watchtrainer.js';
 import { compact, defaults, fieldText, labelOf, TOP } from './watchfields.js';
 import { shown, live as tLive } from './watchtrainer.js';
@@ -151,6 +151,7 @@ function drain() {
     else if (o.k === 'routes') loadRoutes();
     else if (o.k === 'tpl') { if (live()) { store.set('setup', F.setup); if (cfg) store.set('cfg', F.cfg); } else net = 'Saved as a workout on the watch. The watch sends it (POST /api/watch/workout), the demo does not.'; }
     else if (o.k === 'route') { demoAuto = false; loadRoute(o.id); }
+    else if (o.k === 'hist') { try { histAdd(F, o.w, '', localStamp(new Date())); } catch {} } // 1.13.5: the history (the flow's state only, nothing stored here)
     else if (o.k === 'keep' && live()) store.set('setup', F.setup); // 24.11.: last time's sets of the session just finished, kept for the next start
   }
   if (F.last !== store.get('last', 'run')) store.set('last', F.last);
@@ -253,7 +254,7 @@ function dragMode(u, v, f) {
   return scrollable() ? ['list', 0] : null;
 }
 /** the screens a dragged finger scrolls (FlowDelegate.scrollable) */
-const scrollable = () => ([SCR.PICK, SCR.MENU, SCR.HOME, SCR.MORE, SCR.SMODE, SCR.RPICK, SCR.END, SCR.SAVEQ, SCR.SUM, SCR.PAUSE, SCR.TPICK].includes(F.scr) || F.scr === SCR.TSCAN && tList() || F.scr === SCR.PSCAN && pList()) && !F.flash;
+const scrollable = () => ([SCR.PICK, SCR.MENU, SCR.HOME, SCR.MORE, SCR.SMODE, SCR.RPICK, SCR.END, SCR.SAVEQ, SCR.SUM, SCR.PAUSE, SCR.TPICK, SCR.HIST].includes(F.scr) || F.scr === SCR.TSCAN && tList() || F.scr === SCR.PSCAN && pList()) && !F.flash;
 /** the trainer screen shows the list (searching), not one trainer's state */
 const tList = () => ['scan', 'off'].includes(shown(F.link));
 /** 1.12.: the power meter step shows its list (searching, meters found, not the watch's own meter) (FlowDelegate.pList) */

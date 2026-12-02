@@ -5,7 +5,7 @@
 import { G } from './watchdc.js';
 import { SCR, HOME, curEx, setNo, restLeft, clock, homeItems, homeTop, listItems, workouts, planItem, pickRows, doneOf, prefillOf, lastSet, lastTxt, recPages, routeInfo,
   pausedTime, stepOf, HOME_FIT, VERSION, loading, rides, hrOn, tPages, tsPages, listPos, prRow, prOn, dragRow, tCats, catOf, catName, tRows,
-  todayList, todaySteps, TODAY_SPN, lapView, spwOn, tSub } from './watchflow.js';
+  todayList, todaySteps, TODAY_SPN, lapView, spwOn, tSub, histSub, histLab, histWhen, H_K, H_N, H_LT, H_T, H_D, H_HR, H_HX, H_PW, H_NP, H_KC, H_LAPS, H_SETS, H_UP } from './watchflow.js';
 import { FIELDS, fieldText, labelOf, isWidget } from './watchfields.js';
 import { shown, live as tLive, hasCad, nextTarget, wkLeft, wkTotLeft, wkShown, wkNextW, wkAdj, wkRamp, wkPlat, newWk, REC_NONE } from './watchtrainer.js';
 import { groupOf } from './sports.js';
@@ -219,6 +219,8 @@ export function screen(dc, F, P, now, sum, ui = {}) {
   else if (s === SCR.GLANCE) drawGlance(dc, S, P, sum);
   else if (s === SCR.TODAY) todayScr(dc, F, S, P); // 1.12.
   else if (s === SCR.PSCAN) pscanScr(dc, F, S, P, now);
+  else if (s === SCR.HIST) drawHist(dc, F, S, P); // 1.13.5
+  else if (s === SCR.HDET) drawHdet(dc, F, S, P);
   else drawHome(dc, F, S, P, sum);
 }
 function logo(dc, S, y, col, P) {
@@ -857,29 +859,51 @@ export function colDx(dc, S, v, l, f, y, ly, pad) {
   return dx;
 }
 function drawRsum(dc, F, S, P) {
-  const s = F.rsum, c = S / 2, G = gap(S); if (!s) return;
+  const s = F.rsum; if (!s) return;
   const sp = s.sp, t = s.t, d = s.d, kc = Math.round(s.kcal || 0);
   const v = [kmTxt(d), '', ''], l = ['KM', '', ''];
   if (sp === 'ride') { v[1] = (t > 0 ? d / t * 3.6 : 0).toFixed(1); l[1] = 'KM/H'; v[2] = String(Math.round(s.avgPw || 0)); l[2] = 'AVG W'; }
   else if (sp === 'run') { v[1] = pace(t, d); l[1] = '/KM'; v[2] = String(kc); l[2] = 'KCAL'; }
   else { v[1] = String(kc); l[1] = 'KCAL'; v[2] = String(s.laps | 0); l[2] = 'LAPS'; }
-  const sf = byInk(dc, [SM, XT], S * .1), sy = S * .16 > up(dc, sf) + S * .1 ? S * .16 : up(dc, sf) + S * .1; put(dc, c, sy, sf, 'SAVED', S, P.acc, false, R0);
-  const dy = S * .87, bt = dy - up(dc, XT) - gap(S), nm = sp === 'other' ? labelOf(s.type) : HOME[sp];
-  // the time, TIME, three numbers with labels, the sport, DONE: TIME goes first, then DONE, then the time gets smaller, then the sport goes
+  sumBody(dc, S, P, 'SAVED', t, v, l, sp === 'other' ? labelOf(s.type) : HOME[sp], 'DONE');
+}
+/** 1.13.5 (Draw.mc sumBody): the run / ride summary's layout, also the history's entry: the head (orange), the time, three numbers with
+ *  labels, the name (orange), the foot. TIME goes first, then the foot, then the time gets smaller, then the name goes */
+function sumBody(dc, S, P, head, t, v, l, nm, foot) {
+  const c = S / 2;
+  const sf = byInk(dc, [SM, XT], S * .1), sy = S * .16 > up(dc, sf) + S * .1 ? S * .16 : up(dc, sf) + S * .1; put(dc, c, sy, sf, head, S, P.acc, false, R0);
+  const dy = S * .87, bt = dy - up(dc, XT) - gap(S), ct = clock(t);
   for (let lvl = 0; lvl < 4; lvl++) {
-    const tl = lvl < 1, dn0 = lvl < 2, nmOn = lvl < 3, tf = topFont(dc, clock(t), lvl < 2 ? [NME, NMI, ME] : [NMI, ME, SM], T(S * .8), lvl < 2 ? S * .2 : S * .12, sy + dn(dc, sf, 'S'), S * .33);
+    const tl = lvl < 1, dn0 = lvl < 2, nmOn = lvl < 3, tf = topFont(dc, ct, lvl < 2 ? [NME, NMI, ME] : [NMI, ME, SM], T(S * .8), lvl < 2 ? S * .2 : S * .12, sy + dn(dc, sf, 'S'), S * .33);
     const ty = below(dc, sy + dn(dc, sf, 'S'), tf, S * .33), ly = below(dc, ty + dn(dc, tf, '0'), XT, S * .435), lim = dn0 ? bt : S * (.5 + R0);
-    const cb = cols(dc, S, P, v, l, tl ? ly + dn(dc, XT, 'T') : ty + dn(dc, tf, '0'), S * .52, lim, [ME, SM, XT], false);
+    const cy0 = tl ? ly + dn(dc, XT, 'T') : ty + dn(dc, tf, '0'), cb = cols(dc, S, P, v, l, cy0, S * .52, lim, [ME, SM, XT], false);
     const nf = byInk(dc, [SM, XT], S * .1), ny = below(dc, cb, nf, S * .76);
     if ((cb < 0 || (nmOn && ny + dn(dc, nf, nm) > lim)) && lvl < 3) continue;
-    txt(dc, c, ty, tf, clock(t), P.fg);
+    txt(dc, c, ty, tf, ct, P.fg);
     if (tl) put(dc, c, ly, XT, 'TIME', S, P.lbl, false, R0);
-    cols(dc, S, P, v, l, tl ? ly + dn(dc, XT, 'T') : ty + dn(dc, tf, '0'), S * .52, lim, [ME, SM, XT], true);
+    cols(dc, S, P, v, l, cy0, S * .52, lim, [ME, SM, XT], true);
     if (!nmOn) return;
     put(dc, c, ny, nf, nm, T(S * .6), P.acc, true, R0);
-    if (dn0) put(dc, c, dy, XT, 'DONE', S, P.lbl, false, R0);
+    if (dn0) put(dc, c, dy, XT, foot, S, P.lbl, false, R0);
     return;
   }
+}
+/* ---- 1.13.5: the history (js/watchflow.js histAdd): the list (the sport, the day, time and distance / key number of the row in the
+ *      centre) and one entry in the summary's layout (its day and time on top, SENT / SAVED at the foot) ---- */
+function drawHist(dc, F, S, P) {
+  const h = F.hist, n = h.length, sub = n > 0 ? histSub(h[F.sel < n ? F.sel : n - 1]) : null;
+  list(dc, F, S, P, listItems(F), 'HISTORY', 'HISTORY', false, sub, null, []);
+}
+function drawHdet(dc, F, S, P) {
+  const h = F.hist, n = h.length; if (n === 0) return;
+  const e = h[F.hi < n ? F.hi : n - 1], k = e[H_K], hr = e[H_HR] > 0 ? String(e[H_HR]) : '--';
+  const v = [hr, '', ''], l = ['AVG HR', '', ''];
+  if (k === 'run') { v[0] = kmTxt(e[H_D]); l[0] = 'KM'; v[1] = pace(e[H_T], e[H_D]); l[1] = '/KM'; v[2] = hr; l[2] = 'AVG HR'; }
+  else if (k === 'ride') { v[0] = kmTxt(e[H_D]); l[0] = 'KM'; v[1] = String(e[H_PW]); l[1] = 'AVG W'; v[2] = hr; l[2] = 'AVG HR'; }
+  else if (k === 'trainer') { v[0] = String(e[H_PW]); l[0] = 'AVG W'; v[1] = e[H_NP] > 0 ? String(e[H_NP]) : '--'; l[1] = 'NP'; v[2] = hr; l[2] = 'AVG HR'; }
+  else if (k === 'kraft') { v[0] = String(e[H_SETS]); l[0] = 'SETS'; v[1] = String(e[H_LAPS]); l[1] = 'EXERCISES'; v[2] = hr; l[2] = 'AVG HR'; }
+  else { v[1] = e[H_HX] > 0 ? String(e[H_HX]) : '--'; l[1] = 'MAX HR'; v[2] = String(e[H_KC]); l[2] = 'KCAL'; }
+  sumBody(dc, S, P, histWhen(e[H_LT]), e[H_T], v, l, k === 'trainer' && e[H_N].length > 0 ? e[H_N] : histLab(e), e[H_UP] === 1 ? 'SENT' : 'SAVED');
 }
 /* ---- 23.11.: the indoor trainer ---- */
 // the trainers nearby (FTMS first) while searching, else the state of the one chosen with START to ride

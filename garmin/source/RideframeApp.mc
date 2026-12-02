@@ -28,6 +28,7 @@ import Toybox.Lang;
 import Toybox.Sensor;
 import Toybox.System;
 import Toybox.Time;
+import Toybox.Time.Gregorian;
 import Toybox.Timer;
 import Toybox.WatchUi;
 
@@ -46,6 +47,7 @@ class RideframeApp extends Application.AppBase {
     var lastKey as String = "";
     var acts as Array<Dictionary> = [] as Array<Dictionary>;   // saved activities waiting for the phone (Storage "aqueue")
     var actSending as Boolean = false;
+    var histId as String = "";   // 1.13.5: the upload id of the activity just queued (its history entry shows SENT once it went)
     var actTry as Number = 0;
     var ble = null;             // 23.11.: TrainerBle, the indoor trainer's radio (only once the trainer screen is opened)
     var hrAt as Number = 0;     // 24.11.: System.getTimer() of the last heart rate a sensor event brought
@@ -80,6 +82,7 @@ class RideframeApp extends Application.AppBase {
             Application.Storage.getValue("trainer"), Application.Storage.getValue("tgt"), Application.Storage.getValue("pm"));
         flow = f; lastKey = f.last;
         try { loadErr(f); } catch (ex) { System.println("err: not loaded"); } // 1.13.4
+        try { f.setHist(Application.Storage.getValue("hist")); } catch (ex) { System.println("hist: not loaded"); } // 1.13.5
         var rd = Application.Storage.getValue("rides"); // 27.11.: the trainer's workouts (GET /api/watch/rides), kept for the next start
         if (rd instanceof Dictionary) { f.setRides((rd as Dictionary)["rides"], (rd as Dictionary)["ftp"]); }
         f.setHrZones(bikeZones()); // 27.11.4: the trainer summary's heart rate zones (only the profile's)
@@ -342,6 +345,7 @@ class RideframeApp extends Application.AppBase {
             }
             else if (k == O_ERRCLR) { errN = 0; try { Application.Storage.deleteValue("err"); } catch (ex) { System.println("storage: err not deleted"); } } // 1.13.4
             else if (k == O_PM) { Application.Storage.setValue("pm", flow.pm.want); } // 1.12.: the power meter used last
+            else if (k == O_HIST) { histKeep(numOf(o["w"])); } // 1.13.5: after the native save (O_SAVEACT / O_KEEP came first)
         }
         if (flow.routeId == null) { recorder.track = null; }
         recorder.sync();
@@ -350,6 +354,22 @@ class RideframeApp extends Application.AppBase {
         else if (flow.start == 0 && rec != null) { stopRecording(false); } // discarded, or back to the choice before a set (23.11.)
         if (!lastKey.equals(flow.last)) { lastKey = flow.last; Application.Storage.setValue("last", lastKey); }
         runBle();
+    }
+    // 1.13.5: the history's entry of the activity just saved, kept in Storage "hist"; its own try (the crash guard notes a failure, the
+    // save itself is done already and the rest of drain carries on)
+    function histKeep(w as Number) as Void {
+        try {
+            if (flow.histAdd(w, histId, localStamp())) { Application.Storage.setValue("hist", flow.hist); }
+        } catch (ex) { guard("hist", ex); }
+        histId = "";
+    }
+    function storeHist() as Void {
+        try { Application.Storage.setValue("hist", flow.hist); } catch (ex) { System.println("storage: hist not kept"); }
+    }
+    // the local time now as MMDDhhmm (js localStamp)
+    function localStamp() as Number {
+        var g = Gregorian.info(Time.now(), Time.FORMAT_SHORT);
+        return (g.month as Number) * 1000000 + g.day * 10000 + g.hour * 100 + g.min;
     }
     function saveQueue() as Void {
         // VERIFY (Toybox.Application.Storage): the size limit of one value; a queue of a few sessions (~2 KB each) should fit
@@ -438,6 +458,7 @@ class RideframeApp extends Application.AppBase {
         var res = code == 200 ? R_OK : ((code == 400 || code == 413) ? R_DROP : R_RETRY);
         flow.sent(id, res);
         saveQueue();
+        if (res == R_OK) { storeHist(); } // 1.13.5: a strength entry shows SENT
         WatchUi.requestUpdate();
         if (res != R_RETRY && flow.queue.size() > 0) { push(); }
         else if (res == R_OK) { refresh(); }
@@ -450,7 +471,9 @@ class RideframeApp extends Application.AppBase {
     // the activity just saved (Recorder.activityBody) goes into the queue; at most 10 wait, the oldest goes first
     function queueAct() as Void {
         var b = recorder.lastAct;
+        histId = "";
         if (b == null) { return; }
+        histId = strOf(b["id"]); // 1.13.5: O_HIST comes next
         recorder.lastAct = null;
         acts.add(b);
         if (acts.size() > 10) { acts = acts.slice(acts.size() - 10, acts.size()) as Array<Dictionary>; }
@@ -468,6 +491,7 @@ class RideframeApp extends Application.AppBase {
         if (code == 401) { unpair(); return; }
         if (acts.size() == 0) { return; }
         if (code == 200 || code == 400 || code == 413) {
+            if (code == 200) { try { if (flow.histUp(strOf(acts[0]["id"]))) { storeHist(); } } catch (ex) { System.println("hist: not marked"); } } // 1.13.5: SENT
             acts = acts.slice(1, acts.size()) as Array<Dictionary>;
             saveActs();
             if (acts.size() > 0) { pushAct(); } else if (code == 200) { api.summary(method(:onSummary)); }

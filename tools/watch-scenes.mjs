@@ -1,7 +1,7 @@
 // 23.11.8: every screen and state of the watch app with worst-case content (kg 102.5 and BW, 100 reps, "Incline bench press", a long
 // workout name, heart rate 188, 1:23:45, 4-digit power, pace 12:34 ...), as js/watchflow.js states for js/watchscreens.js.
 // Used by tools/watch-layout.mjs (the layout check on all five watches) and tools/watch-sheets.cjs (the contact sheets).
-import { newFlow, handle, SCR, setRoutes, setRoute, startPlan, newRec, saveOffer, END_ROWS, tsPages as tsPagesOf, setToday, recPages, lapPage, lap, FUEL_S } from '../js/watchflow.js';
+import { newFlow, handle, SCR, setHist, setRoutes, setRoute, startPlan, newRec, saveOffer, END_ROWS, tsPages as tsPagesOf, setToday, recPages, lapPage, lap, FUEL_S } from '../js/watchflow.js';
 import { newLink, newRide, newWk, wkAt, wkFallback, rideSec, rideSum, wkRec, wkClose, wkTarget, rideReport, hrZones, REC_NONE } from '../js/watchtrainer.js';
 
 export const NOW = 1700000000;
@@ -120,6 +120,11 @@ const TS_DEF = { id: 'tsx', n: LONG_RIDE, s: [[300, 100, 250, 0, 'Warm-up'], [20
 const TS_FADE = (k, g) => g >= 1000 ? g - Math.floor(k / 120) : g; // the hard ones fade a little set by set
 const tsPage = (F, id) => { F.sel = Math.max(0, tsPagesOf(F).indexOf(id)); return { F }; };
 
+/** 1.13.5: the history, worst case: 1:23:45, 123.5 km, 4-digit watts, heart rate 199, long names; 31 Dec 23:59 */
+const HIST_W = () => [['ride', '', NOW, 12312359, 5025, 123456, 199, 199, 1250, 1250, 12345, 188, 0, 1, 'a'], ['trainer', LONG_RIDE, NOW, 12312359, 5025, 0, 199, 199, 1250, 1250, 12345, 0, 0, 0, 'b'],
+  ['other', 'High intensity interval training', NOW, 12312359, 5025, 0, 199, 199, 0, 0, 12345, 188, 0, 0, 'c'], ['run', '', NOW, 12312359, 5025, 23960, 199, 199, 0, 0, 12345, 24, 0, 1, 'd'],
+  ['kraft', '', NOW, 12312359, 5025, 0, 199, 199, 0, 0, 0, 88, 188, 1, 'e']];
+function hist(scr, sel, l = HIST_W()) { const F = mk({ last: 'run' }); setHist(F, l); F.menu = ['History', 'Sync now', 'Pair with phone']; F.back = SCR.HOME; F.scr = scr; F.sel = sel; F.hi = sel; return { F }; }
 /** [id, label, () => { F, now?, sum?, ui? }] */
 /** 27.11.6: the list of F mid-drag: drawn at listPos = sel + x (the selection follows the finger: the row nearest the centre) */
 function drag(F, x, o = {}) { const n = F.scr === SCR.HOME ? 5 : 99; F.lpos = F.sel + x; F.sel = Math.max(0, Math.min(n - 1, Math.round(F.lpos))); F.lmode = 1; F.lscr = F.scr; return { F, ...o }; }
@@ -294,6 +299,16 @@ export const SCENES = [
   ['pscan-conn', 'Power meter: connecting', () => ({ F: pmFlow('conn', PMS, -1) })],
   ['pscan-ready', 'Power meter: connected, watts, battery, NEXT', () => ({ F: pmFlow('ready', PMS, 64) })],
   ['pscan-sys', 'Power meter from the watch\'s sensors: Connected, 1250 W, NEXT', () => { const F = pmFlow('off', [], -1); F.spw = 1250; F.spwAt = NOW; return { F }; }],
+  ['menu-home', 'Start menu\'s MENU: History, Sync now, Pair (1.13.5)', () => ({ F: go(mk({ last: 'run' }), ['menu']) })],
+  ['hist-list', 'History: the ride selected, its day, time and km', () => hist(SCR.HIST, 0)],
+  ['hist-list-other', 'History: a more sport with a long name', () => hist(SCR.HIST, 2)],
+  ['hist-list-kraft', 'History: strength, its sets', () => hist(SCR.HIST, 4)],
+  ['hist-empty', 'History: nothing yet', () => hist(SCR.HIST, 0, [])],
+  ['hdet-ride', 'History entry: a ride (km, avg W, avg HR), SENT', () => hist(SCR.HDET, 0)],
+  ['hdet-trainer', 'History entry: the trainer (avg W, NP, avg HR), the workout', () => hist(SCR.HDET, 1)],
+  ['hdet-other', 'History entry: a more sport (avg HR, max HR, kcal)', () => hist(SCR.HDET, 2)],
+  ['hdet-run', 'History entry: a run (km, pace, avg HR)', () => hist(SCR.HDET, 3)],
+  ['hdet-kraft', 'History entry: strength (sets, exercises, avg HR)', () => hist(SCR.HDET, 4)],
   ['thr-ride', 'Ride: heart rate step', () => { const F = pmFlow('ready', PMS, 64); F.hr = 188; F.hrAt = NOW; F.hrTo = 'ready'; F.scr = SCR.THR; return { F }; }],
   ['rp-main', 'Ride page 1: header time, 3s power, speed, HR, distance', () => ({ F: oRide(0) })],
   ['rp-train', 'Ride page 2: lap power, HR zone bar, lap time, cadence', () => ({ F: oRide(1) })],

@@ -83,6 +83,8 @@ const HR_SHOW_S = 2;       // the step shows a heart rate this long, then the ch
 const S_TPICK = 23;        // 27.11.: the trainer: Free ride (ERG) or a workout (rideList); 27.11.6: in three steps (tlev)
 const S_TODAY = 25;        // 1.12.: the training of today: the plan's workout (START) and the suggestions (rows)
 const S_PSCAN = 26;        // 1.12.: the outdoor ride's power meter step (the watch's own one, else the app's own link pm)
+const S_HIST = 27;         // 1.13.5: the history (the start menu's MENU: History), a list of the last activities
+const S_HDET = 28;         // 1.13.5: one of them (UP / DOWN the one before / after)
 // events (js: the ev strings of handle())
 const E_UP = 1;
 const E_DOWN = 2;
@@ -169,6 +171,7 @@ const M_FIN = "Finish";
 const M_PAUSE = "Pause";
 const M_SYNC = "Sync now";
 const M_PAIR = "Pair with phone";
+const M_HIST = "History";             // 1.13.5
 const FREE_ROW = "Free";
 const FREE_RIDE = "Free ride (ERG)";   // 27.11.: js FREE_RIDE
 const T_FREE_SUB = "One target, + / - change it|One target"; // 1.13.1: js T_FREE_SUB (Free ride's sub line)
@@ -220,6 +223,32 @@ const RESUME_N = 3;
 const ERR_ROW = "Error: ";
 const ERR_MAX = 60;
 const O_ERRCLR = 12;       // 1.13.4: the last error was read (the menu row): the app deletes Storage "err"
+// 1.13.5 (js HIST_MAX ... H_ID, MON): the history: after a save (the native save first) O_HIST asks the app for the entry ("w": HW_REC run /
+// ride / more, HW_TR the trainer, HW_SUM strength); the app makes it (histAdd) inside its crash guard and keeps hist in Storage "hist".
+// An entry is an Array of HN values: [sport, name, start (Unix s), local MMDDhhmm, moving s, metres, avg HR, max HR, avg W, NP, kcal (the
+// trainer: kJ), laps (strength: exercises), sets, 1 = uploaded, the upload's id]
+const O_HIST = 13;
+const HW_REC = 0;
+const HW_TR = 1;
+const HW_SUM = 2;
+const HIST_MAX = 10;
+const HN = 15;
+const H_K = 0;
+const H_N = 1;
+const H_AT = 2;
+const H_LT = 3;
+const H_T = 4;
+const H_D = 5;
+const H_HR = 6;
+const H_HX = 7;
+const H_PW = 8;
+const H_NP = 9;
+const H_KC = 10;
+const H_LAPS = 11;
+const H_SETS = 12;
+const H_UP = 13;
+const H_ID = 14;
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const CRUMB_S = 30;        // 1.13.4: RideframeApp.crumb: where a recording is, written this often (s) while it runs
 // 1.12. (js EL_M ... FUEL_S, SKIP, SUG_MAX, SPW_S): the elevation profile (a point each EL_M metres, at most EL_MAX, then every other one
 // goes and the step doubles); the gradient over the last GRADE_M metres (points at least GRADE_DM apart), shown from GRADE_MIN metres on;
@@ -385,6 +414,7 @@ class Rec {
     // profile (el, a point every elDm metres from elD on); the batteries; the fuel intervals and when they are due (s of ride time)
     var hrS as Number = 0;
     var hrN as Number = 0;
+    var hx as Number = 0;            // 1.13.5: the ride's max heart rate (js hx, the history)
     var lapP0 as Float = 0.0;
     var lapH0 as Number = 0;
     var lapN0 as Number = 0;
@@ -539,6 +569,8 @@ class Flow {
     var spw as Number = -1;                                     // the watch's own power (its Sensors menu), -1 none
     var spwAt as Number = -1000000000;
     var err as String = "";                                     // 1.13.4 (js F.err): the crash guard's last error, "" none
+    var hist as Array = [] as Array;                            // 1.13.5 (js F.hist): the last activities, newest first (Storage "hist")
+    var hi as Number = 0;                                       // 1.13.5: the entry on S_HDET
 
     // js: newFlow(setup, { paired, queue, cfg, last })
     function initialize(setupIn, isPaired as Boolean, q, cfgIn, lastIn, trainerIn, tgtIn, pmIn) {
@@ -795,7 +827,7 @@ class Flow {
         if (flash != null || stepLists) { return false; } // 1.13.1: step mode: whole rows (E_SCROLL), nothing animated
         if (s == S_TSCAN) { var v = link.shown(); return v == TL_SCAN || v == TL_OFF; }
         if (s == S_PSCAN) { var v2 = pm.shown(); return v2 == TL_SCAN || v2 == TL_OFF; }
-        return s == S_PICK || s == S_MENU || s == S_HOME || s == S_MORE || s == S_SMODE || s == S_RPICK || s == S_END || s == S_SAVEQ || s == S_PAUSE || s == S_TPICK;
+        return s == S_PICK || s == S_MENU || s == S_HOME || s == S_MORE || s == S_SMODE || s == S_RPICK || s == S_END || s == S_SAVEQ || s == S_PAUSE || s == S_TPICK || s == S_HIST;
     }
     function lCount() as Number { return pxList() ? listItems().size() : 0; }
     function lSel(n as Number) as Number { var r = rnd(lpos); return r < 0 ? 0 : (r > n - 1 ? n - 1 : r); }
@@ -884,6 +916,7 @@ class Flow {
         }
         var r = [] as Array<String>;
         if (err.length() > 0) { r.add(ERR_ROW + err); } // 1.13.4: the crash guard's last error first
+        r.add(M_HIST); // 1.13.5
         if (paired) { r.add(M_SYNC); }
         r.add(M_PAIR);
         return r;
@@ -1072,10 +1105,11 @@ class Flow {
         queue.add(sess);
         keepLast(setup, sess); list = order(setup); // 24.11.: the next session shows these sets as last time's, phone or not
         sum = { "id" => id, "dur" => dur, "sets" => sets.size(), "vol" => volume(), "exs" => distinctEx(), "prs" => prs, "st" => paired ? ST_SENDING : ST_QUEUED,
-                "hr" => h, "ex" => sumEx() } as Dictionary;
+                "hr" => h, "ex" => sumEx(), "at" => start } as Dictionary;
         saveq = saveOffer();
         sets = [] as Array<Dictionary>; start = 0; pauseT = 0; restEnd = 0; plan = null; planSkip = [] as Array<Number>; holdAt = 0; hrN = 0; hrSum = 0; hrMax = 0;
         sel = 0; scr = S_SUM; cues.add(C_DONE); out.add({ "k" => O_KEEP } as Dictionary); out.add({ "k" => O_SEND } as Dictionary);
+        out.add({ "k" => O_HIST, "w" => HW_SUM } as Dictionary); // 1.13.5: then the history
     }
     function reset() as Void {
         sets = [] as Array<Dictionary>; start = 0; pauseT = 0; pzConf = false; pzOn = false; restEnd = 0; plan = null; planSkip = [] as Array<Number>;
@@ -1121,6 +1155,7 @@ class Flow {
         }
         var s = sum;
         if (s != null) { if (id.equals(s["id"])) { s["st"] = res == R_OK ? ST_SAVED : (res == R_DROP ? ST_FAILED : ST_QUEUED); } }
+        if (res == R_OK) { histUp(id); } // 1.13.5: the history's entry is uploaded
     }
     // js: paired(F, ok, setup)
     function pairedResult(ok as Boolean, setupIn) as Void {
@@ -1347,7 +1382,7 @@ class Flow {
         R.d = R.d + (dd != null ? fltOf(dd) : v * dt);
         R.pwSum = R.pwSum + R.pw * dt;
         var up = fltOf(a["up"]); if (up > 0.0) { R.gain = R.gain + up; }
-        if (R.hr > 0) { R.hrS = R.hrS + R.hr * dt; R.hrN = R.hrN + dt; if (R.hr > R.lhMax) { R.lhMax = R.hr; } }
+        if (R.hr > 0) { R.hrS = R.hrS + R.hr * dt; R.hrN = R.hrN + dt; if (R.hr > R.lhMax) { R.lhMax = R.hr; } if (R.hr > R.hx) { R.hx = R.hr; } }
         elevPt(R); trackPt(R, a["x"], a["y"]); fuelChk(now);
         var kc = numOf(a["kcal"]);
         if (kc > 0) { R.kcal = kc.toFloat(); }
@@ -1429,8 +1464,9 @@ class Flow {
         var R = rec;
         if (R == null) { return; }
         rsum = { "sp" => sp, "type" => type, "name" => tname, "t" => R.t, "d" => R.d, "laps" => R.lapN + (R.d - R.lapD0 > 10.0 ? 1 : 0),
-                 "kcal" => R.kcal, "avgPw" => R.t > 0 ? R.pwSum / R.t : 0.0, "gain" => R.gain, "start" => R.start } as Dictionary;
-        out.add({ "k" => O_SAVEACT } as Dictionary);
+                 "kcal" => R.kcal, "avgPw" => R.t > 0 ? R.pwSum / R.t : 0.0, "gain" => R.gain, "start" => R.start,
+                 "hr" => R.hrN > 0 ? rnd(R.hrS.toFloat() / R.hrN) : 0, "hx" => R.hx, "np" => R.npN > 0 ? rnd(Math.pow(R.np4 / R.npN, 0.25).toFloat()) : 0 } as Dictionary; // 1.13.5: for the history
+        out.add({ "k" => O_SAVEACT } as Dictionary); out.add({ "k" => O_HIST, "w" => HW_REC } as Dictionary); // the native save first, then the history
         rec = null; seg = null; flash = null; fuel = null; pm.stop(); scr = S_RSUM; cues.add(C_DONE);
     }
     function discardRec() as Void { rec = null; seg = null; flash = null; fuel = null; pm.stop(); sel = 0; scr = S_HOME; }
@@ -1661,7 +1697,7 @@ class Flow {
         var su = R.sum();
         tbody = R.body(su, newId(now), now);
         su["name"] = link.name; tReport(su, R, W); tsum = su;
-        out.add({ "k" => O_SAVEACT } as Dictionary); out.add({ "k" => O_TRAINER } as Dictionary);
+        out.add({ "k" => O_SAVEACT } as Dictionary); out.add({ "k" => O_TRAINER } as Dictionary); out.add({ "k" => O_HIST, "w" => HW_TR } as Dictionary);
         link.stop(); tr = null; sel = 0; scr = S_TSUM; cues.add(C_DONE);
     }
     function tDiscard() as Void { link.stop(); tr = null; wk = null; wkSum = null; wkDone = 0; pzOn = false; pzConf = false; tnone = false; sel = 0; scr = S_HOME; }
@@ -1847,7 +1883,7 @@ class Flow {
         if (ev == E_SWIPE_LEFT) { ev = E_MENU; }
         if (ev == E_SWIPE_RIGHT) { ev = E_BACK; }
         var s = scr;
-        var isList = s == S_PICK || s == S_MENU || s == S_HOME || s == S_MORE || s == S_SMODE || s == S_RPICK || s == S_END || s == S_SAVEQ || s == S_PAUSE || s == S_TPICK;
+        var isList = s == S_PICK || s == S_MENU || s == S_HOME || s == S_MORE || s == S_SMODE || s == S_RPICK || s == S_END || s == S_SAVEQ || s == S_PAUSE || s == S_TPICK || s == S_HIST;
         var paged = isList || s == S_REC || s == S_SUM || s == S_TSCAN;
         if (s == S_THR) { onTHr(ev, now); return; }
         if (s == S_TREC) { onTRec(ev, now, arg); return; } // before the swipe mapping: swipe up / down pages there like UP / DOWN
@@ -1860,6 +1896,7 @@ class Flow {
         if (s == S_TSCAN) { onTScan(ev, now, arg); return; }
         if (s == S_PSCAN) { onPScan(ev, now, arg); return; }
         if (s == S_TODAY) { onToday(ev, now, arg); return; }
+        if (s == S_HDET) { onHdet(ev); return; } // 1.13.5
         if (ev == E_SCROLL) { // the finger dragged: the list follows it row by row (no wrapping)
             var d = numOf(arg), m = -1;
             if (isList) { m = listItems().size() - 1; }
@@ -1895,7 +1932,8 @@ class Flow {
             var items = listItems(), n = items.size();
             if (n == 0) {
                 if (ev == E_BACK) {
-                    if (s == S_MENU) { scr = back; }
+                    if (s == S_HIST) { histBack(); }
+                    else if (s == S_MENU) { scr = back; }
                     else if (s == S_MORE) { scr = S_HOME; }
                     else if (s == S_RPICK) { scr = S_READY; }
                     else if (s == S_HOME) { out.add({ "k" => O_EXIT } as Dictionary); }
@@ -1918,6 +1956,7 @@ class Flow {
                 else if (s == S_END) { if (endConf) { endConf = false; sel = 2; } else { toPick(true); } } // BACK = keep training
                 else if (s == S_PAUSE) { pzBack(now); }                                                 // 1.13.2: BACK = Resume (the confirm step: Keep)
                 else if (s == S_TPICK) { tUp(); }                                                       // 27.11.6: one step up
+                else if (s == S_HIST) { histBack(); }                                                   // 1.13.5: the menu, History selected
                 else { reset(); } // SMODE: the strength screen; SAVEQ: = No
             }
             return;
@@ -2053,6 +2092,7 @@ class Flow {
         else if (s == S_PAUSE) { return (pzOn && pzConf ? PAUSE_CONF : PAUSE_ROWS) as Array<String>; }
         else if (s == S_TSCAN) { for (var i = 0; i < link.list.size(); i++) { r.add(strOf(link.list[i]["name"])); } if (r.size() > 0) { r.add(SKIP_ROW); } } // 1.12.: Skip last
         else if (s == S_PSCAN) { for (var i = 0; i < pm.list.size(); i++) { r.add(strOf(pm.list[i]["name"])); } if (r.size() > 0) { r.add(SKIP_ROW); } }
+        else if (s == S_HIST) { for (var i = 0; i < hist.size(); i++) { r.add(histLab(hist[i] as Array)); } }
         else if (s == S_TPICK) {
             if (tlev == 0) { r.add(FREE_RIDE); r.add(TRAINING); }
             else if (tlev == 1) { var c = tCats(); for (var i = 0; i < c.size(); i++) { r.add(catName(c[i])); } }
@@ -2085,11 +2125,98 @@ class Flow {
         }
         else if (s == S_PAUSE) { pzItem(i, now); }
         else if (s == S_TPICK) { tSel(i, now); }
+        else if (s == S_HIST) { hi = i; scr = S_HDET; } // 1.13.5: the entry's numbers
         else if (s == S_SAVEQ) { // the last row is No
             var q = saveq;
             if (q != null) { var lastRow = (q["rows"] as Array).size() - 1; if (i < lastRow) { saveTpl(q["wid"] == null || i == 1, now); } }
             reset();
         }
+    }
+    /* ---- 1.13.5 (js setHist ... onHdet): the history ---- */
+    // js: histOk(e): a kept entry is used only in its exact shape
+    function histOk(e) as Boolean {
+        if (!(e instanceof Array)) { return false; }
+        var a = e as Array;
+        if (a.size() != HN || !(a[H_K] instanceof String) || !(a[H_N] instanceof String) || !(a[H_ID] instanceof String)) { return false; }
+        for (var i = H_AT; i <= H_UP; i++) { if (!(a[i] instanceof Number)) { return false; } }
+        return true;
+    }
+    // js: setHist(F, l): Storage "hist" at the start
+    function setHist(l) as Void {
+        var r = [] as Array;
+        if (l instanceof Array) { var a = l as Array; for (var i = 0; i < a.size() && r.size() < HIST_MAX; i++) { if (histOk(a[i])) { r.add(a[i]); } } }
+        hist = r; hi = 0; lInval();
+    }
+    // js: histEntry(F, w, id, lt): the entry of the summary just saved, null none; id = the upload's id ("" none), lt = the local MMDDhhmm
+    function histEntry(w as Number, id as String, lt as Number) as Array or Null {
+        if (w == HW_REC) {
+            var s = rsum;
+            if (s == null) { return null; }
+            var k = strOf(s["sp"]), ride = k.equals("ride");
+            return [k, k.equals("other") ? strOf(s["name"]) : "", numOf(s["start"]), lt, numOf(s["t"]), rnd(fltOf(s["d"])), numOf(s["hr"]), numOf(s["hx"]),
+                    ride ? rnd(fltOf(s["avgPw"])) : 0, ride ? numOf(s["np"]) : 0, rnd(fltOf(s["kcal"])), numOf(s["laps"]), 0, 0, id] as Array;
+        }
+        if (w == HW_TR) {
+            var u = tsum;
+            if (u == null) { return null; }
+            return ["trainer", strOf(u["wn"]), numOf(u["start"]), lt, numOf(u["t"]), 0, numOf(u["hr"]), numOf(u["maxHr"]), numOf(u["avgPw"]), numOf(u["np"]), numOf(u["kj"]), 0, 0, 0, id] as Array;
+        }
+        var m = sum;
+        if (w != HW_SUM || m == null) { return null; }
+        var h = m["hr"], ha = 0, hm = 0;
+        if (h instanceof Dictionary) { ha = numOf((h as Dictionary)["avg"]); hm = numOf((h as Dictionary)["max"]); }
+        return ["kraft", "", numOf(m["at"]), lt, numOf(m["dur"]), 0, ha, hm, 0, 0, 0, numOf(m["exs"]), numOf(m["sets"]), 0, strOf(m["id"])] as Array;
+    }
+    // js: histAdd(F, w, id, lt): adds it on top (at most HIST_MAX kept); false: nothing to add
+    function histAdd(w as Number, id as String, lt as Number) as Boolean {
+        var e = histEntry(w, id, lt);
+        if (e == null) { return false; }
+        var r = [e] as Array;
+        for (var i = 0; i < hist.size() && r.size() < HIST_MAX; i++) { r.add(hist[i]); }
+        hist = r; lInval();
+        return true;
+    }
+    // js: histUp(F, id): the upload with this id went through (SENT); true when one changed (the app keeps "hist" again)
+    function histUp(id as String) as Boolean {
+        var r = false;
+        if (id.length() == 0) { return r; }
+        for (var i = 0; i < hist.size(); i++) {
+            var e = hist[i] as Array;
+            if (id.equals(e[H_ID]) && numOf(e[H_UP]) != 1) { e[H_UP] = 1; r = true; }
+        }
+        return r;
+    }
+    // js: histLab(e): the list's row: the sport (more: its label)
+    function histLab(e as Array) as String {
+        var k = strOf(e[H_K]);
+        if (k.equals("run")) { return "Run"; }
+        if (k.equals("ride")) { return "Ride"; }
+        if (k.equals("trainer")) { return "Trainer"; }
+        if (k.equals("kraft")) { return "Strength"; }
+        var n = strOf(e[H_N]);
+        return n.length() > 0 ? n : "Other";
+    }
+    // js: histDay(lt), histWhen(lt): "2 Dec", "2 Dec 14:05" of the local MMDDhhmm
+    function histDay(lt as Number) as String {
+        var m = lt / 1000000, d = (lt / 10000) % 100;
+        return d.toString() + " " + MON[m >= 1 && m <= 12 ? m - 1 : 0];
+    }
+    function histWhen(lt as Number) as String { return histDay(lt) + " " + ((lt / 100) % 100).toString() + ":" + (lt % 100).format("%02d"); }
+    // js: histSub(e): the row's sub line ("long|shorter|short"): the day, the time, the distance or its key number
+    function histSub(e as Array) as String {
+        var day = histDay(numOf(e[H_LT])), t = Fields.hms(numOf(e[H_T])), k = strOf(e[H_K]), d = numOf(e[H_D]), key = "";
+        if (d >= 100) { key = (d / 1000.0).format("%.1f") + " km"; }
+        else if (k.equals("trainer") && numOf(e[H_PW]) > 0) { key = numOf(e[H_PW]).toString() + " W"; }
+        else if (k.equals("kraft")) { key = numOf(e[H_SETS]).toString() + " sets"; }
+        return key.length() > 0 ? day + ", " + t + ", " + key + "|" + day + ", " + key + "|" + day : day + ", " + t + "|" + day;
+    }
+    // js: histBack(F): BACK on the list: the menu, History selected
+    function histBack() as Void { scr = S_MENU; var k = menu.indexOf(M_HIST); sel = k < 0 ? 0 : k; }
+    // js: onHdet(F, ev): UP / DOWN the entry before / after (no wrapping), BACK, START or a tap the list on this entry
+    function onHdet(ev as Number) as Void {
+        var n = hist.size();
+        if (ev == E_UP || ev == E_DOWN) { if (n > 0) { var j = hi + (ev == E_DOWN ? 1 : -1); hi = j < 0 ? 0 : (j > n - 1 ? n - 1 : j); } }
+        else if (ev == E_BACK || ev == E_START || ev == E_TAP) { sel = hi < 0 ? 0 : (hi > n - 1 ? (n > 0 ? n - 1 : 0) : hi); scr = S_HIST; }
     }
     function act(item as String, now as Number) as Void {
         if (M_EX.equals(item)) { toPick(true); }
@@ -2102,6 +2229,7 @@ class Flow {
         else if (M_FIN.equals(item)) { finish(now); }
         else if (M_PAUSE.equals(item)) { pause(now); }
         else if (M_SYNC.equals(item)) { out.add({ "k" => O_SETUP } as Dictionary); out.add({ "k" => O_SEND } as Dictionary); scr = back; }
+        else if (M_HIST.equals(item)) { sel = 0; scr = S_HIST; } // 1.13.5
         else if (M_PAIR.equals(item)) { pairD = [0, 0, 0, 0, 0, 0] as Array<Number>; pairI = 0; pairSt = P_ENTER; scr = S_PAIR; }
         else if (item.find(ERR_ROW) == 0) { err = ""; out.add({ "k" => O_ERRCLR } as Dictionary); scr = back; } // 1.13.4: read: gone
     }
