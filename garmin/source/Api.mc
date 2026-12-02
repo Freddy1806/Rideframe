@@ -84,7 +84,8 @@ class Api {
     function onResponse(code as Number, data as Null or Dictionary or String or ByteArray or PersistedContent.Iterator) as Void {
         busy = false;
         var c = cb; cb = null;
-        if (c != null) { c.invoke(code, data); }
+        // 1.13.4: every web answer's handler (RideframeApp onSetup … onSegs, onHealth) in the crash guard; the next request goes either way
+        if (c != null) { try { c.invoke(code, data); } catch (ex) { getApp().guard("web", ex); } }
         next();
     }
 }

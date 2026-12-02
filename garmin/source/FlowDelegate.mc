@@ -137,11 +137,19 @@ class FlowDelegate extends WatchUi.BehaviorDelegate {
         scrS = System.getDeviceSettings().screenWidth.toFloat();
     }
 
+    // ---- 1.13.4: the crash guard (RideframeApp.guard): every input entry point in one shallow try; an exception is noted, the input dropped ----
+    function onKeyPressed(evt as WatchUi.KeyEvent) as Boolean { try { return keyDown(evt); } catch (ex) { app.guard("key", ex); } return true; }
+    function onKeyHold() as Void { try { keyHold(); } catch (ex) { app.guard("hold", ex); } }
+    function onKeyReleased(evt as WatchUi.KeyEvent) as Boolean { try { return keyUp(evt); } catch (ex) { app.guard("key", ex); } return true; }
+    function onSwipe(evt as WatchUi.SwipeEvent) as Boolean { try { return swipe(evt); } catch (ex) { app.guard("swipe", ex); } return true; }
+    function onDrag(evt as WatchUi.DragEvent) as Boolean { try { return drag(evt); } catch (ex) { app.guard("drag", ex); } return true; }
+    function onTap(evt as WatchUi.ClickEvent) as Boolean { try { return tap(evt); } catch (ex) { app.guard("tap", ex); } return true; }
+
     // ---- buttons: pressed / released (1.13.2: KeyPad; a key acts on the press where it has no hold meaning) ----
     // VERIFY (Toybox.WatchUi.InputDelegate onKeyPressed / onKeyReleased): returning true here keeps the system from also
     // sending onSelect / onBack / onNextPage / onPreviousPage (onBack drops one within 1 s of the BACK key anyway: escAt); onKeyPressed
     // comes before its onKeyReleased (a release without its press is dropped: KeyPad.up)
-    function onKeyPressed(evt as WatchUi.KeyEvent) as Boolean {
+    function keyDown(evt as WatchUi.KeyEvent) as Boolean {
         var k = keyIdx(evt.getKey());
         if (k < 0) { return false; } // LIGHT stays the system's
         var t = System.getTimer();
@@ -151,12 +159,12 @@ class FlowDelegate extends WatchUi.BehaviorDelegate {
         return true;
     }
     // the hold timer (once, re-armed for the next check / repeat)
-    function onKeyHold() as Void {
+    function keyHold() as Void {
         var t = System.getTimer();
         keySend(pad.timer(t));
         keyArm(t);
     }
-    function onKeyReleased(evt as WatchUi.KeyEvent) as Boolean {
+    function keyUp(evt as WatchUi.KeyEvent) as Boolean {
         var k = keyIdx(evt.getKey());
         if (k < 0) { return false; }
         var t = System.getTimer();
@@ -209,7 +217,7 @@ class FlowDelegate extends WatchUi.BehaviorDelegate {
     }
 
     // ---- touch ----
-    function onSwipe(evt as WatchUi.SwipeEvent) as Boolean {
+    function swipe(evt as WatchUi.SwipeEvent) as Boolean {
         var d = evt.getDirection();
         if (dragged()) { // 23.11.7: the drag already moved the list / turned the wheel: no page change, no menu
             if (dragMode == 4 && flow.lmode == 1) { dragOn = false; dragEnd = System.getTimer(); app.input(E_DRAG_END, dragEnd); } // its STOP did not come: the swipe ends it
@@ -255,7 +263,7 @@ class FlowDelegate extends WatchUi.BehaviorDelegate {
     // slow or sparse events lose nothing (the tactix / fenix 8 sends about 15 a second, fewer on a long drag: forum bug CIQQA-4206).
     // VERIFY (Toybox.WatchUi.InputDelegate.onDrag / DragEvent, API 3.3.0): DRAG_TYPE_START / CONTINUE / STOP with screen pixel coordinates;
     // a swipe follows the drag (swallowed in onSwipe while dragged()); without any drag events the swipe moves a list SWIPE_ROWS rows.
-    function onDrag(evt as WatchUi.DragEvent) as Boolean {
+    function drag(evt as WatchUi.DragEvent) as Boolean {
         var xy = evt.getCoordinates(), t = evt.getType(), S = scrS;
         var x = xy[0].toFloat(), y = xy[1].toFloat(), ms = System.getTimer();
         dragLast = ms;
@@ -295,7 +303,7 @@ class FlowDelegate extends WatchUi.BehaviorDelegate {
         return !(app.pending && ms - dragSent < app.frameMs);
     }
     // js/watchsim.js tapAt: the same table, in screen fractions
-    function onTap(evt as WatchUi.ClickEvent) as Boolean {
+    function tap(evt as WatchUi.ClickEvent) as Boolean {
         var xy = evt.getCoordinates(), S = scrS;
         var u = xy[0] / S, v = xy[1] / S, s = flow.scr;
         if (dragged()) { return true; } // the end of a drag is no tap

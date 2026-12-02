@@ -87,9 +87,13 @@ class Recorder {
         var s = session;
         if (s == null) { return; }
         var run = R.st == RS_RUN && !R.auto;
-        if (run && !s.isRecording()) { s.start(); }
-        else if (!run && s.isRecording()) { s.stop(); }
-        if (R.lapN > laps) { if (s.isRecording()) { s.addLap(); } laps = R.lapN; }
+        // 1.13.4: start / stop / lap in the crash guard (a refused call never takes the app down; a lap that fails is not tried again);
+        // a lap taken while the session is stopped (paused, auto paused) is added when it records again (it was lost before)
+        try {
+            if (run && !s.isRecording()) { s.start(); }
+            else if (!run && s.isRecording()) { s.stop(); }
+            if (R.lapN > laps && s.isRecording()) { s.addLap(); laps = R.lapN; }
+        } catch (ex) { laps = R.lapN; getApp().guard("rec", ex); }
     }
     function name() as String {
         var n = flow.sp.equals("other") ? flow.tname : flow.homeLabel(flow.sp);
@@ -203,6 +207,9 @@ class Recorder {
         return null;
     }
     function onPosition(info as Position.Info) as Void {
+        try { posGo(info); } catch (ex) { getApp().guard("gps", ex); } // 1.13.4: the crash guard
+    }
+    function posGo(info as Position.Info) as Void {
         var q = info.accuracy; // VERIFY: Position.Info.accuracy is a Position.Quality (QUALITY_* constants)
         // 2 = "GPS ready" (usable / good), 1 = "GPS weak" (poor, or only the last known fix), 0 = "GPS search" (not available)
         flow.gps = (q == Position.QUALITY_GOOD || q == Position.QUALITY_USABLE) ? 2 : ((q == Position.QUALITY_POOR || q == Position.QUALITY_LAST_KNOWN) ? 1 : 0);

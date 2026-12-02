@@ -56,7 +56,7 @@ class TrainerBle extends BluetoothLowEnergy.BleDelegate {
             }
         } catch (e) { System.println("ble: profile " + regs.toString() + " not registered"); regs = PROFILES; regOk = false; }
     }
-    function onProfileRegister(uuid, status) as Void {
+    function profileGo(uuid, status) as Void {
         regs++;
         if (status == BluetoothLowEnergy.STATUS_SUCCESS) { regOk = true; } else { System.println("ble: profile status " + status.toString()); }
         if (regs < PROFILES) { register(); return; }
@@ -137,9 +137,14 @@ class TrainerBle extends BluetoothLowEnergy.BleDelegate {
     }
 
     // ---- the callbacks ----
+    // 1.13.4: each in the crash guard (RideframeApp.guard); bleEv has its own (the flow's part)
+    function onProfileRegister(uuid, status) as Void { try { profileGo(uuid, status); } catch (ex) { app.guard("ble reg", ex); } }
+    function onScanResults(results) as Void { try { scanGo(results); } catch (ex) { app.guard("ble scan", ex); } }
+    function onConnectedStateChanged(device, state) as Void { try { connGo(device, state); } catch (ex) { app.guard("ble conn", ex); } }
+    function onCharacteristicChanged(characteristic, value) as Void { try { changedGo(characteristic, value); } catch (ex) { app.guard("ble data", ex); } }
     // VERIFY on the fenix 8: the KICKR Core 2 advertises 0x1826 in its advertising data and its name in the scan response (getDeviceName may be
     // null on the first result; the next one has it)
-    function onScanResults(results) as Void {
+    function scanGo(results) as Void {
         var l = [] as Array<Dictionary>;
         for (var r = results.next(); r != null; r = results.next()) {
             var sr = r as BluetoothLowEnergy.ScanResult, n = sr.getDeviceName(), ftms = false, cps = false;
@@ -152,7 +157,7 @@ class TrainerBle extends BluetoothLowEnergy.BleDelegate {
         }
         if (l.size() > 0) { app.bleEv({ "k" => "found", "list" => l }); }
     }
-    function onConnectedStateChanged(device, state) as Void {
+    function connGo(device, state) as Void {
         if (dev == null || !device.equals(dev)) { return; } // VERIFY: Device.equals tells the same device (else compare names)
         if (state == BluetoothLowEnergy.CONNECTION_STATE_CONNECTED) {
             var w = false, s = device.getService(uCps);
@@ -166,7 +171,7 @@ class TrainerBle extends BluetoothLowEnergy.BleDelegate {
     function onDescriptorWrite(descriptor, status) as Void { app.bleEv({ "k" => "done", "ok" => status == BluetoothLowEnergy.STATUS_SUCCESS }); }
     function onCharacteristicWrite(characteristic, status) as Void { app.bleEv({ "k" => "done", "ok" => status == BluetoothLowEnergy.STATUS_SUCCESS }); }
     // notifications (Indoor Bike Data, Cycling Power) and indications (the control point's answers)
-    function onCharacteristicChanged(characteristic, value) as Void {
+    function changedGo(characteristic, value) as Void {
         var u = characteristic.getUuid(), ch = "";
         if (u.equals(uIbd)) { ch = "ibd"; } else if (u.equals(uFcp)) { ch = "fcp"; } else if (u.equals(uCpm)) { ch = "cpm"; } else if (u.equals(uWcp)) { ch = "wcp"; } else if (u.equals(uBat)) { ch = "bat"; }
         if (ch.length() > 0) { app.bleEv({ "k" => "ind", "ch" => ch, "v" => value }); }

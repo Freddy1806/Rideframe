@@ -2,7 +2,7 @@
 // prefill, record detection, queue and retry. Usage: node --test tools/watchflow-test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newFlow, handle, SCR, MENU, END_ROWS, LIST_LAY, DRAG_ROW, curEx, setNo, doneOf, tplOf, saveOffer, pickRows, restLeft, sent, paired, setSetup, clock, homeItems, HOME_FIT, HOME_LAY, homeTop, listItems, recPages, routeInfo, setRoute, NEXT_VER, setRoutes, routeFace, routeNav, setConfig, order, planItem, LAP_M, PAUSE_ROWS, PAUSE_CONF, CONF_MS, pausedTime, lastSet, lastParts, lastTxt, keepLast, loading, stepOf, dragRow, DRAG_MENU, SWIPE_ROWS, WHEEL_STEP, STD_W, workouts, savedW, VERSION, healthBody, HEALTH_KEYS, DEMO_HEALTH } from '../js/watchflow.js';
+import { newFlow, handle, SCR, MENU, END_ROWS, LIST_LAY, DRAG_ROW, curEx, setNo, doneOf, tplOf, saveOffer, pickRows, restLeft, sent, paired, setSetup, clock, homeItems, HOME_FIT, HOME_LAY, homeTop, listItems, recPages, routeInfo, setRoute, NEXT_VER, setRoutes, routeFace, routeNav, setConfig, order, planItem, LAP_SECS, RESUME_MS, RESUME_N, PAUSE_MS, autoPause, ERR_ROW, ERR_MAX, PAUSE_ROWS, PAUSE_CONF, CONF_MS, pausedTime, lastSet, lastParts, lastTxt, keepLast, loading, stepOf, dragRow, DRAG_MENU, SWIPE_ROWS, WHEEL_STEP, STD_W, workouts, savedW, VERSION, healthBody, HEALTH_KEYS, DEMO_HEALTH } from '../js/watchflow.js';
 import { readFileSync } from 'node:fs';
 import { FIELDS, defaults, validate, compact, fieldText, zoneOf, MORE, TOP } from '../js/watchfields.js';
 
@@ -88,7 +88,8 @@ test('record: flashes when a set beats the stored best and the session so far, o
   const F = go(mk(), ['start', 'start', 'start']); // bench best e1RM 110
   F.kg = 100; F.reps = 3; go(F, ['done']); assert.equal(F.flash, null, '110 is not more than 110'); assert.ok(!F.sets[0].pr);
   go(F, ['tap']); F.kg = 100; F.reps = 5; F.cues = []; handle(F, 'done', 1000); assert.equal(F.flash.k, 'pr'); assert.ok(F.sets[1].pr); assert.deepEqual(F.cues, ['pr']); // 116.7
-  handle(F, 'start', 1001); assert.equal(F.flash, null, 'first key clears the flash'); assert.equal(F.scr, SCR.REST);
+  handle(F, 'tap', 1001); assert.equal(F.flash, null, 'first tap clears the flash'); assert.equal(F.scr, SCR.REST);
+  F.flash = { k: 'pr', until: 1004 }; handle(F, 'start', 1001); assert.equal(F.flash, null); assert.equal(F.scr, SCR.PAUSE, '1.13.4: START during a PR flash on the rest still pauses'); handle(F, 'back', 1001); assert.equal(F.scr, SCR.REST);
   handle(F, 'tick', 1004); go(F, ['tap'], 1005); F.kg = 100; F.reps = 5; handle(F, 'done', 1006); assert.equal(F.flash, null, 'same again: no flash');
   handle(F, 'tick', 1009.5); assert.equal(F.flash, null);
   const G = go(mk(), ['start', 'start', 'down', 'down', 'down', 'start']); G.kg = 200; G.reps = 1; go(G, ['done']); assert.equal(G.flash, null, 'no stored best: no record');
@@ -168,17 +169,19 @@ test('start menu: run, ride, indoor trainer, strength, more with the last used o
   go(F, [['item', 4]]); assert.equal(F.scr, SCR.MORE); assert.deepEqual(listItems(F), ['Basketball', 'Yoga']); go(F, ['back']); assert.equal(F.scr, SCR.HOME);
   go(F, ['menu']); assert.equal(F.scr, SCR.MENU); assert.deepEqual(F.menu, [MENU.SYNC, MENU.PAIR]); go(F, ['back']); assert.equal(F.scr, SCR.HOME);
 });
-test('run: ready, data pages from the config, values tick, UP / DOWN switch pages, auto lap banner', () => {
+test('run: ready, data pages from the config, values tick, UP / DOWN switch pages, no auto lap (1.13.4), BACK = lap banner', () => {
   const F = fl(); go(F, ['start']); assert.equal(F.scr, SCR.READY); assert.equal(F.sp, 'run');
   go(F, ['back']); assert.equal(F.scr, SCR.HOME); go(F, ['start']); handle(F, 'start', 2000); assert.equal(F.scr, SCR.REC); assert.deepEqual(F.cues, ['start']); assert.equal(F.last, 'run');
   assert.deepEqual(recPages(F), [['pace', 'dist', 'time', 'hr'], ['lapPace', 'lapDist', 'avgPace', 'hrZone']], 'no route loaded: no route page');
   move(F, 300, 3.125); const R = F.rec; assert.equal(R.t, 300); assert.equal(R.d, 937.5);
   assert.deepEqual(['pace', 'dist', 'time', 'hr', 'avgPace', 'hrZone', 'cadence', 'climb'].map(k => fieldText(k, R, 0)), ['5:20', '0.94', '5:00', '150', '5:20', 'Z3', '170', '30']);
-  F.cues = []; move(F, 20, 3.125, {}, 2300); assert.equal(F.rec.laps.length, 1, 'auto lap at 1 km'); assert.equal(F.flash.k, 'lap'); assert.equal(F.flash.n, 1); assert.deepEqual(F.cues, ['lap']);
+  F.cues = []; move(F, 3000, 3.125, {}, 2300); assert.equal(F.rec.laps.length, 0, '1.13.4: no auto lap, not at 1 km, not at 10 km'); assert.equal(F.flash, null); assert.deepEqual(F.cues, []);
+  handle(F, 'back', 5300); assert.equal(F.rec.laps.length, 1, 'BACK = a lap'); assert.equal(F.flash.k, 'lap'); assert.equal(F.flash.n, 1); assert.deepEqual(F.cues, ['lap']);
   assert.equal(fieldText('lapDist', F.rec, 0), '0.00', 'lap distance starts again'); assert.equal(fieldText('lapTime', F.rec, 0), '0:00');
-  handle(F, 'tick', 2319 + 5); assert.equal(F.flash, null, 'the banner goes after 5 s');
+  handle(F, 'tick', 5300 + LAP_SECS); assert.equal(F.flash, null, 'the banner goes after 5 s');
   go(F, ['down']); assert.equal(F.rec.pg, 1); go(F, ['down']); assert.equal(F.rec.pg, 0, 'wraps'); go(F, ['swipeUp']); assert.equal(F.rec.pg, 1, 'swipe up = next page');
   go(F, ['back']); assert.equal(F.rec.laps.length, 2, 'BACK = manual lap'); assert.ok(F.flash);
+  go(F, ['back']); assert.equal(F.rec.laps.length, 2, 'BACK while the lap banner shows only closes it (garmin/tests/ZzPauseTest.mc pauseBackLap)'); assert.equal(F.flash, null);
 });
 test('1.13.2 pause list: START stops, Resume / Save / Discard (asks: Keep / Discard), BACK = Resume; auto pause stops the clock on the bike', () => {
   const F = fl(); go(F, ['start', 'start']); move(F, 60, 3); F.cues = [];
@@ -190,12 +193,37 @@ test('1.13.2 pause list: START stops, Resume / Save / Discard (asks: Keep / Disc
   go(F, ['start', 'down', 'start']); assert.equal(F.scr, SCR.RSUM, 'Save: saved at once'); assert.equal(F.rsum.t, 60); assert.equal(Math.round(F.rsum.d), 180); assert.equal(F.out.at(-1).k, 'saveAct'); assert.equal(F.rec, null); assert.equal(F.cues.at(-1), 'done');
   go(F, ['start']); assert.equal(F.scr, SCR.HOME);
   const G = fl({ last: 'ride' }); go(G, RIDE_GO); assert.equal(G.sp, 'ride'); assert.deepEqual(recPages(G)[0], ['time', 'power3s', 'speed', 'hr', 'dist'], '1.12.: the new main page');
-  move(G, 40, 9); move(G, 20, .3, {}, 2040); assert.equal(G.rec.t, 40, 'auto pause below 0.7 m/s'); assert.ok(G.rec.auto); assert.equal(G.scr, SCR.REC, 'auto pause is not the pause screen'); move(G, 1, 9, {}, 2060); assert.equal(G.rec.t, 41);
+  move(G, 40, 9); move(G, 20, .3, {}, 2040); assert.equal(G.rec.t, 40, 'auto pause below 0.7 m/s'); assert.ok(G.rec.auto); assert.equal(G.scr, SCR.REC, 'auto pause is not the pause screen'); move(G, 1, 9, {}, 2060); assert.equal(G.rec.t, 40, '1.13.4: one fast sample does not resume'); assert.ok(G.rec.auto); move(G, RESUME_N - 1, 9, {}, 2061); assert.ok(!G.rec.auto, 'RESUME_N in a row resume'); assert.equal(G.rec.t, 41, 'the sample that resumes counts');
   assert.equal(fieldText('speed', G.rec, 0), '32.4'); assert.equal(fieldText('power3s', G.rec, 0), '240'); assert.equal(fieldText('np', G.rec, 0), '240'); assert.equal(fieldText('avgPower', G.rec, 0), '240');
   go(G, ['start', 'up', 'start']); assert.equal(G.scr, SCR.PAUSE, 'Discard (UP wraps to it) asks first'); assert.ok(G.pz.conf); assert.deepEqual(listItems(G), PAUSE_CONF); assert.equal(G.sel, 0, 'Keep selected');
   go(G, ['back']); assert.ok(!G.pz.conf, 'BACK: Keep'); assert.equal(G.scr, SCR.PAUSE); assert.deepEqual(listItems(G), PAUSE_ROWS); assert.ok(G.rec);
   go(G, [['item', 2], 'start']); assert.equal(G.scr, SCR.PAUSE, 'START on Keep: kept'); assert.ok(!G.pz.conf); assert.equal(G.sel, 0);
   go(G, [['item', 2], 'down', 'start']); assert.equal(G.scr, SCR.HOME, 'Discard, Discard: gone'); assert.equal(G.rec, null); assert.ok(!G.out.some(o => o.k === 'saveAct'));
+});
+test('1.13.4 auto pause: pauses at once below PAUSE_MS; an arm-move blip of 1 or 2 s does not resume, riding resumes after RESUME_N s; nothing else changes', () => {
+  assert.ok(RESUME_MS >= 2 * PAUSE_MS && RESUME_N === 3, 'a clear gap between pause and resume, three samples in a row');
+  const R = { auto: false, mv: 0 };
+  autoPause(R, true, 5); assert.ok(!R.auto); autoPause(R, true, .5); assert.ok(R.auto, 'below PAUSE_MS: paused at once');
+  for (const v of [2.4, 0, 2.4, 2.4, .2, 1.4, 1.4, 1.4]) { autoPause(R, true, v); assert.ok(R.auto, `a blip (${v}) does not resume`); }
+  autoPause(R, true, 4); autoPause(R, true, 4); assert.ok(R.auto); autoPause(R, true, 4); assert.ok(!R.auto && R.mv === 0, 'the third sample in a row resumes');
+  autoPause(R, false, 0); assert.ok(!R.auto, 'switched off: never paused');
+  const G = fl({ last: 'ride' }); go(G, RIDE_GO); move(G, 40, 9); const d0 = G.rec.d; move(G, 10, 0, {}, 2040); assert.ok(G.rec.auto); assert.equal(G.rec.t, 40);
+  move(G, 1, 2.5, {}, 2050); move(G, 2, 0, {}, 2051); move(G, 2, 3, {}, 2053); move(G, 1, .4, {}, 2055);
+  assert.ok(G.rec.auto, 'arm moves of 1 and 2 s at a stop: still paused'); assert.equal(G.rec.t, 40, 'no seconds counted'); assert.equal(G.rec.d, d0, 'no metres counted');
+  move(G, 3, 9, {}, 2056); assert.ok(!G.rec.auto, 'riding: resumed within 3 s'); assert.equal(G.rec.t, 41); assert.equal(G.rec.d, d0 + 9);
+  move(G, 30, 9, {}, 2059); assert.equal(G.rec.t, 71); assert.equal(G.rec.d, d0 + 31 * 9, 'then every second counts as before'); assert.equal(G.rec.laps.length, 0, 'no auto lap');
+  const H = fl(); go(H, ['start', 'start']); move(H, 20, .2); assert.ok(!H.rec.auto && H.rec.t === 20, 'a run without auto pause (the default) counts standing too');
+  const mc = readFileSync(new URL('../garmin/source/Flow.mc', import.meta.url), 'utf8'), fm = readFileSync(new URL('../garmin/source/Fields.mc', import.meta.url), 'utf8');
+  assert.match(mc, new RegExp(`const RESUME_MS = ${RESUME_MS};`)); assert.match(mc, new RegExp(`const RESUME_N = ${RESUME_N};`)); assert.match(mc, /function autoPause\(R as Rec, on as Boolean, v as Float\)/);
+  assert.ok(!/flag\("lap"\)|lapM\(/.test(mc), 'Monkey C: no auto lap'); assert.ok(!/"lap" =>/.test(fm), 'Monkey C: no "lap" flag in the built-in config');
+  assert.match(mc, /const ERR_ROW = "Error: ";/); assert.match(mc, new RegExp(`const ERR_MAX = ${ERR_MAX};`));
+});
+test('1.13.4 the crash guard\'s last error: the first row of the start menu, START on it clears it (errClr); at most ERR_MAX characters', () => {
+  const F = fl({ err: 'onTick: UnexpectedTypeException ' + 'x'.repeat(100) }); assert.equal(F.err.length, ERR_MAX);
+  go(F, ['menu']); assert.equal(F.scr, SCR.MENU); assert.equal(F.menu.length, 3); assert.ok(F.menu[0].startsWith(ERR_ROW + 'onTick: Unexpected')); assert.deepEqual(F.menu.slice(1), [MENU.SYNC, MENU.PAIR]);
+  go(F, ['start']); assert.equal(F.err, ''); assert.equal(F.scr, SCR.HOME); assert.deepEqual(F.out.at(-1), { k: 'errClr' });
+  go(F, ['menu']); assert.deepEqual(F.menu, [MENU.SYNC, MENU.PAIR], 'read: gone');
+  const G = fl({ err: 42 }); assert.equal(G.err, '', 'not a text: none');
 });
 test('1.13.2 BACK on a recording is a lap and never ends anything; START after a lap (its banner) still stops; no hold to finish', () => {
   const F = fl(); go(F, ['start', 'start']); move(F, 60, 3);

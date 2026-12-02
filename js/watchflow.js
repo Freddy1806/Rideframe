@@ -29,7 +29,11 @@ export const SCR = { HOME: 'home', START: 'start', SMODE: 'smode', PICK: 'pick',
   MORE: 'more', READY: 'ready', REC: 'rec', PAUSE: 'pause', RSUM: 'rsum', RPICK: 'rpick', END: 'end', SAVEQ: 'saveq', TSCAN: 'tscan', TREC: 'trec', TSUM: 'tsum', TPICK: 'tpick', THR: 'thr',
   TODAY: 'today', PSCAN: 'pscan' };
 export const KG_STEP = 2.5, KG_HOLD = 10, KG_MAX = 500, REPS_HOLD = 5, REPS_MAX = 100, SEC_STEP = 5, SEC_HOLD = 15, SEC_MAX = 600, REST_STEP = 15, PR_SECS = 3;
-export const LAP_M = { run: 1000, ride: 5000, other: 1000 }, LAP_SECS = 5, SEG_SECS = 5, PAUSE_MS = .7; // auto lap distance, banner and result seconds, auto pause below 0.7 m/s
+export const LAP_SECS = 5, SEG_SECS = 5, PAUSE_MS = .7; // the lap banner and the segment result seconds, auto pause below 0.7 m/s
+/** 1.13.4 (the owner: auto pause resumed as soon as he moved his arm): it pauses below PAUSE_MS at once, but resumes only after RESUME_N samples
+ *  in a row at RESUME_MS or more (hysteresis: a 1-2 s blip of the speed while standing does not resume; riding resumes within RESUME_N s).
+ *  1.13.4: no auto lap any more (the owner: "die automatische Lap-Funktion soll raus"), laps only by BACK */
+export const RESUME_MS = 1.5, RESUME_N = 3;
 export const MENU = { EX: 'Change exercise', SKIP: 'Skip exercise', UNDO: 'Undo last set', FIN: 'Finish', PAUSE: 'Pause', SYNC: 'Sync now', PAIR: 'Pair with phone' };
 export const HOME = { run: 'Run', ride: 'Ride', trainer: 'Indoor trainer', kraft: 'Strength', more: 'More' };
 /** 1.13.2: the ride menu (TEND: Back to ride, +5 W, -5 W, Finish & save, Discard) is gone: START opens the pause screen (PAUSE_ROWS) like
@@ -53,7 +57,7 @@ export function setHrZones(F, z) { F.hrZ = hrZones(z); }
 /** 23.11.: the strength list: the exercises (free), then the saved workouts (the phone's and those saved on the watch) */
 export const FREE = 'Free';
 /** shown in the menu title on the watch and in the preview, so the user can tell which file is on the watch; raise it with every watch file (garmin/source/Flow.mc VERSION) */
-export const VERSION = '1.13.3';
+export const VERSION = '1.13.4';
 /** BACK from the exercise list once sets are logged: nothing is lost without a second step */
 export const END_ROWS = ['Keep training', 'Finish & save', 'Discard'];
 /** 23.11.: every list in screen fractions (watchsim list / tapAt, garmin Draw.list / FlowDelegate.onTap): title, counter, rows [offset, y]
@@ -85,8 +89,8 @@ export function newFlow(setup, o = {}) {
     rides: [], ftp: 0, wk: null, tw: -1, wkDone: 0, wkSum: null, hrZ: null,
     lpos: 0, lvel: 0, lmode: 0, lscr: '', ltgt: 0, lt: 0, lat: 0, l0: 0, lbtn: false, pr: null, tlev: 0, tcat: '',
     today: null, sug: [], twd: -1, tnone: false, hrTo: 'tpick', pm: newLink(o.pm || '', true), fuel: null, spw: -1, spwAt: -1e9,
-    stepL: !!o.step, frameMs: 0, lc: null }; // 1.13.1: step mode (o.step: a MIP watch, or slow frames), the frame time (the menu title), the list model's cache // 1.12.: today, the power meter, the fuel banner; 1.12.1: the watch's own power (spw)
-  setSetup(F, setup);
+    stepL: !!o.step, frameMs: 0, lc: null, err: '' }; // 1.13.1: step mode (o.step: a MIP watch, or slow frames), the frame time (the menu title), the list model's cache // 1.12.: today, the power meter, the fuel banner; 1.12.1: the watch's own power (spw)
+  setSetup(F, setup); setErr(F, o.err); // 1.13.4: the crash guard's last error (Storage "err")
   if (!F.paired) F.scr = SCR.PAIR;
   return F;
 }
@@ -308,8 +312,13 @@ export const stepDue = (F, ms) => animating(F) || (F.lmode === 1 && ms - F.lat >
 export const prWait = F => !!F.pr && F.pr.ev != null;
 function menuFor(F) {
   if (F.start) return [MENU.EX, ...(planItem(F) ? [MENU.SKIP] : []), ...(F.sets.length ? [MENU.UNDO] : []), MENU.FIN, MENU.PAUSE];
-  return F.paired ? [MENU.SYNC, MENU.PAIR] : [MENU.PAIR];
+  return [...(F.err ? [ERR_ROW + F.err] : []), ...(F.paired ? [MENU.SYNC, MENU.PAIR] : [MENU.PAIR])];
 }
+/** 1.13.4: the crash guard's last error (garmin/source/RideframeApp.mc guard: "<entry>: <message>", set by setErr) as the start menu's
+ *  first menu row; START on it clears it (out 'errClr': the app deletes it from Storage) */
+export const ERR_ROW = 'Error: ';
+export function setErr(F, e) { F.err = typeof e === 'string' ? e.slice(0, ERR_MAX) : ''; }
+export const ERR_MAX = 60;
 function openMenu(F) { F.back = F.scr; F.menu = menuFor(F); F.sel = 0; F.scr = SCR.MENU; }
 /** to exercise i: weight first (bodyweight and timed: reps / seconds), prefilled */
 function choose(F, i) { F.cur = clamp(i, 0, Math.max(0, F.setup.ex.length - 1)); F.focus = curEx(F).t === 'w' ? 0 : 1; prefill(F); F.scr = SCR.SET; }
@@ -440,14 +449,14 @@ export const WK_DONE_S = 30;
 export function setConfig(F, cfg) { F.lc = null; if (cfg && cfg.run && cfg.ride && cfg.other) F.cfg = cfg; }
 
 /* ---- run, ride and the other sports: data pages, route page, laps, pause, segment popup ---- */
-/** the sport's settings: { p: pages, map, seg, lap, pause, vib } (other: pages only, no route, no segments) */
-export const sportCfg = (F, sp = F.sp) => sp === 'other' ? { map: 0, seg: 0, lap: 0, pause: 0, vib: 1, ...F.cfg.other } : F.cfg[sp];
+/** the sport's settings: { p: pages, map, seg, pause, vib } (1.13.4: an older config's "lap" is ignored) (other: pages only, no route, no segments) */
+export const sportCfg = (F, sp = F.sp) => sp === 'other' ? { map: 0, seg: 0, pause: 0, vib: 1, ...F.cfg.other } : F.cfg[sp];
 /** the pages while recording: the data pages (only known fields, none left: no page), 1.12.2 a map screen (["map"]) as 'map' (the route
  *  page with a route, else the track); an older config (no map screen, "map" on): the route page ('route') last while a route is loaded */
 export const recPages = F => { const c = sportCfg(F), fs = FIELDS[F.sp] || FIELDS.other;
   const p = c.p.map(x => x[0] === 'map' ? 'map' : x.filter(f => fs[f] && f !== 'map')).filter(x => x === 'map' || x.length);
   return [...p, ...(c.map && F.route && !p.includes('map') ? ['route'] : [])]; };
-export function newRec(now) { return { st: 'run', start: now, t: 0, d: 0, v: 0, hr: 0, hrMax: 190, cad: 0, pw: 0, p3: [], pwSum: 0, p30: [], np4: 0, npN: 0, gain: 0, kcal: 0, auto: false, pg: 0, lapT0: 0, lapD0: 0, laps: [],
+export function newRec(now) { return { st: 'run', start: now, t: 0, d: 0, v: 0, hr: 0, hrMax: 190, cad: 0, pw: 0, p3: [], pwSum: 0, p30: [], np4: 0, npN: 0, gain: 0, kcal: 0, auto: false, mv: 0, pg: 0, lapT0: 0, lapD0: 0, laps: [],
   // 1.12.: heart rate sums (the lap's average), the lap's start sums and max, the finished lap shown (lv) and the page it opened (lpg); the
   // altitude, the gradient's points and value, the elevation profile (el, a point every elDm metres from elD on); the batteries; the fuel times
   hrS: 0, hrN: 0, lapP0: 0, lapH0: 0, lapN0: 0, lhMax: 0, lv: null, lpg: null, alt: null, gq: [], gr: null, el: [], elD: 0, elDm: EL_M, batt: -1, pmBatt: -1, drI: 0, drk: 0, eaI: 0, eak: 0,
@@ -545,13 +554,19 @@ function sample(F, now, a) {
   R.v = v; R.hr = a.hr | 0; R.cad = pm && hasCad(F.pm, now) ? pm.cad : +a.cad || 0; R.pw = Math.max(0, pm ? pm.pw : +a.pw || 0); R.p3.push(R.pw); if (R.p3.length > 3) R.p3.shift();
   if (R.hr > 0) F.hr = R.hr;
   if (a.batt >= 0) R.batt = Math.round(a.batt); R.pmBatt = pm ? F.pm.batt : -1; if (Number.isFinite(a.alt)) R.alt = +a.alt; // 1.12.: the batteries, the altitude
-  R.auto = !!c.pause && F.sp !== 'other' && v < PAUSE_MS; if (R.auto) return; // auto pause: the clock stops while standing
+  autoPause(R, !!c.pause && F.sp !== 'other', v); if (R.auto) return; // auto pause: the clock stops while standing
   R.t += dt; R.d += v * dt; R.pwSum += R.pw * dt; R.gain += Math.max(0, +a.up || 0);
   if (R.hr > 0) { R.hrS += R.hr * dt; R.hrN += dt; if (R.hr > R.lhMax) R.lhMax = R.hr; }
   elevPt(R); trackPt(R, +a.x, +a.y); fuelChk(F, now);
   R.kcal += F.sp === 'ride' ? R.pw * dt / 1000 : F.sp === 'run' ? v * dt / 1000 * 70 : dt / 60 * (R.hr > 0 ? Math.max(3, (R.hr - 60) / 10) : 5); // ride: kJ ≈ kcal; run: ~70 kcal/km; else from the heart rate
   if (F.sp === 'ride') { R.p30.push(R.pw); if (R.p30.length > 30) R.p30.shift(); if (R.p30.length === 30) { const m = R.p30.reduce((x, y) => x + y, 0) / 30; R.np4 += m * m * m * m; R.npN++; } }
-  if (c.lap && R.d - R.lapD0 >= LAP_M[F.sp]) lap(F, now);
+}
+/** 1.13.4: auto pause with hysteresis: below PAUSE_MS it pauses at once; paused, it resumes after RESUME_N samples in a row at RESUME_MS or
+ *  more (R.mv counts them; a slower sample starts again). on = the switch (and not a "more" sport) */
+export function autoPause(R, on, v) {
+  if (!on) { R.auto = false; R.mv = 0; return; }
+  if (!R.auto) { if (v < PAUSE_MS) { R.auto = true; R.mv = 0; } return; }
+  if (v >= RESUME_MS) { R.mv++; if (R.mv >= RESUME_N) { R.auto = false; R.mv = 0; } } else R.mv = 0;
 }
 /** the segment popup (the watch's own tracker, js/watchfeed.js = garmin/source/Feed.mc): arg = { k: 'warn' | 'live' | 'end' | 'none', name, len (m), eta (s),
  *  done (m), delta (s, minus = ahead), need (m/s to beat the reference, 0 = out of reach), time (s), pr (warn: PR seconds; end: a new PR), ref ('PR' | 'KOM' | '' = none) } */
@@ -596,7 +611,7 @@ function saveRec(F, now) {
 
 /* ---- 1.13.2 (the owner on the fenix 8: "I cannot stop. I pressed every button. I want: when I pause, press top right once, and then
  *      choose Save or Discard or continue"): one pause screen in every mode (run, ride, more, the trainer's ride, strength free and guided).
- *      START (top right) stops the recording (the clock, auto lap, the trainer down to W_PAUSE) and opens it: a list in menu style, Resume
+ *      START (top right) stops the recording (the clock, the trainer down to W_PAUSE) and opens it: a list in menu style, Resume
  *      (selected) / Save / Discard, its title the sport and the time. UP / DOWN move, START or a tap does the row, BACK = Resume. Save
  *      saves at once (the summary); Discard asks once on the same screen: Keep (selected) / Discard, BACK = Keep. No hold to finish any
  *      more. Taps within CONF_MS of the screen opening or changing step are dropped (a finger already on the glass). Flow.mc pause ... ---- */
@@ -852,7 +867,8 @@ function step(F, ev, now, arg) {
   if (ev === 'drag') { if (!F.flash) lDrag(F, +arg[0] || 0, arg[1]); return; }
   if (ev === 'dragEnd') { lRelease(F, arg); return; }
   lStop(F); // any other input stops a moving list where it is
-  if (F.flash) { F.flash = null; if (ev !== 'menu' && !(ev === 'start' && (F.scr === SCR.REC || F.scr === SCR.TREC))) return; } // the first touch after a record only clears the flash
+  if (F.flash) { F.flash = null; if (ev !== 'menu' && !(ev === 'start' && (F.scr === SCR.REC || F.scr === SCR.TREC || F.scr === SCR.REST))) return; } // the first touch after a record only clears the flash
+  // 1.13.4: also on the rest (a PR's flash swallowed the START that pauses: garmin/tests/ZzPauseTest.mc "START: the pause list", strength)
   // 1.13.2: START on a recording always stops it (the lap banner after BACK swallowed the next START: "nothing stops")
   if (ev === 'wheel') { wheel(F, now, arg); return; }
   if (ev === 'swipeLeft') ev = 'menu';
@@ -1035,6 +1051,7 @@ function act(F, item, now) {
   else if (item === MENU.PAUSE) pause(F, now);
   else if (item === MENU.SYNC) { F.out.push({ k: 'setup' }, { k: 'send' }); F.scr = F.back; }
   else if (item === MENU.PAIR) { F.pair = { d: [0, 0, 0, 0, 0, 0], i: 0, st: 'enter' }; F.scr = SCR.PAIR; }
+  else if (item.startsWith(ERR_ROW)) { F.err = ''; F.out.push({ k: 'errClr' }); F.scr = F.back; } // 1.13.4: read: gone
 }
 
 /* ---- 25.11.: Garmin's own recovery values (garmin/source/Health.mc healthSnapshot, the server: tools/health-api.mjs) ----

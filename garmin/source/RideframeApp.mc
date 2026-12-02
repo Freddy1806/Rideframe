@@ -13,6 +13,13 @@
 // 1.12.1: the training of today (GET /api/watch/today, Storage "today" with its day, Flow.setToday); the outdoor ride's power meter: the
 // watch's own one as E_SPW (Activity.Info.currentPower once a second on S_PSCAN), the app's own link Flow.pm over the same TrainerBle
 // (its events as E_PBLE while it is on, Storage "pm" = the meter used last).
+// 1.13.4 (the app closed itself on an outdoor ride, about 30 min in): the crash guard. Every entry point the system calls (the timer,
+// the sensor, the radio, every web answer through Api.onResponse, the delegate's input, FlowView.onUpdate) runs in one shallow try; an
+// exception is noted by guard (System.println, flow.err = the menu's first row, Storage "err" { e, v, t, n, at }) and the app carries on,
+// the recording untouched. Only Lang.Exception (an API that throws) can be caught: the VM's own errors (null reference, unexpected type,
+// array index, out of memory, stack overflow, watchdog) end the app whatever the try. For those, Storage "crumb" { t, at, v, scr, mem,
+// free, stop? } is written every CRUMB_S seconds while a ride records and deleted when it ends: found at the next start, the menu's
+// error row says how the last one ended (onStop ran = "closed", else "crash?") with the ride's time and the memory then.
 import Toybox.Activity;
 import Toybox.ActivityRecording;
 import Toybox.Application;
@@ -72,6 +79,7 @@ class RideframeApp extends Application.AppBase {
         var f = new Flow(Application.Storage.getValue("setup"), token != null, q instanceof Array ? q : [], Application.Storage.getValue("cfg"), Application.Storage.getValue("last"),
             Application.Storage.getValue("trainer"), Application.Storage.getValue("tgt"), Application.Storage.getValue("pm"));
         flow = f; lastKey = f.last;
+        try { loadErr(f); } catch (ex) { System.println("err: not loaded"); } // 1.13.4
         var rd = Application.Storage.getValue("rides"); // 27.11.: the trainer's workouts (GET /api/watch/rides), kept for the next start
         if (rd instanceof Dictionary) { f.setRides((rd as Dictionary)["rides"], (rd as Dictionary)["ftp"]); }
         f.setHrZones(bikeZones()); // 27.11.4: the trainer summary's heart rate zones (only the profile's)
@@ -100,10 +108,12 @@ class RideframeApp extends Application.AppBase {
         // a run / ride the system closes keeps what was recorded (Recorder.shutdown); an open strength workout is lost
         // (VERIFY on the device: does the system close the app mid-workout, e.g. on a notification? then keep a draft)
         if (recorder != null) { // not in the glance process (it never loads the queues, so it must not write them)
+            var rs = rideSec(); // 1.13.4: a ride the system closes leaves its crumb with "stop" (the next start shows "closed")
             try { recorder.shutdown(); } catch (e) { System.println("stop: recording not closed"); }
             var b = recorder.lastAct; // an activity saved but not queued yet goes into the queue for the next start
             if (b != null) { acts.add(b); recorder.lastAct = null; }
             saveActs();
+            if (rs >= 0) { try { store("crumb", crumbOf(rs, now(), true)); } catch (ex) { System.println("stop: crumb not kept"); } }
         }
         try { Sensor.enableSensorEvents(null); } catch (e) { }
         if (flow != null) { try { Application.Storage.setValue("queue", flow.queue); } catch (e) { System.println("stop: queue not kept"); } }
@@ -113,8 +123,74 @@ class RideframeApp extends Application.AppBase {
 
     function now() as Number { return Time.now().value(); }
 
+    // ---- 1.13.4: the crash guard ----
+    var errN as Number = 0;     // exceptions caught since the app started
+    var errAt as Number = 0;    // Time.now() of the last Storage "err" (at most one write every 10 s)
+    var crumbAt as Number = 0;  // Time.now() of the last Storage "crumb"
+    // the running recording's seconds (a run / ride / more, else the trainer ride), -1 = none
+    function rideSec() as Number {
+        if (flow == null) { return -1; }
+        var R = flow.rec;
+        if (R != null) { return R.t; }
+        var T = flow.tr;
+        if (T != null) { return T.t; }
+        return -1;
+    }
+    // an exception at an entry point: noted, never rethrown; nothing here may throw (no Storage write outside store)
+    function guard(where as String, ex) as Void {
+        errN += 1;
+        var m = "";
+        if (ex instanceof Lang.Exception) {
+            var x = ex as Lang.Exception;
+            var g = x.getErrorMessage();
+            if (g != null) { m = g; }
+            x.printStackTrace();
+        }
+        var t = rideSec(), txt = where + (m.length() > 0 ? ": " + m : "") + (t >= 0 ? " @" + Draw.clock(t) : "") + " #" + errN.toString();
+        System.println("ERR " + txt + " v" + RF_VERSION);
+        if (flow != null) { flow.setErr(txt); }
+        healthAt = 0; // the next upload sends a health snapshot, which carries it (sendHealth)
+        var n = now();
+        if (n - errAt < 10) { return; }
+        errAt = n;
+        store("err", { "e" => txt, "v" => RF_VERSION, "t" => t, "n" => errN, "at" => n } as Dictionary);
+    }
+    // every CRUMB_S seconds while a ride records: where it was (deleted when the recording ends, see the header)
+    function crumb(t as Number) as Void {
+        var s = rideSec();
+        if (s < 0) {
+            if (crumbAt != 0) { crumbAt = 0; try { Application.Storage.deleteValue("crumb"); } catch (ex) { System.println("storage: crumb not deleted"); } }
+            return;
+        }
+        if (crumbAt != 0 && t - crumbAt < CRUMB_S) { return; }
+        crumbAt = t;
+        store("crumb", crumbOf(s, t, false));
+    }
+    function crumbOf(s as Number, t as Number, stop as Boolean) as Dictionary {
+        var st = System.getSystemStats();
+        var d = { "t" => s, "at" => t, "v" => RF_VERSION, "scr" => flow.scr, "mem" => st.usedMemory, "free" => st.freeMemory } as Dictionary;
+        if (stop) { d["stop"] = true; }
+        return d;
+    }
+    // at the start: the last run's crumb (a recording that did not end in the app) becomes the last error; then "err" itself
+    function loadErr(f as Flow) as Void {
+        var c = Application.Storage.getValue("crumb");
+        if (c instanceof Dictionary) {
+            var d = c as Dictionary;
+            var txt = (d["stop"] == true ? "closed" : "crash?") + " @" + Draw.clock(numOf(d["t"])) + " mem " + (numOf(d["mem"]) / 1024).toString() + "/" + ((numOf(d["mem"]) + numOf(d["free"])) / 1024).toString() + "k " + strOf(d["v"]);
+            System.println("ERR last ride: " + txt);
+            Application.Storage.deleteValue("crumb");
+            store("err", { "e" => txt, "v" => strOf(d["v"]), "t" => numOf(d["t"]), "n" => 0, "at" => numOf(d["at"]) } as Dictionary);
+        }
+        var e = Application.Storage.getValue("err");
+        if (e instanceof Dictionary) { f.setErr((e as Dictionary)["e"]); }
+    }
+
     // ---- inputs from the delegate and the timer ----
     function input(ev as Number, arg) as Void {
+        try { inputGo(ev, arg); } catch (ex) { guard("input", ex); }
+    }
+    function inputGo(ev as Number, arg) as Void {
         var wasStart = flow.start;
         flow.msNow = System.getTimer(); // 1.13.2: the pause screen's tap guard (Flow.pzMs, CONF_MS)
         flow.handle(ev, now(), arg);
@@ -145,17 +221,21 @@ class RideframeApp extends Application.AppBase {
         timer.stop(); timer.start(method(:onTick), p, true);
     }
     function onTick() as Void {
+        try { tick(); } catch (ex) { guard("timer", ex); }
+    }
+    function tick() as Void {
         var ms = System.getTimer();
         if (flow.stepDue(ms)) { input(E_ANIM, ms); } // a moving list / a tap's flash (input redraws)
         if (tickP < TICK_MS && ms - slowAt < TICK_MS - 20) { return; } // the rest only every TICK_MS (1.13.1: also at a slower animation tick)
         slowAt = ms;
         var t = now(), sc = flow.scr;
         flow.msNow = ms;
-        flow.handle(E_TICK, t, ms);
-        recorder.tick(ms, t);
+        try { flow.handle(E_TICK, t, ms); } catch (ex1) { guard("tick", ex1); }   // 1.13.4: the flow's tick and the sample on their own,
+        try { recorder.tick(ms, t); } catch (ex2) { guard("sample", ex2); }      // so one that throws never stops the other
         pollHr(ms);
         pollPw(ms, t);
         drain();
+        crumb(t);
         // retry the queue every 30 s while the app is open (the phone may be back)
         if (flow.queue.size() > 0 && !sending && t - lastTry >= 30 && flow.paired) { push(); }
         if (acts.size() > 0 && !actSending && t - actTry >= 30 && flow.paired) { pushAct(); }
@@ -174,6 +254,9 @@ class RideframeApp extends Application.AppBase {
     // 1.13.1: the trainer's data (Indoor Bike Data, Cycling Power: several notifications a second) draws no frame of its own: the timer
     // draws once a second (onTick, a new second), so a slow MIP watch does not draw four to eight frames a second for it on the ride
     function bleEv(d as Dictionary) as Void {
+        try { bleGo(d); } catch (ex) { guard("ble", ex); }
+    }
+    function bleGo(d as Dictionary) as Void {
         if (flow == null) { return; }
         flow.handle(flow.pm.st != TL_OFF ? E_PBLE : E_BLE, now(), d);
         drain();
@@ -195,6 +278,9 @@ class RideframeApp extends Application.AppBase {
     }
     function onSensor(info as Sensor.Info) as Void {
         if (flow == null) { return; }
+        try { sensorGo(info); } catch (ex) { guard("sensor", ex); }
+    }
+    function sensorGo(info as Sensor.Info) as Void {
         if (info has :heartRate && info.heartRate != null) { var h = numOf(info.heartRate); if (h > 0 && h < 255) { hrAt = System.getTimer(); flow.handle(E_HR, now(), h); } } // 1.13.1: a Number, in range
     }
     // 24.11. (no heart rate seen): the heart rate sensors on, the wrist (onboard optical) one too where the API has it (3.2.0)
@@ -254,6 +340,7 @@ class RideframeApp extends Application.AppBase {
             else if (k == O_TRAINER) { // the trainer used last and the last target, for the next ride
                 Application.Storage.setValue("trainer", flow.link.want); Application.Storage.setValue("tgt", flow.tTgt);
             }
+            else if (k == O_ERRCLR) { errN = 0; try { Application.Storage.deleteValue("err"); } catch (ex) { System.println("storage: err not deleted"); } } // 1.13.4
             else if (k == O_PM) { Application.Storage.setValue("pm", flow.pm.want); } // 1.12.: the power meter used last
         }
         if (flow.routeId == null) { recorder.track = null; }
@@ -424,6 +511,7 @@ class RideframeApp extends Application.AppBase {
         flow.routeId = null; recorder.track = null; // shown as "No route"
         WatchUi.requestUpdate();
     }
+    // 1.13.4: segBusy is cleared first (segsLoaded), so an answer that throws later never stops the next call
     function onSegs(code as Number, data) as Void {
         if (code == 401) { recorder.segsLoaded(null, now()); unpair(); return; }
         if (code == 200 && data instanceof Dictionary) { recorder.segsLoaded(arrOf((data as Dictionary)["segs"]), now()); }
@@ -436,6 +524,8 @@ class RideframeApp extends Application.AppBase {
         var h = null;
         try { h = healthSnapshot(); } catch (e) { h = null; }
         if (h == null) { return; }
+        var hd = h as Dictionary;
+        if (flow.err.length() > 0) { hd["err"] = flow.err; } // 1.13.4: the last error (the server drops keys it does not know, so this is safe)
         healthAt = now();
         api.health(h as Dictionary, method(:onHealth));
     }

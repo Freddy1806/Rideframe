@@ -183,7 +183,7 @@ const PAUSE_ROWS = ["Resume", "Save", "Discard"];
 const PAUSE_CONF = ["Keep", "Discard"];
 const CONF_MS = 600;
 // js/watchflow.js VERSION: the menu title shows it
-const RF_VERSION = "1.13.3";
+const RF_VERSION = "1.13.4";
 // pairing states / sum states
 const P_ENTER = 0;
 const P_SENDING = 1;
@@ -212,6 +212,15 @@ const PR_SECS = 3;
 const LAP_SECS = 5;
 const SEG_SECS = 5;
 const PAUSE_MS = 0.7;
+// 1.13.4 (js RESUME_MS, RESUME_N; the owner: auto pause resumed as soon as he moved his arm): paused below PAUSE_MS at once, resumed only
+// after RESUME_N samples in a row at RESUME_MS or more (Rec.mv counts them). No auto lap any more (laps only by BACK)
+const RESUME_MS = 1.5;
+const RESUME_N = 3;
+// 1.13.4 (js ERR_ROW, ERR_MAX): the crash guard's last error as the start menu's first row (RideframeApp.guard); START on it clears it
+const ERR_ROW = "Error: ";
+const ERR_MAX = 60;
+const O_ERRCLR = 12;       // 1.13.4: the last error was read (the menu row): the app deletes Storage "err"
+const CRUMB_S = 30;        // 1.13.4: RideframeApp.crumb: where a recording is, written this often (s) while it runs
 // 1.12. (js EL_M ... FUEL_S, SKIP, SUG_MAX, SPW_S): the elevation profile (a point each EL_M metres, at most EL_MAX, then every other one
 // goes and the step doubles); the gradient over the last GRADE_M metres (points at least GRADE_DM apart), shown from GRADE_MIN metres on;
 // the fuel banner FUEL_S seconds; the scan lists' last row; the suggestions kept; the watch's own power older than SPW_S s is gone
@@ -366,6 +375,7 @@ class Rec {
     var gain as Float = 0.0;
     var kcal as Float = 0.0;
     var auto as Boolean = false;
+    var mv as Number = 0;            // 1.13.4: samples in a row at RESUME_MS or more while auto paused (js mv)
     var pg as Number = 0;
     var lapT0 as Number = 0;
     var lapD0 as Float = 0.0;
@@ -528,6 +538,7 @@ class Flow {
     var fuel as Dictionary or Null = null;                      // the fuel banner { "k" => "drink" | "eat" | "both", "until" }
     var spw as Number = -1;                                     // the watch's own power (its Sensors menu), -1 none
     var spwAt as Number = -1000000000;
+    var err as String = "";                                     // 1.13.4 (js F.err): the crash guard's last error, "" none
 
     // js: newFlow(setup, { paired, queue, cfg, last })
     function initialize(setupIn, isPaired as Boolean, q, cfgIn, lastIn, trainerIn, tgtIn, pmIn) {
@@ -871,7 +882,16 @@ class Flow {
             m.add(M_PAUSE);
             return m;
         }
-        return paired ? [M_SYNC, M_PAIR] as Array<String> : [M_PAIR] as Array<String>;
+        var r = [] as Array<String>;
+        if (err.length() > 0) { r.add(ERR_ROW + err); } // 1.13.4: the crash guard's last error first
+        if (paired) { r.add(M_SYNC); }
+        r.add(M_PAIR);
+        return r;
+    }
+    // js: setErr(F, e) (1.13.4): the crash guard's last error ("<entry>: <message>"), at most ERR_MAX characters
+    function setErr(e) as Void {
+        var t = e instanceof String ? e as String : "";
+        err = t.length() > ERR_MAX ? t.substring(0, ERR_MAX) as String : t;
     }
     function openMenu() as Void { back = scr; menu = menuFor(); sel = 0; scr = S_MENU; }
     // to exercise i: weight first (bodyweight and timed: reps / seconds), prefilled
@@ -1159,7 +1179,6 @@ class Flow {
     // js recPages: the route page last only for an older config (no map screen) with "map" on and a route loaded
     function hasRoutePage() as Boolean { return route != null && flag("map") && !hasMapPage(); }
     function pageCount() as Number { return pages.size() + (hasRoutePage() ? 1 : 0); }
-    function lapM() as Float { return "ride".equals(sp) ? 5000.0 : 1000.0; } // js: LAP_M
     // js: elevPt(R) (1.12.): the elevation profile's point every elDm metres, the gradient over the last GRADE_M metres
     function elevPt(R as Rec) as Void {
         var al = R.alt;
@@ -1214,7 +1233,7 @@ class Flow {
         V.t = R.lapT0; V.d = R.lapD0; V.pwSum = R.lapP0; V.hrS = R.lapH0; V.hrN = R.lapN0;
         V.lapT0 = numOf(v["t0"]); V.lapD0 = fltOf(v["d0"]); V.lapP0 = fltOf(v["p0"]); V.lapH0 = numOf(v["h0"]); V.lapN0 = numOf(v["n0"]); V.lhMax = numOf(v["hrMax"]);
         V.lapN = R.lapN - 1; V.done = true;
-        V.st = R.st; V.v = R.v; V.hr = R.hr; V.hrMax = R.hrMax; V.cad = R.cad; V.pw = R.pw; V.kcal = R.kcal; V.gain = R.gain; V.auto = R.auto; V.pg = R.pg;
+        V.st = R.st; V.v = R.v; V.hr = R.hr; V.hrMax = R.hrMax; V.cad = R.cad; V.pw = R.pw; V.kcal = R.kcal; V.gain = R.gain; V.auto = R.auto; V.mv = R.mv; V.pg = R.pg;
         V.alt = R.alt; V.gr = R.gr; V.el = R.el; V.batt = R.batt; V.pmBatt = R.pmBatt; V.drI = R.drI; V.drk = R.drk; V.eaI = R.eaI; V.eak = R.eak;
         V.trX = R.trX; V.trY = R.trY; V.lens = R.lens; V.strk = R.strk; V.restS = R.restS; // 1.13.0 (js { ...R })
         return V;
@@ -1321,7 +1340,7 @@ class Flow {
         var bt = a["batt"]; if (bt != null) { if (fltOf(bt) >= 0.0) { R.batt = rnd(fltOf(bt)); } } // 1.12.: the batteries, the altitude
         R.pmBatt = pmOn ? pm.batt : -1;
         var al = a["alt"]; if (al != null) { R.alt = fltOf(al); }
-        R.auto = flag("pause") && !"other".equals(sp) && v < PAUSE_MS;
+        autoPause(R, flag("pause") && !"other".equals(sp), v);
         if (R.auto) { return; } // auto pause: the clock stops while standing
         R.t = R.t + dt;
         var dd = a["dd"];
@@ -1340,7 +1359,12 @@ class Flow {
             if (R.p30N < 30) { R.p30N = R.p30N + 1; }
             if (R.p30N == 30) { var m = R.p30Sum / 30.0; R.np4 = R.np4 + m * m * m * m; R.npN = R.npN + 1; }
         }
-        if (flag("lap") && R.d - R.lapD0 >= lapM()) { lap(now); }
+    }
+    // js: autoPause(R, on, v) (1.13.4): below PAUSE_MS it pauses at once; paused, it resumes after RESUME_N samples in a row at RESUME_MS or more
+    function autoPause(R as Rec, on as Boolean, v as Float) as Void {
+        if (!on) { R.auto = false; R.mv = 0; return; }
+        if (!R.auto) { if (v < PAUSE_MS) { R.auto = true; R.mv = 0; } return; }
+        if (v >= RESUME_MS) { R.mv = R.mv + 1; if (R.mv >= RESUME_N) { R.auto = false; R.mv = 0; } } else { R.mv = 0; }
     }
     // js: segment(F, now, a): { "k" => "warn" | "live" | "end" | "none", "name", "len", "eta", "done", "delta", "need" (0 = out of reach),
     // "time", "pr" (warn: PR seconds; end: a new PR), "ref" ("PR" | "KOM" | "" = nothing to beat) } (Feed.mc SegFeed.step)
@@ -1818,7 +1842,7 @@ class Flow {
         if (ev == E_DRAG) { if (flash == null && arg instanceof Array) { lDrag(fltOf((arg as Array)[0]), numOf((arg as Array)[1])); } return; }
         if (ev == E_DRAG_END) { lRelease(numOf(arg)); return; }
         lStop(); // any other input stops a moving list where it is
-        if (flash != null) { flash = null; if (ev != E_MENU && !(ev == E_START && (scr == S_REC || scr == S_TREC))) { return; } } // the first touch after a record only clears the flash (1.13.2: START still pauses)
+        if (flash != null) { flash = null; if (ev != E_MENU && !(ev == E_START && (scr == S_REC || scr == S_TREC || scr == S_REST))) { return; } } // the first touch after a record only clears the flash (1.13.2: START still pauses; 1.13.4: on the rest too, a PR's flash swallowed it)
         if (ev == E_WHEEL) { wheel(now, arg); return; }
         if (ev == E_SWIPE_LEFT) { ev = E_MENU; }
         if (ev == E_SWIPE_RIGHT) { ev = E_BACK; }
@@ -2079,5 +2103,6 @@ class Flow {
         else if (M_PAUSE.equals(item)) { pause(now); }
         else if (M_SYNC.equals(item)) { out.add({ "k" => O_SETUP } as Dictionary); out.add({ "k" => O_SEND } as Dictionary); scr = back; }
         else if (M_PAIR.equals(item)) { pairD = [0, 0, 0, 0, 0, 0] as Array<Number>; pairI = 0; pairSt = P_ENTER; scr = S_PAIR; }
+        else if (item.find(ERR_ROW) == 0) { err = ""; out.add({ "k" => O_ERRCLR } as Dictionary); scr = back; } // 1.13.4: read: gone
     }
 }
