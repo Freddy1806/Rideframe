@@ -228,6 +228,10 @@ const O_ERRCLR = 12;       // 1.13.4: the last error was read (the menu row): th
 // An entry is an Array of HN values: [sport, name, start (Unix s), local MMDDhhmm, moving s, metres, avg HR, max HR, avg W, NP, kcal (the
 // trainer: kJ), laps (strength: exercises), sets, 1 = uploaded, the upload's id]
 const O_HIST = 13;
+// 1.13.5 (js F.pcal '', 'ask', 'cal'): the power meter's calibration on S_PSCAN
+const PC_OFF = 0;
+const PC_ASK = 1;
+const PC_CAL = 2;
 const HW_REC = 0;
 const HW_TR = 1;
 const HW_SUM = 2;
@@ -571,6 +575,8 @@ class Flow {
     var err as String = "";                                     // 1.13.4 (js F.err): the crash guard's last error, "" none
     var hist as Array = [] as Array;                            // 1.13.5 (js F.hist): the last activities, newest first (Storage "hist")
     var hi as Number = 0;                                       // 1.13.5: the entry on S_HDET
+    var pcs as Number = 0;                                      // 1.13.5 (js F.pcs): PSCAN connected: the pill 0 NEXT, 1 CALIBRATE
+    var pcal as Number = PC_OFF;                                // 1.13.5 (js F.pcal): the calibration's step: PC_OFF, PC_ASK (crank down), PC_CAL (under way / its result)
 
     // js: newFlow(setup, { paired, queue, cfg, last })
     function initialize(setupIn, isPaired as Boolean, q, cfgIn, lastIn, trainerIn, tgtIn, pmIn) {
@@ -1292,12 +1298,13 @@ class Flow {
     }
     // on S_PSCAN without the watch's power and without the own link: the own scan
     function pScanIf(now as Number) as Void { if (scr == S_PSCAN && !spwOn(now) && pm.st == TL_OFF) { pm.scan(now); } }
-    function pOpen(now as Number) as Void { sel = 0; sp = "ride"; type = ""; tname = ""; scr = S_PSCAN; pScanIf(now); }
+    function pOpen(now as Number) as Void { sel = 0; pcs = 0; pcal = PC_OFF; sp = "ride"; type = ""; tname = ""; scr = S_PSCAN; pScanIf(now); }
     function pSkip(now as Number) as Void { pm.stop(); tHr(now, "ready"); }
     function onPScan(ev as Number, now as Number, arg) as Void {
-        if (spwOn(now)) { if (ev == E_START || ev == E_TAP) { tHr(now, "ready"); } else if (ev == E_BACK) { sel = 0; scr = S_HOME; } return; } // 1.12.1: the watch's meter, NEXT
+        if (spwOn(now)) { pcal = PC_OFF; if (ev == E_START || ev == E_TAP) { tHr(now, "ready"); } else if (ev == E_BACK) { sel = 0; scr = S_HOME; } return; } // 1.12.1: the watch's meter, NEXT
         var v = pm.shown(), n = pm.list.size();
         if (v == TL_SCAN || v == TL_OFF) {
+            pcal = PC_OFF; pcs = 0;
             if (ev == E_BACK) { pm.stop(); sel = 0; scr = S_HOME; return; }
             if (n == 0) { if (ev == E_START || ev == E_TAP) { pSkip(now); } return; } // nothing found yet: the SKIP pill
             if (ev == E_SCROLL) { var x = sel + numOf(arg); sel = x < 0 ? 0 : (x > n ? n : x); return; }
@@ -1309,8 +1316,30 @@ class Flow {
             }
             return;
         }
-        if (ev == E_START || ev == E_TAP) { if (v == TL_READY) { tHr(now, "ready"); } else if (v == TL_CONN || v == TL_LOST) { pSkip(now); } } // NEXT; connecting: SKIP
-        else if (ev == E_BACK) { pm.stop(); pm.want = ""; pm.scan(now); sel = 0; } // cancel: the list, no automatic connect this time
+        if (pcal != PC_OFF && !pcalShown(now)) { pcal = PC_OFF; } // the link went meanwhile: its own screen
+        if (pcal != PC_OFF) { onPCal(ev, now); return; } // 1.13.5: the calibration's steps
+        var cal = v == TL_READY && pm.calOn();
+        if ((ev == E_UP || ev == E_DOWN) && cal) { pcs = 1 - pcs; } // 1.13.5: UP / DOWN: the pill NEXT <-> CALIBRATE
+        else if (ev == E_START || ev == E_TAP) {
+            if (v == TL_READY && cal && pcs == 1) { pcal = PC_ASK; }
+            else if (v == TL_READY) { tHr(now, "ready"); } else if (v == TL_CONN || v == TL_LOST) { pSkip(now); } // NEXT; connecting: SKIP
+        }
+        else if (ev == E_BACK) { pm.stop(); pm.want = ""; pm.scan(now); sel = 0; pcs = 0; } // cancel: the list, no automatic connect this time
+    }
+    // js: pcalShown(F, now) (1.13.5): a calibration step is on screen (the prompt only while connected)
+    function pcalShown(now as Number) as Boolean {
+        if (pcal == PC_OFF || spwOn(now)) { return false; }
+        var v = pm.shown();
+        return pcal == PC_ASK ? v == TL_READY : (v != TL_SCAN && v != TL_OFF);
+    }
+    // js: onPCal(F, ev, now): BACK the connected screen; START (a tap): the prompt sends it, OK / not supported ride on (NEXT), failed: RETRY
+    function onPCal(ev as Number, now as Number) as Void {
+        if (ev == E_BACK) { pcal = PC_OFF; pcs = 1; return; }
+        if (ev != E_START && ev != E_TAP) { return; }
+        if (pcal == PC_ASK) { pcal = pm.calStart(now) ? PC_CAL : PC_OFF; return; }
+        var c = pm.cal;
+        if (c == CAL_OK || c == CAL_NO) { pcal = PC_OFF; pcs = 0; tHr(now, "ready"); }
+        else if (c == CAL_FAIL || c == CAL_LOST) { pcal = PC_ASK; }
     }
     // js: setRoutes(F, list): at most 20, each with an id and a name
     function setRoutes(l) as Void {

@@ -24,7 +24,7 @@ import { compact, defaults, FIELDS, TOP, FUEL_DEF, LAY_VER, labelOf } from './wa
 /** 1.12.2: the twin draws what the next watch app draws (6 fields, the map screen, swim): the config in that version's form */
 export const NEXT_VER = LAY_VER.join('.');
 import { newLink, scan as tScan, connect as tConnect, stop as tStop, setTarget, bleEv, linkTick, live, hasCad, shown, newRide, nextTarget, nextStep, newBlock, rideSec, rideSum, rideBody, W_START, W_MIN, W_MAX, W_PAUSE,
-  newWk, wkAt, wkTarget, wkTune, nextBy, wkLeft, wkEasy, wkFallback, WK_FB_ID, wkRec, wkClose, rideReport, hrZones, wkSkip, wkDur } from './watchtrainer.js';
+  newWk, wkAt, wkTarget, wkTune, nextBy, wkLeft, wkEasy, wkFallback, WK_FB_ID, wkRec, wkClose, rideReport, hrZones, wkSkip, wkDur, calOn, calStart } from './watchtrainer.js';
 export const SCR = { HOME: 'home', START: 'start', SMODE: 'smode', PICK: 'pick', SET: 'set', REST: 'rest', MENU: 'menu', SUM: 'sum', PAIR: 'pair', GLANCE: 'glance',
   MORE: 'more', READY: 'ready', REC: 'rec', PAUSE: 'pause', RSUM: 'rsum', RPICK: 'rpick', END: 'end', SAVEQ: 'saveq', TSCAN: 'tscan', TREC: 'trec', TSUM: 'tsum', TPICK: 'tpick', THR: 'thr',
   TODAY: 'today', PSCAN: 'pscan', HIST: 'hist', HDET: 'hdet' };
@@ -89,7 +89,7 @@ export function newFlow(setup, o = {}) {
     rides: [], ftp: 0, wk: null, tw: -1, wkDone: 0, wkSum: null, hrZ: null,
     lpos: 0, lvel: 0, lmode: 0, lscr: '', ltgt: 0, lt: 0, lat: 0, l0: 0, lbtn: false, pr: null, tlev: 0, tcat: '',
     today: null, sug: [], twd: -1, tnone: false, hrTo: 'tpick', pm: newLink(o.pm || '', true), fuel: null, spw: -1, spwAt: -1e9,
-    stepL: !!o.step, frameMs: 0, lc: null, err: '', hist: [], hi: 0 }; // 1.13.1: step mode (o.step: a MIP watch, or slow frames), the frame time (the menu title), the list model's cache // 1.12.: today, the power meter, the fuel banner; 1.12.1: the watch's own power (spw)
+    stepL: !!o.step, frameMs: 0, lc: null, err: '', hist: [], hi: 0, pcs: 0, pcal: '' }; // 1.13.1: step mode (o.step: a MIP watch, or slow frames), the frame time (the menu title), the list model's cache // 1.12.: today, the power meter, the fuel banner; 1.12.1: the watch's own power (spw)
   setSetup(F, setup); setErr(F, o.err); setHist(F, o.hist); // 1.13.4: the crash guard's last error (Storage "err")
   if (!F.paired) F.scr = SCR.PAIR;
   return F;
@@ -577,12 +577,13 @@ function sysPw(F, now, w) {
 }
 /** on PSCAN without the watch's power and without the own link: the own scan */
 function pScanIf(F, now) { if (F.scr === SCR.PSCAN && !spwOn(F, now) && F.pm.st === 'off') tScan(F.pm, now); }
-function pOpen(F, now) { F.sel = 0; F.sp = 'ride'; F.type = ''; F.scr = SCR.PSCAN; pScanIf(F, now); }
+function pOpen(F, now) { F.sel = 0; F.pcs = 0; F.pcal = ''; F.sp = 'ride'; F.type = ''; F.scr = SCR.PSCAN; pScanIf(F, now); }
 function pSkip(F, now) { tStop(F.pm); tHr(F, now, 'ready'); }
 function onPScan(F, ev, now, arg) {
-  if (spwOn(F, now)) { if (ev === 'start' || ev === 'tap') tHr(F, now, 'ready'); else if (ev === 'back') { F.sel = 0; F.scr = SCR.HOME; } return; } // 1.12.1: the watch's meter, NEXT
+  if (spwOn(F, now)) { F.pcal = ''; if (ev === 'start' || ev === 'tap') tHr(F, now, 'ready'); else if (ev === 'back') { F.sel = 0; F.scr = SCR.HOME; } return; } // 1.12.1: the watch's meter, NEXT
   const L = F.pm, v = shown(L), n = L.list.length;
   if (v === 'scan' || v === 'off') {
+    F.pcal = ''; F.pcs = 0;
     if (ev === 'back') { tStop(L); F.sel = 0; F.scr = SCR.HOME; return; }
     if (!n) { if (ev === 'start' || ev === 'tap') pSkip(F, now); return; } // nothing found yet: the SKIP pill
     if (ev === 'scroll') { F.sel = clamp(F.sel + Math.round(+arg || 0), 0, n); return; }
@@ -590,8 +591,26 @@ function onPScan(F, ev, now, arg) {
     else if (ev === 'start' || ev === 'tap' || ev === 'item') { const i = clamp(ev === 'item' ? arg | 0 : F.sel, 0, n); if (i >= n) pSkip(F, now); else tConnect(L, L.list[i].name, now); }
     return;
   }
-  if (ev === 'start' || ev === 'tap') { if (v === 'ready') tHr(F, now, 'ready'); else if (v === 'conn' || v === 'lost') pSkip(F, now); } // NEXT; connecting: SKIP
-  else if (ev === 'back') { tStop(L); L.want = ''; tScan(L, now); F.sel = 0; } // cancel: the list, no automatic connect this time
+  if (F.pcal && !pcalShown(F, now)) F.pcal = ''; // the link went meanwhile: its own screen
+  if (F.pcal) { onPCal(F, ev, now); return; } // 1.13.5: the calibration's steps
+  const cal = v === 'ready' && calOn(L);
+  if ((ev === 'up' || ev === 'down') && cal) F.pcs = 1 - F.pcs; // 1.13.5: UP / DOWN: the pill NEXT <-> CALIBRATE
+  else if (ev === 'start' || ev === 'tap') { if (v === 'ready' && cal && F.pcs === 1) F.pcal = 'ask'; else if (v === 'ready') tHr(F, now, 'ready'); else if (v === 'conn' || v === 'lost') pSkip(F, now); } // NEXT; connecting: SKIP
+  else if (ev === 'back') { tStop(L); L.want = ''; tScan(L, now); F.sel = 0; F.pcs = 0; } // cancel: the list, no automatic connect this time
+}
+/* ---- 1.13.5 (the owner: a Stages left crank): the power meter's calibration on PSCAN, connected on the app's own link (not with the
+ *      watch's own meter: spwOn shows NEXT only). UP / DOWN turn the pill between NEXT and CALIBRATE (one pill where START acts, the
+ *      side arc shows the two); START on CALIBRATE: "Crank down" (F.pcal 'ask'), START (CALIBRATE) sends it (js/watchtrainer.js
+ *      calStart): Calibrating, then OK with the offset (NEXT rides on) or Failed (RETRY: the prompt again; not supported: NEXT). BACK
+ *      on any of them: the connected screen. ---- */
+export const pcalShown = (F, now) => !!F.pcal && !spwOn(F, now) && (F.pcal === 'ask' ? shown(F.pm) === 'ready' : shown(F.pm) !== 'scan' && shown(F.pm) !== 'off');
+function onPCal(F, ev, now) {
+  const L = F.pm, go = ev === 'start' || ev === 'tap';
+  if (ev === 'back') { F.pcal = ''; F.pcs = 1; return; }
+  if (!go) return;
+  if (F.pcal === 'ask') { F.pcal = calStart(L, now) ? 'cal' : ''; return; }
+  if (L.cal === 'ok' || L.cal === 'none') { F.pcal = ''; F.pcs = 0; tHr(F, now, 'ready'); } // NEXT
+  else if (L.cal === 'fail' || L.cal === 'lost') F.pcal = 'ask'; // RETRY
 }
 /** the routes from the phone (GET /api/watch/routes: [{ id, name, dist, climb }]), at most 20 */
 export function setRoutes(F, list) { F.lc = null; F.routes = (Array.isArray(list) ? list : []).filter(r => r && r.id && r.name).slice(0, 20); }

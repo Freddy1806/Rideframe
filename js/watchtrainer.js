@@ -24,7 +24,7 @@ const le = w => [w & 255, (w >> 8) & 255];
  *  meter for the outdoor ride (js/watchflow.js PSCAN): only Cycling Power devices, never controlled, its battery (Battery Level 0x2A19) */
 export function newLink(want = '', pm = false) {
   return { st: LST.OFF, list: [], name: '', want: want || '', pm: !!pm, batt: -1, mode: '', ever: false, q: [], op: null, opAt: 0, erg: false, tgt: W_START, sent: -1, ctl: false,
-    pw: 0, cad: 0, at: -1e9, crank: null, cadAt: -1e9, icAt: -1e9, ccAt: -1e9, t0: 0, setAt: 0, lostAt: 0, ctlAt: 0, act: [] };
+    pw: 0, cad: 0, at: -1e9, crank: null, cadAt: -1e9, icAt: -1e9, ccAt: -1e9, t0: 0, setAt: 0, lostAt: 0, ctlAt: 0, act: [], cpc: false, cal: '', calOff: null, calAt: 0 }; // 1.13.5: calibration
 }
 function act(L, a) { L.act.push(a); }
 /** start searching: FTMS trainers, else Cycling Power devices with a name */
@@ -35,7 +35,7 @@ export function connect(L, name, now) { act(L, { k: 'scan', on: false }); act(L,
 export function stop(L) {
   if (L.st === LST.SCAN || L.st === LST.LOST) act(L, { k: 'scan', on: false });
   if (L.st !== LST.OFF && L.st !== LST.SCAN) act(L, { k: 'unpair' });
-  L.st = LST.OFF; L.q = []; L.op = null; L.erg = false; L.sent = -1; L.ctl = false; L.ever = false; L.pw = 0; L.cad = 0; L.list = []; L.batt = -1;
+  L.st = LST.OFF; L.q = []; L.op = null; L.erg = false; L.sent = -1; L.ctl = false; L.ever = false; L.pw = 0; L.cad = 0; L.list = []; L.batt = -1; L.cal = ''; L.calOff = null;
 }
 /** the rider's target (the flow keeps it inside 30..1000 W, pause sends W_PAUSE): goes out when the line is free, the newest wins.
  *  Nothing is sent before the first target (connected on the list = no ERG yet). */
@@ -65,7 +65,7 @@ const step = (k, ch, v) => ({ k, ch, v });
 /** connected: subscribe, take control, start; the target goes out again by itself (sent = -1) */
 function setup(L, e, now) {
   L.st = LST.SETUP; L.setAt = now; L.sent = -1; L.ctl = false; L.op = null; L.crank = null;
-  L.mode = L.pm ? 'pm' : e.ftms ? 'ftms' : e.wahoo ? 'wahoo' : 'pm';
+  L.mode = L.pm ? 'pm' : e.ftms ? 'ftms' : e.wahoo ? 'wahoo' : 'pm'; L.cpc = !!e.cpc; // 1.13.5: the Cycling Power Control Point is there
   // 28.11.: an FTMS trainer that also has Cycling Power: its measurement too (after control), for the crank revolutions: a KICKR may send
   // no cadence (or 0) in Indoor Bike Data and the cadence only there; a failed subscription is no data from it, the ride goes on
   if (L.mode === 'ftms') { L.q = [step('cccd', 'ibd', [1, 0]), step('cccd', 'fcp', [2, 0]), step('write', 'fcp', [0x00]), step('write', 'fcp', [0x07])]; if (e.cps) L.q.push(step('cccd', 'cpm', [1, 0])); }
@@ -76,7 +76,7 @@ function setup(L, e, now) {
 function ready(L) { L.st = LST.READY; L.ever = true; L.want = L.name; }
 /** the trainer did not take the last command: say so, ask for control again later, send the target again */
 function refused(L, now) { L.st = LST.REFUSED; L.ctl = false; L.sent = -1; L.ctlAt = now + CTL_S; }
-function lost(L, now) { L.st = LST.LOST; L.lostAt = now; L.q = []; L.op = null; L.sent = -1; L.ctl = false; L.pw = 0; L.cad = 0; L.crank = null; }
+function lost(L, now) { L.st = LST.LOST; L.lostAt = now; L.q = []; L.op = null; L.sent = -1; L.ctl = false; L.pw = 0; L.cad = 0; L.crank = null; if (L.cal === 'run') L.cal = 'lost'; }
 
 /** one event from the radio:
  *  { k: 'found', list: [{ name, ftms, cps, rssi }] }    scan results (only trainers: FTMS, or Cycling Power with a name)
@@ -109,11 +109,13 @@ export function bleEv(L, now, e) {
     } else if (e.ch === 'ibd') ibd(L, v, now);
     else if (e.ch === 'cpm') cpm(L, v, now);
     else if (e.ch === 'bat' && v.length > 0 && v[0] <= 100) L.batt = v[0] | 0; // 1.12.: the power meter's battery, %
+    else if (e.ch === 'cpc') calAns(L, v); // 1.13.5
   }
 }
 /** the operation under way is over; a failed one: a target or the control request = refused, a subscription = no data from it */
 function done(L, now, ok) {
   const o = L.op; if (!o) return; L.op = null;
+  if (!ok && o.ch === 'cpc') calEnd(L, 'fail'); // 1.13.5: the control point refused the subscription or the request
   if (!ok && (o.k === 'tgt' || (o.ch === 'fcp' && o.v[0] === 0x00) || (o.ch === 'wcp' && o.v[0] === 0x20))) { L.q = []; refused(L, now); }
   if (L.st === LST.SETUP && !L.q.length && !L.op && L.mode !== 'ftms' && ok) { L.ctl = L.mode === 'wahoo'; ready(L); } // Wahoo / power only: no answer to wait for
   pump(L, now);
@@ -127,8 +129,34 @@ export function linkTick(L, now) {
   if (L.st === LST.REFUSED && L.mode === 'ftms' && !L.op && !L.q.length && now >= L.ctlAt) { L.ctlAt = now + CTL_S; L.q = [step('write', 'fcp', [0x00]), step('write', 'fcp', [0x07])]; }
   if (L.st === LST.REFUSED && L.mode === 'wahoo' && !L.op && !L.q.length && now >= L.ctlAt) { L.ctlAt = now + CTL_S; L.q = [step('write', 'wcp', [0x20, 0xee, 0xfc])]; L.ctl = true; L.st = LST.READY; }
   // lost: the watch reconnects a paired device by itself (VERIFY); if it is not back in REPAIR_S, pair it again from a new scan
+  if (L.cal === 'run' && now - L.calAt > CAL_S) calEnd(L, 'fail'); // 1.13.5: no answer
   if (L.st === LST.LOST && now - L.lostAt >= REPAIR_S) { L.lostAt = now; L.list = []; act(L, { k: 'unpair' }); act(L, { k: 'scan', on: true }); }
   pump(L, now);
+}
+
+/* ---- 1.13.5 (the owner has a Stages left crank): a power meter's zero offset on its own link (the outdoor ride's PSCAN). Cycling
+ *      Power Control Point 0x2A66 ('cpc', write with response + indicate; garmin/source/TrainerBle.mc): subscribe (CCCD 02 00), write
+ *      0x0C (Request Offset Compensation: a crank's zero offset, crank down, no weight on the pedals); the answer 0x20 0x0C result
+ *      [sint16 LE offset], result 0x01 = success, 0x02 = not supported. Queued like every other step (one GATT operation at a time).
+ *      L.cal: '' none, 'run' under way, 'ok' (L.calOff the offset, null without one), 'fail' (refused, or no answer in CAL_S s), 'none'
+ *      (no control point, or the meter does not support it: the option goes), 'lost' (the link dropped). Trainer.mc calStart ... ---- */
+export const CAL_S = 10;
+/** the calibration can be offered: the app's own power meter link, connected, with a control point */
+export const calOn = L => L.pm && L.cpc && L.st === LST.READY;
+/** starts it; false: the link is not connected (nothing done) */
+export function calStart(L, now) {
+  if (!L.pm || L.st !== LST.READY) return false;
+  L.calAt = now; L.calOff = null;
+  if (!L.cpc) { L.cal = 'none'; return true; }
+  L.cal = 'run'; L.q = L.q.filter(x => x.ch !== 'cpc'); L.q.push(step('cccd', 'cpc', [2, 0]), step('write', 'cpc', [0x0C])); pump(L, now);
+  return true;
+}
+/** its end: no step of it left waiting; 'none' takes the option away */
+function calEnd(L, r) { if (L.cal !== 'run') return; L.cal = r; L.q = L.q.filter(x => x.ch !== 'cpc'); if (r === 'none') L.cpc = false; }
+/** the control point's indication: 0x20 (response) 0x0C result [offset] */
+function calAns(L, v) {
+  if (v.length < 3 || v[0] !== 0x20 || v[1] !== 0x0C || L.cal !== 'run') return;
+  if (v[2] === 0x01) { L.calOff = v.length >= 5 ? s16(v, 3) : null; calEnd(L, 'ok'); } else calEnd(L, v[2] === 0x02 ? 'none' : 'fail');
 }
 
 /* ---- the trainer's data ---- */

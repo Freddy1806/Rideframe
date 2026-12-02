@@ -1929,10 +1929,20 @@ module Draw {
     /* ---- 1.12.: the new screens (js/watchscreens.js, same names and numbers): the TODAY card and screen, the outdoor ride's power meter
      *      step, the big-number pages with the heart rate bar and the elevation profile, the fuel banner ---- */
     // a pill at the bottom with t in it (SKIP / NEXT / START): the one START presses; returns the room's bottom above it
+    // 1.13.5 (js pillLab): a pill's word a, or b where a does not fit it (a large font setting)
+    function pillLab(dc as Dc, S as Number, a as String, b as String) as String { return dc.getTextWidthInPixels(a, XT) <= S * 0.38 ? a : b; }
     function skipPill(dc as Dc, S as Number, P as Palette, t as String) as Float {
         var c = S / 2, py = S * 0.81, ph = S * 0.13; startHint(dc, S, P);
         pill(dc, c, py, S * 0.42, ph, P.acc); put(dc, c, py, inPill(dc, t, [SM, XT], S * 0.38, ph), t, S, P.ink, false, R0);
         return py - ph / 2 - gap(S);
+    }
+    // 1.13.5 (js calLines): the line under the calibration's word
+    function calLines(L as TLink, pc as Number, P as Palette) as Array {
+        if (pc == CAL_ASK_D) { return [["No weight on the pedals|No weight", P.lbl, false]] as Array; }
+        if (pc == CAL_RUN) { return [[L.name, P.fg, true]] as Array; }
+        if (pc == CAL_OK) { var o = L.calOff; return o != null ? [["Offset " + o.toString(), P.lbl, false]] as Array : [] as Array; }
+        if (pc == CAL_NO) { return [["Not supported", P.lbl, false]] as Array; }
+        return [[pc == CAL_LOST ? "Connection lost|Lost" : "Try again", P.lbl, false]] as Array;
     }
     // a power meter: a lightning bolt (power)
     function pmIcon(dc as Dc, x, y, s, col as Number) as Void {
@@ -2042,12 +2052,18 @@ module Draw {
             return;
         }
         var tt = alt(dc, "POWER METER", "POWER", XT, roomC(dc, c, S * 0.12, XT, "P", R0)); put(dc, c, S * 0.12, XT, tt, S, P.dim, false, R0);
-        var on = v == TL_READY, bt = skipPill(dc, S, P, on ? "NEXT" : "SKIP");
+        // 1.13.5: the calibration (pc: -1 none, CAL_ASK_D the prompt, else L.cal); connected with a control point: the pill NEXT / CALIBRATE (UP / DOWN)
+        var pc = !sys && F.pcalShown(now) ? (F.pcal == PC_ASK ? CAL_ASK_D : L.cal) : -1, on = v == TL_READY || pc >= 0, cal = !sys && pc < 0 && v == TL_READY && L.calOn();
+        var pl = pc == CAL_RUN ? "" : (pc == CAL_ASK_D ? pillLab(dc, S, "CALIBRATE", "CAL") : (pc == CAL_FAIL || pc == CAL_LOST ? "RETRY" : (pc >= 0 ? "NEXT" : (on ? (cal && F.pcs == 1 ? pillLab(dc, S, "CALIBRATE", "CAL") : "NEXT") : "SKIP"))));
+        var bt = pl.length() > 0 ? skipPill(dc, S, P, pl) : S * 0.745 - gap(S);
+        if (cal) { scrollArc(dc, S, P, F.pcs, 2); }
         dc.setColor(on ? P.acc : P.faint, Graphics.COLOR_TRANSPARENT); dc.fillCircle(c, S * 0.29, S * 0.08); pmIcon(dc, c, S * 0.29, S * 0.1, on ? P.ink : P.fg);
-        var f = byInk(dc, [ME, SM, XT], S * 0.12), a = on ? "Connected" : (v == TL_CONN ? "Connecting" : (v == TL_LOST ? "Lost" : "Searching")), y = below(dc, S * 0.37, f, S * 0.45);
-        put(dc, c, y, f, a, S, on ? P.good : P.fg, false, R0);
+        var a = pc == CAL_ASK_D ? "Crank down" : (pc == CAL_RUN ? "Calibrating" : (pc == CAL_OK ? "OK" : (pc >= 0 ? "Failed" : (on ? "Connected" : (v == TL_CONN ? "Connecting" : (v == TL_LOST ? "Lost" : "Searching"))))));
+        var f = byInk(dc, [ME, SM, XT], S * 0.12), y = below(dc, S * 0.37, f, S * 0.45);
+        put(dc, c, y, f, a, S, pc == CAL_OK || (on && pc < 0) ? P.good : P.fg, false, R0);
         var yb = y + dn(dc, f, "g"), lines = [[L.name, P.fg, true]] as Array;
-        if (sys) { lines = [["From the watch's sensors|Watch sensors", P.fg, false], [F.spw.toString() + " W", P.lbl, false]] as Array; }
+        if (pc >= 0) { lines = calLines(L, pc, P); }
+        else if (sys) { lines = [["From the watch's sensors|Watch sensors", P.fg, false], [F.spw.toString() + " W", P.lbl, false]] as Array; }
         else if (on) {
             var p = L.livePw(now).toString() + " W", bs = L.batt.toString() + " %";
             lines = [[L.name, P.fg, true], [p + (L.batt >= 0 ? ", battery " + bs + "|" + p + ", " + bs + "|" + p : ""), P.lbl, false]] as Array;

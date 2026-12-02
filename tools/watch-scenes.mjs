@@ -70,6 +70,8 @@ function pmFlow(st, list, batt) {
   L.list = list.slice(); L.st = st; L.name = list.length ? list[0].name : ''; L.pw = 1250; L.at = NOW; L.batt = batt; L.ever = st === 'ready';
   return F;
 }
+/** 1.13.5: the power meter connected with a control point, the calibration's step pcal ('', 'ask', 'cal') and state cal, the pill pcs */
+function pmCal(pcal, cal, pcs = 0) { const F = pmFlow('ready', PMS, 64); F.pm.cpc = true; F.pm.cal = cal; F.pm.calOff = 812; F.pcal = pcal; F.pcs = pcs; return F; }
 /** an outdoor ride on the default pages, page pg, worst case (1250 W, 188 bpm, 1:23:45, lap 188), the elevation so far */
 function oRide(pg) {
   const F = rec('ride', { pg }), R = F.rec;
@@ -299,6 +301,14 @@ export const SCENES = [
   ['pscan-conn', 'Power meter: connecting', () => ({ F: pmFlow('conn', PMS, -1) })],
   ['pscan-ready', 'Power meter: connected, watts, battery, NEXT', () => ({ F: pmFlow('ready', PMS, 64) })],
   ['pscan-sys', 'Power meter from the watch\'s sensors: Connected, 1250 W, NEXT', () => { const F = pmFlow('off', [], -1); F.spw = 1250; F.spwAt = NOW; return { F }; }],
+  ['pscan-cal', 'Power meter connected: UP / DOWN, the pill CALIBRATE (1.13.5)', () => ({ F: pmCal('', '', 1) })],
+  ['pscan-cal-next', 'Power meter connected with a control point: NEXT, the side arc', () => ({ F: pmCal('', '', 0) })],
+  ['pscan-cal-ask', 'Calibrate: crank down, no weight; CALIBRATE', () => ({ F: pmCal('ask', '') })],
+  ['pscan-cal-run', 'Calibrate: Calibrating (no pill)', () => ({ F: pmCal('cal', 'run') })],
+  ['pscan-cal-ok', 'Calibrate: OK, offset -32768 (worst case), NEXT', () => { const F = pmCal('cal', 'ok'); F.pm.calOff = -32768; return { F }; }],
+  ['pscan-cal-fail', 'Calibrate: Failed, Try again, RETRY', () => ({ F: pmCal('cal', 'fail') })],
+  ['pscan-cal-lost', 'Calibrate: Failed, Connection lost, RETRY', () => { const F = pmCal('cal', 'lost'); F.pm.st = 'lost'; return { F }; }],
+  ['pscan-cal-none', 'Calibrate: Failed, Not supported, NEXT', () => ({ F: pmCal('cal', 'none') })],
   ['menu-home', 'Start menu\'s MENU: History, Sync now, Pair (1.13.5)', () => ({ F: go(mk({ last: 'run' }), ['menu']) })],
   ['hist-list', 'History: the ride selected, its day, time and km', () => hist(SCR.HIST, 0)],
   ['hist-list-other', 'History: a more sport with a long name', () => hist(SCR.HIST, 2)],

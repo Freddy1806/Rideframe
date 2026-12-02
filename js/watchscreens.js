@@ -5,9 +5,9 @@
 import { G } from './watchdc.js';
 import { SCR, HOME, curEx, setNo, restLeft, clock, homeItems, homeTop, listItems, workouts, planItem, pickRows, doneOf, prefillOf, lastSet, lastTxt, recPages, routeInfo,
   pausedTime, stepOf, HOME_FIT, VERSION, loading, rides, hrOn, tPages, tsPages, listPos, prRow, prOn, dragRow, tCats, catOf, catName, tRows,
-  todayList, todaySteps, TODAY_SPN, lapView, spwOn, tSub, histSub, histLab, histWhen, H_K, H_N, H_LT, H_T, H_D, H_HR, H_HX, H_PW, H_NP, H_KC, H_LAPS, H_SETS, H_UP } from './watchflow.js';
+  todayList, todaySteps, TODAY_SPN, lapView, spwOn, tSub, pcalShown, histSub, histLab, histWhen, H_K, H_N, H_LT, H_T, H_D, H_HR, H_HX, H_PW, H_NP, H_KC, H_LAPS, H_SETS, H_UP } from './watchflow.js';
 import { FIELDS, fieldText, labelOf, isWidget } from './watchfields.js';
-import { shown, live as tLive, hasCad, nextTarget, wkLeft, wkTotLeft, wkShown, wkNextW, wkAdj, wkRamp, wkPlat, newWk, REC_NONE } from './watchtrainer.js';
+import { shown, live as tLive, hasCad, nextTarget, wkLeft, wkTotLeft, wkShown, wkNextW, wkAdj, wkRamp, wkPlat, newWk, REC_NONE, calOn } from './watchtrainer.js';
 import { groupOf } from './sports.js';
 
 const VC = G.TEXT_JUSTIFY_CENTER | G.TEXT_JUSTIFY_VCENTER, VL = G.TEXT_JUSTIFY_LEFT | G.TEXT_JUSTIFY_VCENTER;
@@ -1534,6 +1534,8 @@ export function glance(dc, x, y, w, h, P, sum) {
 /* ---- 1.12.: the new screens (designed here first, the owner: "design first, then function"; Draw.mc has them with the same names:
  *      homeCard, todayScr, wkBlocks, pscanScr, skipPill, bigOn, bigPage, bigRows, bigHead, bigCell, hrBarW, elevW, fuelBanner, pmIcon). ---- */
 // a pill at the bottom with t in it (SKIP / NEXT / START): the one START presses
+/** 1.13.5 (Draw.mc pillLab): a pill's word a, or b where a does not fit it (a large font setting) */
+function pillLab(dc, S, a, b) { return dc.getTextWidthInPixels(a, XT) <= S * .38 ? a : b; }
 function skipPill(dc, S, P, t) {
   const c = S / 2, py = S * .81, ph = S * .13; startHint(dc, S, P);
   pill(dc, c, py, S * .42, ph, P.acc); put(dc, c, py, inPill(dc, t, [SM, XT], S * .38, ph), t, S, P.ink, false, R0);
@@ -1626,17 +1628,30 @@ function pscanScr(dc, F, S, P, now) {
   const L = F.pm, sys = spwOn(F, now), v = sys ? 'ready' : shown(L), c = S / 2, G = gap(S), n = L.list.length;
   if ((v === 'scan' || v === 'off') && n > 0) { list(dc, F, S, P, listItems(F), 'POWER METER', 'POWER', false, F.sel >= n ? 'Ride without power|No power' : 'Power meter, START connects|Power meter', 'Searching, START connects|Searching', []); return; }
   const tt = alt(dc, 'POWER METER', 'POWER', XT, roomC(dc, c, S * .12, XT, 'P', R0)); put(dc, c, S * .12, XT, tt, S, P.dim, false, R0);
-  const on = v === 'ready', bt = skipPill(dc, S, P, on ? 'NEXT' : 'SKIP');
+  // 1.13.5: the calibration (pc: 'ask', then L.cal 'run' / 'ok' / 'fail' / 'none' / 'lost'); connected with a control point: the pill NEXT / CALIBRATE (UP / DOWN)
+  const pc = !sys && pcalShown(F, now) ? (F.pcal === 'ask' ? 'ask' : L.cal) : '', on = v === 'ready' || pc.length > 0, cal = !sys && pc.length === 0 && v === 'ready' && calOn(L);
+  const pl = pc === 'run' ? '' : (pc === 'ask' ? pillLab(dc, S, 'CALIBRATE', 'CAL') : (pc === 'fail' || pc === 'lost' ? 'RETRY' : (pc.length > 0 ? 'NEXT' : (on ? (cal && F.pcs === 1 ? pillLab(dc, S, 'CALIBRATE', 'CAL') : 'NEXT') : 'SKIP'))));
+  const bt = pl.length > 0 ? skipPill(dc, S, P, pl) : S * .745 - gap(S);
+  if (cal) scrollArc(dc, S, P, F.pcs, 2);
   dc.setColor(on ? P.acc : P.faint); dc.fillCircle(c, S * .29, S * .08); pmIcon(dc, c, S * .29, S * .1, on ? P.ink : P.fg);
-  const f = byInk(dc, [ME, SM, XT], S * .12), a = on ? 'Connected' : (v === 'conn' ? 'Connecting' : (v === 'lost' ? 'Lost' : 'Searching')), y = below(dc, S * .37, f, S * .45);
-  put(dc, c, y, f, a, S, on ? P.good : P.fg, false, R0); let yb = y + dn(dc, f, 'g');
-  const lines = sys ? [['From the watch\'s sensors|Watch sensors', P.fg, false], [String(F.spw) + ' W', P.lbl, false]] : on ? [[L.name, P.fg, true], [String(tLive(L, now).pw) + ' W' + (L.batt >= 0 ? ', battery ' + L.batt + ' %|' + String(tLive(L, now).pw) + ' W, ' + L.batt + ' %|' + String(tLive(L, now).pw) + ' W' : ''), P.lbl, false]]
+  const a = pc === 'ask' ? 'Crank down' : (pc === 'run' ? 'Calibrating' : (pc === 'ok' ? 'OK' : (pc.length > 0 ? 'Failed' : (on ? 'Connected' : (v === 'conn' ? 'Connecting' : (v === 'lost' ? 'Lost' : 'Searching'))))));
+  const f = byInk(dc, [ME, SM, XT], S * .12), y = below(dc, S * .37, f, S * .45);
+  put(dc, c, y, f, a, S, pc === 'ok' || (on && pc.length === 0) ? P.good : P.fg, false, R0); let yb = y + dn(dc, f, 'g');
+  const lines = pc.length > 0 ? calLines(L, pc, P) : sys ? [['From the watch\'s sensors|Watch sensors', P.fg, false], [String(F.spw) + ' W', P.lbl, false]] : on ? [[L.name, P.fg, true], [String(tLive(L, now).pw) + ' W' + (L.batt >= 0 ? ', battery ' + L.batt + ' %|' + String(tLive(L, now).pw) + ' W, ' + L.batt + ' %|' + String(tLive(L, now).pw) + ' W' : ''), P.lbl, false]]
     : (v === 'scan' || v === 'off' ? [['Turn the cranks to wake it|Turn the cranks', P.lbl, false], ['or ride without', P.lbl, false]] : [[L.name, P.fg, true]]);
   for (let i = 0; i < lines.length; i++) {
     const yy = below(dc, yb, XT, 0), m = roomC(dc, c, yy, XT, 'g', R0), t = pick(dc, lines[i][0], XT, m < T(S * .74) ? m : T(S * .74), lines[i][2]);
     if (yy + dn(dc, XT, t) > bt) break;
     put(dc, c, yy, XT, t, T(S * .74), lines[i][1], lines[i][2], R0); yb = yy + dn(dc, XT, t);
   }
+}
+/** 1.13.5 (Draw.mc calLines): the line under the calibration's word */
+function calLines(L, pc, P) {
+  if (pc === 'ask') return [['No weight on the pedals|No weight', P.lbl, false]];
+  if (pc === 'run') return [[L.name, P.fg, true]];
+  if (pc === 'ok') return L.calOff != null ? [['Offset ' + L.calOff, P.lbl, false]] : [];
+  if (pc === 'none') return [['Not supported', P.lbl, false]];
+  return [[pc === 'lost' ? 'Connection lost|Lost' : 'Try again', P.lbl, false]];
 }
 /** a page drawn by bigPage: more than four fields, or a widget */
 const bigOn = ids => Array.isArray(ids) && (ids.length > 4 || ids.some(isWidget));

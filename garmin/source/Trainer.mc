@@ -44,6 +44,16 @@ const TM_NONE = 0;
 const TM_FTMS = 1;
 const TM_WAHOO = 2;
 const TM_PM = 3;         // a power meter (or a trainer without control): read, never written
+// 1.13.5 (js CAL_S, L.cal): a power meter's zero offset over the Cycling Power Control Point 0x2A66 ("cpc"): none, under way, success
+// (calOff), failed (refused / no answer in CAL_S s), not supported (no control point, or answer 0x02: the option goes), the link lost
+const CAL_S = 10;
+const CAL_NONE = 0;
+const CAL_RUN = 1;
+const CAL_OK = 2;
+const CAL_FAIL = 3;
+const CAL_NO = 4;
+const CAL_LOST = 5;
+const CAL_ASK_D = 9;     // Draw.pscanScr only: the prompt (Flow.pcal PC_ASK), drawn like a calibration state
 
 class TLink {
     var st as Number = TL_OFF;
@@ -75,6 +85,10 @@ class TLink {
     var act as Array<Dictionary> = [] as Array<Dictionary>;    // for TrainerBle: { "k" => "scan" (on), "pair" (name), "unpair", "cccd" / "write" (ch, v) }
     var isPm as Boolean = false;  // 1.12. (js L.pm): a power meter for the outdoor ride
     var batt as Number = -1;      // 1.12.: its battery, % (-1 none)
+    var cpc as Boolean = false;   // 1.13.5 (js L.cpc ... L.calAt): the Cycling Power Control Point is there; the calibration's state, offset, start
+    var cal as Number = CAL_NONE;
+    var calOff as Number or Null = null;
+    var calAt as Number = 0;
 
     // js: newLink(want, pm)
     function initialize(w, p as Boolean) { want = w instanceof String ? w as String : ""; isPm = p; }
@@ -89,6 +103,7 @@ class TLink {
         if (st == TL_SCAN || st == TL_LOST) { a({ "k" => "scan", "on" => false }); }
         if (st != TL_OFF && st != TL_SCAN) { a({ "k" => "unpair" }); }
         st = TL_OFF; q = [] as Array<Dictionary>; op = null; erg = false; sent = -1; ctl = false; ever = false; pw = 0; cad = 0; list = [] as Array<Dictionary>; batt = -1;
+        cal = CAL_NONE; calOff = null;
     }
     // js: setTarget(L, w, now)
     function setTarget(w as Number, now as Number) as Void { tgt = w < 0 ? 0 : (w > 2000 ? 2000 : w); erg = true; pump(now); }
@@ -121,6 +136,7 @@ class TLink {
     function setup(e as Dictionary, now as Number) as Void {
         st = TL_SETUP; setAt = now; sent = -1; ctl = false; op = null; crRevs = -1;
         mode = isPm ? TM_PM : (e["ftms"] == true ? TM_FTMS : (e["wahoo"] == true ? TM_WAHOO : TM_PM));
+        cpc = e["cpc"] == true; // 1.13.5: the Cycling Power Control Point is there
         // 28.11.: an FTMS trainer with Cycling Power: its measurement too (after control), for the crank revolutions (a KICKR may send no
         // cadence, or 0, in Indoor Bike Data); a failed subscription is no data from it
         if (mode == TM_FTMS) {
@@ -135,7 +151,7 @@ class TLink {
     function ready() as Void { st = TL_READY; ever = true; want = name; }
     // js: refused(L, now): say so, ask for control again later, send the target again
     function refused(now as Number) as Void { st = TL_REFUSED; ctl = false; sent = -1; ctlAt = now + T_CTL_S; }
-    function lost(now as Number) as Void { st = TL_LOST; lostAt = now; q = [] as Array<Dictionary>; op = null; sent = -1; ctl = false; pw = 0; cad = 0; crRevs = -1; }
+    function lost(now as Number) as Void { st = TL_LOST; lostAt = now; q = [] as Array<Dictionary>; op = null; sent = -1; ctl = false; pw = 0; cad = 0; crRevs = -1; if (cal == CAL_RUN) { cal = CAL_LOST; } }
 
     // js: bleEv(L, now, e): { "k" => "found" (list) | "conn" (ftms, wahoo) | "drop" | "done" (ok) | "ind" (ch, v) }
     function bleEv(now as Number, e as Dictionary) as Void {
@@ -176,7 +192,41 @@ class TLink {
             } else if (ch.equals("ibd")) { ibd(v, now); }
             else if (ch.equals("cpm")) { cpm(v, now); }
             else if (ch.equals("bat")) { if (v.size() > 0) { if ((v[0] as Number) <= 100) { batt = v[0] as Number; } } } // 1.12.: the power meter's battery
+            else if (ch.equals("cpc")) { calAns(v); } // 1.13.5
         }
+    }
+    /* ---- 1.13.5 (js calOn ... calAns): a power meter's zero offset: subscribe the control point (CCCD 02 00), write 0x0C; the answer
+     *      0x20 0x0C result [sint16 LE offset], 0x01 success, 0x02 not supported. Queued like every other step ---- */
+    function calOn() as Boolean { return isPm && cpc && st == TL_READY; }
+    // js: calStart(L, now): false: not connected (nothing done)
+    function calStart(now as Number) as Boolean {
+        if (!isPm || st != TL_READY) { return false; }
+        calAt = now; calOff = null;
+        if (!cpc) { cal = CAL_NO; return true; }
+        cal = CAL_RUN; calDrop();
+        q.add(step("cccd", "cpc", [2, 0])); q.add(step("write", "cpc", [0x0C]));
+        pump(now);
+        return true;
+    }
+    // the steps of it still waiting go
+    function calDrop() as Void {
+        var r = [] as Array<Dictionary>;
+        for (var i = 0; i < q.size(); i++) { if (!"cpc".equals(q[i]["ch"])) { r.add(q[i]); } }
+        q = r;
+    }
+    // js: calEnd(L, r): its end; not supported takes the option away
+    function calEnd(r as Number) as Void {
+        if (cal != CAL_RUN) { return; }
+        cal = r; calDrop();
+        if (r == CAL_NO) { cpc = false; }
+    }
+    // js: calAns(L, v): the control point's indication
+    function calAns(v) as Void {
+        if (v.size() < 3 || cal != CAL_RUN) { return; }
+        if ((v[0] as Number) != 0x20 || (v[1] as Number) != 0x0C) { return; }
+        var r = v[2] as Number;
+        if (r == 0x01) { calOff = v.size() >= 5 ? s16(v, 3) : null; calEnd(CAL_OK); }
+        else { calEnd(r == 0x02 ? CAL_NO : CAL_FAIL); }
     }
     // FTMS first, then the strongest signal (a small insertion sort: a few devices)
     function sortList() as Void {
@@ -196,6 +246,7 @@ class TLink {
         var o = op;
         if (o == null) { return; }
         op = null;
+        if (!ok && "cpc".equals(o["ch"])) { calEnd(CAL_FAIL); } // 1.13.5: the control point refused the subscription or the request
         if (!ok) {
             var ch = strOf(o["ch"]), v0 = -1, v = o["v"];
             if (v instanceof Array && (v as Array).size() > 0) { v0 = numOf((v as Array)[0]); }
@@ -217,6 +268,7 @@ class TLink {
             ctlAt = now + T_CTL_S; q = [step("write", "wcp", [0x20, 0xEE, 0xFC])] as Array<Dictionary>; ctl = true; st = TL_READY;
         }
         // lost: the watch reconnects a paired device by itself (VERIFY); if it is not back in T_REPAIR_S, pair it again from a new scan
+        if (cal == CAL_RUN && now - calAt > CAL_S) { calEnd(CAL_FAIL); } // 1.13.5: no answer
         if (st == TL_LOST && now - lostAt >= T_REPAIR_S) { lostAt = now; list = [] as Array<Dictionary>; a({ "k" => "unpair" }); a({ "k" => "scan", "on" => true }); }
         pump(now);
     }
