@@ -23,7 +23,7 @@ window.sheets = async (dev, k, z, note) => {
     // 1.13.3 (8_concept.png, opt.concept): one row, the RIDEFRAME colours (ink, paper, grey, orange the only accent), under each screen
     // its name and what START / BACK / UP-DOWN / a tap do there (sc[3])
     const cc = !!(opt && opt.concept), INK = '#0b0b0b', PAPER = '#f4f4ef', GREY = '#8b8b85', ORANGE = '#ff5a1f';
-    const cols = cc ? list.length : 4, rows = Math.ceil(list.length / cols), pad = cc ? 40 : 28, cap = cc ? 210 : 70, head = cc ? 96 : 64, cv = document.createElement('canvas');
+    const cols = opt && opt.cols ? opt.cols : (cc ? list.length : 4), rows = Math.ceil(list.length / cols), pad = cc ? 40 : 28, cap = cc ? 210 : 70, head = cc ? 96 : 64, cv = document.createElement('canvas');
     cv.width = cols * (W + pad) + pad; cv.height = head + rows * (W + cap + pad); const g = cv.getContext('2d');
     g.fillStyle = cc ? INK : '#161616'; g.fillRect(0, 0, cv.width, cv.height);
     if (cc) {

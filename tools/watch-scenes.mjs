@@ -425,6 +425,11 @@ function dTRide(pg = 0) {
   Object.assign(F.tr, { t: 1500, tgt: 260, step: 5, pg, pwSum: 205 * 1500, pwMax: 312, kj: 307, np4: 228 ** 4 * 10, npN: 10, cadSum: 90 * 1500, cadN: 1500, hrSum: 146 * 1500, hrN: 1500, hrMax: 171, bT0: 1380, bSum: 259 * 120, bN: 120 });
   F.hr = 158; return F;
 }
+/** 1.13.5: the history with plausible entries (newest first), the power meter's calibration (a Stages left crank) */
+const D_HIST = [['ride', '', NOW, 12021714, 6130, 52340, 142, 171, 198, 214, 1310, 3, 0, 1, 'a'], ['trainer', '4 x 8 min Threshold', NOW, 12011830, 3480, 0, 138, 166, 205, 228, 712, 0, 0, 1, 'b'],
+  ['run', '', NOW, 11300712, 2712, 8420, 151, 172, 0, 0, 610, 2, 0, 1, 'c'], ['kraft', '', NOW, 11291905, 3120, 0, 112, 148, 0, 0, 0, 5, 18, 1, 'd'], ['other', 'Hike', NOW, 11281002, 9840, 14200, 118, 152, 0, 0, 980, 1, 0, 0, 'e']];
+function dHist(scr, sel, l = D_HIST) { const F = mk({ last: 'ride' }); setHist(F, l); F.menu = ['History', 'Sync now', 'Pair with phone']; F.back = SCR.HOME; F.scr = scr; F.sel = sel; F.hi = sel; return { F }; }
+function dCal(pcal, cal, pcs = 0) { const F = dPm('ready', [{ name: 'Stages L', ftms: false }]); F.pm.cpc = true; F.pm.cal = cal; F.pm.calOff = 812; F.pm.name = 'Stages L'; F.pcal = pcal; F.pcs = pcs; return F; }
 export const DESIGN = [
   ['1_start_today.png', 'Start: the training of today', [
     ['d-home-today', '1 Start menu: TODAY card on top (plan has a workout)', () => dHome(D_TODAY, D_SUG)],
@@ -483,6 +488,18 @@ export const DESIGN = [
     ['d-c-trec', 'Trainer target', () => ({ F: dTRide(0) }), [['START', 'stop'], ['BACK', '(no laps)'], ['UP / DOWN', 'pages · hold: watts'], ['tap', '- / + watts']]],
     ['d-c-set', 'Strength set', () => ({ F: onSet('bench', { kg: 80, reps: 8, logged: 2 }) }), [['START', 'kg, reps, log'], ['BACK', 'exercise list'], ['UP / DOWN', '- / + value'], ['tap', 'kg / reps, DONE']]],
   ], { concept: true }],
+  // 1.13.5: the history (MENU > History) and the power meter's calibration, in the concept sheet's style, two rows
+  ['9_history_calibrate.png', 'History and Calibrate', [
+    ['d-h-menu', 'Menu', () => ({ F: go(mk({ last: 'ride' }), ['menu']) }), [['START', 'open History'], ['BACK', 'close'], ['UP / DOWN', 'move']]],
+    ['d-h-list', 'History', () => dHist(SCR.HIST, 0), [['START', 'open'], ['BACK', 'menu'], ['UP / DOWN', 'move']]],
+    ['d-h-det', 'Activity', () => dHist(SCR.HDET, 0), [['START', 'list'], ['BACK', 'list'], ['UP / DOWN', 'previous / next']]],
+    ['d-h-empty', 'History, empty', () => dHist(SCR.HIST, 0, []), [['BACK', 'menu']]],
+    ['d-cal-pick', 'Power meter', () => ({ F: dCal('', '', 1) }), [['START', 'calibrate'], ['BACK', 'meters'], ['UP / DOWN', 'NEXT / CALIBRATE']]],
+    ['d-cal-ask', 'Crank down', () => ({ F: dCal('ask', '') }), [['START', 'calibrate'], ['BACK', 'cancel']]],
+    ['d-cal-run', 'Calibrating', () => ({ F: dCal('cal', 'run') }), [['BACK', 'power meter']]],
+    ['d-cal-ok', 'OK', () => ({ F: dCal('cal', 'ok') }), [['START', 'ride on'], ['BACK', 'power meter']]],
+    ['d-cal-fail', 'Failed', () => ({ F: dCal('cal', 'fail') }), [['START', 'retry'], ['BACK', 'power meter']]],
+  ], { concept: true, cols: 5 }],
 ];
 
 /* ---- 1.12.2: the Edge screens of the phone's editor (js/edgescreens.js), worst case: [id, caption, () => { F, ids }] ---- */

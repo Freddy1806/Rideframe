@@ -533,13 +533,53 @@ becoming a second session.
    `Recorder.onPosition`, `Api.onResponse`, `FlowView.fallback`): `catch (ex)` with `ex instanceof Lang.Exception`,
    `getErrorMessage()` / `printStackTrace()`; `return` inside `try`; `getApp()` called from `Recorder` and `Api`; `Draw.clock` from the
    `(:glance)` app class (like the other non-glance symbols there).
-2. **Test** (`monkeyc -t`): `smokeOutdoorLong` (40 min of riding, every second drawn: check it stays under the 10 minute limit; it logs
+2. **Test** (`monkeyc -t`): `smokeOutdoorLong` (1.13.5: 45 min of moving time on the default pages, every second drawn: check it stays under the 10 minute limit; it logs
    the memory before / after) and the fixed `pauseBackLap` / `pauseResume` (ZzPauseTest).
 3. **A throw on purpose**: put `throw new Lang.InvalidValueException("test");` at the top of `Flow.handle` for `E_SAMPLE` once:
    the ride goes on, the menu (BACK held or a swipe left on the start screen) shows `Error: sample: test @m:ss #1`, START on it clears it; in
    `Draw.screen`: the frame shows the time and ERR, the next frames recover.
 4. **After a real crash**: the start menu's first row (`crash? @mm:ss mem used/total k 1.13.4` or `closed @…`), and the
    simulator / `CIQ_LOG.YML` (GARMIN/APPS/LOGS on the watch) for the VM error and its line.
+
+## 1.13.5: History, Calibrate, flat banners
+
+**History.** The start screen's MENU (BACK held or a swipe left) has **History** first (after an Error row). It is a list of
+the last 10 activities, newest first. Each row shows the sport, and the centre row shows its day, time and distance (the trainer:
+avg W; strength: sets). START (or a tap) opens one entry in the run / ride summary's layout: the day and time on top, three
+numbers, the name, SENT / SAVED. UP / DOWN show the entry before / after. BACK or START returns to the list. BACK on the list
+returns to the menu with History selected. An empty list shows "Nothing yet".
+- After a save, the flow asks for the entry with `O_HIST` (after `O_SAVEACT` / `O_KEEP`). `RideframeApp.histKeep` makes it in its
+  own `try` (`guard("hist", …)` on a throw) and writes Storage `"hist"`. The native save has already happened, so nothing here can
+  block it.
+- An entry is an Array of 15 values (`Flow.mc` `H_*`): `[sport, name, start s, local MMDDhhmm, moving s, m, avg HR, max HR,
+  avg W, NP, kcal|kJ, laps|exercises, sets, uploaded 0/1, upload id]`. That is about 80 bytes each and under 1.2 KB for all ten.
+  `setHist` drops anything not in this exact shape.
+- SENT: `onActSent(200)` → `flow.histUp(id)` (the activity body's id), and strength's `sent(id, R_OK)`.
+
+**Calibrate** (the power meter on the outdoor ride's own link, not the watch's own sensor). On PSCAN, once Connected, with a
+meter that has the Cycling Power Control Point:
+- UP / DOWN switch the one pill between NEXT and CALIBRATE, and the side arc shows 1 / 2.
+- CALIBRATE opens "Crank down / No weight on the pedals". START sends it: CCCD 02 00 on 0x2A66, then write 0x0C, both queued like
+  every other step.
+- The screen shows "Calibrating", then either "OK / Offset n" (NEXT) or "Failed" with a reason (RETRY). The reason is "Try again",
+  "Connection lost" or "Not supported"; Not supported shows NEXT and hides the option.
+- Failed covers: no answer in `CAL_S` = 10 s, a refused write or subscription, answer result ≠ 1, or the link dropped.
+- BACK returns to the connected screen.
+
+**Banners.** The fuel banner, lap flash and PR flash draw from a cached layout (`gFb` / `gFl`): no per-frame allocation, no
+`bigHead`. `smokeOutdoorLong` now rides the default pages (lap page and map page included) to 45:00 of moving time. At the second
+each fuel banner appears (15:00, 30:00, 45:00), at the segment popup and at the first lap flashes, it draws every page.
+
+VERIFY (1.13.5):
+1. Compile: `Flow.histEntry` (array literals with mixed types), `RideframeApp.localStamp` (`Gregorian.info` FORMAT_SHORT `month as
+   Number`), `TLink.calAns` (`v` a ByteArray), `Draw.drawHdet` / `sumBody`, `menu.indexOf(M_HIST)`.
+2. BLE: does `registerProfile` take a third characteristic in the Cycling Power profile (cpm, Wahoo, 0x2A66)? If a profile is limited
+   to fewer, drop the Wahoo one for the power meter. Do `getCharacteristic(uCpc)` and its CCCD exist on a Stages? Does the indication
+   arrive through `onCharacteristicChanged`?
+3. Does a Stages accept 0x0C over BLE (Stages documents "zero offset" from the Garmin head unit, which uses ANT+ or BLE CPS)? What
+   offset range does it answer with?
+4. `smokeOutdoorLong` (about 3000 s simulated, plus about 30 extra frames over all pages): does it stay under the simulator's
+   10-minute test limit?
 
 ## VERIFY on the device (23.11., strength rework after the first fenix 8 run)
 
