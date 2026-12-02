@@ -120,8 +120,17 @@ function pauseDiscard(logger as Logger) as Boolean { for (var m = 0; m < 4; m++)
 (:test)
 function pauseBackLap(logger as Logger) as Boolean { // BACK = lap outdoors (never ends anything); the trainer: nothing
     var F = PauseKit.mode(0), R = F.rec as Rec;
-    for (var i = 0; i < 3; i++) { PauseKit.ev(F, E_BACK, null); PauseKit.ev(F, E_SAMPLE, { "dt" => 1, "v" => 3.0, "dd" => 3.0 }); }
+    // 1.13.4: a BACK while the lap banner shows only closes it (Flow.step, js the same), so each lap waits LAP_SECS for its banner to go
+    // (1.13.3's test sent three BACKs one sample apart and got two laps: the test was wrong, not the flow)
+    for (var i = 0; i < 3; i++) {
+        PauseKit.ev(F, E_BACK, null);
+        for (var k = 0; k <= LAP_SECS; k++) { PauseKit.ev(F, E_SAMPLE, { "dt" => 1, "v" => 3.0, "dd" => 3.0 }); }
+        PauseKit.ev(F, E_TICK, System.getTimer());
+    }
     Test.assertMessage(F.scr == S_REC && R.lapN == 3 && R.st == RS_RUN, "BACK: three laps, still recording");
+    PauseKit.ev(F, E_BACK, null);
+    PauseKit.ev(F, E_BACK, null);
+    Test.assertMessage(R.lapN == 4 && F.flash == null, "a second BACK while the banner shows only closes it");
     PauseKit.ev(F, E_BACK, null);
     PauseKit.ev(F, E_START, null);
     Test.assertMessage(F.scr == S_PAUSE, "START right after a lap (its banner / page up) still pauses");

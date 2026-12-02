@@ -190,10 +190,23 @@ metrics, the fitted texts and the value / column choices (keyed by the value's s
 on another screen width or font size; once warm the recording pages call no font metric and 2 to 13 text widths a frame
 (`tools/watch-perf.mjs`, `garmin/tests/ZzPerfTest.mc`: a PERF line for every screen type).
 
-Events: `sample` `{ dt, v, hr, pw, cad, up }` once a second from Position / Sensor (auto lap, auto pause, NP),
+Events: `sample` `{ dt, v, hr, pw, cad, up }` once a second from Position / Sensor (auto pause, NP; `v` is `Activity.Info.currentSpeed`, `Recorder.tick`),
 `seg` `{ k: "warn" | "live" | "end" | "none", name, len, eta, done, delta, need, time, pr, ref }` for the segment popup (result 5 s).
 Outputs: cues `start`, `stop`, `lap`, `seg` (suppressed while recording with `vib: 0`), `out` `saveAct` (save the activity),
 `routes` / `route` (19.11., the Route choice; answered with `setRoutes` / `setRoute`).
+
+**Crash guard (1.13.4, `RideframeApp.guard`).** Every entry point the system calls runs in one shallow `try`: the timer (`onTick`,
+and inside it the flow's tick and the sample apart), `input`, `onSensor`, `bleEv` and the `TrainerBle` callbacks, `Recorder.onPosition`,
+every web answer (`Api.onResponse` around the handler; the next request goes either way), the delegate's keys / taps / swipes /
+drags and `FlowView.onUpdate` (a frame that throws draws the ride's time and "ERR" instead). An exception is printed, counted and kept
+as the last error: `flow.err` (the first row of the menu that BACK held or a swipe left opens on the start screen, `Error: <entry>: <message> @<ride time> #<n>`; START on it clears it, out
+`errClr` / `O_ERRCLR` deletes it) and Storage `err` `{ e, v, t, n, at }` (at most every 10 s). The app never exits and never stops
+the recording for it. The next health snapshot (`POST /api/watch/health`, before an upload) carries it as `err`; the server drops
+keys it does not know, so it needs a change to keep it (see below). Only `Lang.Exception` can be caught: the VM's own errors (null
+reference, unexpected type, array index, out of memory, stack overflow, watchdog) end the app whatever the `try`. For those, Storage
+`crumb` `{ t, at, v, scr, mem, free, stop? }` is written every `CRUMB_S` (30) s while a ride records and deleted when it ends;
+`onStop` adds `stop`. Found at the next start, it becomes the last error: `closed @29:58 mem …` (the system closed the app, `onStop`
+ran) or `crash? @29:58 mem …` (it did not).
 
 ## Port status (step 2)
 
@@ -208,9 +221,12 @@ Ported from `js/watchflow.js` / `js/watchfields.js` / `js/watchsim.js` / `js/wat
 - **Run, Ride, More sports**: READY (GPS state for outdoor sports, heart rate for indoor ones, START) → REC → PAUSE
   (Resume / Save / Discard, Discard asks once) → RSUM. Data pages from the config with the 1 to 4 field layouts of `js/watchdraw.js`, UP /
   DOWN (and swipe up / down) switch pages, START pauses, BACK = manual lap, BACK held = nothing while recording.
-  Auto lap (1 km run, 5 km ride; the more sports have none, like the preview) with the 5 s banner and a vibration, auto pause below
-  0.7 m/s when switched on (run / ride only). `Recorder.mc` keeps an `ActivityRecording` session in step: started on
-  START, stopped while paused or auto paused, `addLap()` per flow lap, `save()` on Save (a normal Garmin activity,
+  A lap shows the 5 s banner (or the lap page) and vibrates. 1.13.4: no auto lap in any sport (the "lap" flag is gone from the
+  defaults, config v2 and the configurator; an older config's `"lap"` / `"autoLap"` still loads and is ignored). Auto pause (run / ride,
+  when switched on) pauses below `PAUSE_MS` (0.7 m/s) at once and resumes only after `RESUME_N` (3) samples in a row at `RESUME_MS`
+  (1.5 m/s) or more (`Flow.autoPause`, js `autoPause`): an arm swing at a light no longer resumes it. `Recorder.mc` keeps an
+  `ActivityRecording` session in step: started on START, stopped while paused or auto paused, `addLap()` per flow lap (1.13.4: a lap
+  taken while the session is stopped is added when it records again; start / stop / lap in a try), `save()` on Save (a normal Garmin activity,
   synced by Garmin Connect), `discard()` on Discard. Sport / sub sport per type in `Sports.mc` (generic fallback).
   Once a second (on the 200 ms timer) one `sample` from `Activity.getActivityInfo()`: speed, heart rate, cadence,
   power, ascent (delta of `totalAscent`), distance (delta of `elapsedDistance`, `dd`) and calories (`calories`); the
@@ -449,10 +465,10 @@ Build for `fr265` and again for `fenix7xpro`, run, pair (or put a `token` into F
 3. **Run**: Simulation → Activity Data (or File → playback of a FIT / GPX file of a run): READY shows "GPS search",
    then "GPS ready" with a fix (Simulation → Set Position / GPS quality if the menu has it). START: the page with pace,
    distance, time, heart rate; UP / DOWN and swipe up / down: page 2; BACK: lap banner "LAP 1" for 5 s with a long
-   vibration; after 1 km of playback: an auto lap. START: the pause list (Resume / Save / Discard); START resumes; START, DOWN, START (Save): SAVED with time, km,
+   vibration; after 1 km of playback: no lap (1.13.4: no auto lap). START: the pause list (Resume / Save / Discard); START resumes; START, DOWN, START (Save): SAVED with time, km,
    pace, kcal; the simulator writes the FIT file of the saved activity (check where on the Mac).
 4. **Ride**: as 3 with a ride FIT file (power, cadence): auto pause shows "AUTO PAUSE" and the ring turns dim while the
-   playback stands still; auto lap at 5 km; the summary shows km/h and AVG W. Discard: back on the start menu, nothing saved.
+   playback stands still, and it stays paused through a 1 to 2 s speed blip (1.13.4); no lap at 5 km; the summary shows km/h and AVG W. Discard: back on the start menu, nothing saved.
 5. **More**: More → Yoga (indoor: heart rate, no GPS) and Hike (GPS): one page heart rate, time, clock, calories;
    Save: the summary shows KCAL and LAPS, the activity's sport is Training / Yoga and Hiking.
 6. **Strength, workout**: needs a workout set up on the phone. Strength → START → the workout (second row): "SET 1 OF 3"
@@ -506,10 +522,24 @@ becoming a second session.
    not stay on full brightness longer than needed.
 9. The glance shows the week points after the app ran once.
 10. Battery over a 60 minute session (the 200 ms timer and the heart rate sensor are the main cost).
-11. A real run and ride: GPS fix time on the ready screen, pace / distance against the watch's own Run app, auto lap
-    at 1 km / 5 km, auto pause at traffic lights, the saved activity in Garmin Connect with the right sport and laps.
+11. A real run and ride: GPS fix time on the ready screen, pace / distance against the watch's own Run app, no auto lap,
+    auto pause at traffic lights (it stays paused while the arm moves, resumes within about 3 s of riding off), the saved activity in Garmin Connect with the right sport and laps.
 12. A ride with a power meter and a cadence sensor paired on the watch: power, 3 s power, NP and cadence fields fill.
 13. A guided workout with a plank: the hold clock and its vibration at the planned time.
+
+## VERIFY on the device (1.13.4, the crash guard; the app closed itself on an outdoor ride about 30 min in)
+
+1. **Compile** (the new code: `RideframeApp.guard` / `crumb` / `loadErr`, the wrappers in `FlowDelegate`, `TrainerBle`,
+   `Recorder.onPosition`, `Api.onResponse`, `FlowView.fallback`): `catch (ex)` with `ex instanceof Lang.Exception`,
+   `getErrorMessage()` / `printStackTrace()`; `return` inside `try`; `getApp()` called from `Recorder` and `Api`; `Draw.clock` from the
+   `(:glance)` app class (like the other non-glance symbols there).
+2. **Test** (`monkeyc -t`): `smokeOutdoorLong` (40 min of riding, every second drawn: check it stays under the 10 minute limit; it logs
+   the memory before / after) and the fixed `pauseBackLap` / `pauseResume` (ZzPauseTest).
+3. **A throw on purpose**: put `throw new Lang.InvalidValueException("test");` at the top of `Flow.handle` for `E_SAMPLE` once:
+   the ride goes on, the menu (BACK held or a swipe left on the start screen) shows `Error: sample: test @m:ss #1`, START on it clears it; in
+   `Draw.screen`: the frame shows the time and ERR, the next frames recover.
+4. **After a real crash**: the start menu's first row (`crash? @mm:ss mem used/total k 1.13.4` or `closed @…`), and the
+   simulator / `CIQ_LOG.YML` (GARMIN/APPS/LOGS on the watch) for the VM error and its line.
 
 ## VERIFY on the device (23.11., strength rework after the first fenix 8 run)
 
