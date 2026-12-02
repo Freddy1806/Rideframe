@@ -48,7 +48,9 @@ export const LAYS = { round: [1, 2, 3, 4, 5, 6], rect: [1, 2, 3, 4, 5, 6, 7, 8, 
 export const MAX_PAGES = 8, MAX_FIELDS = 6, MAX_RECT = 10, MAX_WORKOUTS = 30, MAX_ITEMS = 20, MAX_MORE = 40, MAX_BYTES = 48e3;
 export const LIM = { sets: [1, 10], reps: [1, 100], kg: [0, 500], rest: [0, 600] };
 /** the options of each activity (switches; ride's drink / eat and swim's pool in numbers) */
-export const OPTS = { run: ['segWarn', 'autoLap', 'autoPause', 'vibrate'], ride: ['segWarn', 'autoLap', 'autoPause', 'vibrate'], swim: ['vibrate'], other: ['vibrate'] };
+export const OPTS = { run: ['segWarn', 'autoPause', 'vibrate'], ride: ['segWarn', 'autoPause', 'vibrate'], swim: ['vibrate'], other: ['vibrate'] };
+/** 1.13.4: the auto lap is gone (laps only by BACK on the watch); a stored or older phone's config may still carry "autoLap": accepted, dropped */
+export const GONE = { run: ['autoLap'], ride: ['autoLap'] };
 export const NUMS = { ride: { drink: [0, 120], eat: [0, 120] }, swim: { pool: [10, 100] } };
 
 /** sports for "More" on the watch: every Strava type outside the four with their own screens (ride, run, strength, swim) */
@@ -80,7 +82,7 @@ export const RIDE_PAGES = [['time', 'power3s', 'speed', 'hr', 'dist'], ['lapPowe
 export const FUEL_DEF = { drink: 15, eat: 45 }, FUEL_MAX = 120, POOL_DEF = 25;
 /** what the watch uses while nothing is stored (v 2, 1.12.2: screens { lay, f }; the map is a screen of its own, last) */
 export function defaults() {
-  const o = { segWarn: true, autoLap: true, autoPause: false, vibrate: true };
+  const o = { segWarn: true, autoPause: false, vibrate: true };
   return { v: 2, sports: { run: { scr: scr([['pace', 'dist', 'time', 'hr'], ['lapPace', 'lapDist', 'avgPace', 'hrZone'], MAP]), ...o },
     ride: { scr: scr([...RIDE_PAGES, MAP]), ...o, autoPause: true, ...FUEL_DEF },
     swim: { scr: scr([['time', 'swDist', 'pace100', 'lengths'], ['restT', 'hr', 'strokeRate', 'clock']]), vibrate: true, pool: POOL_DEF },
@@ -144,7 +146,7 @@ export function validate(c) {
       const s = c.sports[sp]; if (s === undefined) { out.sports[sp] = D.sports[sp]; continue; }
       const w = 'sports.' + sp; if (!isObj(s)) throw new Error(`${w}: an object.`);
       const flags = OPTS[sp], nums = NUMS[sp] || {};
-      keysOk(s, ['scr', 'rect', ...flags, ...Object.keys(nums)], w);
+      keysOk(s, ['scr', 'rect', ...flags, ...Object.keys(nums), ...(GONE[sp] || [])], w);
       const o = { scr: screens(s.scr, sp, 'round', w + '.scr') };
       if (s.rect !== undefined) o.rect = screens(s.rect, sp, 'rect', w + '.rect'); // an Edge's own screens; none = the watch's, laid out again
       for (const f of flags) o[f] = s[f] === undefined ? D.sports[sp][f] : bool(s[f], `${w}.${f}`);
@@ -205,7 +207,7 @@ function oldPages(scr, sp) {
 export function compact(cfg, names = null, ver = null) {
   const c = validate(cfg).cfg || defaults(), b = v => v ? 1 : 0, nw = watchKnows(ver), S = c.sports;
   const pg = sp => nw ? S[sp].scr.map(s => s.f.slice()) : oldPages(S[sp].scr, sp), mp = sp => b(S[sp].scr.some(s => s.f[0] === 'map'));
-  const sp = k => { const s = S[k]; return { p: pg(k), map: mp(k), seg: b(s.segWarn), lap: b(s.autoLap), pause: b(s.autoPause), vib: b(s.vibrate) }; };
+  const sp = k => { const s = S[k]; return { p: pg(k), map: mp(k), seg: b(s.segWarn), pause: b(s.autoPause), vib: b(s.vibrate) }; }; // 1.13.4: no "lap" (no auto lap)
   return { v: 1, run: sp('run'), ride: { ...sp('ride'), dr: S.ride.drink ?? FUEL_DEF.drink, ea: S.ride.eat ?? FUEL_DEF.eat }, other: { p: pg('other'), ...(nw ? { map: mp('other'), vib: b(S.other.vibrate) } : {}) },
     ...(nw ? { swim: { p: pg('swim'), vib: b(S.swim.vibrate), pool: S.swim.pool ?? POOL_DEF } } : {}),
     more: c.more.map(t => [t, labelOf(t)]), tp: (c.trainer ? c.trainer.pages : TRAINER_DEF).slice(),

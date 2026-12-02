@@ -1,6 +1,6 @@
 // End to end: phone pairs a watch, the preview watch (watch.html) runs a whole strength session with the buttons only and
 // one with touch only (that one offline first: queue, then sent), and both sessions show up in the phone's Activities feed.
-// 18.11.: the start menu, a run with data pages, auto lap, route page and the segment popup, a ride, a "more" sport and a guided
+// 18.11.: the start menu, a run with data pages, a lap (1.13.4: by BACK, no auto lap), route page and the segment popup, a ride, a "more" sport and a guided
 // workout in the demo preview.
 // 23.11.: START steps kg -> reps -> logs, lists follow the finger, BACK set -> list -> Keep / Finish / Discard, the rest's NEXT line,
 // the paged summary, "Save as workout?" sent to the account and shown on the phone's strength page, the fenix 8 face too.
@@ -134,7 +134,8 @@ let fails = 0; const ok = (c, m) => { console.log(`${c ? '✓' : '✗'} ${m}`); 
     await D.click('[data-face="fr265"] canvas', { position: { x: 208, y: 291 } }); rt = await RT(); ok(rt.scr === 'rpick' && rt.sel === 0, 'tap on the route line: the list');
     await dbtn('down'); await dbtn('start'); rt = await RT(); ok(rt.scr === 'ready' && rt.id === 'demo-run' && rt.has, 'a route chosen again');
     await dbtn('start'); d = await G(); ok(d.scr === 'rec' && d.pg === 0, 'START: recording, page 1');
-    await D.evaluate(() => { for (let i = 0; i < 36; i++) __watch.ev('sample', { dt: 10, v: 3.2, hr: 151, cad: 172, up: .3 }); }); d = await G(); ok(d.laps === 1 && d.flash === 'lap', 'auto lap after 1 km: the lap banner'); await dsnap('03_run_lap');
+    await D.evaluate(() => { for (let i = 0; i < 36; i++) __watch.ev('sample', { dt: 10, v: 3.2, hr: 151, cad: 172, up: .3 }); }); d = await G(); ok(d.laps === 0 && d.flash === null, '1.13.4: no auto lap after 1 km');
+    await D.evaluate(() => __watch.ev('back')); d = await G(); ok(d.laps === 1 && d.flash === 'lap', 'BACK: a lap, the lap banner'); await dsnap('03_run_lap');
     await dbtn('down'); d = await G(); ok(d.flash === null && d.pg === 0, 'the first key closes the banner'); await dsnap('04_run_page1');
     await dbtn('down'); d = await G(); ok(d.pg === 1, 'DOWN: page 2'); await dsnap('05_run_page2');
     await dbtn('down'); d = await G(); ok(d.pg === 2, 'DOWN: the route page'); await dsnap('06_run_route');

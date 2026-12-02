@@ -162,8 +162,8 @@ const CFG = () => ({ v: 1, sports: { run: { pages: [{ fields: ['pace', 'hr'] }, 
   ride: { pages: [{ fields: ['power3s', 'speed', 'hr', 'np'] }], map: true, segWarn: false, autoLap: false, autoPause: true, vibrate: true }, other: { pages: [{ fields: ['hr', 'time', 'clock', 'kcal'] }] } },
   more: ['Basketball', 'Yoga'], workouts: [{ id: 'w1', name: 'Push day', items: [{ ex: 'bench', sets: 3, reps: 8, kg: 80, rest: 120 }, { ex: 'plank', sets: 2, reps: 60, kg: 0, rest: 60 }, { ex: 'my_9', sets: 3, reps: 12, kg: 22.5, rest: 90 }] }] });
 const S = (...l) => l.map(f => ({ lay: f.length, f }));
-const CFG2 = () => ({ v: 2, sports: { run: { scr: S(['pace', 'hr'], ['lapTime']), segWarn: true, autoLap: true, autoPause: true, vibrate: false },
-  ride: { scr: S(['power3s', 'speed', 'hr', 'np'], ['time', 'power3s', 'speed', 'hr', 'dist', 'cadence'], ['map']), rect: S(['power3s', 'speed', 'hr', 'np', 'time', 'dist', 'cadence', 'climb']), segWarn: false, autoLap: false, autoPause: true, vibrate: true },
+const CFG2 = () => ({ v: 2, sports: { run: { scr: S(['pace', 'hr'], ['lapTime']), segWarn: true, autoPause: true, vibrate: false },
+  ride: { scr: S(['power3s', 'speed', 'hr', 'np'], ['time', 'power3s', 'speed', 'hr', 'dist', 'cadence'], ['map']), rect: S(['power3s', 'speed', 'hr', 'np', 'time', 'dist', 'cadence', 'climb']), segWarn: false, autoPause: true, vibrate: true },
   swim: { scr: S(['lengths', 'pace100']), vibrate: true, pool: 50 }, other: { scr: S(['hr', 'time', 'clock', 'kcal'], ['speed', 'climb']), vibrate: true } },
   more: CFG().more, workouts: CFG().workouts });
 test('config: phone needs a login, defaults until saved, saved per account with mode 600; an older phone\'s v 1 is taken as v 2', async () => {
@@ -184,6 +184,9 @@ test('config: phone needs a login, defaults until saved, saved per account with 
   const o = await call('PUT', '/api/watch/config', { token: O, body: CFG() }); assert.equal(o.status, 200, JSON.stringify(o.j)); assert.equal(o.j.config.v, 2);
   assert.deepEqual(o.j.config.sports.run.scr, S(['pace', 'hr'], ['lapTime'])); assert.deepEqual(o.j.config.sports.ride.scr, S(['power3s', 'speed', 'hr', 'np'], ['map']));
   assert.equal(o.j.config.sports.run.autoPause, true); assert.equal(o.j.config.sports.run.map, undefined);
+  assert.equal(o.j.config.sports.run.autoLap, undefined, '1.13.4: an older phone\'s autoLap is taken and dropped (no auto lap)');
+  const ol = CFG2(); ol.sports.run.autoLap = true; ol.sports.ride.autoLap = false; const q = await call('PUT', '/api/watch/config', { token: O, body: ol });
+  assert.equal(q.status, 200, JSON.stringify(q.j)); assert.equal(q.j.config.sports.run.autoLap, undefined); assert.equal(q.j.config.sports.ride.autoLap, undefined);
   // a v 1 file on disk (stored before 1.12.2) is read as v 2
   const f = join(dir, (await readdir(dir)).find(u => files[0].includes(u)), 'watch.json'), { writeFile } = await import('node:fs/promises');
   await writeFile(f, JSON.stringify({ cfg: CFG(), at: 1234 })); const m = await call('GET', '/api/watch/config', { token: C });
@@ -197,7 +200,7 @@ test('config: strict validation, limits, unknown keys, size', async () => {
     [run({ scr: [] }), /1 to 8 screens/], [run({ scr: S(...Array(9).fill(['hr'])) }), /1 to 8 screens/], [run({ scr: [{ lay: 0, f: [] }] }), /lay: 1 to 6/], [run({ scr: [{ lay: 1, f: [] }] }), /1 to 6 fields/],
     [run({ scr: S(['pace', 'hr', 'dist', 'time', 'clock', 'kcal', 'cadence']) }), /lay: 1 to 6/], [run({ scr: [{ lay: 7, f: ['pace', 'hr', 'dist', 'time', 'clock', 'kcal', 'cadence'] }] }), /lay: 1 to 6/],
     [run({ scr: [{ lay: 3, f: ['pace', 'hr'] }] }), /2 fields for layout 3|3 fields for layout 3/], [run({ scr: S(['power']) }), /not a run field/], [run({ scr: S(['hr', 'hr']) }), /twice/],
-    [run({ scr: [{ lay: 1, f: ['hr'], big: 1 }] }), /unknown key "big"/], [run({ autoLap: 'yes' }), /true or false/], [run({ color: 'red' }), /unknown key/], [run({ map: true }), /unknown key "map"/],
+    [run({ scr: [{ lay: 1, f: ['hr'], big: 1 }] }), /unknown key "big"/], [run({ autoPause: 'yes' }), /true or false/], [run({ color: 'red' }), /unknown key/], [run({ map: true }), /unknown key "map"/],
     [run({ scr: S(['hrBar', 'pace']) }), /top field is a number/], [run({ scr: S(['pace', 'hrBar', 'elev']) }), /one graphic/], [run({ scr: S(['pace', 'map']) }), /map is a screen of its own/],
     [run({ scr: S(['pace', 'hr', 'dist', 'time', 'clock', 'hrBar']) }), /no graphic on 6/], [run({ scr: S(['hrBar', 'pace', 'hr', 'dist', 'time']) }), /top field|header line/],
     [ride({ rect: S(...Array(9).fill(['hr'])) }), /1 to 8 screens/], [ride({ rect: [{ lay: 11, f: [] }] }), /lay: 1 to 10/], [ride({ rect: S(['power', 'map']) }), /map is a screen of its own/], [ride({ drink: 121 }), /0 to 120/],
@@ -222,13 +225,13 @@ test('config: the watch gets the compact form with its token (1.12.2: by its ver
   const C = await register('Config Watch'), t = await pairWith(C);
   assert.equal((await call('GET', '/api/watch/config', { bearer: 'rfw_' + 'y'.repeat(43) })).status, 401, 'a wrong watch token is not taken for the phone');
   const d = await call('GET', '/api/watch/config', { bearer: t }); assert.equal(d.status, 200);
-  assert.deepEqual(d.j.run, { p: [['pace', 'dist', 'time', 'hr'], ['lapPace', 'lapDist', 'avgPace', 'hrZone']], map: 1, seg: 1, lap: 1, pause: 0, vib: 1 }, 'the defaults as 1.12.1 had them'); assert.deepEqual(d.j.w, []); assert.equal(d.j.at, 0);
+  assert.deepEqual(d.j.run, { p: [['pace', 'dist', 'time', 'hr'], ['lapPace', 'lapDist', 'avgPace', 'hrZone']], map: 1, seg: 1, pause: 0, vib: 1 }, 'the defaults as 1.12.1 had them (1.13.4: no "lap")'); assert.deepEqual(d.j.w, []); assert.equal(d.j.at, 0);
   await call('PUT', '/api/account/settings', { token: C, body: { settings: { kraftEx: [{ k: 'my_9', n: 'Thai kick heavy bag combo', t: 'w', g: 'Custom' }] }, at: Date.now() } });
   await call('PUT', '/api/watch/config', { token: C, body: CFG2() });
   // a watch without ?v= (1.12.1, 27.11.7): only what it draws: no map screen (its route page: "map"), a 6 as two of 3, no new fields, no swim
   for (const q of ['', '?v=1.12.1', '?v=27.11.7', '?v=junk']) {
     const c = await call('GET', '/api/watch/config' + q, { bearer: t }); assert.ok(c.size < 4096, `compact config is ${c.size} bytes`);
-    assert.deepEqual(c.j.run, { p: [['pace', 'hr'], ['lapTime']], map: 0, seg: 1, lap: 1, pause: 1, vib: 0 }, q); assert.deepEqual(c.j.ride.p, [['power3s', 'speed', 'hr', 'np'], ['time', 'power3s', 'speed'], ['hr', 'dist', 'cadence']]);
+    assert.deepEqual(c.j.run, { p: [['pace', 'hr'], ['lapTime']], map: 0, seg: 1, pause: 1, vib: 0 }, q); assert.deepEqual(c.j.ride.p, [['power3s', 'speed', 'hr', 'np'], ['time', 'power3s', 'speed'], ['hr', 'dist', 'cadence']]);
     assert.equal(c.j.ride.map, 1); assert.equal(c.j.ride.seg, 0); assert.deepEqual(c.j.other, { p: [['hr', 'time', 'clock', 'kcal']] }, 'speed and climb are new for other: left out'); assert.equal(c.j.swim, undefined);
     assert.deepEqual(Object.keys(c.j), ['v', 'run', 'ride', 'other', 'more', 'tp', 'w', 'at']);
   }
