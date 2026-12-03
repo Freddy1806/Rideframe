@@ -1004,7 +1004,7 @@ module Draw {
         if (R == null) { return; }
         var g = F.seg;
         if (g != null) { if (g["hide"] != true) { segScreen(dc, F, S, P, g); return; } }
-        var n = F.pageCount(), i = R.pg % n, fu = F.fuel, fon = false;
+        var n = F.pageCount(); if (n < 1) { n = 1; } var i = R.pg % n, fu = F.fuel, fon = false;
         if (fu != null) { fon = now < numOf(fu["until"]); }
         // 1.12.: the fuel banner over the page; a page with 5 fields or a widget = the big-number page (bigPage). 1.13.0: js dataPage, inlined
         // here (one stack frame less under the big pages): the route page (an older config's), the map screen ["map"] (with a route the route

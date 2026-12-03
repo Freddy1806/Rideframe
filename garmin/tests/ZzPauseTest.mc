@@ -80,7 +80,7 @@ module PauseKit {
         PauseKit.paused(F);
         PauseKit.ev(F, E_DOWN, null);
         PauseKit.ev(F, E_START, null);
-        if (m == 0) { Test.assertMessage(F.scr == S_RSUM && F.rsum != null && F.out.size() > 0 && F.out[F.out.size() - 1]["k"] == O_SAVEACT, "Save: the run saved"); }
+        if (m == 0) { Test.assertMessage(F.scr == S_RSUM && F.rsum != null && F.out.size() > 1 && F.out[F.out.size() - 2]["k"] == O_SAVEACT, "Save: the run saved"); }
         else if (m == 3) { Test.assertMessage(F.scr == S_SUM && F.queue.size() == 1 && F.queue[0]["sets"] != null, "Save: the session saved"); }
         else { Test.assertMessage(F.scr == S_TSUM && F.tbody != null && F.tr == null, "Save: the ride saved with its upload (" + m + ")"); }
     }

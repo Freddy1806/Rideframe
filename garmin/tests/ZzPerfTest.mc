@@ -87,6 +87,7 @@ module PerfKit {
         var F = PerfKit.flow(), now = 1700000000, R = new Rec(now - 3600);
         F.sp = sp; F.hr = 150;
         if (ids != null && F.cfg[sp] instanceof Dictionary) { var cd = F.cfg[sp] as Dictionary; cd["p"] = [ids]; }
+        F.pages = F.dataPages(); // the pages of this sport / these fields (else no page: nothing drawn, nothing measured)
         R.t = 3600; R.d = 30000.0; R.v = 8.5; R.hr = 150; R.cad = 88; R.pw = 240; R.p3 = [240, 240, 240] as Array<Number>; R.pwSum = 240.0 * 3600;
         R.gain = 420.0; R.kcal = 900.0; R.pg = pg; R.lapT0 = 3000; R.lapD0 = 25000.0;
         F.rec = R; F.scr = S_REC;

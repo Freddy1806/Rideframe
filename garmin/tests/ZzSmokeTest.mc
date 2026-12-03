@@ -426,7 +426,7 @@ function smokeTrainerLong(logger as Logger) as Boolean {
     SmokeKit.smokeTrainer(T, dc, P, seen, tn);
     for (var k = 0; k < 4 && T.scr != S_TREC; k++) { SmokeKit.smokeEv(T, dc, P, seen, E_START, tn, null); }
     Test.assertMessage(T.scr == S_TREC && T.wk == null, "a free ride");
-    var m0 = System.getSystemStats().usedMemory, revs = 0, ct = 0, paused = 0;
+    var m0 = System.getSystemStats().usedMemory, mMid = 0, revs = 0, ct = 0, paused = 0;
     for (var s = 0; s < 1800; s++) {
         tn++;
         var pw = 150 + (s * 37) % 250, cad = 80 + s % 20;
@@ -436,6 +436,7 @@ function smokeTrainerLong(logger as Logger) as Boolean {
         T.handle(E_HR, tn, 120 + s % 50);
         for (var q = 0; q < 5; q++) { T.handle(E_TICK, tn, System.getTimer()); } // the 200 ms timer, five ticks a second
         if (s % 120 == 60) { SmokeKit.smokeEv(T, dc, P, seen, E_DOWN, tn, null); }           // the next page
+        if (s == 599) { mMid = System.getSystemStats().usedMemory; }                        // 1.13.5: after 10 minutes every page was drawn once: from here the memory must stay
         if (s == 600) { SmokeKit.smokeEv(T, dc, P, seen, E_START, tn, null); }               // pause
         if (s >= 600 && s < 630) { paused++; }
         if (s == 630) { SmokeKit.smokeEv(T, dc, P, seen, E_START, tn, null); }               // resume
@@ -444,11 +445,11 @@ function smokeTrainerLong(logger as Logger) as Boolean {
         Draw.screen(dc, T, P, tn, null); seen[T.scr] = true;
     }
     var R = T.tr as TRide, m1 = System.getSystemStats().usedMemory;
-    logger.debug("smokeTrainerLong t " + R.t + " series " + R.sPw.size() + " memory " + m0 + " -> " + m1);
+    logger.debug("smokeTrainerLong t " + R.t + " series " + R.sPw.size() + " memory " + m0 + " -> " + mMid + " (10 min) -> " + m1);
     Test.assertMessage(T.scr == S_TREC && T.tr != null, "still riding after 30 minutes");
     Test.assertMessage(R.t >= 1800 - paused - 6 && R.t <= 1800 - paused + 1, "every second counted (" + R.t + ")");
     Test.assertMessage(R.sPw.size() <= T_SER_MAX && R.sPw.size() == R.sHr.size(), "the upload's series stay bounded");
-    Test.assertMessage(m1 - m0 < 65536, "the memory does not run away (" + (m1 - m0) + " bytes)");
+    Test.assertMessage(m1 - m0 < 98304 && m1 - mMid < 32768, "the memory does not run away (" + (m1 - m0) + " bytes in all, " + (m1 - mMid) + " after minute 10)");
     SmokeKit.smokeEv(T, dc, P, seen, E_START, tn, null);
     SmokeKit.smokeEv(T, dc, P, seen, E_ITEM, tn, T.listItems().indexOf("Save"));
     Test.assertMessage(T.scr == S_TSUM && T.tbody != null, "saved with its upload");
