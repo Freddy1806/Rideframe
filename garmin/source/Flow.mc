@@ -909,7 +909,7 @@ class Flow {
     function press(a as Array) as Boolean {
         var k = numOf(a[0]), later = a[5] == true, i = numOf(a[1]);
         if (k == PK_ROW && (lmode == 2 || lmode == 3) && !lbtn) { lStop(); return false; } // a tap on a moving list stops it
-        if (later && hovSeen && hovScr == scr && hovI == i) { later = false; } // 1.13.6: the row was lit since the finger went down: at once
+        if (later && hovSeen && hovScr == scr && hovI == i) { lStop(); prK = 0; prEv = -1; cues.add(C_TAP); return true; } // 1.13.6: the row was lit since the finger went down: at once, no flash
         lStop();
         prK = k; prI = i; prScr = scr; prAt = numOf(a[4]); prEv = later ? numOf(a[2]) : -1; prArg = a[3]; prSeen = false;
         cues.add(C_TAP);

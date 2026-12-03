@@ -118,7 +118,7 @@ function smokeWalkTrainer(logger as Logger) as Boolean { // 2. indoor trainer, f
         if (i == 10 || i == 11) { SmokeKit.smokeEv(T, dc, P, seen, E_DOWN, tn, null); } // the body page, the stats page
         if (i == 12) { SmokeKit.smokeEv(T, dc, P, seen, E_SWIPE_UP, tn, null); }   // wraps to the target page
         if (i == 13) { SmokeKit.smokeEv(T, dc, P, seen, E_UP, tn, null); SmokeKit.smokeEv(T, dc, P, seen, E_UP_HOLD, tn, null); SmokeKit.smokeEv(T, dc, P, seen, E_DOWN_HOLD, tn, null); }
-        if (i == 14) { SmokeKit.smokeEv(T, dc, P, seen, E_TAP, tn, null); }        // back to the target
+        if (i == 14) { SmokeKit.smokeEv(T, dc, P, seen, E_TAP, tn, null); }        // 1.13.6: a tap on another page does nothing
         if (i == 20) { SmokeKit.smokeEv(T, dc, P, seen, E_START, tn, null); }      // pause: the pause list
         if (i == 24) { SmokeKit.smokeEv(T, dc, P, seen, E_BLE, tn, { "k" => "drop" }); }
         if (i == 28) { SmokeKit.smokeEv(T, dc, P, seen, E_START, tn, null); }      // Resume (selected)

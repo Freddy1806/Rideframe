@@ -192,5 +192,6 @@ function perfInputs(logger as Logger) as Boolean {
     PerfKit.events(E_ANIM, "anim");
     PerfKit.events(E_DOWN, "down");
     PerfKit.events(E_SCROLL, "scroll");
+    PerfKit.events(E_TOUCH, "touch"); // 1.13.6: a finger down on a row (it lights)
     return true;
 }

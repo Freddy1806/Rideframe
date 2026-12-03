@@ -173,8 +173,8 @@ everywhere but `SET`; BACK on `REC`, `TREC`, `PAUSE`); the others on the release
 
 | Screen | START | BACK | BACK held | UP / DOWN | UP / DOWN held | tap | swipe up / down |
 |---|---|---|---|---|---|---|---|
-| `REC` (run, ride, more) | pause list | lap (first closes the fuel banner / segment popup) | nothing | page | page | closes the banner / popup | page |
-| `TREC` (trainer) | pause list | nothing (no laps) | nothing | page | + / − one step (a workout: its offset) | target page: − / + zones, the target = step size; SKIP page: the SKIP pill; other pages: back to the target page | page |
+| `REC` (run, ride, more) | pause list | lap (first closes the fuel banner / segment popup) | nothing | page | page | closes the banner / popup (else nothing) | page (1.13.6: also left = next, right = before) |
+| `TREC` (trainer) | pause list | nothing (no laps) | nothing | page | + / − one step (a workout: its offset) | target page: − / + zones, the target = step size; SKIP page: the SKIP pill; other pages: nothing (1.13.6) | page (1.13.6: also left = next, right = before) |
 | `REST` (strength) | pause list | exercise list | menu (Pause in it) | rest + / − 15 s | – | skips the rest | – |
 | `SET` (strength) | kg → reps → logged | exercise list | menu | value | value fast | DONE / a value | – |
 | `PAUSE` list | the row | Resume | nothing | row | row | the row (dropped within 600 ms of the screen opening / changing) | rows |
@@ -199,7 +199,7 @@ Outputs: cues `start`, `stop`, `lap`, `seg` (suppressed while recording with `vi
 and inside it the flow's tick and the sample apart), `input`, `onSensor`, `bleEv` and the `TrainerBle` callbacks, `Recorder.onPosition`,
 every web answer (`Api.onResponse` around the handler; the next request goes either way), the delegate's keys / taps / swipes /
 drags and `FlowView.onUpdate` (a frame that throws draws the ride's time and "ERR" instead). An exception is printed, counted and kept
-as the last error: `flow.err` (the first row of the menu that BACK held or a swipe left opens on the start screen, `Error: <entry>: <message> @<ride time> #<n>`; START on it clears it, out
+as the last error: `flow.err` (the first row of the start screen's menu: its Menu row (1.13.6), BACK held or a swipe left, `Error: <entry>: <message> @<ride time> #<n>`; START on it clears it, out
 `errClr` / `O_ERRCLR` deletes it) and Storage `err` `{ e, v, t, n, at }` (at most every 10 s). The app never exits and never stops
 the recording for it. The next health snapshot (`POST /api/watch/health`, before an upload) carries it as `err`; the server drops
 keys it does not know, so it needs a change to keep it (see below). Only `Lang.Exception` can be caught: the VM's own errors (null
@@ -512,8 +512,7 @@ becoming a second session.
 2. The launcher icon shows (size per device), the app opens, BACK on the start screen closes it.
 3. Buttons: UP / DOWN step once on a press and keep stepping when held (10 kg); START on kg goes to reps, START on reps
    logs the set; START held 0.7 s switches kg / reps; BACK leaves the set for the exercise list; BACK held opens the menu. No double events (a press must not also trigger onSelect / onNextPage).
-4. Touch: tap a value, swipe up / down to change it, tap DONE; swipe left opens the menu; swipe right is not taken by
-   the system as "leave the app". See "VERIFY on the device (23.11.)" below for the fenix 8.
+4. Touch: see "1.13.6: Touch, one concept" (the gesture table and what to check on the fenix 8).
 5. Pairing with the code over Garmin Connect Mobile on the iPhone (HTTPS to the ts.net host works, no certificate error).
 6. A whole session with the phone away: "Will send when the phone is near", then it arrives after the phone is back
    and shows on the phone under Activities with "Recorded on watch".
@@ -536,18 +535,104 @@ becoming a second session.
 2. **Test** (`monkeyc -t`): `smokeOutdoorLong` (1.13.5: 45 min of moving time on the default pages, every second drawn: check it stays under the 10 minute limit; it logs
    the memory before / after) and the fixed `pauseBackLap` / `pauseResume` (ZzPauseTest).
 3. **A throw on purpose**: put `throw new Lang.InvalidValueException("test");` at the top of `Flow.handle` for `E_SAMPLE` once:
-   the ride goes on, the menu (BACK held or a swipe left on the start screen) shows `Error: sample: test @m:ss #1`, START on it clears it; in
+   the ride goes on, the menu (the start list's Menu row) shows `Error: sample: test @m:ss #1`, START on it clears it; in
    `Draw.screen`: the frame shows the time and ERR, the next frames recover.
 4. **After a real crash**: the start menu's first row (`crash? @mm:ss mem used/total k 1.13.4` or `closed @…`), and the
    simulator / `CIQ_LOG.YML` (GARMIN/APPS/LOGS on the watch) for the VM error and its line.
 
+## 1.13.6: Touch, one concept
+
+The owner on the fenix 8 Solar 47 mm with 1.13.5: "Touch works fluidly now, but it does not FEEL fluid. Switching between the menus
+[the data pages while riding] is stuttery, and touch basically does not work for it at all"; and "I have no menu yet that shows what I
+rode". A fresh simulator draws a frame in 8 to 21 ms (home 8, pick 19, menu 9, data page 16): five times faster than the numbers that made
+1.13.1 put every MIP watch into step mode.
+
+**One recogniser for every screen** (`js/watchtouch.js` = `FlowDelegate.mc` class `Touch`, function by function; the preview drives it with
+pointer events, the watch with `onDrag`). A gesture is finger down (`DRAG_TYPE_START`) .. up (`DRAG_TYPE_STOP`), in screen fractions:
+
+- **down**: the list row under the finger lights at once (`E_TOUCH`, drawn like a pressed row); a list that still coasts is caught.
+- **moves past `TAP_SLOP` (0.05 S = 13 px on 260)**: decided once, by the main direction and where it started: up / down over a list = the
+  list (smooth: by its pixels, `E_DRAG`; step: whole rows, `E_SCROLL`), over kg / reps or the trainer's target = the wheel, sideways = a
+  swipe candidate. The lit row goes dark.
+- **up**: sideways `SWIPE_X` (0.16 S = 42 px) or more and at least `SWIPE_RATIO` (1.2) times the vertical travel (about 40 degrees of
+  drift) = **swipe left / right, from anywhere**, also when the list moved a little first; a gesture that moved nothing and went `SWIPE_X`
+  up / down = swipe up / down; a list in smooth mode coasts and snaps (`E_DRAG_END`); never past `TAP_SLOP` and shorter than `TAP_MAX_MS`
+  (800 ms) = **a tap where the finger went down** (jitter never loses a tap; a long touch is no tap).
+- **the system's own** `onTap`, `onSwipe` and `onBack` without the BACK key (the fenix 8 sends a swipe right as the BACK behaviour) count
+  only while the gesture has done nothing yet, whichever order they come in (`SYS_DEDUP_MS` 400 after it ended): one action per gesture.
+  A device that sends no drag events at all still works through them.
+
+**Taps act without a fixed delay.** A row lit since the finger went down acts on the release at once. A tap without that (no drag events)
+flashes the row; its action runs at the next timer tick once a frame showed it (`prSeen`), at most `PRESS_MS` (130) later. Until 1.13.5 every
+row tap waited 130 ms plus the timer (150 to 300 ms on a slow-measured watch).
+
+**Smooth or step by the measured frame time, not by the display.** `Flow.frameDone` (every frame, `FlowView.onUpdate`): `frameMs` = the
+smoothed time of all frames (the timer's floor, the menu title); `listMs` = the lists' frames only, each counted at most `FRAME_CAP` (120 ms,
+so one GC or radio hiccup never decides). `listMs` over `STEP_MS` (60) = step mode, `SMOOTH_MS` (40) or less = smooth again (hysteresis),
+never while a list moves. Every watch starts smooth. While a finger drags, one sample per frame goes to the flow (samples merge while a frame
+is pending), only the rows move: no list model rebuilt, no font metric, 1 to 8 text measurements a frame (`tools/watch-perf.mjs` "PERF drag",
+`garmin/tests/ZzTouchTest.mc` `perfTouch`). Screen changes stay instant (no transition: it would cost frames on a slow watch).
+
+**The menu title** shows the version, the frame time and the mode: `v1.13.6 18ms S` (S smooth, ST step); shorter forms (`1.13.6 18ms S`,
+`1.13.6 18 S`) where it does not fit.
+
+**Start list.** Run, Ride, Indoor trainer, Strength, More (the last used on top), then **History** and **Menu** (Sync now, Pair with phone,
+an error row): no hold and no hidden gesture needed. BACK on History / the menu comes back to its row.
+
+| Screen | tap | drag up / down | flick | swipe up / down | swipe left | swipe right |
+|---|---|---|---|---|---|---|
+| Home (start list) | the row (lit on touch) | the list follows | coasts, snaps on a row | rows | Menu | nothing (BACK key exits) |
+| Menu | the row | the list | coasts | rows | nothing | back (to its row) |
+| More, exercise list, workouts, route, trainer list / chooser, power meters, History | the row | the list | coasts | rows | exercise list (strength): menu; else nothing | back |
+| Pause list (Resume / Save / Discard) | the row (not within 600 ms of it opening) | the list | coasts | rows | nothing | Resume (confirm step: Keep) |
+| End, Save as workout | the row | the list | coasts | rows | nothing | back (Keep training / No) |
+| Ready | START (the route line: route choice) | nothing | nothing | route choice | nothing | back |
+| Data pages (REC) | closes the banner / popup, else nothing | nothing | page | up = next, down = before | next page | page before (never a lap) |
+| Trainer ride (TREC) | target page: − / + / step size; SKIP page: the pill; other pages: nothing | target page: the wheel | page | up = next, down = before | next page | page before |
+| Set (strength) | kg / reps focus, DONE | kg / reps wheel | wheel | the focused value ± (outside the numbers) | menu | exercise list |
+| Rest | skips the rest | nothing | nothing | rest ± | menu | exercise list |
+| Summaries SUM / TSUM | SUM: done; TSUM: next page (last page DONE: done) | SUM: rows | page | page | next page | done |
+| Run / ride summary (RSUM) | done | nothing | nothing | nothing | nothing | done |
+| History entry | the list | nothing | nothing | entry before / after | nothing | the list |
+| Today | the row | nothing | nothing | move | nothing | start list |
+| Pair | a digit | nothing | nothing | digit ± | nothing | the digit before (never exits) |
+
+While recording no swipe laps, pauses, saves, discards or exits; a page change goes through the lap / PR flash (the first swipe after a lap
+used to only clear it). BACK (the key) is the only way out of the app.
+
+**What Connect IQ delivers (Toybox.WatchUi.BehaviorDelegate / InputDelegate; on the fenix 8 partly unverified).** A behaviour comes first;
+returning false passes the input on to `onTap` / `onSwipe` (23.11.: returning true from `onSelect` ate every tap on the fenix 8).
+Tap: `onSelect` (false) then `onTap` (`CLICK_TYPE_TAP`). Drag: `onDrag` START / CONTINUE / STOP, about 15 a second on the fenix 8 / tactix
+(forum CIQQA-4206). Flick / swipe up / down: the drags, then `onNextPage` / `onPreviousPage` (false) and `onSwipe`. Swipe right: the BACK
+behaviour `onBack` (true: else the system leaves the app), no `onSwipe`. Swipe left: `onSwipe(SWIPE_LEFT)`. Hold: `onHold` / `onRelease`,
+maybe `onMenu` (dropped while a finger is down). VERIFY: whether `DRAG_TYPE_START` comes at the touch (then rows light at once) or only once
+the finger moves; whether `onTap` comes before or after `DRAG_TYPE_STOP` (both handled); the system's own swipe travel.
+
+**Why paging while riding failed with 1.13.5** (code at a3d5fcc): (1) a swipe right came as `onBack` and was `E_BACK`
+(`FlowDelegate.mc:199-200`, `Flow.mc:1913`), a **lap** on a data page (`Flow.mc:1955`) with its flash or lap page; (2) the next swipe only
+cleared that flash (`Flow.mc:1910`); (3) a swipe left was `E_MENU`, nothing on a data page (`Flow.mc:1912`, `1936`), and on the trainer both
+sideways swipes did nothing (`Flow.mc:1912-1918`); (4) sideways finger movement was dropped (`FlowDelegate.mc:279`): only the system's own
+swipe recognition could page; (5) on lists a diagonal locked as a list drag at 8 px (`FlowDelegate.mc:274`) and the swipe was swallowed once
+a row moved (`FlowDelegate.mc:222`, `244-246`, 500 ms); (6) feel: every MIP watch in step mode by display type (`RideframeApp.mc:96`), for
+good (`RideframeApp.mc:212`), and row taps waited `PRESS_MS` plus the timer (`Flow.mc:120`, `FlowDelegate.mc:314`, `RideframeApp.mc:219`).
+
+**Check on the fenix 8:**
+1. MENU (start list, last row): the title's number and mode. `S` with about 10 to 30 ms is the expected case; `ST` means the lists' frames
+   are slower than 60 ms (tell the number).
+2. Start list: the row lights when the finger goes down (or flashes on the release); Ride opens right on the release.
+3. A data page while riding: short swipes left / right / up / down, also slanted, each one page; a swipe right never laps (no lap banner,
+   the lap count stays); BACK still laps.
+4. History and Menu rows; a swipe right on the start list never leaves the app.
+5. A flick on the exercise list coasts and stops on a row; a finger on it stops it.
+6. Tests: `smokeTouch`, `perfTouch` (`ZzTouchTest.mc`), `perfInputs` (now with `touch`).
+
 ## 1.13.5: History, Calibrate, flat banners
 
-**History.** The start screen's MENU (BACK held or a swipe left) has **History** first (after an Error row). It is a list of
+**History.** 1.13.6: **History** is a row of the start list (after the sports, before **Menu**), no longer in the menu. It is a list of
 the last 10 activities, newest first. Each row shows the sport, and the centre row shows its day, time and distance (the trainer:
 avg W; strength: sets). START (or a tap) opens one entry in the run / ride summary's layout: the day and time on top, three
 numbers, the name, SENT / SAVED. UP / DOWN show the entry before / after. BACK or START returns to the list. BACK on the list
-returns to the menu with History selected. An empty list shows "Nothing yet".
+returns to the start list with History selected (1.13.6). An empty list shows "Nothing yet".
 - After a save, the flow asks for the entry with `O_HIST` (after `O_SAVEACT` / `O_KEEP`). `RideframeApp.histKeep` makes it in its
   own `try` (`guard("hist", …)` on a throw) and writes Storage `"hist"`. The native save has already happened, so nothing here can
   block it.

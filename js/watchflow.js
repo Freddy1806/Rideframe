@@ -316,7 +316,7 @@ export const tickMs = (p, frameMs) => Math.max(p, Math.trunc((Math.trunc(frameMs
 function press(F, a) {
   const [k, i, ev, arg, ms] = a, h = F.hov; let later = a[5];
   if (k === 'row' && (F.lmode === 2 || F.lmode === 3) && !F.lbtn) { lStop(F); return false; } // a tap on a moving list stops it
-  if (later && h && h.seen && h.scr === F.scr && h.i === i) later = false; // 1.13.6: the row was lit since the finger went down: at once
+  if (later && h && h.seen && h.scr === F.scr && h.i === i) { lStop(F); F.pr = null; F.cues.push('tap'); return true; } // 1.13.6: the row was lit since the finger went down: at once, no flash
   lStop(F); F.pr = { k, i, scr: F.scr, at: ms, ev: later ? ev : null, arg, seen: false }; F.cues.push('tap');
   return !later;
 }

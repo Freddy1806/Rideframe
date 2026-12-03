@@ -138,15 +138,32 @@ export function events(o) {
   return out;
 }
 
+/** 1.13.6: the cost of one frame while a finger drags a list (smooth mode): per frame one merged 'drag' sample, then the frame; the list
+ *  model must stay the same object (no rebuild), no font metric once warm, few text measurements. [name, () => F] of the lists */
+export const DRAG_CASES = [['home', CASES[0][1]], ['pick', CASES[1][1]], ['menu', CASES[2][1]], ['tpick2', CASES[5][1]]];
+export function dragFrames(make, runs = RUNS) {
+  const F = make(), P = palette(false), model = listItems(F); let sum = 0, mx = 0, last = null, nW = 0, nM = 0, rebuilt = 0;
+  screen(new CountDc({ dev: DEV }), F, P, NOW, { pts: 245, delta: 12 }, { hasTouch: true }); // warm
+  for (let i = 0; i < runs; i++) {
+    const t1 = ms(); handle(F, 'drag', NOW, [(i % 10 < 5 ? 1 : -1) * .013, 1000 + i * 33]);
+    const dc = new CountDc({ dev: DEV }); screen(dc, F, P, NOW, { pts: 245, delta: 12 }, { hasTouch: true });
+    const d = ms() - t1; sum += d; if (d > mx) mx = d; last = dc; nW = Math.max(nW, dc.nW); nM = Math.max(nM, dc.nM); if (listItems(F) !== model) rebuilt++;
+  }
+  return { avg: sum / runs, max: mx, nW, nM, n: last.n, rebuilt, scr: F.scr, lmode: F.lmode };
+}
+
 if (typeof process !== 'undefined' && import.meta.url === `file://${process.argv[1]}`) {
   for (const [, mkF] of CASES) frames(mkF, 5); // warm up the JIT
   const res = { frames: {}, events: {} };
   for (const [name, mkF] of CASES) res.frames[name] = frames(mkF);
   res.events = events();
+  res.drag = Object.fromEntries(DRAG_CASES.map(([n, m]) => [n, dragFrames(m)]));
   if (process.argv.includes('--json')) { console.log(JSON.stringify(res, null, 1)); process.exit(0); }
   const f3 = x => x.toFixed(3).padStart(7), p = (x, k = 5) => String(x).padStart(k);
   console.log(`frames on ${DEV} (${RUNS} runs, a second apart): avg ms, max ms; per frame: getTextWidthInPixels, font metric calls, drawText, shapes, all dc calls; the first frame's dc calls`);
   for (const [n, r] of Object.entries(res.frames)) console.log(`PERF frame ${n.padEnd(12)} ${f3(r.avg)} ${f3(r.max)} ${p(r.nW)} ${p(r.nM)} ${p(r.nT, 4)} ${p(r.nS, 4)} ${p(r.n)} ${p(r.cold.n)}`);
   console.log(`inputs on the trainer's workout list (tlev 2, ${res.events.down.items} rows): avg ms, max ms per handle()`);
   for (const [n, r] of Object.entries(res.events)) console.log(`PERF event ${n.padEnd(12)} ${f3(r.avg)} ${f3(r.max)}`);
+  console.log('1.13.6: a finger dragging a list, one sample + one frame each: avg ms, max ms; per frame at most: getTextWidthInPixels, font metric calls; dc calls; list model rebuilds');
+  for (const [n, r] of Object.entries(res.drag)) console.log(`PERF drag ${n.padEnd(13)} ${f3(r.avg)} ${f3(r.max)} ${p(r.nW)} ${p(r.nM)} ${p(r.n)} ${p(r.rebuilt)}`);
 }
