@@ -120,7 +120,7 @@ const TM_PX = 1;
 const TM_LIST = 2;
 const TM_WHEEL = 3;
 const TM_H = 4;
-const TM_NONE = 5;
+const TM_NODRAG = 5;
 // js T.done: '', 'tap', 'swipe', 'hold'
 const TD_NO = 0;
 const TD_TAP = 1;
@@ -156,14 +156,14 @@ class Touch {
         return flow.flash == null && (s == S_PICK || s == S_MENU || s == S_HOME || s == S_MORE || s == S_SMODE || s == S_RPICK || s == S_END || s == S_SAVEQ || s == S_SUM
             || s == S_PAUSE || s == S_TPICK || s == S_HIST || (s == S_TSCAN && tList()) || (s == S_PSCAN && pList()));
     }
-    // js dragModeAt(F, u, v, L, now): TM_WHEEL (col: the column) over the set screen's numbers or the trainer's target as drawn, TM_LIST, TM_NONE
+    // js dragModeAt(F, u, v, L, now): TM_WHEEL (col: the column) over the set screen's numbers or the trainer's target as drawn, TM_LIST, TM_NODRAG
     function dragModeAt(u as Float, v as Float) as Number {
         var s = flow.scr;
         col = 0;
-        if (flow.flash != null) { return TM_NONE; }
+        if (flow.flash != null) { return TM_NODRAG; }
         if (s == S_SET && v > 0.36 && v < 0.72) { col = flow.isTime(flow.curEx()) || u >= 0.51 ? 1 : 0; return TM_WHEEL; }
         if (s == S_TREC && flow.tr != null) { if (flow.tPage().equals("target") && v > gT0 && v < gT1) { return TM_WHEEL; } }
-        return scrollable() ? TM_LIST : TM_NONE;
+        return scrollable() ? TM_LIST : TM_NODRAG;
     }
     function isMenu(s as Number) as Boolean { return s == S_MENU || s == S_END || s == S_SAVEQ || s == S_PAUSE; }
     function isPick(s as Number) as Boolean { return s == S_PICK || s == S_MORE || s == S_SMODE || s == S_RPICK || s == S_TSCAN || s == S_TPICK || s == S_PSCAN || s == S_HIST; }
@@ -226,7 +226,7 @@ class Touch {
             var m = ay > ax ? dragModeAt(x0, y0) : TM_H;
             mode = m == TM_LIST && flow.pxList() ? TM_PX : m;
             if (mode == TM_WHEEL) { gWheel = col; gWheelScr = flow.scr; gWheelEnd = 0; }
-            if (mode == TM_NONE || mode == TM_H) { return; }
+            if (mode == TM_NODRAG || mode == TM_H) { return; }
         }
         if (mode == TM_PX) {
             acc += y1 - v; y1 = v;
@@ -251,7 +251,7 @@ class Touch {
         if (lit) { lit = false; if (done != TD_NO || mode != TM_NEW || ms - t0 > TAP_MAX_MS) { app.input(E_TOUCH, -1); } }
         if (done != TD_NO) { return; } // the system's tap / swipe for this gesture came first
         if (ax >= SWIPE_X && ax >= SWIPE_RATIO * ay) { done = TD_SWIPE; app.input(dx < 0 ? E_SWIPE_LEFT : E_SWIPE_RIGHT, null); return; }
-        if (!any && (mode == TM_NONE || mode == TM_NEW) && ay >= SWIPE_X && ay >= SWIPE_RATIO * ax) { done = TD_SWIPE; app.input(dy < 0 ? E_SWIPE_UP : E_SWIPE_DOWN, null); return; }
+        if (!any && (mode == TM_NODRAG || mode == TM_NEW) && ay >= SWIPE_X && ay >= SWIPE_RATIO * ax) { done = TD_SWIPE; app.input(dy < 0 ? E_SWIPE_UP : E_SWIPE_DOWN, null); return; }
         if (mode != TM_NEW) { return; }
         if (ms - t0 > TAP_MAX_MS) { done = TD_HOLD; return; } // a long touch is no tap
         done = TD_TAP;
