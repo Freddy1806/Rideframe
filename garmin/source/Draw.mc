@@ -176,6 +176,10 @@ module Draw {
             dc.drawCircle(ri(x), ri(y - q * 2), rr(q * 7));
             ln(dc, x, y - q * 6, x, y - q * 2); ln(dc, x, y - q * 2, x + q * 3, y);
             ln(dc, x - q * 8, y + q * 8, x + q * 8, y + q * 8);
+        } else if (k.equals("hist")) { // 1.13.6: History: a clock
+            dc.drawCircle(ri(x), ri(y), rr(s * 0.32)); ln(dc, x, y, x, y - s * 0.2); ln(dc, x, y, x + s * 0.15, y);
+        } else if (k.equals("menu")) { // 1.13.6: Menu: three bars
+            for (var j = -1; j <= 1; j++) { ln(dc, x - s * 0.3, y + j * s * 0.2, x + s * 0.3, y + j * s * 0.2); }
         } else {
             var r = rr(s * 0.09);
             dc.fillCircle(ri(x - s * 0.3), ri(y), r); dc.fillCircle(ri(x), ri(y), r); dc.fillCircle(ri(x + s * 0.3), ri(y), r);
@@ -355,7 +359,7 @@ module Draw {
         else if (s == S_PICK) { drawPick(dc, F, S, P); }
         else if (s == S_SMODE) { drawSmode(dc, F, S, P); }
         else if (s == S_MORE) { drawMore(dc, F, S, P); }
-        else if (s == S_MENU) { var fm = F.frameMs; list(dc, F, S, P, F.menu, "MENU v" + RF_VERSION + (fm > 0 ? ", " + fm.toString() + " ms|v" + RF_VERSION + " " + fm.toString() : ""), "v" + RF_VERSION, true, null, null, []); } // 1.13.1: the frame time (RideframeApp.frameMs; without it where it does not fit)
+        else if (s == S_MENU) { var fm = F.frameMs; list(dc, F, S, P, F.menu, fm > 0 ? "v" + RF_VERSION + " " + fm.toString() + "ms " + F.modeTag() + "|" + RF_VERSION + " " + fm.toString() + "ms " + F.modeTag() + "|" + RF_VERSION + " " + fm.toString() + " " + F.modeTag() : "MENU v" + RF_VERSION, "v" + RF_VERSION, true, null, null, []); } // 1.13.1: the frame time; 1.13.6: and the list mode, S smooth / ST step (without them where they do not fit)
         else if (s == S_END) { drawEnd(dc, F, S, P, now); }
         else if (s == S_SAVEQ) { drawSaveq(dc, F, S, P); }
         else if (s == S_SET) { drawSet(dc, F, S, P, now); }

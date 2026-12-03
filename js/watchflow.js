@@ -57,7 +57,7 @@ export function setHrZones(F, z) { F.hrZ = hrZones(z); }
 /** 23.11.: the strength list: the exercises (free), then the saved workouts (the phone's and those saved on the watch) */
 export const FREE = 'Free';
 /** shown in the menu title on the watch and in the preview, so the user can tell which file is on the watch; raise it with every watch file (garmin/source/Flow.mc VERSION) */
-export const VERSION = '1.13.5';
+export const VERSION = '1.13.6';
 /** BACK from the exercise list once sets are logged: nothing is lost without a second step */
 export const END_ROWS = ['Keep training', 'Finish & save', 'Discard'];
 /** 23.11.: every list in screen fractions (watchsim list / tapAt, garmin Draw.list / FlowDelegate.onTap): title, counter, rows [offset, y]
@@ -84,12 +84,12 @@ export function newFlow(setup, o = {}) {
   const F = { setup: { ex: [], rest: 90 }, list: [], cfg: o.cfg && o.cfg.run ? o.cfg : compact(defaults(), null, NEXT_VER), last: HOME[o.last] ? o.last : 'run', paired: o.paired !== false, queue: o.queue || [], newId: o.id || rid,
     scr: o.scr || SCR.HOME, back: SCR.HOME, sel: 0, menu: [], cur: 0, focus: 0, kg: 0, reps: 0, sets: [], start: 0, restEnd: 0, restLen: 0, plan: null, endConf: false, saveq: null,
     flash: null, sum: null, pz: null, pauseT: 0, hr: 0, hrAt: 0, thr: 0, hrN: 0, hrSum: 0, hrMax: 0, pair: { d: [0, 0, 0, 0, 0, 0], i: 0, st: 'enter' }, cues: [], out: [],
-    sp: 'run', type: '', rec: null, seg: null, route: null, rsum: null, routes: null, routeId: null, nav: null,
+    sp: 'run', type: '', bsel: 0, rec: null, seg: null, route: null, rsum: null, routes: null, routeId: null, nav: null,
     link: newLink(o.trainer || ''), tr: null, tsum: null, tbody: null, tTgt: o.tgt >= W_MIN && o.tgt <= W_MAX ? o.tgt : W_START, ms: 0,
     rides: [], ftp: 0, wk: null, tw: -1, wkDone: 0, wkSum: null, hrZ: null,
     lpos: 0, lvel: 0, lmode: 0, lscr: '', ltgt: 0, lt: 0, lat: 0, l0: 0, lbtn: false, pr: null, tlev: 0, tcat: '',
     today: null, sug: [], twd: -1, tnone: false, hrTo: 'tpick', pm: newLink(o.pm || '', true), fuel: null, spw: -1, spwAt: -1e9,
-    stepL: !!o.step, frameMs: 0, lc: null, err: '', hist: [], hi: 0, pcs: 0, pcal: '' }; // 1.13.1: step mode (o.step: a MIP watch, or slow frames), the frame time (the menu title), the list model's cache // 1.12.: today, the power meter, the fuel banner; 1.12.1: the watch's own power (spw)
+    stepL: !!o.step, frameMs: 0, listMs: 0, hov: null, lc: null, err: '', hist: [], hi: 0, pcs: 0, pcal: '' }; // 1.13.1: step mode (o.step: a MIP watch, or slow frames), the frame time (the menu title), the list model's cache // 1.12.: today, the power meter, the fuel banner; 1.12.1: the watch's own power (spw)
   setSetup(F, setup); setErr(F, o.err); setHist(F, o.hist); // 1.13.4: the crash guard's last error (Storage "err")
   if (!F.paired) F.scr = SCR.PAIR;
   return F;
@@ -143,7 +143,12 @@ export function pickRows(F) {
   return [...rows, ...F.list.filter(i => !inPlan.has(i)).map(i => [i, -1])];
 }
 /** start menu: the sport used last on top; 1.12.: above it "today" while the plan has a workout today or there are suggestions */
-export const homeItems = F => [...(todayList(F).length ? ['today'] : []), F.last, ...Object.keys(HOME).filter(k => k !== F.last)];
+export const homeItems = F => [...(todayList(F).length ? ['today'] : []), F.last, ...Object.keys(HOME).filter(k => k !== F.last), ...HOME_END];
+/** 1.13.6 (the owner: "I have no menu yet that shows what I rode"; BACK held / a swipe left were not found): the start list ends with
+ *  History (its one home, no longer in the menu) and Menu (Sync now, Pair with phone, an error row), reachable without a hold */
+export const HOME_END = ['hist', 'menu'], HOME_X = { hist: 'History', menu: 'Menu' };
+/** the start list's label of key k */
+export const homeLabel = (F, k) => k === 'today' ? (F.today ? 'Today' : 'Suggested') : HOME[k] || HOME_X[k];
 /* ---- 1.12.: the training of today. F.today = { id, n, sp: 'trainer' | 'ride' | 'run' | 'kraft', min, s? } or null (the account's plan),
  *      F.sug = up to two suggestions { id, n, sp, min, why } (why: 2-3 words, "Fresh legs"); s = a ride workout's steps (js/watchtrainer.js
  *      newWk), else the trainer's list (rides) or the strength workouts (workouts) by id. ---- */
@@ -238,7 +243,7 @@ function wheel(F, now, arg) {
 /** 27.11.6: where the list on screen is drawn, in rows (Flow.listPos): the finger's position while it drags, coasts or snaps (lpos), else the selection */
 export const listPos = F => F.lmode && F.lscr === F.scr ? F.lpos : F.sel;
 /** 27.11.6: the list row a tap flashes right now (Flow.prRow), -1 none */
-export const prRow = F => F.pr && F.pr.k === 'row' && F.pr.scr === F.scr ? F.pr.i : -1;
+export const prRow = F => F.pr && F.pr.k === 'row' && F.pr.scr === F.scr ? F.pr.i : F.hov && F.hov.scr === F.scr ? F.hov.i : -1; // 1.13.6: also the row under the finger
 /** 27.11.6: a tapped button (k: done, minus, plus, tgt, skip) flashes right now (Flow.prOn) */
 export const prOn = (F, k) => !!F.pr && F.pr.k === k && F.pr.scr === F.scr;
 export const dragRow = s => s === SCR.HOME ? HOME_LAY.dy : [SCR.MENU, SCR.END, SCR.SAVEQ, SCR.PAUSE].includes(s) ? DRAG_MENU : DRAG_ROW;
@@ -287,39 +292,58 @@ function lStep(F, ms) {
 /** UP / DOWN moved the selection one row (d = +1 on down the list): the list slides there */
 function lBtn(F, d) { if (!pxList(F)) return; F.lpos = F.sel - d; F.ltgt = F.sel; F.lmode = 3; F.lt = -1; F.lscr = F.scr; F.lbtn = true; }
 function lStop(F) { F.lmode = 0; F.lbtn = false; }
-/** 1.13.1 (RideframeApp.frameDone, STEP_MS): a frame took ms: the smoothed frame time (a quarter of the new one; the menu title shows it);
- *  auto (the watch): frames slower than STEP_MS turn on step mode for good (a moving list stops on its row) */
-export const STEP_MS = 80;
+/* ---- 1.13.6 (the owner: "touch works now, but it does not FEEL fluid"; a fresh simulator draws a frame in 8 to 21 ms, five times faster
+ *      than the numbers step mode was made for): smooth or step is decided by the measured frame time, not by the display. Every frame
+ *      (FlowView.onUpdate, Draw.screen timed) feeds frameMs (the smoothed time of all frames: the timer's floor, the menu title); the
+ *      frames of the lists (LISTS) feed listMs, each frame counted at most FRAME_CAP (one slow frame, a GC or the radio, never decides
+ *      alone). listMs over STEP_MS: step mode (whole rows, nothing slides); back to smooth at SMOOTH_MS or less (hysteresis); never while
+ *      a list moves. A frame drawn also marks the lit / pressed row as seen (its action needs no more waiting). Flow.mc frameDone ---- */
+export const STEP_MS = 60, SMOOTH_MS = 40, FRAME_CAP = 120;
 export function frameDone(F, ms, auto = true) {
+  if (F.pr) F.pr.seen = true; if (F.hov) F.hov.seen = true;
   if (!(ms >= 0)) return; ms = Math.round(ms); F.frameMs = F.frameMs ? Math.trunc((F.frameMs * 3 + ms + 2) / 4) : ms;
-  if (auto && F.frameMs > STEP_MS && !F.stepL) { F.stepL = true; lStop(F); }
+  if (!LISTS.includes(F.scr)) return;
+  const c = ms > FRAME_CAP ? FRAME_CAP : ms; F.listMs = F.listMs ? Math.trunc((F.listMs * 3 + c + 2) / 4) : c;
+  if (!auto || F.lmode) return;
+  if (!F.stepL && F.listMs > STEP_MS) F.stepL = true; else if (F.stepL && F.listMs <= SMOOTH_MS) F.stepL = false;
 }
+/** the menu title's mode: 'S' smooth (lists follow the finger), 'ST' step (whole rows) */
+export const modeTag = F => F.stepL ? 'ST' : 'S';
 /** 1.13.1 (RideframeApp.retime): the timer's period p, never faster than about 1.5 frames (in steps of 50 ms) */
 export const tickMs = (p, frameMs) => Math.max(p, Math.trunc((Math.trunc(frameMs * 3 / 2) + 49) / 50) * 50);
 /** a tap on a row / button: a = [k ('row', 'done', 'minus', 'plus', 'tgt', 'skip'), row, ev, arg, ms, later (the action after the flash)] */
 /** true: the action runs now (handle() steps it, a button that acts while it flashes); false: after the flash, or none */
 function press(F, a) {
-  const [k, i, ev, arg, ms, later] = a;
+  const [k, i, ev, arg, ms] = a, h = F.hov; let later = a[5];
   if (k === 'row' && (F.lmode === 2 || F.lmode === 3) && !F.lbtn) { lStop(F); return false; } // a tap on a moving list stops it
-  lStop(F); F.pr = { k, i, scr: F.scr, at: ms, ev: later ? ev : null, arg }; F.cues.push('tap');
+  if (later && h && h.seen && h.scr === F.scr && h.i === i) later = false; // 1.13.6: the row was lit since the finger went down: at once
+  lStop(F); F.pr = { k, i, scr: F.scr, at: ms, ev: later ? ev : null, arg, seen: false }; F.cues.push('tap');
   return !later;
+}
+/** 1.13.6 'touch' (js/watchtouch.js tDown / tMove): the finger went down on row i (lit at once, drawn like a pressed row), -1 = none / the
+ *  finger moved on; a finger on a coasting list stops it */
+function touch(F, i) {
+  if ((F.lmode === 2 || F.lmode === 3) && !F.lbtn) { lStop(F); F.hov = null; return; }
+  F.hov = i >= 0 ? { i, scr: F.scr, seen: false } : null;
 }
 /** the app's timer runs at ANIM_MS while this is true (Flow.animating) */
 export const animating = F => F.lmode === 2 || F.lmode === 3 || !!F.pr;
 /** the app sends 'anim' now: an animation, or a drag whose end never came (Flow.stepDue) */
 export const stepDue = (F, ms) => animating(F) || (F.lmode === 1 && ms - F.lat > DRAG_IDLE_MS);
-/** a tapped row waits for its flash (FlowDelegate / watchsim drop taps meanwhile: the screen may change) */
+/** a tapped row waits for its flash (a frame that shows it, at most PRESS_MS; js/watchtouch.js tapAt runs it before the next tap) */
 export const prWait = F => !!F.pr && F.pr.ev != null;
 function menuFor(F) {
   if (F.start) return [MENU.EX, ...(planItem(F) ? [MENU.SKIP] : []), ...(F.sets.length ? [MENU.UNDO] : []), MENU.FIN, MENU.PAUSE];
-  return [...(F.err ? [ERR_ROW + F.err] : []), MENU.HIST, ...(F.paired ? [MENU.SYNC, MENU.PAIR] : [MENU.PAIR])]; // 1.13.5: History
+  return [...(F.err ? [ERR_ROW + F.err] : []), ...(F.paired ? [MENU.SYNC, MENU.PAIR] : [MENU.PAIR])]; // 1.13.6: History is a row of the start list
 }
 /** 1.13.4: the crash guard's last error (garmin/source/RideframeApp.mc guard: "<entry>: <message>", set by setErr) as the start menu's
  *  first menu row; START on it clears it (out 'errClr': the app deletes it from Storage) */
 export const ERR_ROW = 'Error: ';
 export function setErr(F, e) { F.err = typeof e === 'string' ? e.slice(0, ERR_MAX) : ''; }
 export const ERR_MAX = 60;
-function openMenu(F) { F.back = F.scr; F.menu = menuFor(F); F.sel = 0; F.scr = SCR.MENU; }
+function openMenu(F) { F.back = F.scr; F.bsel = F.sel; F.menu = menuFor(F); F.sel = 0; F.scr = SCR.MENU; }
+/** BACK on the menu: the screen it came from, its row as it was (1.13.6) */
+function menuBack(F) { F.scr = F.back; F.sel = F.bsel | 0; }
 /** to exercise i: weight first (bodyweight and timed: reps / seconds), prefilled */
 function choose(F, i) { F.cur = clamp(i, 0, Math.max(0, F.setup.ex.length - 1)); F.focus = curEx(F).t === 'w' ? 0 : 1; prefill(F); F.scr = SCR.SET; }
 /** 23.11.: the exercise list (BACK from a set or the rest, Change exercise): a workout stays on, its items come first; keep = on the exercise now */
@@ -468,7 +492,7 @@ export function histSub(e) {
 /** the local MMDDhhmm of a Date (the app: Gregorian.info of Time.now(), RideframeApp.localStamp) */
 export const localStamp = d => (d.getMonth() + 1) * 1000000 + d.getDate() * 10000 + d.getHours() * 100 + d.getMinutes();
 /** BACK on the list: the menu, History selected */
-function histBack(F) { F.scr = SCR.MENU; F.sel = Math.max(0, F.menu.indexOf(MENU.HIST)); }
+function histBack(F) { F.scr = SCR.HOME; F.sel = Math.max(0, homeItems(F).indexOf('hist')); } // 1.13.6: the start list, History selected
 /** HDET: UP / DOWN the entry before / after (no wrapping), BACK, START or a tap the list on this entry */
 function onHdet(F, ev) {
   const n = F.hist.length;
@@ -890,7 +914,7 @@ function onTRec(F, ev, now, arg) {
   else if (ev === 'up' || ev === 'swipeDown') R.pg = (R.pg % n + n - 1) % n;
   else if (ev === 'down' || ev === 'swipeUp') R.pg = (R.pg % n + 1) % n;
   else if (ev === 'start') pause(F, now); // 1.13.2: the pause screen (a paused ride is never on this screen)
-  else if (ev === 'tap') R.pg = 0; // another page: a tap goes back to the target page
+  // 1.13.6: a tap on another page does nothing (a sleeve or rain while riding; js/watchtouch.js tapAt sends none there)
 }
 
 /** 27.11.4: the summary after a trainer ride (tsPages): UP / DOWN (swipe down / up) = the previous / next page, wrapping, a tap = the next
@@ -915,17 +939,23 @@ function input(F, ev, now, arg) {
   // 27.11.7 (the Mac build: "Stack Overflow Error" through handle -> flushPress -> handle): flat. A tapped row's pending action and then
   // this input are each one call of step() from here; nothing calls handle() from inside handle() (Connect IQ's stack is small)
   if (ev === 'anim') { // the app's ANIM_MS timer: a row's action once its flash is over, the moving list's next frame
-    const p = F.pr; if (p && (arg - p.at >= PRESS_MS || arg < p.at)) { F.pr = null; if (p.ev != null) { step(F, p.ev, now, p.arg); lInval(F); } }
+    const p = F.pr; if (p && (p.seen || arg - p.at >= PRESS_MS || arg < p.at)) { F.pr = null; if (p.ev != null) { step(F, p.ev, now, p.arg); lInval(F); } } // 1.13.6: once a frame showed it
     lStep(F, arg); return;
   }
   if (prWait(F) && !QUIET.includes(ev)) { const p = F.pr; F.pr = null; step(F, p.ev, now, p.arg); lInval(F); } // a tapped row's action comes before the next input
-  if (ev === 'press') { if (pzGuard(F, arg[4])) return; if (press(F, arg)) step(F, arg[2], now, arg[3]); lInval(F); return; } // 1.13.2: a tap right after the pause screen opened / changed step: dropped
+  if (ev === 'touch') { touch(F, arg | 0); return; }
+  if (ev === 'press') { if (pzGuard(F, arg[4])) { F.hov = null; return; } if (press(F, arg)) step(F, arg[2], now, arg[3]); F.hov = null; lInval(F); return; } // 1.13.2: a tap right after the pause screen opened / changed step: dropped
+  if (!QUIET.includes(ev)) F.hov = null;
+  const o0 = F.out.length;
   step(F, ev, now, arg);
+  if (ev === 'swipeRight') F.out = F.out.filter((o, j) => j < o0 || o.k !== 'exit'); // 1.13.6: a swipe never leaves the app (only the BACK key)
   if (!MOVES.includes(ev) && !((ev === 'ble' || ev === 'pble') && arg && arg.k === 'ind')) lInval(F); // 1.13.1: anything but a movement or the
   // radio's data (several a second on S_TPICK with the trainer connected) may change the list's rows (the screen / step change is in its key)
 }
 /** 1.13.1: the inputs that only move the selection (or count the clock), never change a list's rows (Flow.mc motion) */
 const MOVES = ['drag', 'dragEnd', 'scroll', 'up', 'down', 'upHold', 'downHold', 'tick', 'hr', 'sample'];
+/** 1.13.6: the inputs that change a recording's page (UP / DOWN, every swipe) */
+const PAGE_EVS = ['up', 'down', 'swipeUp', 'swipeDown', 'swipeLeft', 'swipeRight'];
 /** the inputs that do not run a pending row action first (they are no input of the rider's) */
 const QUIET = ['tick', 'hr', 'sample', 'seg', 'ble', 'pble', 'spw'];
 /** one input (handle() calls it, nothing else does) */
@@ -952,10 +982,16 @@ function step(F, ev, now, arg) {
   if (ev === 'drag') { if (!F.flash) lDrag(F, +arg[0] || 0, arg[1]); return; }
   if (ev === 'dragEnd') { lRelease(F, arg); return; }
   lStop(F); // any other input stops a moving list where it is
-  if (F.flash) { F.flash = null; if (ev !== 'menu' && !(ev === 'start' && (F.scr === SCR.REC || F.scr === SCR.TREC || F.scr === SCR.REST))) return; } // the first touch after a record only clears the flash
+  if (F.flash) { F.flash = null; if (ev !== 'menu' && !(ev === 'start' && (F.scr === SCR.REC || F.scr === SCR.TREC || F.scr === SCR.REST)) && !(PAGE_EVS.includes(ev) && (F.scr === SCR.REC || F.scr === SCR.TREC))) return; }
+  // 1.13.6: on a recording a page change goes through the lap / PR flash too (the first swipe after a lap only cleared the flash) // the first touch after a record only clears the flash
   // 1.13.4: also on the rest (a PR's flash swallowed the START that pauses: garmin/tests/ZzPauseTest.mc "START: the pause list", strength)
   // 1.13.2: START on a recording always stops it (the lap banner after BACK swallowed the next START: "nothing stops")
   if (ev === 'wheel') { wheel(F, now, arg); return; }
+  // 1.13.6: sideways swipes (js/watchtouch.js: SWIPE_X of the screen, from anywhere): on a recording's pages (REC, TREC) left = the next
+  // page, right = the page before (never a lap, never a stop); on the paged summaries (SUM, TSUM) left = the next page; elsewhere left =
+  // the menu (where there is one), right = BACK (on the start screen nothing: the app is left with the BACK key only, input())
+  if ((ev === 'swipeLeft' || ev === 'swipeRight') && (F.scr === SCR.REC || F.scr === SCR.TREC)) ev = ev === 'swipeLeft' ? 'down' : 'up';
+  else if (ev === 'swipeLeft' && (F.scr === SCR.SUM || F.scr === SCR.TSUM)) ev = 'down';
   if (ev === 'swipeLeft') ev = 'menu';
   if (ev === 'swipeRight') ev = 'back';
   const s = F.scr, list = LISTS.includes(s), paged = list || s === SCR.REC || s === SCR.SUM || s === SCR.TSCAN;
@@ -995,12 +1031,12 @@ function step(F, ev, now, arg) {
   if (list && (ev === 'upHold' || ev === 'downHold')) ev = ev === 'upHold' ? 'up' : 'down'; // 1.13.1: held UP / DOWN on a list: a row per repeat (a release the watch takes late is a hold)
   if (list) {
     const items = listItems(F), n = items.length;
-    if (!n) { if (ev === 'back') { if (s === SCR.HIST) histBack(F); else if (s === SCR.MENU) F.scr = F.back; else if (s === SCR.MORE) F.scr = SCR.HOME; else if (s === SCR.HOME) F.out.push({ k: 'exit' }); else if (s === SCR.RPICK) F.scr = SCR.READY; else if (s === SCR.PICK) pickBack(F); else reset(F); } return; }
+    if (!n) { if (ev === 'back') { if (s === SCR.HIST) histBack(F); else if (s === SCR.MENU) menuBack(F); else if (s === SCR.MORE) F.scr = SCR.HOME; else if (s === SCR.HOME) F.out.push({ k: 'exit' }); else if (s === SCR.RPICK) F.scr = SCR.READY; else if (s === SCR.PICK) pickBack(F); else reset(F); } return; }
     if (ev === 'up') { F.sel = (F.sel + n - 1) % n; lBtn(F, -1); }
     else if (ev === 'down') { F.sel = (F.sel + 1) % n; lBtn(F, 1); }
     else if (ev === 'start' || ev === 'item' || (ev === 'tap' && s !== SCR.PICK && s !== SCR.MENU && s !== SCR.PAUSE)) pickItem(F, ev === 'item' ? clamp(arg | 0, 0, n - 1) : F.sel, now);
     else if (ev === 'back') {
-      if (s === SCR.MENU) F.scr = F.back;
+      if (s === SCR.MENU) menuBack(F);
       else if (s === SCR.HOME) F.out.push({ k: 'exit' });
       else if (s === SCR.MORE) { F.sel = 0; F.scr = SCR.HOME; }
       else if (s === SCR.RPICK) { F.sel = 0; F.scr = SCR.READY; }
@@ -1009,7 +1045,7 @@ function step(F, ev, now, arg) {
       else if (s === SCR.SAVEQ) reset(F); // = No
       else if (s === SCR.PAUSE) pzBack(F, now); // 1.13.2: BACK = Resume (the confirm step: Keep)
       else if (s === SCR.TPICK) tUp(F);
-      else if (s === SCR.HIST) histBack(F); // 1.13.5: the menu, History selected
+      else if (s === SCR.HIST) histBack(F); // 1.13.6: the start list, History selected
       else reset(F); // SMODE: the strength screen
     }
     return;
@@ -1102,7 +1138,7 @@ function listBuild(F) {
   const s = F.scr;
   if (s === SCR.MENU) return F.menu;
   if (s === SCR.PICK) return pickRows(F).map(([i]) => F.setup.ex[i].n);
-  if (s === SCR.HOME) return homeItems(F).map(k => k === 'today' ? (F.today ? 'Today' : 'Suggested') : HOME[k]);
+  if (s === SCR.HOME) return homeItems(F).map(k => homeLabel(F, k));
   if (s === SCR.MORE) return F.cfg.more.map(m => m[1]);
   if (s === SCR.SMODE) return [FREE, ...workouts(F).map(w => w.n)];
   if (s === SCR.RPICK) return ['None', ...(F.routes || []).map(r => r.name)];
@@ -1119,7 +1155,7 @@ function pickItem(F, i, now) {
   const s = F.scr;
   if (s === SCR.PICK) { const [x, j] = pickRows(F)[i]; if (j >= 0) { F.plan.i = j; F.plan.skip = F.plan.skip.filter(k => k !== j); goPlan(F); } else { if (F.plan) F.plan.on = false; choose(F, x); } }
   else if (s === SCR.MENU) act(F, F.menu[i], now);
-  else if (s === SCR.HOME) { const k = homeItems(F)[i]; F.sel = 0; if (k === 'kraft') strength(F, now); else if (k === 'more') F.scr = SCR.MORE; else if (k === 'trainer') tOpen(F, now); else if (k === 'today') F.scr = SCR.TODAY; else if (k === 'ride') pOpen(F, now); else ready(F, k, ''); }
+  else if (s === SCR.HOME) { const k = homeItems(F)[i]; F.sel = 0; if (k === 'kraft') strength(F, now); else if (k === 'more') F.scr = SCR.MORE; else if (k === 'trainer') tOpen(F, now); else if (k === 'today') F.scr = SCR.TODAY; else if (k === 'ride') pOpen(F, now); else if (k === 'hist') { F.hi = 0; F.scr = SCR.HIST; } else if (k === 'menu') { F.sel = i; openMenu(F); } else ready(F, k, ''); }
   else if (s === SCR.MORE) ready(F, 'other', F.cfg.more[i][0]);
   else if (s === SCR.SMODE) { if (!F.start) F.start = now; if (i === 0) toPick(F, false); else startPlan(F, i - 1, now); }
   else if (s === SCR.RPICK) chooseRoute(F, i);
@@ -1139,7 +1175,6 @@ function act(F, item, now) {
   else if (item === MENU.FIN) finish(F, now);
   else if (item === MENU.PAUSE) pause(F, now);
   else if (item === MENU.SYNC) { F.out.push({ k: 'setup' }, { k: 'send' }); F.scr = F.back; }
-  else if (item === MENU.HIST) { F.sel = 0; F.scr = SCR.HIST; } // 1.13.5
   else if (item === MENU.PAIR) { F.pair = { d: [0, 0, 0, 0, 0, 0], i: 0, st: 'enter' }; F.scr = SCR.PAIR; }
   else if (item.startsWith(ERR_ROW)) { F.err = ''; F.out.push({ k: 'errClr' }); F.scr = F.back; } // 1.13.4: read: gone
 }

@@ -68,9 +68,9 @@ test('27.11.6 the wheel: the next row one finger pitch away, closer towards the 
   assert.deepEqual([0, .49, -.49, .5, 1.49, -1.5, 2.4].map(wheelBand), [0, 0, 0, 1, 1, 2, 2]);
   const m = wheelRows(S, 2.4, 8, .2, 0); assert.ok(m.every((x, i) => i === 0 || x[2] > m[i - 1][2]), 'mid-drag: in order'); assert.ok(Math.abs(m.find(x => x[0] === 2)[2] - S / 2 + .42 * S * Math.sin(Math.asin(.2 / .42) * .4)) < 1e-9);
 });
-test('1.13.5 version 1.13.5 on the watch and in the preview (block 2: the configurator\'s screens; the config asked for with ?v=)', () => {
-  assert.equal(VERSION, '1.13.5');
-  assert.match(readFileSync(new URL('../garmin/source/Flow.mc', import.meta.url), 'utf8'), /RF_VERSION = "1\.13\.5"/);
+test('1.13.6 version 1.13.6 on the watch and in the preview (block 2: the configurator\'s screens; the config asked for with ?v=)', () => {
+  assert.equal(VERSION, '1.13.6');
+  assert.match(readFileSync(new URL('../garmin/source/Flow.mc', import.meta.url), 'utf8'), /RF_VERSION = "1\.13\.6"/);
 });
 test('27.11.6 the trainer chooser: Free ride / Training, the categories with workouts, a category\'s workouts; BACK one step up; the category from the data', async () => {
   const { setRides, rides, catOf, tCats, tRows, catName, FREE_RIDE, TRAINING } = await import('../js/watchflow.js');
@@ -158,7 +158,7 @@ test('27.11.7 handle() is never entered from inside itself (the Mac build: a sta
 
 /* ---- 1.13.1 (the owner's first ride with 1.13.0 on the fenix 8: "everything is extremely jerky, in the workout chooser the touchscreen
  *      does not work at all, not even the buttons scroll"): step mode, holds on lists, the kept list model, the frame time ---- */
-import { frameDone, tickMs, STEP_MS, lInval, tSub, T_FREE_SUB, setRides, setSetup } from '../js/watchflow.js';
+import { frameDone, tickMs, STEP_MS, SMOOTH_MS, lInval, tSub, T_FREE_SUB, setRides, setSetup } from '../js/watchflow.js';
 import { Dc } from '../js/watchdc.js';
 import { screen, palette } from '../js/watchscreens.js';
 import { tpick, perfRides, frames, CASES, events } from './watch-perf.mjs';
@@ -187,14 +187,19 @@ test('1.13.1 the list model is kept: the same rows object until the screen, its 
   const P = pick(), r = listItems(P); setSetup(P, { ...structuredClone(SETUP), ex: SETUP.ex.slice(0, 3).map(e => ({ ...e })) }); assert.notEqual(listItems(P), r); assert.equal(listItems(P).length, 3);
   const M = go(mk(), ['menu']), m = listItems(M); lInval(M); assert.deepEqual(listItems(M), m);
 });
-test('1.13.1 the frame time: smoothed, shown in the menu title; frames slower than STEP_MS turn step mode on (the preview: never by itself)', () => {
-  const F = pick(); go(F, ['down']); assert.equal(F.lmode, 3); frameDone(F, 40); assert.equal(F.frameMs, 40); assert.ok(!F.stepL);
-  frameDone(F, 200); assert.equal(F.frameMs, 80, 'a quarter of the new one'); assert.ok(!F.stepL, 'at STEP_MS: not yet'); frameDone(F, 200); assert.equal(F.frameMs, 110);
-  assert.ok(F.stepL, 'slower: step mode'); assert.equal(F.lmode, 0, 'the sliding list stops on its row'); assert.equal(STEP_MS, 80);
-  const G = pick(); frameDone(G, 500, false); assert.ok(!G.stepL, 'the preview only shows it');
+test('1.13.6 the frame time: smoothed, shown in the menu title with the mode; the lists\' frames decide smooth / step both ways (hysteresis)', () => {
+  const F = pick(); assert.ok(!F.stepL, 'smooth until measured (no display rule)'); frameDone(F, 20); assert.equal(F.frameMs, 20); assert.equal(F.listMs, 20); assert.ok(!F.stepL);
+  frameDone(F, 300); assert.equal(F.frameMs, 90, 'all frames: a quarter of the new one'); assert.equal(F.listMs, 45, 'the lists: each frame at most FRAME_CAP'); assert.ok(!F.stepL, 'one slow frame never decides');
+  frameDone(F, 300); assert.ok(F.listMs > STEP_MS && F.stepL, 'slow frames: step mode'); assert.equal(STEP_MS, 60); assert.equal(SMOOTH_MS, 40);
+  for (let i = 0; i < 3; i++) frameDone(F, 30); assert.ok(F.listMs > SMOOTH_MS && F.stepL, 'between the two: it stays (hysteresis)');
+  for (let i = 0; i < 6; i++) frameDone(F, 30); assert.ok(F.listMs <= SMOOTH_MS && !F.stepL, 'fast again: smooth');
+  const D = pick(); D.scr = SCR.REC; frameDone(D, 300); frameDone(D, 300); assert.ok(!D.stepL, 'a data page\'s frames do not decide the lists'); assert.equal(D.listMs, 0);
+  const L = pick(); go(L, ['down']); assert.equal(L.lmode, 3); frameDone(L, 300); frameDone(L, 300); assert.ok(!L.stepL, 'never while a list moves');
+  const G = pick(); frameDone(G, 500, false); frameDone(G, 500, false); assert.ok(!G.stepL, 'auto false: only measured');
   assert.deepEqual([[50, 0], [50, 30], [50, 34], [200, 85], [200, 140], [1000, 900]].map(([p, f]) => tickMs(p, f)), [50, 50, 100, 200, 250, 1350], 'the timer never faster than about 1.5 frames');
   const M = go(mk(), ['menu']); M.frameMs = 85; const dc = new Dc({ dev: 'fenix8solar47mm' }); screen(dc, M, palette(false), 1700000000, null, { hasTouch: true });
-  assert.ok(dc.texts.some(t => /^MENU v1\.13\.5, 85 ms$|^v1\.13\.5 85$/.test(t.t)), dc.texts.map(t => t.t).join(' / '));
+  assert.ok(dc.texts.some(t => /^v?1\.13\.6 85(ms)? S$/.test(t.t)), dc.texts.map(t => t.t).join(' / ')); M.stepL = true; M.frameMs = 185;
+  const d2 = new Dc({ dev: 'fenix8solar47mm' }); screen(d2, M, palette(false), 1700000000, null, { hasTouch: true }); assert.ok(d2.texts.some(t => /^v?1\.13\.6 185(ms)? ST$/.test(t.t)), 'the worst case still shows the mode (shorter forms where the long one does not fit)');
 });
 test('1.13.1 watch-perf: the trainer chooser\'s frame costs no more than 3 x the menu\'s (text measurements, as on the watch); inputs keep the model', () => {
   const f = Object.fromEntries(CASES.map(([n, m]) => [n, frames(m, 2)]));
@@ -204,12 +209,14 @@ test('1.13.1 watch-perf: the trainer chooser\'s frame costs no more than 3 x the
 });
 test('1.13.1 Monkey C: step mode, holds, the kept list model, the frame time, merged drag samples, taps never blocked past PRESS_MS', () => {
   const rd = f => readFileSync(new URL('../garmin/' + f, import.meta.url), 'utf8'), fmc = rd('source/Flow.mc'), dg = rd('source/FlowDelegate.mc'), app = rd('source/RideframeApp.mc'), vw = rd('source/FlowView.mc'), dmc = rd('source/Draw.mc');
-  for (const s of ['if (flash != null || stepLists) { return false; }', 'const STEP_MS = 80;', 'if (isList && (ev == E_UP_HOLD || ev == E_DOWN_HOLD)) { ev = ev == E_UP_HOLD ? E_UP : E_DOWN; }',
+  for (const s of ['if (flash != null || stepLists) { return false; }', 'const STEP_MS = 60;', 'const SMOOTH_MS = 40;', 'const FRAME_CAP = 120;', 'function frameDone(ms as Number) as Void',
+    'if (!stepLists && listMs > STEP_MS) { stepLists = true; } else if (stepLists && listMs <= SMOOTH_MS) { stepLists = false; }', 'if (prK != 0 && (prSeen || ms - prAt >= PRESS_MS || ms < prAt))', 'if (isList && (ev == E_UP_HOLD || ev == E_DOWN_HOLD)) { ev = ev == E_UP_HOLD ? E_UP : E_DOWN; }',
     'function lInval() as Void { lItems = null; lSubs = null; }', 'function tSub(i as Number) as String or Null', 'const T_FREE_SUB = "One target, + / - change it|One target";']) assert.ok(fmc.includes(s), s);
-  for (const s of ['f.stepLists = !isAmoled();', 'function frameDone(ms as Number) as Void', 'frameMs = frameMs == 0 ? ms : (frameMs * 3 + ms + 2) / 4;', 'if (frameMs > STEP_MS && !flow.stepLists)',
+  assert.ok(!app.includes('f.stepLists = !isAmoled();'), '1.13.6: no display rule');
+  for (const s of ['function frameDone(ms as Number) as Void', 'flow.frameDone(ms);', 'if (frameMs != flow.frameMs) { frameMs = flow.frameMs; retime(); }',
     'var fl = ((frameMs * 3 / 2 + 49) / 50) * 50;', 'if (tickP < TICK_MS && ms - slowAt < TICK_MS - 20)', 'pending = true; WatchUi.requestUpdate();']) assert.ok(app.includes(s), s);
   assert.ok(vw.includes('app.frameDone(System.getTimer() - t0);'));
-  for (const s of ['function dragGo(ms as Number) as Boolean', 'return !(app.pending && ms - dragSent < app.frameMs);', '&& dragAny &&', 'if (ms - flow.prAt < PRESS_MS && ms >= flow.prAt) { return true; }']) assert.ok(dg.includes(s), s);
+  for (const s of ['if (acc != 0.0 && !(pend && ms - sent < flow.frameMs))', 'touch.move(u, v, ms, app.pending);', 'function busy(ms as Number) as Boolean { return near(ms) && (done != TD_NO || any || caught); }']) assert.ok(dg.includes(s), s);
   for (const s of ['function listTitle(', 'function listFoot(', 'function listCount(', 'function putC(', 'F.tSub(F.sel)']) assert.ok(dmc.includes(s), s);
   assert.ok(!/F\.rideList\(\)|F\.tRows\(\)/.test(dmc.slice(dmc.indexOf('function drawTPick'), dmc.indexOf('function orDash'))), 'drawTPick builds nothing per frame');
 });
@@ -254,7 +261,7 @@ test('1.13.2 Monkey C KeyPad has the JavaScript\'s numbers and rules; the hold t
     assert.ok(del.includes(s), 'FlowDelegate.mc ' + s);
   for (const s of ['E_HOLD_START', 'E_HOLD_END', 'onPill', 'pillHold', 'function onHold(']) assert.ok(!del.includes(s), 'FlowDelegate.mc without ' + s);
   for (const s of [/E_HOLD_(START|END)\b(?! \/)/, /HOLD_MS/, /needsFrame\(/, /pzHolding/, /holdPart/, /S_TEND/, /function onPause/]) assert.ok(!s.test(fmc.replace(/\/\/[^\n]*/g, '')), 'Flow.mc without ' + s);
-  for (const s of ['function pzItem(', 'function pzBack(', 'function pzGuard(', 'function savePaused(', 'if (pzGuard(numOf(a[4]))) { return; }', 'else if (ev == E_START) { pause(now); }', 'const CONF_MS = 600;'])
+  for (const s of ['function pzItem(', 'function pzBack(', 'function pzGuard(', 'function savePaused(', 'if (pzGuard(numOf(a[4]))) { hovI = -1; return; }', 'else if (ev == E_START) { pause(now); }', 'const CONF_MS = 600;'])
     assert.ok(fmc.includes(s), 'Flow.mc ' + s);
   assert.ok(!/holdPart|drawTEnd|Hold to finish/.test(dmc), 'Draw.mc: no ring, no ride menu');
   assert.ok(app.includes('flow.msNow = System.getTimer();') && !app.includes('needsFrame'), 'RideframeApp.mc: the tap guard\'s clock');

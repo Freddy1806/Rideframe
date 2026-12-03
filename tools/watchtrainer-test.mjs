@@ -102,8 +102,9 @@ test('1.13.2 pause: START opens the pause list, the clock stops, the trainer goe
   ev(F, K, 1030.5, ['item', 0]); assert.equal(F.scr, SCR.TREC, 'Resume'); assert.equal(F.tr.st, 'run'); assert.equal(K.tgt, 100); for (let t = 1031; t <= 1035; t++) handle(F, 'tick', t); assert.equal(F.tr.t, 15);
   ev(F, K, 1036, 'start', 'back'); assert.equal(F.scr, SCR.TREC, 'BACK on the pause list = Resume'); assert.equal(F.tr.st, 'run'); assert.equal(K.tgt, 100);
 });
-test('1.13.2 the ride has no menu: BACK, MENU and swipes left / right change nothing; Discard asks once (Keep / Discard)', () => {
-  const [F, K] = ride(); ev(F, K, 1010, 'swipeUp'); assert.equal(F.tr.pg, 1); ev(F, K, 1010, 'tap'); assert.equal(F.tr.pg, 0);
+test('1.13.2 the ride has no menu: BACK and MENU change nothing, swipes left / right page (1.13.6); Discard asks once (Keep / Discard)', () => {
+  const [F, K] = ride(); ev(F, K, 1010, 'swipeUp'); assert.equal(F.tr.pg, 1); ev(F, K, 1010, 'tap'); assert.equal(F.tr.pg, 1, '1.13.6: a tap on another page: nothing');
+  ev(F, K, 1010, 'swipeLeft'); assert.equal(F.tr.pg, 2, 'left: the next page'); ev(F, K, 1010, 'swipeRight', 'swipeRight'); assert.equal(F.tr.pg % 3, 0, 'right: the page before');
   for (const e of ['back', 'menu', 'swipeLeft', 'swipeRight', 'back']) { ev(F, K, 1010, e); assert.equal(F.scr, SCR.TREC, e); assert.equal(F.tr.st, 'run', e); assert.equal(K.tgt, 100, e); }
   ev(F, K, 1015, 'start', 'up', 'start'); assert.deepEqual(listItems(F), PAUSE_CONF, 'Discard: Keep / Discard'); assert.equal(F.sel, 0, 'Keep selected');
   ev(F, K, 1015, 'back'); assert.equal(F.scr, SCR.PAUSE); assert.deepEqual(listItems(F), PAUSE_ROWS, 'BACK: Keep'); assert.ok(F.tr);
@@ -292,7 +293,7 @@ test('Monkey C: Trainer.mc TWork / Flow.mc have the JavaScript\'s constants, fun
     assert.deepEqual(mcS, js.s, `the 30 / 15 at FTP ${ftp}: Trainer.mc = js`);
   }
   assert.match(tmc, /"n" => "30\/15, 3 x 13", "c" => "v", "ri" => 3, "ro" => 2/); assert.deepEqual([wkFallback(1).n, wkFallback(1).ri, wkFallback(1).ro], ['30/15, 3 x 13', 3, 2]);
-  assert.match(fmc, new RegExp(`RF_VERSION = "${VERSION.replace(/\./g, '\\.')}"`)); assert.equal(VERSION, '1.13.5');
+  assert.match(fmc, new RegExp(`RF_VERSION = "${VERSION.replace(/\./g, '\\.')}"`)); assert.equal(VERSION, '1.13.6');
 });
 
 test('27.11.2 the heart rate step: a live heart rate opens the choice after 2 s (27.11.7), none waits, START skips, BACK = the trainer; stale after 15 s', () => {
@@ -312,11 +313,11 @@ import { tPages, tPage, TP_DEF } from '../js/watchflow.js';
 import { hasCad, wkRamp, DATA_S } from '../js/watchtrainer.js';
 import { validate, compact, defaults, TRAINER_DEF, TRAINER_PAGES } from '../js/watchfields.js';
 
-test('pages: target first, then the config\'s (workout only while a workout runs); UP / DOWN and swipes page and wrap; a tap = the target page', () => {
+test('pages: target first, then the config\'s (workout only while a workout runs); UP / DOWN and swipes page and wrap; a tap elsewhere = nothing (1.13.6)', () => {
   const [F, K] = ride(); assert.deepEqual(tPages(F), ['target', 'body', 'stats'], 'a free ride: no workout page'); assert.equal(tPage(F), 'target');
   ev(F, K, 1010, 'down'); assert.equal(tPage(F), 'body'); ev(F, K, 1010, 'down'); assert.equal(tPage(F), 'stats'); ev(F, K, 1010, 'down'); assert.equal(tPage(F), 'target', 'wraps');
   ev(F, K, 1010, 'up'); assert.equal(tPage(F), 'stats', 'UP wraps back'); ev(F, K, 1010, 'swipeDown'); assert.equal(tPage(F), 'body'); ev(F, K, 1010, 'swipeUp'); assert.equal(tPage(F), 'stats');
-  assert.equal(F.tr.tgt, 100, 'paging never changes the target'); ev(F, K, 1010, 'tap'); assert.equal(tPage(F), 'target');
+  assert.equal(F.tr.tgt, 100, 'paging never changes the target'); ev(F, K, 1010, 'tap'); assert.equal(tPage(F), 'stats', '1.13.6: a tap on another page does nothing'); ev(F, K, 1010, 'swipeLeft'); assert.equal(tPage(F), 'target', 'a swipe left: the next page');
   ev(F, K, 1010, 'down', 'upHold'); assert.equal(F.tr.tgt, 105, 'held UP: + on any page'); assert.equal(tPage(F), 'body');
   const [G, K2] = wkRide(); assert.deepEqual(tPages(G), ['target', 'wk', 'skip', 'body', 'stats'], '1.13.1: the skip page after the workout page while a workout runs'); ev(G, K2, 1005, 'down'); assert.equal(tPage(G), 'wk');
   G.cfg = { ...G.cfg, tp: ['stats', 'wk'] }; assert.deepEqual(tPages(G), ['target', 'stats', 'wk', 'skip'], 'the config\'s order, skip after the workout page');
@@ -544,8 +545,8 @@ test('1.13.1 SKIP is touch only: START, UP / DOWN, held + / -, a tap elsewhere n
   ev(F, K, F.tr.ts, 'upHold', 'downHold'); assert.equal(W.i, i0); assert.equal(tPage(F), 'skip');
   ev(F, K, F.tr.ts, 'start'); assert.equal(F.tr.st, 'pause'); ev(F, K, F.tr.ts, 'start'); assert.equal(F.tr.st, 'run'); assert.equal(W.i, i0, 'START pauses / resumes');
   ev(F, K, F.tr.ts, 'down'); assert.notEqual(tPage(F), 'skip', 'DOWN pages on'); assert.equal(W.i, i0); skipPg(F);
-  ev(F, K, F.tr.ts, 'tap'); assert.equal(tPage(F), 'target', 'a tap elsewhere: the target page'); assert.equal(W.i, i0);
-  ev(F, K, F.tr.ts, ['item', 3]); assert.equal(W.i, i0, 'the pill only works on the SKIP page');
+  ev(F, K, F.tr.ts, 'tap'); assert.equal(tPage(F), 'skip', '1.13.6: a tap elsewhere: nothing'); assert.equal(W.i, i0);
+  ev(F, K, F.tr.ts, 'down', ['item', 3]); assert.equal(W.i, i0, 'the pill only works on the SKIP page');
   const [G] = ride(); assert.ok(!tPages(G).includes('skip'));
 });
 test('1.13.1 SKIP: a skipped interval is ended early, not done (no repetition counted); the last step cannot be skipped', () => {
@@ -563,7 +564,7 @@ test('1.13.1 SKIP in Monkey C: TWork.skip, Flow.wkSkip, the page, the pill (Draw
   for (const s of ['function skip(t as Number, hr as Number) as Boolean', 'skp += s0 + dur[k] - t; s0 = t; i = k + 1;', 'var x = tot - skp - t;']) assert.ok(tmc.includes(s), s);
   for (const s of ['function wkSkip(now as Number)', 'const PK_SKIP = 7;', 'o.add("skip")', 'if (tPage().equals("skip")) { wkSkip(now); }']) assert.ok(fmc.includes(s), s);
   for (const s of ['function trSkip(', '"SKIP STEP|SKIP"', '"Last step"', '$.gK0 = ']) assert.ok(dmc.includes(s), s);
-  assert.ok(dg.includes('press(PK_SKIP, -1, E_ITEM, 3, false)'));
+  assert.ok(dg.includes('app.input(E_PRESS, [PK_SKIP, -1, E_ITEM, 3, ms, false]);'));
 });
 
 /* ---- 1.13.1 (the owner on the fenix 8: a trainer free ride ended by itself after some minutes, the ride lost): garmin/tests/ZzSmokeTest.mc

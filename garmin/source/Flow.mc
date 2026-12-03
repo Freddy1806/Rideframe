@@ -116,6 +116,7 @@ const E_ANIM = 28;         // 27.11.6: the app's timer while a list moves or a t
 const E_PBLE = 30;         // 1.12.: the power meter's radio (TrainerBle.mc while pm is on), arg as E_BLE
 const E_SPW = 31;          // 1.12.1: the watch's own power (Activity.Info.currentPower) once a second, arg = watts, null = none
 const E_PRESS = 29;        // 27.11.6: a tapped row / button (js 'press'), arg = [PK_*, row, ev, its arg, ms, later (Boolean: the action after the flash)]
+const E_TOUCH = 32;        // 1.13.6: the finger went down on list row arg (lit at once), -1 = none / it moved on (js 'touch', FlowDelegate Touch)
 // 27.11.6 (js PRESS_MS ... DRAG_IDLE_MS): the list's motion and the tap flash (Flow.lDrag ... anim; js/watchflow.js has the reasons)
 const PRESS_MS = 130;
 const ANIM_MS = 50;
@@ -128,7 +129,11 @@ const COAST_MS = 500;
 const SNAP_TAU = 60;
 const DRAG_IDLE_MS = 1500;
 const TICK_MS = 200;       // RideframeApp's timer on the live screens
-const STEP_MS = 80;        // 1.13.1 (js STEP_MS): frames slower than this (RideframeApp.frameMs) turn on step mode (Flow.stepLists)
+// 1.13.6 (js STEP_MS, SMOOTH_MS, FRAME_CAP, Flow.frameDone): the lists' smoothed frame time (listMs, each frame at most FRAME_CAP) over
+// STEP_MS turns step mode on, SMOOTH_MS or less turns it off again (hysteresis); never while a list moves
+const STEP_MS = 60;
+const SMOOTH_MS = 40;
+const FRAME_CAP = 120;
 const IDLE_MS = 1000;      // and on the others
 // the things a tap flashes (js 'row', 'done', 'minus', 'plus', 'tgt', 'skip'; 6 was the trainer's resume pill until 1.13.2, free)
 const PK_ROW = 1;
@@ -186,7 +191,7 @@ const PAUSE_ROWS = ["Resume", "Save", "Discard"];
 const PAUSE_CONF = ["Keep", "Discard"];
 const CONF_MS = 600;
 // js/watchflow.js VERSION: the menu title shows it
-const RF_VERSION = "1.13.5";
+const RF_VERSION = "1.13.6";
 // pairing states / sum states
 const P_ENTER = 0;
 const P_SENDING = 1;
@@ -507,6 +512,12 @@ class Flow {
     // in ms (0 = none yet), the kept list model: its rows, TPICK's sub lines, and its key (the screen, tlev, tcat)
     var stepLists as Boolean = false;
     var frameMs as Number = 0;
+    var listMs as Number = 0;      // 1.13.6 (js F.listMs): the lists' frames only, each at most FRAME_CAP (decides smooth / step)
+    var prSeen as Boolean = false; // 1.13.6 (js F.pr.seen): a frame showed the pressed row / button (its action needs no more waiting)
+    var hovI as Number = -1;       // 1.13.6 (js F.hov): the row under the finger (-1 none), on which screen, a frame showed it
+    var hovScr as Number = -1;
+    var hovSeen as Boolean = false;
+    var bsel as Number = 0;        // 1.13.6 (js F.bsel): the row of the screen the menu came from
     var lItems as Array<String> or Null = null;
     var lSubs as Array or Null = null;
     var lkScr as Number = -1;
@@ -693,6 +704,7 @@ class Flow {
         if (todayList().size() > 0) { r.add("today"); }
         r.add(last);
         for (var i = 0; i < k.size(); i++) { if (!k[i].equals(last)) { r.add(k[i]); } }
+        r.add("hist"); r.add("menu"); // 1.13.6 (js HOME_END): History (its one home) and the menu, without a hold
         return r;
     }
     /* ---- 1.12.: the training of today (js setToday, todayList, todaySteps). today = { "id", "n", "sp" ("trainer" | "ride" | "run" |
@@ -755,6 +767,8 @@ class Flow {
         if (k.equals("kraft")) { return "Strength"; }
         if (k.equals("trainer")) { return "Indoor trainer"; }
         if (k.equals("today")) { return today != null ? "Today" : "Suggested"; } // 1.12.
+        if (k.equals("hist")) { return M_HIST; } // 1.13.6 (js HOME_X)
+        if (k.equals("menu")) { return "Menu"; }
         return "More";
     }
     function moreList() as Array { return arrOf(cfg["more"]); }
@@ -841,7 +855,7 @@ class Flow {
     // js listPos(F): where the list is drawn, in rows
     function listPos() as Float { return lmode != 0 && lscr == scr ? lpos : sel.toFloat(); }
     // js prRow(F) / prOn(F, k): the row / the button a tap flashes right now
-    function prRow() as Number { return prK == PK_ROW && prScr == scr ? prI : -1; }
+    function prRow() as Number { return prK == PK_ROW && prScr == scr ? prI : (hovI >= 0 && hovScr == scr ? hovI : -1); } // 1.13.6: also the row under the finger
     function prOn(k as Number) as Boolean { return prK == k && prScr == scr; }
     function lDrag(d as Float, ms as Number) as Void {
         var n = lCount(), row = dragRow();
@@ -893,13 +907,37 @@ class Flow {
     // a tap on a row / button: a = [PK_*, row, ev, its arg, ms, later]
     // true: the action runs now (handle() steps it: a button that acts while it flashes); false: after the flash, or none
     function press(a as Array) as Boolean {
-        var k = numOf(a[0]), later = a[5] == true;
+        var k = numOf(a[0]), later = a[5] == true, i = numOf(a[1]);
         if (k == PK_ROW && (lmode == 2 || lmode == 3) && !lbtn) { lStop(); return false; } // a tap on a moving list stops it
+        if (later && hovSeen && hovScr == scr && hovI == i) { later = false; } // 1.13.6: the row was lit since the finger went down: at once
         lStop();
-        prK = k; prI = numOf(a[1]); prScr = scr; prAt = numOf(a[4]); prEv = later ? numOf(a[2]) : -1; prArg = a[3];
+        prK = k; prI = i; prScr = scr; prAt = numOf(a[4]); prEv = later ? numOf(a[2]) : -1; prArg = a[3]; prSeen = false;
         cues.add(C_TAP);
         return !later;
     }
+    // js touch(F, i) (1.13.6, E_TOUCH): the finger went down on row i (lit at once), -1 = none / it moved on; a coasting list stops
+    function touch(i as Number) as Void {
+        if ((lmode == 2 || lmode == 3) && !lbtn) { lStop(); hovI = -1; return; }
+        hovI = i; hovScr = scr; hovSeen = false;
+    }
+    // js frameDone(F, ms, auto) (1.13.6; RideframeApp.frameDone on every frame): the frame time, the lists' frame time, smooth / step
+    // (hysteresis, never while a list moves); a frame drawn marks the lit / pressed row as seen
+    function frameDone(ms as Number) as Void {
+        if (prK != 0) { prSeen = true; }
+        if (hovI >= 0) { hovSeen = true; }
+        if (ms < 0) { return; }
+        frameMs = frameMs == 0 ? ms : (frameMs * 3 + ms + 2) / 4;
+        if (!isListScr(scr)) { return; }
+        var c = ms > FRAME_CAP ? FRAME_CAP : ms;
+        listMs = listMs == 0 ? c : (listMs * 3 + c + 2) / 4;
+        if (lmode != 0) { return; }
+        if (!stepLists && listMs > STEP_MS) { stepLists = true; } else if (stepLists && listMs <= SMOOTH_MS) { stepLists = false; }
+    }
+    function isListScr(s as Number) as Boolean {
+        return s == S_PICK || s == S_MENU || s == S_HOME || s == S_MORE || s == S_SMODE || s == S_RPICK || s == S_END || s == S_SAVEQ || s == S_PAUSE || s == S_TPICK || s == S_HIST;
+    }
+    // js modeTag(F): the menu title's mode, S smooth / ST step
+    function modeTag() as String { return stepLists ? "ST" : "S"; }
     // js animating(F): the app's timer runs at ANIM_MS while this is true
     function animating() as Boolean { return lmode == 2 || lmode == 3 || prK != 0; }
     // js stepDue(F, ms): the app sends E_ANIM now
@@ -922,8 +960,7 @@ class Flow {
         }
         var r = [] as Array<String>;
         if (err.length() > 0) { r.add(ERR_ROW + err); } // 1.13.4: the crash guard's last error first
-        r.add(M_HIST); // 1.13.5
-        if (paired) { r.add(M_SYNC); }
+        if (paired) { r.add(M_SYNC); } // 1.13.6: History is a row of the start list
         r.add(M_PAIR);
         return r;
     }
@@ -932,7 +969,9 @@ class Flow {
         var t = e instanceof String ? e as String : "";
         err = t.length() > ERR_MAX ? t.substring(0, ERR_MAX) as String : t;
     }
-    function openMenu() as Void { back = scr; menu = menuFor(); sel = 0; scr = S_MENU; }
+    function openMenu() as Void { back = scr; bsel = sel; menu = menuFor(); sel = 0; scr = S_MENU; }
+    // js menuBack(F) (1.13.6): BACK on the menu: the screen it came from, its row as it was
+    function menuBack() as Void { scr = back; sel = bsel; }
     // to exercise i: weight first (bodyweight and timed: reps / seconds), prefilled
     function choose(i as Number) as Void {
         var n = exCount();
@@ -1828,7 +1867,7 @@ class Flow {
         else if (ev == E_UP || ev == E_SWIPE_DOWN) { R.pg = (R.pg % n + n - 1) % n; }
         else if (ev == E_DOWN || ev == E_SWIPE_UP) { R.pg = (R.pg % n + 1) % n; }
         else if (ev == E_START) { pause(now); } // 1.13.2: the pause list (Resume / Save / Discard)
-        else if (ev == E_TAP) { R.pg = 0; } // another page: a tap goes back to the target page
+        // 1.13.6: a tap on another page does nothing (a sleeve or rain while riding; FlowDelegate Touch.tapAt sends none there)
         // 1.13.2: BACK does nothing on the ride (no laps on the trainer; the ride menu is gone)
     }
 
@@ -1838,7 +1877,7 @@ class Flow {
     function handle(ev as Number, now as Number, arg) as Void {
         if (ev == E_ANIM) { // the app's ANIM_MS timer: a row's action once its flash is over, the moving list's next frame
             var ms = numOf(arg);
-            if (prK != 0 && (ms - prAt >= PRESS_MS || ms < prAt)) {
+            if (prK != 0 && (prSeen || ms - prAt >= PRESS_MS || ms < prAt)) { // 1.13.6: once a frame showed it
                 var e = prEv, x = prArg;
                 prK = 0; prI = -1; prEv = -1; prArg = null;
                 if (e >= 0) { step(e, now, x); lInval(); }
@@ -1846,21 +1885,35 @@ class Flow {
             lStep(ms);
             return;
         }
-        if (prWait() && ev != E_TICK && ev != E_HR && ev != E_SAMPLE && ev != E_SEG && ev != E_BLE && ev != E_PBLE && ev != E_SPW) { // a tapped row's action comes before the next input
+        if (prWait() && !quiet(ev)) { // a tapped row's action comes before the next input
             var e2 = prEv, x2 = prArg;
             prEv = -1; prArg = null; prK = 0; prI = -1;
             step(e2, now, x2); lInval();
         }
+        if (ev == E_TOUCH) { touch(numOf(arg)); return; }
         if (ev == E_PRESS) {
-            if (arg instanceof Array) { var a = arg as Array; if (pzGuard(numOf(a[4]))) { return; } if (press(a)) { step(numOf(a[2]), now, a[3]); } } // 1.13.2: a tap right after the pause screen opened / changed step: dropped
-            lInval();
+            if (arg instanceof Array) { var a = arg as Array; if (pzGuard(numOf(a[4]))) { hovI = -1; return; } if (press(a)) { step(numOf(a[2]), now, a[3]); } } // 1.13.2: a tap right after the pause screen opened / changed step: dropped
+            hovI = -1; lInval();
             return;
         }
+        if (!quiet(ev)) { hovI = -1; }
+        var o0 = out.size();
         step(ev, now, arg);
+        if (ev == E_SWIPE_RIGHT && out.size() > o0) { noExit(o0); } // 1.13.6: a swipe never leaves the app (only the BACK key)
         if (!motion(ev) && !((ev == E_BLE || ev == E_PBLE) && arg instanceof Dictionary && "ind".equals((arg as Dictionary)["k"]))) { lInval(); }
         // 1.13.1: anything but a movement or the radio's data (several a second on S_TPICK with the trainer connected) may change the
         // list's rows (the screen / step change is in its key)
     }
+    // js QUIET: the inputs that are no input of the rider's (they never run a pending row action first, never dark a lit row)
+    function quiet(ev as Number) as Boolean { return ev == E_TICK || ev == E_HR || ev == E_SAMPLE || ev == E_SEG || ev == E_BLE || ev == E_PBLE || ev == E_SPW; }
+    // 1.13.6: the O_EXIT outputs a swipe added (from index o0) are dropped
+    function noExit(o0 as Number) as Void {
+        var r = [] as Array<Dictionary>;
+        for (var i = 0; i < out.size(); i++) { if (i < o0 || numOf(out[i]["k"]) != O_EXIT) { r.add(out[i]); } }
+        out = r;
+    }
+    // js PAGE_EVS (1.13.6): the inputs that change a recording's page (UP / DOWN, every swipe)
+    function pageEv(ev as Number) as Boolean { return ev == E_UP || ev == E_DOWN || ev == E_SWIPE_UP || ev == E_SWIPE_DOWN || ev == E_SWIPE_LEFT || ev == E_SWIPE_RIGHT; }
     // js MOVES (1.13.1): the inputs that only move the selection (or count the clock), never change a list's rows
     function motion(ev as Number) as Boolean {
         return ev == E_DRAG || ev == E_DRAG_END || ev == E_SCROLL || ev == E_UP || ev == E_DOWN || ev == E_UP_HOLD || ev == E_DOWN_HOLD || ev == E_TICK || ev == E_HR || ev == E_SAMPLE;
@@ -1907,8 +1960,12 @@ class Flow {
         if (ev == E_DRAG) { if (flash == null && arg instanceof Array) { lDrag(fltOf((arg as Array)[0]), numOf((arg as Array)[1])); } return; }
         if (ev == E_DRAG_END) { lRelease(numOf(arg)); return; }
         lStop(); // any other input stops a moving list where it is
-        if (flash != null) { flash = null; if (ev != E_MENU && !(ev == E_START && (scr == S_REC || scr == S_TREC || scr == S_REST))) { return; } } // the first touch after a record only clears the flash (1.13.2: START still pauses; 1.13.4: on the rest too, a PR's flash swallowed it)
+        if (flash != null) { flash = null; if (ev != E_MENU && !(ev == E_START && (scr == S_REC || scr == S_TREC || scr == S_REST)) && !(pageEv(ev) && (scr == S_REC || scr == S_TREC))) { return; } } // 1.13.6: a recording's page change goes through the lap / PR flash // the first touch after a record only clears the flash (1.13.2: START still pauses; 1.13.4: on the rest too, a PR's flash swallowed it)
         if (ev == E_WHEEL) { wheel(now, arg); return; }
+        // 1.13.6 (js): sideways on a recording's pages (REC, TREC) left = the next page, right = the page before (never a lap, a stop);
+        // on the paged summaries (SUM, TSUM) left = the next page; elsewhere left = the menu, right = BACK (start screen: nothing, handle())
+        if ((ev == E_SWIPE_LEFT || ev == E_SWIPE_RIGHT) && (scr == S_REC || scr == S_TREC)) { ev = ev == E_SWIPE_LEFT ? E_DOWN : E_UP; }
+        else if (ev == E_SWIPE_LEFT && (scr == S_SUM || scr == S_TSUM)) { ev = E_DOWN; }
         if (ev == E_SWIPE_LEFT) { ev = E_MENU; }
         if (ev == E_SWIPE_RIGHT) { ev = E_BACK; }
         var s = scr;
@@ -1962,7 +2019,7 @@ class Flow {
             if (n == 0) {
                 if (ev == E_BACK) {
                     if (s == S_HIST) { histBack(); }
-                    else if (s == S_MENU) { scr = back; }
+                    else if (s == S_MENU) { menuBack(); }
                     else if (s == S_MORE) { scr = S_HOME; }
                     else if (s == S_RPICK) { scr = S_READY; }
                     else if (s == S_HOME) { out.add({ "k" => O_EXIT } as Dictionary); }
@@ -1977,7 +2034,7 @@ class Flow {
                 var i = ev == E_ITEM ? numOf(arg) : sel;
                 pickItem(i < 0 ? 0 : (i > n - 1 ? n - 1 : i), now);
             } else if (ev == E_BACK) {
-                if (s == S_MENU) { scr = back; }
+                if (s == S_MENU) { menuBack(); }
                 else if (s == S_HOME) { out.add({ "k" => O_EXIT } as Dictionary); }
                 else if (s == S_MORE) { sel = 0; scr = S_HOME; }
                 else if (s == S_RPICK) { sel = 0; scr = S_READY; }
@@ -1985,7 +2042,7 @@ class Flow {
                 else if (s == S_END) { if (endConf) { endConf = false; sel = 2; } else { toPick(true); } } // BACK = keep training
                 else if (s == S_PAUSE) { pzBack(now); }                                                 // 1.13.2: BACK = Resume (the confirm step: Keep)
                 else if (s == S_TPICK) { tUp(); }                                                       // 27.11.6: one step up
-                else if (s == S_HIST) { histBack(); }                                                   // 1.13.5: the menu, History selected
+                else if (s == S_HIST) { histBack(); }                                                   // 1.13.6: the start list, History selected
                 else { reset(); } // SMODE: the strength screen; SAVEQ: = No
             }
             return;
@@ -2143,7 +2200,8 @@ class Flow {
             var k = homeItems()[i];
             sel = 0;
             if (k.equals("kraft")) { strength(now); } else if (k.equals("more")) { scr = S_MORE; } else if (k.equals("trainer")) { tOpen(now); }
-            else if (k.equals("today")) { scr = S_TODAY; } else if (k.equals("ride")) { pOpen(now); } else { ready(k, "", ""); }
+            else if (k.equals("today")) { scr = S_TODAY; } else if (k.equals("ride")) { pOpen(now); }
+            else if (k.equals("hist")) { hi = 0; scr = S_HIST; } else if (k.equals("menu")) { sel = i; openMenu(); } else { ready(k, "", ""); } // 1.13.6
         }
         else if (s == S_MORE) { var x = arrOf(moreList()[i]); ready("other", x.size() > 0 ? strOf(x[0]) : "", x.size() > 1 ? strOf(x[1]) : ""); }
         else if (s == S_SMODE) { if (start == 0) { start = now; } if (i == 0) { toPick(false); } else { startPlan(i - 1, now); } }
@@ -2239,8 +2297,8 @@ class Flow {
         else if (k.equals("kraft")) { key = numOf(e[H_SETS]).toString() + " sets"; }
         return key.length() > 0 ? day + ", " + t + ", " + key + "|" + day + ", " + key + "|" + day : day + ", " + t + "|" + day;
     }
-    // js: histBack(F): BACK on the list: the menu, History selected
-    function histBack() as Void { scr = S_MENU; var k = menu.indexOf(M_HIST); sel = k < 0 ? 0 : k; }
+    // js: histBack(F): BACK on the list: the start list, History selected (1.13.6)
+    function histBack() as Void { scr = S_HOME; var k = homeItems().indexOf("hist"); sel = k < 0 ? 0 : k; }
     // js: onHdet(F, ev): UP / DOWN the entry before / after (no wrapping), BACK, START or a tap the list on this entry
     function onHdet(ev as Number) as Void {
         var n = hist.size();
@@ -2258,7 +2316,6 @@ class Flow {
         else if (M_FIN.equals(item)) { finish(now); }
         else if (M_PAUSE.equals(item)) { pause(now); }
         else if (M_SYNC.equals(item)) { out.add({ "k" => O_SETUP } as Dictionary); out.add({ "k" => O_SEND } as Dictionary); scr = back; }
-        else if (M_HIST.equals(item)) { sel = 0; scr = S_HIST; } // 1.13.5
         else if (M_PAIR.equals(item)) { pairD = [0, 0, 0, 0, 0, 0] as Array<Number>; pairI = 0; pairSt = P_ENTER; scr = S_PAIR; }
         else if (item.find(ERR_ROW) == 0) { err = ""; out.add({ "k" => O_ERRCLR } as Dictionary); scr = back; } // 1.13.4: read: gone
     }

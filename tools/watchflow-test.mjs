@@ -104,7 +104,7 @@ test('menu on BACK hold or swipe left: change exercise, undo, finish', () => {
   go(F, ['menu', 'start']); assert.equal(F.scr, SCR.PICK); go(F, ['down', 'start']); assert.equal(curEx(F).id, 'squat'); assert.deepEqual([F.kg, F.reps], [100, 5]);
   const G = go(mk(), ['start', 'start', 'start', 'menu']); assert.deepEqual(G.menu, [MENU.EX, MENU.FIN, MENU.PAUSE], 'no undo without sets');
   go(G, ['down', 'start']); assert.equal(G.scr, SCR.HOME, 'finish without sets saves nothing'); assert.equal(G.queue.length, 0);
-  const S = go(mk(), ['menu']); assert.deepEqual(S.menu, [MENU.HIST, MENU.SYNC, MENU.PAIR]); go(S, ['down', 'start']); assert.deepEqual(S.out.map(o => o.k), ['setup', 'send']); assert.equal(S.scr, SCR.HOME);
+  const S = go(mk(), ['menu']); assert.deepEqual(S.menu, [MENU.SYNC, MENU.PAIR], '1.13.6: History is on the start list'); go(S, ['start']); assert.deepEqual(S.out.map(o => o.k), ['setup', 'send']); assert.equal(S.scr, SCR.HOME);
 });
 test('undo of a set of another exercise goes back to that exercise', () => {
   const F = go(mk(), ['start', 'start', 'start', 'done', 'back', 'down', 'start']); assert.equal(curEx(F).id, 'squat');
@@ -161,13 +161,15 @@ test('start menu layout: all four rows at once, 64 px touch rows on 416 px, noth
   const hp = Math.sqrt(.25 - (L.pts - .5 + .03) ** 2); assert.ok(hp * 2 > .5, 'the points line has room at its y');
 });
 test('start menu: run, ride, indoor trainer, strength, more with the last used on top; BACK leaves the app', () => {
-  const F = fl(); assert.equal(F.scr, SCR.HOME); assert.deepEqual(listItems(F), ['Run', 'Ride', 'Indoor trainer', 'Strength', 'More']);
-  const G = fl({ last: 'kraft' }); assert.deepEqual(homeItems(G), ['kraft', 'run', 'ride', 'trainer', 'more']); go(G, ['start']); assert.equal(G.scr, SCR.SMODE, '24.11.: Strength opens the choice at once (no ready screen)'); assert.ok(G.start > 0, 'the session clock runs');
-  go(G, ['back']); assert.equal(G.scr, SCR.HOME); go(G, ['up']); assert.equal(G.sel, 4, 'wraps'); assert.equal(homeTop(G.sel, 5), 1, 'five entries: the list scrolls to the last'); go(G, ['swipeDown']); assert.equal(G.sel, 1, 'a swipe: 3 rows'); go(G, ['up']); assert.equal(G.sel, 0);
+  const F = fl(); assert.equal(F.scr, SCR.HOME); assert.deepEqual(listItems(F), ['Run', 'Ride', 'Indoor trainer', 'Strength', 'More', 'History', 'Menu'], '1.13.6: History and Menu last');
+  const G = fl({ last: 'kraft' }); assert.deepEqual(homeItems(G), ['kraft', 'run', 'ride', 'trainer', 'more', 'hist', 'menu']); go(G, ['start']); assert.equal(G.scr, SCR.SMODE, '24.11.: Strength opens the choice at once (no ready screen)'); assert.ok(G.start > 0, 'the session clock runs');
+  go(G, ['back']); assert.equal(G.scr, SCR.HOME); go(G, ['up']); assert.equal(G.sel, 6, 'wraps'); assert.equal(homeTop(G.sel, 7), 3, 'seven entries: the list scrolls to the last'); go(G, ['swipeDown']); assert.equal(G.sel, 3, 'a swipe: 3 rows'); go(G, ['up', 'up', 'up']); assert.equal(G.sel, 0);
+  go(G, ['swipeRight']); assert.equal(G.scr, SCR.HOME); assert.ok(!G.out.some(o => o.k === 'exit'), '1.13.6: a swipe right never leaves the app');
   go(G, ['back']); assert.deepEqual(G.out.at(-1), { k: 'exit' });
   assert.deepEqual(homeItems(fl({ last: 'trainer' })).slice(0, 2), ['trainer', 'run'], 'the trainer used last is on top');
   go(F, [['item', 4]]); assert.equal(F.scr, SCR.MORE); assert.deepEqual(listItems(F), ['Basketball', 'Yoga']); go(F, ['back']); assert.equal(F.scr, SCR.HOME);
-  go(F, ['menu']); assert.equal(F.scr, SCR.MENU); assert.deepEqual(F.menu, [MENU.HIST, MENU.SYNC, MENU.PAIR]); go(F, ['back']); assert.equal(F.scr, SCR.HOME);
+  go(F, ['menu']); assert.equal(F.scr, SCR.MENU); assert.deepEqual(F.menu, [MENU.SYNC, MENU.PAIR]); go(F, ['back']); assert.equal(F.scr, SCR.HOME);
+  go(F, [['item', 6]]); assert.equal(F.scr, SCR.MENU, '1.13.6: the Menu row opens it'); go(F, ['back']); assert.equal(F.scr, SCR.HOME); assert.equal(F.sel, 6, 'back on the Menu row');
 });
 test('run: ready, data pages from the config, values tick, UP / DOWN switch pages, no auto lap (1.13.4), BACK = lap banner', () => {
   const F = fl(); go(F, ['start']); assert.equal(F.scr, SCR.READY); assert.equal(F.sp, 'run');
@@ -220,9 +222,9 @@ test('1.13.4 auto pause: pauses at once below PAUSE_MS; an arm-move blip of 1 or
 });
 test('1.13.4 the crash guard\'s last error: the first row of the start menu, START on it clears it (errClr); at most ERR_MAX characters', () => {
   const F = fl({ err: 'onTick: UnexpectedTypeException ' + 'x'.repeat(100) }); assert.equal(F.err.length, ERR_MAX);
-  go(F, ['menu']); assert.equal(F.scr, SCR.MENU); assert.equal(F.menu.length, 4); assert.ok(F.menu[0].startsWith(ERR_ROW + 'onTick: Unexpected')); assert.deepEqual(F.menu.slice(1), [MENU.HIST, MENU.SYNC, MENU.PAIR]);
+  go(F, ['menu']); assert.equal(F.scr, SCR.MENU); assert.equal(F.menu.length, 3); assert.ok(F.menu[0].startsWith(ERR_ROW + 'onTick: Unexpected')); assert.deepEqual(F.menu.slice(1), [MENU.SYNC, MENU.PAIR]);
   go(F, ['start']); assert.equal(F.err, ''); assert.equal(F.scr, SCR.HOME); assert.deepEqual(F.out.at(-1), { k: 'errClr' });
-  go(F, ['menu']); assert.deepEqual(F.menu, [MENU.HIST, MENU.SYNC, MENU.PAIR], 'read: gone');
+  go(F, ['menu']); assert.deepEqual(F.menu, [MENU.SYNC, MENU.PAIR], 'read: gone');
   const G = fl({ err: 42 }); assert.equal(G.err, '', 'not a text: none');
 });
 test('1.13.2 BACK on a recording is a lap and never ends anything; START after a lap (its banner) still stops; no hold to finish', () => {

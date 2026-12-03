@@ -93,7 +93,7 @@ class RideframeApp extends Application.AppBase {
         var aq = Application.Storage.getValue("aqueue");
         if (aq instanceof Array) { acts = aq as Array<Dictionary>; }
         sensorsOn();
-        f.stepLists = !isAmoled(); // 1.13.1: a MIP watch (fenix): lists move by whole rows, nothing slides (AMOLED stays smooth)
+        // 1.13.6: smooth or step is no longer the display's: the lists' measured frame time decides (Flow.frameDone); smooth until measured
         timer = new Timer.Timer();
         retime();
         if (token != null) { sendHealth(); refresh(); push(); pushAct(); }
@@ -202,14 +202,12 @@ class RideframeApp extends Application.AppBase {
         pending = true; WatchUi.requestUpdate();
         retime();
     }
-    // 1.13.1: FlowView.onUpdate drew a frame in ms milliseconds: the smoothed frame time (a quarter of the new one), shown in the menu's
-    // title; frames slower than STEP_MS: step mode from now on (the lists stop sliding; a list that moves now stops on its row)
+    // 1.13.1: FlowView.onUpdate drew a frame in ms milliseconds. 1.13.6: Flow.frameDone keeps the smoothed frame time (the menu title,
+    // the timer's floor), the lists' own and decides smooth / step both ways (js frameDone); the timer follows a new frame time
     function frameDone(ms as Number) as Void {
         pending = false;
-        if (ms < 0) { return; }
-        frameMs = frameMs == 0 ? ms : (frameMs * 3 + ms + 2) / 4;
-        flow.frameMs = frameMs;
-        if (frameMs > STEP_MS && !flow.stepLists) { flow.stepLists = true; flow.lStop(); retime(); }
+        flow.frameDone(ms);
+        if (frameMs != flow.frameMs) { frameMs = flow.frameMs; retime(); }
     }
     // the timer's speed for what is on screen now (Timer: at most 3 timers, 50 ms minimum; this one is restarted, never a second one)
     function retime() as Void {

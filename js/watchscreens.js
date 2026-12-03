@@ -4,7 +4,7 @@
 // tools/watch-layout-test.mjs compares the numbers of both files function by function.
 import { G } from './watchdc.js';
 import { SCR, HOME, curEx, setNo, restLeft, clock, homeItems, homeTop, listItems, workouts, planItem, pickRows, doneOf, prefillOf, lastSet, lastTxt, recPages, routeInfo,
-  pausedTime, stepOf, HOME_FIT, VERSION, loading, rides, hrOn, tPages, tsPages, listPos, prRow, prOn, dragRow, tCats, catOf, catName, tRows,
+  pausedTime, stepOf, HOME_FIT, HOME_X, modeTag, VERSION, loading, rides, hrOn, tPages, tsPages, listPos, prRow, prOn, dragRow, tCats, catOf, catName, tRows,
   todayList, todaySteps, TODAY_SPN, lapView, spwOn, tSub, pcalShown, histSub, histLab, histWhen, H_K, H_N, H_LT, H_T, H_D, H_HR, H_HX, H_PW, H_NP, H_KC, H_LAPS, H_SETS, H_UP } from './watchflow.js';
 import { FIELDS, fieldText, labelOf, isWidget } from './watchfields.js';
 import { shown, live as tLive, hasCad, nextTarget, wkLeft, wkTotLeft, wkShown, wkNextW, wkAdj, wkRamp, wkPlat, newWk, REC_NONE, calOn } from './watchtrainer.js';
@@ -79,6 +79,10 @@ export function icon(dc, k, x, y, s, col) {
     ln(dc, x - s * .27, y + s * .16, x - s * .05, y - s * .16); ln(dc, x - s * .05, y - s * .16, x + s * .27, y + s * .16); ln(dc, x - s * .05, y - s * .16, x - s * .14, y - s * .3);
   } else if (k === 'trainer') {
     const q = s / 24; dc.drawCircle(ri(x), ri(y - q * 2), rr(q * 7)); ln(dc, x, y - q * 6, x, y - q * 2); ln(dc, x, y - q * 2, x + q * 3, y); ln(dc, x - q * 8, y + q * 8, x + q * 8, y + q * 8);
+  } else if (k === 'hist') { // 1.13.6: History: a clock
+    dc.drawCircle(ri(x), ri(y), rr(s * .32)); ln(dc, x, y, x, y - s * .2); ln(dc, x, y, x + s * .15, y);
+  } else if (k === 'menu') { // 1.13.6: Menu: three bars
+    for (let j = -1; j <= 1; j++) ln(dc, x - s * .3, y + j * s * .2, x + s * .3, y + j * s * .2);
   } else { const r = rr(s * .09); dc.fillCircle(ri(x - s * .3), ri(y), r); dc.fillCircle(ri(x), ri(y), r); dc.fillCircle(ri(x + s * .3), ri(y), r); }
   dc.setPenWidth(1);
 }
@@ -199,7 +203,7 @@ export function screen(dc, F, P, now, sum, ui = {}) {
   else if (s === SCR.PICK) drawPick(dc, F, S, P);
   else if (s === SCR.SMODE) drawSmode(dc, F, S, P);
   else if (s === SCR.MORE) drawMore(dc, F, S, P);
-  else if (s === SCR.MENU) { const fm = F.frameMs || 0; list(dc, F, S, P, F.menu, 'MENU v' + VERSION + (fm > 0 ? ', ' + fm + ' ms|v' + VERSION + ' ' + fm : ''), 'v' + VERSION, true, null, null, []); } // 1.13.1: the frame time (without it where it does not fit)
+  else if (s === SCR.MENU) { const fm = F.frameMs || 0; list(dc, F, S, P, F.menu, fm > 0 ? 'v' + VERSION + ' ' + fm + 'ms ' + modeTag(F) + '|' + VERSION + ' ' + fm + 'ms ' + modeTag(F) + '|' + VERSION + ' ' + fm + ' ' + modeTag(F) : 'MENU v' + VERSION, 'v' + VERSION, true, null, null, []); } // 1.13.1: the frame time; 1.13.6: and the list mode, S smooth / ST step (without them where they do not fit)
   else if (s === SCR.END) drawEnd(dc, F, S, P, now);
   else if (s === SCR.SAVEQ) drawSaveq(dc, F, S, P);
   else if (s === SCR.SET) drawSet(dc, F, S, P, now, ui);
@@ -228,7 +232,7 @@ function logo(dc, S, y, col, P) {
   y = downTo(dc, XT, 'RIDEFRAME', y, R0); txtL(dc, x0, y, XT, 'RIDE', P.fg); txtL(dc, x0 + wR, y, XT, 'FRAME', col);
 }
 /** the start menu's label: "Indoor trainer" is "Trainer" where it does not fit */
-function homeLab(dc, k, f, w) { return k === 'trainer' ? alt(dc, HOME[k], 'Trainer', f, w) : HOME[k]; }
+function homeLab(dc, k, f, w) { return k === 'trainer' ? alt(dc, HOME[k], 'Trainer', f, w) : HOME[k] || HOME_X[k]; }
 // the start menu: Run, Ride, Indoor trainer, Strength, More (the last used on top) on the wheel (27.11.6, wheelRows): the row at the
 // centre in the orange pill (MEDIUM, else the next font that fits it), the others smaller and dimmer towards the edge; the week points
 // below; the rows as drawn go to the tap table ([offset to the selection, y / S], FlowDelegate.onTap)

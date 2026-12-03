@@ -2,7 +2,9 @@
 //   START = select (1.13.2: on the rest = pause, a tap skips it); on a set: weight -> reps -> set logged; START held = weight <-> reps (23.11.)
 //   UP, DOWN = scroll / change value (held: 10 kg or 5 reps, repeating)
 //   BACK = back (23.11.: on a set or the rest: the exercise list; on the list with sets: Keep / Finish / Discard)
-//   BACK held = menu (not while recording)        swipe left = menu, swipe right = back
+//   BACK held = menu (not while recording)        swipe left = menu, swipe right = back (1.13.6: recording: pages; start screen: nothing)
+//   1.13.6: every touch goes through class Touch below (= js/watchtouch.js, function by function): one recogniser for every screen, see
+//   there and garmin/README.md "Touch (1.13.6)"; the older notes below say what the gestures do
 //   tap = the thing under the finger (a list row, a value, DONE (logs at once), a digit); 27.11.6: a finger dragged over a list moves it
 //   by its pixels (Flow E_DRAG), the lift lets it coast and snap onto a row (E_DRAG_END, the app's timer E_ANIM); a tapped row / button
 //   flashes PRESS_MS (E_PRESS), a row's action runs after the flash (taps in between are dropped: the screen may change)
@@ -15,7 +17,7 @@
 //   row, BACK = Resume; Discard asks once: Keep (selected) / Discard, BACK = Keep. Taps within CONF_MS of it opening / changing are dropped
 //   indoor trainer ride (28.11., 27.11.3): UP / DOWN = the previous / next page (wrapping, like Garmin's activity pages), UP / DOWN held =
 //   + / - one step (repeating every 350 ms), on the target page a tap on the left / right third = - / +, on the target = the step 5 / 10 / 25,
-//   a tap on another page = the target page, START = pause (the pause list), BACK = nothing (no laps), swipe up / down = page
+//   a tap on another page = nothing (1.13.6), START = pause (the pause list), BACK = nothing (no laps), swipe up / down = page
 //   1.13.2 (KeyPad): a key with no hold meaning on the screen acts when it goes down (keyNow: START everywhere but the set screen, BACK on
 //   the recording, the trainer's ride and the pause screen); the others on the release, a hold only by a timer that came on time
 //   1.12.: TODAY: a tap on START / a suggestion's row = that one (E_ITEM), elsewhere like START; the power meter step: its list like the
@@ -35,15 +37,12 @@ var gWheelScr as Number = -1;
 var gWheelEnd as Number = 0;
 // a number's size as a Float (one helper for Number and Float; the coordinates come as Number)
 function absF(x) as Float { return x < 0 ? -x.toFloat() : x.toFloat(); }
-// 23.11.8: the row Draw drew nearest to v (within 0.09 of the screen), from gRows ([offset, y / S]); null when none
+// 23.11.8: the row Draw drew nearest to v (within 0.09 of the screen), from gRows ([offset, y / S]); null when none (js/watchtouch.js rowAt)
 function rowAt(v as Float) as Array? {
     var b = null, bd = 0.09;
     for (var i = 0; i < gRows.size(); i++) { var r = gRows[i] as Array, d = absF((r[1] as Float) - v); if (d < bd) { b = r; bd = d; } }
     return b;
 }
-// 23.11.8: one back per gesture. A swipe right is a back (Flow: E_SWIPE_RIGHT = E_BACK); a device that also reports it as the BACK
-// behaviour (onBack) or the BACK key must not step back twice: whichever comes second within BACK_DEDUP_MS is dropped.
-const BACK_DEDUP_MS = 300;
 
 // 1.13.2 (js/watchflow.js K_UP ... keyUp, the same numbers; the owner on the fenix 8: a short START came out as "START held" and was lost:
 // the app acted on the release, the hold timer had marked the key held, and the slow watch handled the release after the timer). The keys
@@ -103,38 +102,196 @@ function keyIdx(key) as Number {
     return -1;
 }
 
+// ---- 1.13.6 (js/watchtouch.js; the owner on the fenix 8 with 1.13.5: "switching between the menus [the data pages while riding] by touch
+// basically does not work"): one recogniser for every screen. A gesture = finger down (onDrag START) .. up (STOP); coordinates in screen
+// fractions. Down lights the row under the finger (E_TOUCH); past TAP_SLOP the gesture is decided once (up / down over a list: the list,
+// over kg / reps or the trainer's target: the wheel, sideways: a swipe candidate); up: SWIPE_X sideways (at least SWIPE_RATIO x the
+// vertical travel) = a swipe left / right from anywhere, also after a list moved a little; SWIPE_X up / down over nothing = a page swipe;
+// a list dragged in smooth mode coasts / snaps; never past TAP_SLOP and shorter than TAP_MAX_MS = a tap where it went down. The system's
+// own onTap / onSwipe / onBack (a swipe right) for the same gesture count only when the gesture has done nothing yet: one action each.
+const TAP_SLOP = 0.05;
+const SWIPE_X = 0.16;
+const SWIPE_RATIO = 1.2;
+const TAP_MAX_MS = 800;
+const SYS_DEDUP_MS = 400;
+// js T.mode: '' undecided, 'px', 'list', 'wheel', 'h', 'none'
+const TM_NEW = 0;
+const TM_PX = 1;
+const TM_LIST = 2;
+const TM_WHEEL = 3;
+const TM_H = 4;
+const TM_NONE = 5;
+// js T.done: '', 'tap', 'swipe', 'hold'
+const TD_NO = 0;
+const TD_TAP = 1;
+const TD_SWIPE = 2;
+const TD_HOLD = 3;
+
+class Touch {
+    var flow as Flow;
+    var app;
+    var on as Boolean = false;
+    var x0 as Float = 0.0;
+    var y0 as Float = 0.0;
+    var t0 as Number = 0;
+    var y1 as Float = 0.0;
+    var mode as Number = TM_NEW;
+    var col as Number = 0;
+    var any as Boolean = false;
+    var acc as Float = 0.0;
+    var sent as Number = 0;
+    var done as Number = TD_NO;
+    var caught as Boolean = false;
+    var lit as Boolean = false;
+    var end as Number = -1000000;
+    var last as Number = 0;
+
+    function initialize(f as Flow, a) { flow = f; app = a; }
+    // js tList / pList: the trainer / power meter screens show their lists
+    function tList() as Boolean { var v = flow.link.shown(); return v == TL_SCAN || v == TL_OFF; }
+    function pList() as Boolean { var v = flow.pm.shown(); return !flow.spwOn(Time.now().value()) && (v == TL_SCAN || v == TL_OFF) && flow.pm.list.size() > 0; }
+    // js scrollable(F, now): the screens a dragged finger scrolls
+    function scrollable() as Boolean {
+        var s = flow.scr;
+        return flow.flash == null && (s == S_PICK || s == S_MENU || s == S_HOME || s == S_MORE || s == S_SMODE || s == S_RPICK || s == S_END || s == S_SAVEQ || s == S_SUM
+            || s == S_PAUSE || s == S_TPICK || s == S_HIST || (s == S_TSCAN && tList()) || (s == S_PSCAN && pList()));
+    }
+    // js dragModeAt(F, u, v, L, now): TM_WHEEL (col: the column) over the set screen's numbers or the trainer's target as drawn, TM_LIST, TM_NONE
+    function dragModeAt(u as Float, v as Float) as Number {
+        var s = flow.scr;
+        col = 0;
+        if (flow.flash != null) { return TM_NONE; }
+        if (s == S_SET && v > 0.36 && v < 0.72) { col = flow.isTime(flow.curEx()) || u >= 0.51 ? 1 : 0; return TM_WHEEL; }
+        if (s == S_TREC && flow.tr != null) { if (flow.tPage().equals("target") && v > gT0 && v < gT1) { return TM_WHEEL; } }
+        return scrollable() ? TM_LIST : TM_NONE;
+    }
+    function isMenu(s as Number) as Boolean { return s == S_MENU || s == S_END || s == S_SAVEQ || s == S_PAUSE; }
+    function isPick(s as Number) as Boolean { return s == S_PICK || s == S_MORE || s == S_SMODE || s == S_RPICK || s == S_TSCAN || s == S_TPICK || s == S_PSCAN || s == S_HIST; }
+    // js rowHit(F, u, v, L, now): the list row a finger at v is on (as drawn, gRows), -1 none
+    function rowHit(v as Float) as Number {
+        var s = flow.scr;
+        if (flow.flash != null || (s == S_TSCAN && !tList()) || (s == S_PSCAN && !pList())) { return -1; }
+        if (s != S_HOME && s != S_TODAY && !isMenu(s) && !isPick(s)) { return -1; }
+        var r = rowAt(v), n = s == S_TODAY ? flow.todayList().size() : flow.listItems().size(), i = r == null ? -1 : flow.sel + (r[0] as Number);
+        return i >= 0 && i < n ? i : -1;
+    }
+    // js tapAt(F, u, v, ms, io): the tap table. Recording: only controls take a tap
+    function tapAt(u as Float, v as Float, ms as Number) as Void {
+        var s = flow.scr;
+        if (flow.flash != null) { app.input(E_TAP, null); return; }
+        if (flow.prWait()) { app.input(E_ANIM, ms); if (flow.scr != s || flow.prWait()) { return; } } // a row still waiting for its flash: it first
+        if (s == S_SET) {
+            if (v > 0.72 && absF(u - 0.5) < 0.24) { app.input(E_PRESS, [PK_DONE, -1, E_DONE, null, ms, true]); }
+            else if (v > 0.36 && v < 0.72) { app.input(E_FOCUS, u < 0.51 ? 0 : 1); }
+            return;
+        }
+        if (s == S_READY && !flow.sp.equals("other") && gRouteY > 0 && absF(v - gRouteY) < 0.04) { app.input(E_DOWN, null); return; } // the route line as drawn
+        if (s == S_TREC) {
+            if (flow.tr == null) { return; }
+            if (flow.tPage().equals("skip")) { // the SKIP pill as drawn (gK0 .. gK1, half width gKw) skips at once; elsewhere nothing
+                if (gKw > 0 && v > gK0 - 0.02 && v < gK1 + 0.02 && absF(u - 0.5) < gKw + 0.02) { app.input(E_PRESS, [PK_SKIP, -1, E_ITEM, 3, ms, false]); }
+                return;
+            }
+            if (!flow.tPage().equals("target")) { return; } // 1.13.6: another page: no control, nothing
+            if (v > gT0 && v < gT1) { var z = u < 0.31 ? 0 : (u > 0.69 ? 1 : 2); app.input(E_PRESS, [z == 0 ? PK_MINUS : (z == 1 ? PK_PLUS : PK_TGT), -1, E_ITEM, z, ms, false]); }
+            return;
+        }
+        if (s == S_THR || (s == S_TSCAN && !tList()) || (s == S_PSCAN && !pList())) { app.input(E_TAP, null); return; }
+        if (s == S_TODAY) { var it = rowHit(v); if (it >= 0) { app.input(E_PRESS, [PK_ROW, it, E_ITEM, it, ms, true]); } else { app.input(E_TAP, null); } return; }
+        if (s == S_TSUM) { var n = flow.tsPages().size(); app.input(flow.sel % n == n - 1 && v > 0.78 ? E_DONE : E_TAP, null); return; } // the last page's DONE
+        if (s == S_HOME || isMenu(s) || isPick(s)) { var i = rowHit(v); if (i >= 0) { app.input(E_PRESS, [PK_ROW, i, E_ITEM, i, ms, true]); } return; }
+        if (s == S_PAIR) {
+            if (v > 0.4 && v < 0.6 && u > 0.13 && u < 0.87) { var d = ((u - 0.146) / 0.118).toNumber(); app.input(E_FOCUS, d < 0 ? 0 : (d > 5 ? 5 : d)); }
+            else { app.input(E_TAP, null); }
+            return;
+        }
+        app.input(E_TAP, null); // REC: closes the banner / popup (else nothing); READY / REST / SUM / RSUM / HDET: like START
+    }
+    // js tDown: finger down at (u, v)
+    function down(u as Float, v as Float, ms as Number) as Void {
+        on = true; x0 = u; y0 = v; t0 = ms; y1 = v; mode = TM_NEW; col = 0; any = false; acc = 0.0; done = TD_NO; caught = false; lit = false; last = ms;
+        if ((flow.lmode == 2 || flow.lmode == 3) && !flow.lbtn) { caught = true; app.input(E_TOUCH, -1); return; } // a coasting list: caught
+        var i = rowHit(v);
+        if (i >= 0 && !flow.prWait()) { lit = true; app.input(E_TOUCH, i); }
+    }
+    // js tMove: the finger at (u, v); pend: a frame asked for is not drawn yet (RideframeApp.pending: samples merge)
+    function move(u as Float, v as Float, ms as Number, pend as Boolean) as Void {
+        if (!on) { return; }
+        last = ms;
+        var ax = absF(u - x0), ay = absF(v - y0);
+        if (mode == TM_NEW) {
+            if ((ax > ay ? ax : ay) < TAP_SLOP) { return; }
+            if (lit) { lit = false; app.input(E_TOUCH, -1); }
+            if (flow.prWait()) { app.input(E_ANIM, ms + PRESS_MS); } // a tapped row's action first
+            var m = ay > ax ? dragModeAt(x0, y0) : TM_H;
+            mode = m == TM_LIST && flow.pxList() ? TM_PX : m;
+            if (mode == TM_WHEEL) { gWheel = col; gWheelScr = flow.scr; gWheelEnd = 0; }
+            if (mode == TM_NONE || mode == TM_H) { return; }
+        }
+        if (mode == TM_PX) {
+            acc += y1 - v; y1 = v;
+            if (acc != 0.0 && !(pend && ms - sent < flow.frameMs)) { var dd = acc; acc = 0.0; any = true; sent = ms; app.input(E_DRAG, [dd, ms]); }
+            return;
+        }
+        if (mode == TM_LIST || mode == TM_WHEEL) { // the anchor moves by whole steps (nothing lost)
+            var step = mode == TM_WHEEL ? WHEEL_STEP : flow.dragRow(), n = ((y1 - v) / step).toNumber();
+            if (n != 0) {
+                y1 = y1 - n * step; any = true; sent = ms;
+                if (mode == TM_WHEEL) { app.input(E_WHEEL, [col, n]); } else { app.input(E_SCROLL, n); }
+            }
+        }
+    }
+    // js tUp: the finger lifted at (u, v)
+    function up(u as Float, v as Float, ms as Number) as Void {
+        if (!on) { return; }
+        move(u, v, ms, false); // the last sample always goes
+        on = false; end = ms;
+        var dx = u - x0, dy = v - y0, ax = absF(dx), ay = absF(dy);
+        if (mode == TM_PX) { app.input(E_DRAG_END, ms); }
+        if (lit) { lit = false; if (done != TD_NO || mode != TM_NEW || ms - t0 > TAP_MAX_MS) { app.input(E_TOUCH, -1); } }
+        if (done != TD_NO) { return; } // the system's tap / swipe for this gesture came first
+        if (ax >= SWIPE_X && ax >= SWIPE_RATIO * ay) { done = TD_SWIPE; app.input(dx < 0 ? E_SWIPE_LEFT : E_SWIPE_RIGHT, null); return; }
+        if (!any && (mode == TM_NONE || mode == TM_NEW) && ay >= SWIPE_X && ay >= SWIPE_RATIO * ax) { done = TD_SWIPE; app.input(dy < 0 ? E_SWIPE_UP : E_SWIPE_DOWN, null); return; }
+        if (mode != TM_NEW) { return; }
+        if (ms - t0 > TAP_MAX_MS) { done = TD_HOLD; return; } // a long touch is no tap
+        done = TD_TAP;
+        if (!caught) { tapAt(x0, y0, ms); }
+    }
+    // js near / busy: this gesture (down, or ended SYS_DEDUP_MS ago or less) already did something: the system's tap / swipe is dropped
+    function near(ms as Number) as Boolean { return (on && ms - last < DRAG_IDLE_MS) || ms - end < SYS_DEDUP_MS; }
+    function busy(ms as Number) as Boolean { return near(ms) && (done != TD_NO || any || caught); }
+    // js sysTap: the system's onTap
+    function sysTap(u as Float, v as Float, ms as Number) as Void {
+        if (busy(ms)) { return; }
+        if (near(ms)) { done = TD_TAP; lit = false; }
+        tapAt(u, v, ms);
+    }
+    // js sysSwipe: the system's onSwipe, or onBack without the BACK key (a swipe right); ev = E_SWIPE_*
+    function sysSwipe(ev as Number, ms as Number) as Void {
+        if (busy(ms)) {
+            if (on && mode == TM_PX && flow.lmode == 1) { on = false; end = ms; app.input(E_DRAG_END, ms); } // its STOP did not come: the swipe ends it
+            return;
+        }
+        if (near(ms)) { done = TD_SWIPE; if (lit) { lit = false; app.input(E_TOUCH, -1); } }
+        app.input(ev, null);
+    }
+}
+
 class FlowDelegate extends WatchUi.BehaviorDelegate {
     var flow as Flow;
     var app;
     var pad as KeyPad = new KeyPad(); // 1.13.2: the keys (press / hold / release)
     var holdTimer = null;
-    // 23.11.7 (js/watchsim.js touch): one drag: where it started, the anchor of the next step (moved by whole steps, so no movement is
-    // lost between events), what it does (DM_*), the wheel's column, when it ended (the swipe / tap that ends it is swallowed)
-    var dragOn as Boolean = false;
-    var dragX0 as Float = 0.0;
-    var dragY0 as Float = 0.0;
-    var dragY as Float = 0.0;
-    var dragMode as Number = 0;      // 0 not decided yet, 1 rows (the summary pages), 2 wheel, 3 nothing (a swipe, horizontal, or a screen without either), 4 a list by its pixels (27.11.6)
-    var dragCol as Number = 0;
-    var dragEnd as Number = 0;
-    var swipedIn as Boolean = false;
-    var dragLast as Number = 0;      // the last drag event (a drag whose STOP never comes stops counting after 1.5 s)
-    var backAt as Number = -100000;  // 23.11.8: when the last back went to the flow (the BACK key or onBack), and the last swipe right
-    var swipeRAt as Number = -100000;
+    var touch as Touch;              // 1.13.6: every touch
     var escAt as Number = -100000;   // the BACK key's last press / release (its onBack, if the system still sends one, is the same back)
     var keyAt as Number = -100000;   // 28.11.: the last release of a key this delegate handles (a menu behaviour that comes with it is the key's)
-    var scrS as Float = 260.0;       // 27.11.6: the screen size, once (touch-concept.md: no getDeviceSettings per drag event)
-    // 1.13.1 (the owner on the fenix 8: "in the workout chooser the touchscreen does not work at all"): did this drag move anything (a row,
-    // a wheel step, the list's pixels)? A tap with a little jitter (DRAG_MIN) that moved nothing is still a tap. dragAcc: the list's pixels
-    // (E_DRAG, / S) not sent yet while a frame is pending (merged into the next sample that goes, or the lift)
-    var dragAny as Boolean = false;
-    var dragAcc as Float = 0.0;
-    var dragSent as Number = 0;      // System.getTimer() of the last drag input sent
+    var scrS as Float = 260.0;       // 27.11.6: the screen size, once (no getDeviceSettings per drag event)
 
     function initialize(f as Flow, a) {
         BehaviorDelegate.initialize();
         flow = f; app = a;
         scrS = System.getDeviceSettings().screenWidth.toFloat();
+        touch = new Touch(f, a);
     }
 
     // ---- 1.13.4: the crash guard (RideframeApp.guard): every input entry point in one shallow try; an exception is noted, the input dropped ----
@@ -183,178 +340,65 @@ class FlowDelegate extends WatchUi.BehaviorDelegate {
         var d = pad.due - t;
         holdTimer.start(method(:onKeyHold), d < 50 ? 50 : d, false);
     }
-    // one key event to the flow (BACK through back(): one back per gesture)
+    // one key event to the flow (BACK through back(): the BACK key's back)
     function keySend(e as Number) as Void {
         if (e < 0) { return; }
         if (e == E_BACK) { back(); } else { app.input(e, null); }
     }
+    function back() as Void { app.input(E_BACK, null); }
     // behaviours the keys above already cover (and that touch devices also send for swipes): swallowed
     // 23.11. (Freddy on the fenix 8: no touch anywhere): a BehaviorDelegate that returns true for a behaviour stops the matching
     // InputDelegate call (SDK BehaviorDelegate overview). A tap is the Select behaviour and swipes are next / previous page, so
     // returning true here ate every onTap / onSwipe. false lets them through; the keys are handled in onKeyPressed / onKeyReleased.
     // onBack stays true: false would let the system leave the app on BACK.
     function onSelect() as Boolean { return false; }
-    // the BACK behaviour: the key is handled in onKeyPressed / onKeyReleased (its onBack, if one still comes, is dropped); a back that
-    // comes without the key (a device that sends a swipe right as BACK) is one back, unless its swipe already was
+    // 1.13.6: the BACK behaviour that comes without the BACK key (escAt) is the touch screen's swipe right (on the fenix 8 it comes
+    // instead of onSwipe(SWIPE_RIGHT)): a swipe, never a back. Until 1.13.5 it was E_BACK: a lap on a data page, the app left on the
+    // start screen. The Touch recogniser drops it when the gesture already swiped (its own SWIPE_X), and the flow never leaves the app,
+    // never laps and never stops for a swipe.
     function onBack() as Boolean {
-        if (System.getTimer() - escAt > 1000) { back(); }
+        try { var t = System.getTimer(); if (t - escAt > 1000) { touch.sysSwipe(E_SWIPE_RIGHT, t); } } catch (ex) { app.guard("back", ex); }
         return true;
-    }
-    // 23.11.8: one E_BACK per gesture (BACK_DEDUP_MS)
-    function back() as Void {
-        var t = System.getTimer();
-        if (t - swipeRAt < BACK_DEDUP_MS) { return; }
-        backAt = t; app.input(E_BACK, null);
     }
     function onNextPage() as Boolean { return false; }
     function onPreviousPage() as Boolean { return false; }
     // 28.11.: on the fenix 8 the menu behaviour is UP held (VERIFY: whether it still comes when onKeyPressed took KEY_UP). UP held is + one
     // step on the ride, so a menu behaviour while one of our keys is down (or just released) belongs to that key and is dropped; a real
-    // MENU key (other watches: not handled in onKeyPressed) still opens the menu
+    // MENU key (other watches: not handled in onKeyPressed) still opens the menu. 1.13.6: also dropped while a finger is down (a touch hold)
     function onMenu() as Boolean {
-        if (pad.k >= 0 || System.getTimer() - keyAt < 600) { return true; }
+        if (pad.k >= 0 || System.getTimer() - keyAt < 600 || touch.on) { return true; }
         app.input(E_MENU, null); return true;
     }
 
-    // ---- touch ----
+    // ---- touch: everything in Touch (js/watchtouch.js) ----
     function swipe(evt as WatchUi.SwipeEvent) as Boolean {
-        var d = evt.getDirection();
-        if (dragged()) { // 23.11.7: the drag already moved the list / turned the wheel: no page change, no menu
-            if (dragMode == 4 && flow.lmode == 1) { dragOn = false; dragEnd = System.getTimer(); app.input(E_DRAG_END, dragEnd); } // its STOP did not come: the swipe ends it
-            return true;
-        }
-        if (dragOn) { swipedIn = true; }  // a swipe before the drag was decided (a flick): the drag's end adds no rows to it
-        if (d == WatchUi.SWIPE_UP) { app.input(E_SWIPE_UP, null); }
-        else if (d == WatchUi.SWIPE_DOWN) { app.input(E_SWIPE_DOWN, null); }
-        else if (d == WatchUi.SWIPE_LEFT) { app.input(E_SWIPE_LEFT, null); }
-        else if (d == WatchUi.SWIPE_RIGHT) { var t = System.getTimer(); if (t - backAt >= BACK_DEDUP_MS) { swipeRAt = t; app.input(E_SWIPE_RIGHT, null); } }
+        var d = evt.getDirection(), e = -1;
+        if (d == WatchUi.SWIPE_UP) { e = E_SWIPE_UP; }
+        else if (d == WatchUi.SWIPE_DOWN) { e = E_SWIPE_DOWN; }
+        else if (d == WatchUi.SWIPE_LEFT) { e = E_SWIPE_LEFT; }
+        else if (d == WatchUi.SWIPE_RIGHT) { e = E_SWIPE_RIGHT; }
+        if (e >= 0) { touch.sysSwipe(e, System.getTimer()); }
         return true;
     }
-    // 23.11.: the screens a dragged finger scrolls (js/watchsim.js scrollable)
-    function scrollable() as Boolean {
-        var s = flow.scr;
-        return flow.flash == null && (s == S_PICK || s == S_MENU || s == S_HOME || s == S_MORE || s == S_SMODE || s == S_RPICK || s == S_END || s == S_SAVEQ || s == S_SUM
-            || s == S_PAUSE || s == S_TPICK || s == S_HIST || (s == S_TSCAN && tList()) || (s == S_PSCAN && pList()));
-    }
-    // 23.11.: the trainer screen shows the list (searching), not one trainer's state (js tList)
-    function tList() as Boolean { var v = flow.link.shown(); return v == TL_SCAN || v == TL_OFF; }
-    // 1.12.: the power meter step shows its list (searching, meters found, not the watch's own meter) (js pList)
-    function pList() as Boolean { var v = flow.pm.shown(); return !flow.spwOn(Time.now().value()) && (v == TL_SCAN || v == TL_OFF) && flow.pm.list.size() > 0; }
-    // a drag that moved a list or turned a wheel is running or ended less than 500 ms ago: the swipe / tap the system sends after it is no input
-    function dragged() as Boolean {
-        var t = System.getTimer();
-        return (dragMode == 1 || dragMode == 2 || dragMode == 4) && dragAny && ((dragOn && t - dragLast < 1500) || t - dragEnd < 500);
-    }
-    // js/watchsim.js dragMode(u, v): what a vertical drag that starts at (u, v) does: 2 = the wheel over the set screen's numbers (timed: the
-    // seconds; dragCol = the column) or the trainer's target, 1 = a list, 3 = nothing (the swipe that follows counts)
-    function dragModeAt(u as Float, v as Float) as Number {
-        var s = flow.scr;
-        if (flow.flash != null) { return 3; }
-        if (s == S_SET && v > 0.36 && v < 0.72) { dragCol = flow.isTime(flow.curEx()) || u >= 0.51 ? 1 : 0; return 2; }
-        if (s == S_TREC) {
-            var R = flow.tr;
-            if (R != null) { if (flow.tPage().equals("target") && v > gT0 && v < gT1) { dragCol = 0; return 2; } } // the target's zone as drawn (Draw gT0 / gT1)
-        }
-        return scrollable() ? 1 : 3;
-    }
-    // 23.11.7 (js/watchsim.js touch pointermove; Freddy: "scrolling works really badly", "like a rotary wheel"): once the finger has moved
-    // DRAG_MIN of the screen, mostly up / down, the drag is decided by where it started: the wheel (one step per WHEEL_STEP, finger up = more)
-    // or the list (one row per row distance as drawn, flow.dragRow()). Every step is measured from an anchor that moves by whole steps, so
-    // slow or sparse events lose nothing (the tactix / fenix 8 sends about 15 a second, fewer on a long drag: forum bug CIQQA-4206).
     // VERIFY (Toybox.WatchUi.InputDelegate.onDrag / DragEvent, API 3.3.0): DRAG_TYPE_START / CONTINUE / STOP with screen pixel coordinates;
-    // a swipe follows the drag (swallowed in onSwipe while dragged()); without any drag events the swipe moves a list SWIPE_ROWS rows.
+    // whether START comes when the finger goes down (then the row lights at once) or only once it moves (then the tap flashes one frame).
+    // A CONTINUE without its START starts the gesture there. true while the gesture moves a list / a wheel (the system's swipe for it is
+    // dropped by Touch anyway)
     function drag(evt as WatchUi.DragEvent) as Boolean {
-        var xy = evt.getCoordinates(), t = evt.getType(), S = scrS;
-        var x = xy[0].toFloat(), y = xy[1].toFloat(), ms = System.getTimer();
-        dragLast = ms;
-        if (t == WatchUi.DRAG_TYPE_START || !dragOn) { dragOn = true; dragX0 = x; dragY0 = y; dragY = y; dragMode = 0; swipedIn = false; dragAny = false; dragAcc = 0.0; }
-        var isStop = t == WatchUi.DRAG_TYPE_STOP, go = isStop || dragGo(ms); // 1.13.1: while a frame is pending (and younger than a frame) a sample is merged
-        if (dragMode == 0) {
-            var dx = absF(x - dragX0), dy = absF(y - dragY0);
-            if (dy >= S * DRAG_MIN && dy > dx) {
-                if (flow.prWait()) { app.input(E_ANIM, ms + PRESS_MS); } // 27.11.6: a tapped row's action first (its flash is cut short)
-                dragMode = dragModeAt(dragX0 / S, dragY0 / S);
-                if (dragMode == 1 && flow.pxList()) { dragMode = 4; }
-                if (dragMode == 2) { gWheel = dragCol; gWheelScr = flow.scr; gWheelEnd = 0; }
-            } else if (dx >= S * DRAG_MIN && dx > dy) { dragMode = 3; }
-        }
-        if (dragMode == 4) { // 27.11.6: the list moves by the finger's pixels since the last event (the first one: since the touch)
-            dragAcc += (dragY - y) / S;
-            dragY = y;
-            if (go && dragAcc != 0.0 && !swipedIn) { var dd = dragAcc; dragAcc = 0.0; dragAny = true; dragSent = ms; app.input(E_DRAG, [dd, ms]); }
-        } else if ((dragMode == 1 || dragMode == 2) && go) { // the anchor moves by whole steps only when they are sent: a merged sample loses nothing
-            var step = S * (dragMode == 2 ? WHEEL_STEP : flow.dragRow()), n = ((dragY - y) / step).toNumber();
-            if (n != 0 && !swipedIn) {
-                dragY = dragY - n * step; dragAny = true; dragSent = ms;
-                if (dragMode == 2) { app.input(E_WHEEL, [dragCol, n]); } else { app.input(E_SCROLL, n); }
-            }
-        }
-        if (isStop) {
-            dragOn = false; dragEnd = ms;
-            if (dragMode == 2) { gWheelEnd = dragEnd; WatchUi.requestUpdate(); } // the neighbours stay WHEEL_SHOW_MS (RideframeApp.onTick redraws then)
-            if (dragMode == 4) { app.input(E_DRAG_END, ms); }   // coast / snap (the app's timer runs at ANIM_MS)
-        }
-        return dragMode == 1 || dragMode == 2 || dragMode == 4;
+        var xy = evt.getCoordinates(), t = evt.getType(), S = scrS, ms = System.getTimer();
+        var u = xy[0].toFloat() / S, v = xy[1].toFloat() / S;
+        if (t == WatchUi.DRAG_TYPE_START || !touch.on) { touch.down(u, v, ms); if (t == WatchUi.DRAG_TYPE_START) { return false; } }
+        if (t == WatchUi.DRAG_TYPE_STOP) {
+            var wh = touch.mode == TM_WHEEL;
+            touch.up(u, v, ms);
+            if (wh) { gWheelEnd = ms; WatchUi.requestUpdate(); } // the neighbours stay WHEEL_SHOW_MS (RideframeApp.onTick redraws then)
+        } else { touch.move(u, v, ms, app.pending); }
+        var m = touch.mode;
+        return m == TM_PX || m == TM_LIST || m == TM_WHEEL;
     }
-    // 1.13.1 (js watchsim dragGo): a drag sample goes to the flow now, unless the last frame asked for is not drawn yet and the last sample
-    // sent is younger than a frame (RideframeApp.pending / frameMs): then it is merged into the next one (a slow MIP watch drew every
-    // sample, the samples queued up behind the frames and the list followed the finger seconds late)
-    function dragGo(ms as Number) as Boolean {
-        return !(app.pending && ms - dragSent < app.frameMs);
-    }
-    // js/watchsim.js tapAt: the same table, in screen fractions
     function tap(evt as WatchUi.ClickEvent) as Boolean {
         var xy = evt.getCoordinates(), S = scrS;
-        var u = xy[0] / S, v = xy[1] / S, s = flow.scr;
-        if (dragged()) { return true; } // the end of a drag is no tap
-        if (flow.flash != null) { app.input(E_TAP, null); return true; }
-        if (flow.prWait()) { // 27.11.6: a tapped row waits for its flash (the screen may change under this tap)
-            // 1.13.1: never longer than PRESS_MS (a slow watch's timer came late): the action now; on the same screen this tap counts
-            var ms = System.getTimer(), sc = flow.scr;
-            if (ms - flow.prAt < PRESS_MS && ms >= flow.prAt) { return true; }
-            app.input(E_ANIM, ms);
-            if (flow.scr != sc || flow.prWait()) { return true; }
-        }
-        if (s == S_SET) {
-            if (v > 0.72 && absF(u - 0.5) < 0.24) { press(PK_DONE, -1, E_DONE, null, true); } // DONE logs at once (START goes weight -> reps first), after its flash
-            else if (v > 0.36 && v < 0.72) { app.input(E_FOCUS, u < 0.51 ? 0 : 1); }
-            return true;
-        }
-        if (s == S_READY && !flow.sp.equals("other") && gRouteY > 0 && absF(v - gRouteY) < 0.04) { app.input(E_DOWN, null); return true; } // the route line as drawn
-        if (s == S_TREC) { // 23.11. (js TREC_LAY): another page: the target page; - / + (the outer thirds) and the target (step size)
-            var R = flow.tr;
-            if (R != null && flow.tPage().equals("skip")) { // 1.13.1: the SKIP pill as drawn (Draw gK0 .. gK1, half width gKw) skips at once; elsewhere nothing
-                if (gKw > 0 && v > gK0 - 0.02 && v < gK1 + 0.02 && absF(u - 0.5) < gKw + 0.02) { press(PK_SKIP, -1, E_ITEM, 3, false); }
-            }
-            else if (R != null && !flow.tPage().equals("target")) { app.input(E_TAP, null); }
-            else if (v > gT0 && v < gT1) { var z = u < 0.31 ? 0 : (u > 0.69 ? 1 : 2); press(z == 0 ? PK_MINUS : (z == 1 ? PK_PLUS : PK_TGT), -1, E_ITEM, z, false); } // at once, flashing
-            return true;
-        }
-        if (s == S_THR || (s == S_TSCAN && !tList()) || (s == S_PSCAN && !pList())) { app.input(E_TAP, null); return true; } // one trainer's / meter's state: like START
-        if (s == S_TODAY) { // 1.12.: START and the suggestions as todayScr drew them (gRows), elsewhere like START
-            var rt = rowAt(v), nt = flow.todayList().size(), it = rt == null ? -1 : flow.sel + (rt[0] as Number);
-            if (it >= 0 && it < nt) { press(PK_ROW, it, E_ITEM, it, true); } else { app.input(E_TAP, null); }
-            return true;
-        }
-        if (s == S_TSUM) { var n = flow.tsPages().size(); app.input(flow.sel % n == n - 1 && v > 0.78 ? E_DONE : E_TAP, null); return true; } // 27.11.4: the last page's DONE: done, else the next page
-        var menu = s == S_MENU || s == S_END || s == S_SAVEQ || s == S_PAUSE, pick = s == S_PICK || s == S_MORE || s == S_SMODE || s == S_RPICK || s == S_TSCAN || s == S_TPICK || s == S_PSCAN;
-        if (s == S_HOME || menu || pick) { // 23.11.8: the rows as Draw.list / drawHome drew them (gRows: [offset, y / S]); the title and the counter are no row
-            var r = rowAt(v), n = flow.listItems().size(), idx = r == null ? -1 : flow.sel + (r[0] as Number);
-            if (idx >= 0 && idx < n) { press(PK_ROW, idx, E_ITEM, idx, true); } // 27.11.6: the row flashes, then it is chosen
-            return true;
-        }
-        if (s == S_PAIR) {
-            if (v > 0.4 && v < 0.6 && u > 0.13 && u < 0.87) {
-                var d = ((u - 0.146) / 0.118).toNumber();
-                app.input(E_FOCUS, d < 0 ? 0 : (d > 5 ? 5 : d));
-            } else { app.input(E_TAP, null); }
-            return true;
-        }
-        app.input(E_TAP, null); // REC: closes the segment popup; READY / START / REST / SUM / RSUM: like START
+        touch.sysTap(xy[0].toFloat() / S, xy[1].toFloat() / S, System.getTimer());
         return true;
-    }
-    // 27.11.6 (js watchsim tapAt press): a tapped row / button flashes PRESS_MS; later: its action after the flash, else at once
-    function press(k as Number, i as Number, ev as Number, arg, later as Boolean) as Void {
-        app.input(E_PRESS, [k, i, ev, arg, System.getTimer(), later]);
     }
 }
