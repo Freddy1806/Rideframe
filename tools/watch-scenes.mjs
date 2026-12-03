@@ -1,7 +1,7 @@
 // 23.11.8: every screen and state of the watch app with worst-case content (kg 102.5 and BW, 100 reps, "Incline bench press", a long
 // workout name, heart rate 188, 1:23:45, 4-digit power, pace 12:34 ...), as js/watchflow.js states for js/watchscreens.js.
 // Used by tools/watch-layout.mjs (the layout check on all five watches) and tools/watch-sheets.cjs (the contact sheets).
-import { newFlow, handle, SCR, setHist, setRoutes, setRoute, startPlan, newRec, saveOffer, END_ROWS, tsPages as tsPagesOf, setToday, recPages, lapPage, lap, FUEL_S } from '../js/watchflow.js';
+import { newFlow, handle, SCR, homeItems, setHist, setRoutes, setRoute, startPlan, newRec, saveOffer, END_ROWS, tsPages as tsPagesOf, setToday, recPages, lapPage, lap, FUEL_S } from '../js/watchflow.js';
 import { newLink, newRide, newWk, wkAt, wkFallback, rideSec, rideSum, wkRec, wkClose, wkTarget, rideReport, hrZones, REC_NONE } from '../js/watchtrainer.js';
 
 export const NOW = 1700000000;
@@ -309,7 +309,10 @@ export const SCENES = [
   ['pscan-cal-fail', 'Calibrate: Failed, Try again, RETRY', () => ({ F: pmCal('cal', 'fail') })],
   ['pscan-cal-lost', 'Calibrate: Failed, Connection lost, RETRY', () => { const F = pmCal('cal', 'lost'); F.pm.st = 'lost'; return { F }; }],
   ['pscan-cal-none', 'Calibrate: Failed, Not supported, NEXT', () => ({ F: pmCal('cal', 'none') })],
-  ['menu-home', 'Start menu\'s MENU: History, Sync now, Pair (1.13.5)', () => ({ F: go(mk({ last: 'run' }), ['menu']) })],
+  ['menu-home', 'Start menu\'s MENU: Sync now, Pair (1.13.6: History is on the start list)', () => ({ F: go(mk({ last: 'run' }), ['menu']) })],
+  ['home-end', 'Start list, its last rows: History, Menu (1.13.6)', () => { const F = mk({ last: 'run' }); F.sel = homeItems(F).indexOf('menu'); return { F }; }],
+  ['home-hov', 'Start list, the finger down on a row: lit (1.13.6)', () => { const F = mk({ last: 'run' }); F.hov = { i: 1, scr: SCR.HOME, seen: true }; return { F }; }],
+  ['menu-fps', 'MENU title: version, frame time, mode (1.13.6, worst case)', () => { const F = go(mk({ last: 'run' }), ['menu']); F.frameMs = 188; F.stepL = true; return { F }; }],
   ['hist-list', 'History: the ride selected, its day, time and km', () => hist(SCR.HIST, 0)],
   ['hist-list-other', 'History: a more sport with a long name', () => hist(SCR.HIST, 2)],
   ['hist-list-kraft', 'History: strength, its sets', () => hist(SCR.HIST, 4)],
@@ -481,19 +484,19 @@ export const DESIGN = [
   // 1.13.3: one way to operate, the key screens in a row; sc[3]: what START / BACK / UP-DOWN / a tap do there (js/watchflow.js handle),
   // the sheet drawn in the RIDEFRAME colours (tools/watch-design.cjs, the 4th entry { concept })
   ['8_concept.png', 'One way to operate', [
-    ['d-c-home', 'Home', () => dHome(D_TODAY, D_SUG), [['START', 'open'], ['BACK', 'exit'], ['UP / DOWN', 'move'], ['tap', 'open']]],
-    ['d-c-sport', 'Sport pick', () => { const F = mk(); F.cfg = { ...F.cfg, more: [['Walk', 'Walk'], ['Yoga', 'Yoga'], ['StandUpPaddling', 'Stand up paddling'], ['HighIntensityIntervalTraining', 'High intensity interval training']] }; F.scr = SCR.MORE; F.sel = 1; return { F }; }, [['START', 'choose'], ['BACK', 'home'], ['UP / DOWN', 'move'], ['tap', 'choose']]],
-    ['d-c-rec', 'Recording', () => ({ F: dRide(0) }), [['START', 'stop'], ['BACK', 'lap'], ['UP / DOWN', 'pages'], ['tap', 'close banner']]],
-    ['d-c-pause', 'Pause list', () => ({ F: go(dRide(0), ['start']) }), [['START', 'do row'], ['BACK', 'resume'], ['UP / DOWN', 'move'], ['tap', 'do row']]],
-    ['d-c-trec', 'Trainer target', () => ({ F: dTRide(0) }), [['START', 'stop'], ['BACK', '(no laps)'], ['UP / DOWN', 'pages · hold: watts'], ['tap', '- / + watts']]],
-    ['d-c-set', 'Strength set', () => ({ F: onSet('bench', { kg: 80, reps: 8, logged: 2 }) }), [['START', 'kg, reps, log'], ['BACK', 'exercise list'], ['UP / DOWN', '- / + value'], ['tap', 'kg / reps, DONE']]],
+    ['d-c-home', 'Home', () => dHome(D_TODAY, D_SUG), [['START', 'open'], ['BACK', 'exit'], ['UP / DOWN', 'move'], ['tap', 'open (lit on touch)'], ['swipe', 'left: menu · right: none']]],
+    ['d-c-sport', 'Sport pick', () => { const F = mk(); F.cfg = { ...F.cfg, more: [['Walk', 'Walk'], ['Yoga', 'Yoga'], ['StandUpPaddling', 'Stand up paddling'], ['HighIntensityIntervalTraining', 'High intensity interval training']] }; F.scr = SCR.MORE; F.sel = 1; return { F }; }, [['START', 'choose'], ['BACK', 'home'], ['UP / DOWN', 'move'], ['tap', 'choose'], ['swipe', 'right: back']]],
+    ['d-c-rec', 'Recording', () => ({ F: dRide(0) }), [['START', 'stop'], ['BACK', 'lap'], ['UP / DOWN', 'pages'], ['tap', 'close banner'], ['swipe', 'any way: page']]],
+    ['d-c-pause', 'Pause list', () => ({ F: go(dRide(0), ['start']) }), [['START', 'do row'], ['BACK', 'resume'], ['UP / DOWN', 'move'], ['tap', 'do row'], ['swipe', 'right: resume']]],
+    ['d-c-trec', 'Trainer target', () => ({ F: dTRide(0) }), [['START', 'stop'], ['BACK', '(no laps)'], ['UP / DOWN', 'pages · hold: watts'], ['tap', '- / + watts'], ['swipe', 'any way: page']]],
+    ['d-c-set', 'Strength set', () => ({ F: onSet('bench', { kg: 80, reps: 8, logged: 2 }) }), [['START', 'kg, reps, log'], ['BACK', 'exercise list'], ['UP / DOWN', '- / + value'], ['tap', 'kg / reps, DONE'], ['swipe', 'left: menu · right: list']]],
   ], { concept: true }],
   // 1.13.5: the history (MENU > History) and the power meter's calibration, in the concept sheet's style, two rows
   ['9_history_calibrate.png', 'History and Calibrate', [
-    ['d-h-menu', 'Menu', () => ({ F: go(mk({ last: 'ride' }), ['menu']) }), [['START', 'open History'], ['BACK', 'close'], ['UP / DOWN', 'move']]],
-    ['d-h-list', 'History', () => dHist(SCR.HIST, 0), [['START', 'open'], ['BACK', 'menu'], ['UP / DOWN', 'move']]],
+    ['d-h-menu', 'Start list', () => { const F = mk({ last: 'ride' }); F.sel = homeItems(F).indexOf('hist'); return { F }; }, [['START', 'open History'], ['BACK', 'exit'], ['UP / DOWN', 'move']]],
+    ['d-h-list', 'History', () => dHist(SCR.HIST, 0), [['START', 'open'], ['BACK', 'start list'], ['UP / DOWN', 'move']]],
     ['d-h-det', 'Activity', () => dHist(SCR.HDET, 0), [['START', 'list'], ['BACK', 'list'], ['UP / DOWN', 'previous / next']]],
-    ['d-h-empty', 'History, empty', () => dHist(SCR.HIST, 0, []), [['BACK', 'menu']]],
+    ['d-h-empty', 'History, empty', () => dHist(SCR.HIST, 0, []), [['BACK', 'start list']]],
     ['d-cal-pick', 'Power meter', () => ({ F: dCal('', '', 1) }), [['START', 'calibrate'], ['BACK', 'meters'], ['UP / DOWN', 'NEXT / CALIBRATE']]],
     ['d-cal-ask', 'Crank down', () => ({ F: dCal('ask', '') }), [['START', 'calibrate'], ['BACK', 'cancel']]],
     ['d-cal-run', 'Calibrating', () => ({ F: dCal('cal', 'run') }), [['BACK', 'power meter']]],

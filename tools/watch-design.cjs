@@ -23,13 +23,13 @@ window.sheets = async (dev, k, z, note) => {
     // 1.13.3 (8_concept.png, opt.concept): one row, the RIDEFRAME colours (ink, paper, grey, orange the only accent), under each screen
     // its name and what START / BACK / UP-DOWN / a tap do there (sc[3])
     const cc = !!(opt && opt.concept), INK = '#0b0b0b', PAPER = '#f4f4ef', GREY = '#8b8b85', ORANGE = '#ff5a1f';
-    const cols = opt && opt.cols ? opt.cols : (cc ? list.length : 4), rows = Math.ceil(list.length / cols), pad = cc ? 40 : 28, cap = cc ? 210 : 70, head = cc ? 96 : 64, cv = document.createElement('canvas');
+    const cols = opt && opt.cols ? opt.cols : (cc ? list.length : 4), rows = Math.ceil(list.length / cols), pad = cc ? 40 : 28, cap = cc ? 250 : 70, head = cc ? 96 : 64, cv = document.createElement('canvas');
     cv.width = cols * (W + pad) + pad; cv.height = head + rows * (W + cap + pad); const g = cv.getContext('2d');
     g.fillStyle = cc ? INK : '#161616'; g.fillRect(0, 0, cv.width, cv.height);
     if (cc) {
       g.fillStyle = PAPER; g.font = '700 40px Archivo, system-ui'; g.fillText(title, pad, 58); const tw = g.measureText(title).width;
       g.fillStyle = ORANGE; g.fillRect(pad, 72, 56, 5);
-      g.fillStyle = GREY; g.font = '22px Archivo, system-ui'; g.fillText('START confirms or stops · BACK goes back, a lap while recording · UP / DOWN move or page · touch optional', pad + tw + 40, 58);
+      g.fillStyle = GREY; g.font = '22px Archivo, system-ui'; g.fillText('START confirms or stops · BACK goes back, a lap while recording · UP / DOWN move or page · swipes page while recording, never lap or exit', pad + tw + 40, 58);
     } else {
       g.fillStyle = '#fff'; g.font = '700 30px system-ui'; g.fillText(title, pad, 40); g.fillStyle = '#888'; g.font = '18px system-ui';
       g.fillText('fenix 8 Solar 47 mm, 260 px MIP, font size 1 · ' + note + ' · RIDEFRAME watch design 1.12.', pad + g.measureText(title).width * 1.75 + 24, 40);
