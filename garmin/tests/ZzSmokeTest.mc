@@ -442,6 +442,7 @@ function smokeTrainerLong(logger as Logger) as Boolean {
         if (s == 630) { SmokeKit.smokeEv(T, dc, P, seen, E_START, tn, null); }               // resume
         if (s == 900) { T.handle(E_BLE, tn, { "k" => "drop" }); }                           // the link lost ...
         if (s == 905) { T.handle(E_BLE, tn, { "k" => "conn", "ftms" => true }); for (var d = 0; d < 4; d++) { T.handle(E_BLE, tn, { "k" => "done", "ok" => true }); } } // ... and back
+        T.out = [] as Array<Dictionary>; T.cues = [] as Array<Number>; T.link.act = [] as Array<Dictionary>; // 1.13.5: drained each second like RideframeApp (outs / vibe, TrainerBle.flush); undrained they grew ~2.4 KB/min
         Draw.screen(dc, T, P, tn, null); seen[T.scr] = true;
     }
     var R = T.tr as TRide, m1 = System.getSystemStats().usedMemory;
