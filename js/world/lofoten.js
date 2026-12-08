@@ -1566,6 +1566,7 @@ export class WorldScene {
   lookBack(side = 1) { if (!this._lb && !this.view && !this._shot) this._lb = { t: 0, side }; }
   setCockpit(on) { this.showCockpit = on; }
   /** the theme of the village at d (stadtfest, hochzeit, kirchenfest, beerdigung, markt) or null */
+  hlMood(d) { return this.hl?.mood?.(d) || null; }
   villageTheme(d) { return this.villageThemes?.find(v => d > v.a - 120 && d < v.b + 60)?.theme || null; }
   /** the wizard's gift: for dur seconds the camera lifts off and flies ahead over the island */
   fly(dur = 30) { if (!this.instant) this._fly = { t: 0, dur, fd: 0, sp: 0, h: null }; }

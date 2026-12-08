@@ -7,9 +7,9 @@
 // are re-aimed every frame. Ambience loops (wind, surf, birds, rain, market) only play from recordings,
 // except wind, which has a synthesised fallback.
 
-const LOOPS = new Set(['waterfall', 'battle', 'fire', 'train']);
+const LOOPS = new Set(['waterfall', 'battle', 'fire', 'train', 'dudelsack', 'kessel']); // dudelsack / kessel: the Highland piper and the cauldron market, recordings only
 const SYNTH = new Set(['fireball', 'explosion', 'rumble', 'crash', 'thunder', 'quake', 'chuff', 'whistle']); // chuff / whistle / train: the Highland steam train
-const LEVEL = { waterfall: 0.55, fire: 0.6, battle: 0.7, train: 0.45 };
+const LEVEL = { waterfall: 0.55, fire: 0.6, battle: 0.7, train: 0.45, dudelsack: 0.6, kessel: 0.5, wind_moor: 0.7 };
 const ALIAS = { waterfall: 'wasserfall' }; // German names of the recorded files
 const rnd = (a, b) => a + Math.random() * (b - a);
 const clampPan = p => Math.max(-0.9, Math.min(0.9, p || 0));

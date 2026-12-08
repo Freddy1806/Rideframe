@@ -27,9 +27,12 @@ const QS = typeof location !== 'undefined' ? new URLSearchParams(location.search
  *  landmarks [{ sp, models: [names], scale, clear (m from the road edge), yaw (added), far_lod_m, extra: [[model, dx, dz, yaw, scale]] }]
  *  terraces  village names that get stone terraces among the cottages; finishInn: the inn at the finish; stoneMax: longest span (m) for the stone bridges
  *  townRun   length (m) of the street of stone terraces in a town (default 520)
+ *  people    { piper: d of the bagpiper, station: crew on the platform, troll: n-th stone bridge (1 = first), dragon: d it circles above,
+ *            griffin: set piece it circles, unicorn / centaur: d in a glade, deer: [d] red deer on the open hill }; villages always get villagers
  *  grey, fog light and haze at the clear end of the scale; magic: lanterns and a wizard at the landmarks (lowland, sparingly) */
 const ROUTE_A = { look: 'highland', glen: [[53500, 56500]], moor: [[63000, 66000]], cascades: [55600, 64800, 5], mist: { from: 54200, at: [800, 1500, 5200, 9800, 14500] },
   wraiths: [60900, 63500, 67100], ravens: [57800, 61500, 65200], owls: [], owlery: { sp: 'kinlocheil', at: [[120, 38], [160, 52], [-90, 44], [260, 40]] },
+  people: { piper: 140, station: true, troll: 1, dragon: 59800, griffin: 'castle', unicorn: 41200, centaur: 43900, deer: [57000, 62500, 65500] },
   ruins: [9600, 16800, 34200, 58600, 62100, 66300, 68900], keeps: [['highland_burg', 30600, [-48, -60, -38, 55]], ['burgruine', 43900, [-55, -70, 60, 80]], ['torhaus_ruine', 57300, [70, 95, -80]]],
   market: 'glencoe_village', stones: null, landmarks: [], terraces: [], finishInn: true, stoneMax: 42, grey: 0.55, fog: 1.15, magic: false };
 const ramp = (list, d) => { let v = 0; for (const r of list || []) v = Math.max(v, r.length > 2 ? Math.min(smooth(r[0], r[1], d), 1 - smooth(r[2], r[3], d)) : smooth(r[0], r[1], d)); return v; };
@@ -61,7 +64,7 @@ export class Highlands {
     };
     this._rail(dem.rail || []);
     this.props = []; this.mixers = []; this.flyers = []; this.drift = []; this.wraiths = []; this.cascades = []; this.chunks = new Map(); this.railChunks = [];
-    this.parts = new Map(); this.usable = new Map();
+    this.parts = new Map(); this.usable = new Map(); this.walkers = []; this.calls = []; this.amb = { t: -9 };
   }
 
   // ---------------- the railway line ----------------
@@ -162,7 +165,7 @@ export class Highlands {
     const tries = (fn, list) => { for (const a of list) { const o = fn(...a); if (o) return o; } return null; };
     this.tries = tries;
     this._viaduct(); this._station(); this._castle(); this._monument(); this._bridges(); this._crossing();
-    this._landmarks(); this._villages(); this._glencoe(); this._ruins(); this._cascades(); this._mist(); this._wraiths(); this._birds(); this._train(); this._livestock();
+    this._landmarks(); this._villages(); this._glencoe(); this._ruins(); this._cascades(); this._mist(); this._wraiths(); this._birds(); this._train(); this._livestock(); this._people(); this._beasts();
     this._groundPlan();
     console.info(`RIDEFRAME Highlands: ${this.props.length} eigene Objekte, Bahn ${(this.rLen / 1000 || 0).toFixed(1)} km, ${(performance.now() - t0).toFixed(0)} ms`);
   }
@@ -554,16 +557,94 @@ export class Highlands {
   }
   /** sheep and cattle grazing in the fields (lowland, and sheep on the Highland verges), when the set brings the models */
   _livestock() {
-    const pick = re => this.A.list.filter(e => re.test(e.name || '') && this.ok(e)), sheep = pick(/^schaf/), cows = pick(/^(kuh|rind)/), r = this.r, f = this.f, { spot } = this.ctx;
+    const pick = re => this.A.list.filter(e => re.test(e.name || '') && this.ok(e)), sheep = pick(/^schaf/), cows = pick(/^(kuh|rind|hochlandrind)/), r = this.r, f = this.f, { spot } = this.ctx;
     if (!sheep.length && !cows.length) return; let n = 0;
     for (let d = 400; d < this.L - 400; d += (this.low ? 700 : 2600) + r() * 900) {
       const herd = cows.length && (!sheep.length || r() < 0.35) ? cows : sheep, sd = r() < 0.5 ? -1 : 1, off = sd * (22 + r() * 60), cnt = herd === cows ? 3 + Math.floor(r() * 5) : 5 + Math.floor(r() * 9);
       const c = spot(d, off), h0 = f.height(c.x, c.z); if (h0 < 2 || f.road(c.x, c.z)?.d < ROAD_W + 8 || (f.lakes.length && f.inLake(c.x, c.z, 4) !== null)) continue;
+      if (herd === sheep) (this.flocks ||= []).push(c);
       for (let k = 0; k < cnt; k++) { const x = c.x + (r() - 0.5) * 34, z = c.z + (r() - 0.5) * 34, h = f.height(x, z); if (h < 1.5 || f.road(x, z)?.d < ROAD_W + 5) continue;
         const e = herd[Math.floor(r() * herd.length)], { obj, mixer } = this.A.make(e, e.clips?.find(cl => /grasen|fressen|stehen/i.test(cl.name))?.name, r);
         obj.position.set(x, h, z); obj.rotation.y = r() * 6.28; this._noMirror(obj); this._add(obj, x, z, 380); if (mixer) { mixer.obj = obj; this.mixers.push(mixer); } n++; }
     }
     console.info('RIDEFRAME Weidetiere', n);
+  }
+  // ---------------- people and beasts (the figure set: rigged, one clip each, German clip names; skipped when a model is missing) ----------------
+  _fig(name, x, z, o = {}) { // one figure standing on the ground, its clip by name pattern, shown within o.range m
+    const e = typeof name === 'string' ? this.find(name) : name; if (!e) return null; const h = this.f.height(x, z); if (h < (o.wet ? -1 : 0.4)) return null;
+    const clip = e.clips?.find(c => (o.clip || /steh|idle|warten/i).test(c.name))?.name || e.clips?.[0]?.name, { obj, mixer } = this.A.make(e, clip, this.r);
+    obj.position.set(x, h + (o.dy || 0), z); obj.rotation.y = o.yaw ?? this.r() * 6.28; if (o.scale) obj.scale.setScalar(o.scale); this._noMirror(obj);
+    obj.traverse(c => { if (c.isMesh) c.castShadow = true; }); this._add(obj, x, z, o.range || 260);
+    if (mixer) { mixer.obj = obj; mixer.timeScale = 0.85 + this.r() * 0.3; this.mixers.push(mixer); } this.ctx.taken.push([x, z, o.R || 1.2]); return obj; }
+  _faceRoad(x, z) { const rd = this.f.road(x, z); if (!rd) return this.r() * 6.28; const q = this.f.at(rd.i * DS); return Math.atan2(q.x - x, q.z - z) + (this.r() - 0.5) * 0.8; }
+  _people() {
+    const { spot } = this.ctx, r = this.r, f = this.f, P = this.cfg.people || {}, segs = this.w.track.segments || [];
+    const kinds = (this.low ? ['wanderer', 'schueler', 'schuelerin', 'fischer', 'zauberin', 'wanderer'] : ['schueler', 'schuelerin', 'wanderer', 'hexe', 'zauberer', 'zauberin', 'fischer', 'schueler']).map(n => this.find(n)).filter(Boolean);
+    const walkOk = e => e.clips?.some(c => /geh|lauf|walk/i.test(c.name)); let n = 0;
+    for (const s of segs) { if (!s.village || !kinds.length) continue; const a = s.from + 30, b = s.to - 30; if (b - a < 60) continue;
+      const want = s.place === 'town' ? 14 : s.place === 'hamlet' ? 3 : 7;
+      for (let k = 0; k < want; k++) { const e = kinds[Math.floor(r() * kinds.length)], d = a + r() * (b - a), sd = r() < 0.5 ? -1 : 1;
+        if (walkOk(e) && r() < 0.55) { // walking along the pavement, turning at the ends of the village
+          const off = sd * (ROAD_W + 2.2 + r() * 1.2), q = spot(d, off), o = this._fig(e, q.x, q.z, { clip: /geh|lauf|walk/i, range: 220 }); if (!o) continue;
+          this.walkers.push({ o, d, off, a, b, v: (1.1 + r() * 0.4) * (r() < 0.5 ? -1 : 1) }); n++; continue; }
+        const off = sd * (ROAD_W + 3 + r() * 9), q = spot(d, off); if (this._fig(e, q.x, q.z, { yaw: this._faceRoad(q.x, q.z), range: 200 })) n++; }
+    }
+    // the piper at the start (Glenfinnan), at the monument when there is one
+    if (P.piper != null) { const m = this.sp.monument, q = m ? { x: m.x + 6, z: m.z + 4 } : spot(P.piper, ROAD_W + 6);
+      const o = this._fig('dudelsackspieler', q.x, q.z, { yaw: this._faceRoad(q.x, q.z), range: 400 }); if (o) this.calls.push({ o, name: 'dudelsack', R: 260, loop: true }); }
+    // the crew on the platform: driver and guard
+    if (P.station && this.sp.station) { const st = this.sp.station;
+      for (const [nm, dx, dz] of [['lokfuehrer', 4, 3], ['schaffnerin', -5, 2]]) { const x = st.x + dx, z = st.z + dz; if ((f.road(x, z)?.d ?? 99) > ROAD_W + 2) this._fig(nm, x, z, { yaw: this._faceRoad(x, z), range: 300 }); } }
+    // two suits of armour at the castle gate, a wizard casting on the terrace (the spell crackles when you come by)
+    const c = this.sp.castle; if (c) { const yaw = c.yaw || 0, gx = c.x + Math.sin(yaw) * 46, gz = c.z + Math.cos(yaw) * 46;
+      for (const sd of [-1, 1]) this._fig('ruestung', gx + Math.cos(yaw) * sd * 4, gz - Math.sin(yaw) * sd * 4, { yaw, range: 500, clip: /steh|wache|idle/i });
+      const wz = this._fig('zauberer', gx + Math.sin(yaw) * 8, gz + Math.cos(yaw) * 8, { yaw, range: 500, clip: /zauber|spell/i }); if (wz) this.calls.push({ o: wz, name: 'zauber', R: 140, every: 14 }); }
+    // at the cauldron market: a dwarf and a witch stirring, the cauldrons bubble
+    const g = this.cfg.market && this.sp[this.cfg.market]; if (g) {
+      for (const [nm, dd, oo] of [['zwerg', -10, ROAD_W + 3.4], ['hexe', 12, ROAD_W + 3.2], ['zauberin', 26, ROAD_W + 3.6]]) { const q = spot(g.d + dd, oo), o = this._fig(nm, q.x, q.z, { yaw: this._faceRoad(q.x, q.z), range: 260 }); if (o && nm === 'hexe') this.calls.push({ o, name: 'kessel', R: 90, loop: true }); } }
+    // the troll under a stone bridge
+    if (P.troll) { const br = (this.w.track.dem?.bridges || []).filter(([a, b]) => b - a <= this.cfg.stoneMax)[P.troll - 1];
+      if (br) { const d = (br[0] + br[1]) / 2, sd = r() < 0.5 ? -1 : 1; for (const off of [12, 16, 20, 9]) { const q = spot(d + 6, sd * off); if (f.height(q.x, q.z) > 0.3) { this._fig('troll', q.x, q.z, { yaw: this._faceRoad(q.x, q.z), range: 300, R: 3 }); break; } } } }
+    console.info('RIDEFRAME Highlands Leute', n, 'davon gehend', this.walkers.length);
+  }
+  _beasts() {
+    const { spot } = this.ctx, r = this.r, f = this.f, P = this.cfg.people || {};
+    const flyer = (name, x, z, y, R, w) => { const e = this.find(name); if (!e) return null; const { obj, mixer } = this.A.make(e, e.clips?.find(c => /flieg|flug|gleit|fly/i.test(c.name))?.name, r);
+      if (mixer) { mixer.obj = obj; this.mixers.push(mixer); } obj.userData.circle = { x, z, y, R, w, ph: r() * 6.28 }; this._noMirror(obj); this._add(obj, x, z, 2500); this.flyers.push(obj); return obj; };
+    if (P.dragon != null && P.dragon < this.L) { const q = spot(P.dragon, 260), o = flyer('drache', q.x, q.z, Math.max(f.height(q.x, q.z), 0) + 140, 320, 0.08); if (o) this.calls.push({ o, name: 'drache', R: 700, every: 28 }); }
+    const gs = typeof P.griffin === 'string' ? this.sp[P.griffin] : null; if (gs) flyer('greif', gs.x, gs.z, (gs.y ?? f.height(gs.x, gs.z)) + 75, 110, -0.12);
+    const glade = (name, d, n = 1) => { if (d == null || d > this.L) return; const sd = r() < 0.5 ? -1 : 1;
+      for (const off of [70, 90, 55, 110]) { const q = spot(d, sd * off); if (f.height(q.x, q.z) > 2 && (f.road(q.x, q.z)?.d ?? 99) > ROAD_W + 30) { for (let k = 0; k < n; k++) this._fig(name, q.x + (r() - 0.5) * 8, q.z + (r() - 0.5) * 8, { yaw: this._faceRoad(q.x, q.z), range: 450, R: 2 }); return; } } };
+    glade('einhorn', P.unicorn); glade('kentaur', P.centaur);
+    for (const d of P.deer || []) glade('rothirsch', d, 2 + Math.floor(r() * 3));
+    // a collie with each sheep flock on the verge
+    const dog = this.find('collie'); if (dog) for (const c of (this.flocks || []).filter((_, i) => i % 2 === 0)) this._fig(dog, c.x + 18, c.z + 10, { range: 300, yaw: Math.atan2(-18, -10) });
+  }
+  /** music for the stretch of road: the train, the castle, the glen and the moor, a village, a hard climb; null = the ride's own */
+  mood(d) {
+    const T = this.train, cam = this.w.camera?.position; if (!cam) return null;
+    if (T?.units?.[0]?.obj.visible && Math.hypot(T.units[0].obj.position.x - cam.x, T.units[0].obj.position.z - cam.z) < 600) return 'hl_zug';
+    const c = this.castle || (this.lods && this.lods[0]); if (c && Math.hypot(c.x - cam.x, c.z - cam.z) < 900) return 'hl_burg';
+    const seg = (this.w.track.segments || []).find(s => d >= s.from - 80 && d < s.to + 40); if (seg?.village) return 'hl_taverne';
+    if (this.glen(d) > 0.4 || this.moorAt(d) > 0.5) return 'hl_nebel';
+    const a = this.f.at(Math.max(0, d - 150)), b = this.f.at(Math.min(this.L - 1, d + 350)); if ((b.e - a.e) / 500 > 0.045) return 'hl_anstieg';
+    return 'highlands';
+  }
+  _life(time, dt, cam, d) { // walkers, calls (piper, cauldron, wizard, dragon, wraiths, ravens, owls) and the moor wind
+    const { spot } = this.ctx || {}, f = this.f, ev = this.w.events, S = ev?.sound;
+    if (spot) for (const w of this.walkers) { if (!w.o.visible) continue; w.d += w.v * Math.min(dt, 0.1); if (w.d < w.a || w.d > w.b) { w.v = -w.v; w.d = Math.max(w.a, Math.min(w.b, w.d)); }
+      const q = spot(w.d, w.off); w.o.position.set(q.x, f.height(q.x, q.z), q.z); w.o.rotation.y = Math.atan2(q.tx, q.tz) + (w.v < 0 ? Math.PI : 0); }
+    if (!S || this.w.instant) return;
+    S.ambient('wind_moor', (0.45 * this.moorAt(d) + 0.3 * this.glen(d)) * (this.low ? 0 : 1));
+    for (const c of this.calls) { if (!c.o.visible) { if (c.loop) S._loop(c.name, 0, 0); continue; } const p = c.o.position, dist = Math.hypot(p.x - cam.x, p.z - cam.z);
+      if (c.loop) { const v = Math.max(0, 1 - dist / c.R); S._loop(c.name, v * v, this._pan(p), v); continue; }
+      if (dist < c.R && time > (c.next || 0)) { c.next = time + c.every * (0.8 + Math.random() * 0.5); S.play3d(c.name, ev._where(p, c.R)); } }
+    if (time - this.amb.t > 0.5) { this.amb.t = time; // ghosts whisper, ravens call over the glen, owls round the owlery
+      let wd = 1e9, wp = null; for (const o of this.wraiths) { const dd = Math.hypot(o.position.x - cam.x, o.position.z - cam.z); if (dd < wd) { wd = dd; wp = o.position; } }
+      if (wp && wd < 70 && time > (this.amb.ghost || 0)) { this.amb.ghost = time + 18; S.play3d('geist_fluestern', ev._where(wp, 90)); }
+      if (this.glen(d) > 0.3 && time > (this.amb.raven ??= time + 15)) { this.amb.raven = time + 35 + Math.random() * 45; const q = spot?.(d + 80, (Math.random() < 0.5 ? -1 : 1) * 60); if (q) S.play3d('rabe', ev._where({ x: q.x, z: q.z }, 200)); }
+      const owl = this.flyers.find(b => b.visible && /eule/.test(b.userData.asset || '') && Math.hypot(b.position.x - cam.x, b.position.z - cam.z) < 120);
+      if (owl && time > (this.amb.owl || 0)) { this.amb.owl = time + 40 + Math.random() * 30; S.play3d('eule', ev._where(owl.position, 150)); } }
   }
   _dropChunk(c) { for (const g of [c.cover, c.detail, c.rock, c.walls]) if (g) { this.w.scene.remove(g); g.traverse(o => o.isInstancedMesh && o.dispose()); } }
 
@@ -600,7 +681,7 @@ export class Highlands {
     if (this.scroll) for (const m of this.scroll) m.offset.y = (m.offset.y - dt * 0.8) % 1;
     { let best = null, bd = 260; for (const o of this.cascades) { const dist = Math.hypot(o.position.x - cam.x, o.position.z - cam.z); if (dist < bd) { bd = dist; best = o; } } // the nearest cascade roars
       if (best) W.events?.sfx('waterfall', Math.pow(1 - bd / 260, 1.6), this._pan(best.position)); }
-    this._trainUpdate(time, dt, cam, d);
+    this._trainUpdate(time, dt, cam, d); this._life(time, dt, cam, d);
     // the ground mist follows the road: thin over the lochs, thick in Glen Coe and on Rannoch Moor
     const mu = W.mist?.material.uniforms; if (mu?.uK) { mu.uK.value = this.mistK(d); mu.uBase.value = this.f.at(d).e; }
   }
