@@ -1,0 +1,119 @@
+{
+ "R1_viadukt_glenfinnan_fortwilliam": {
+  "stats": {
+   "length_km": 26.5,
+   "ascent_m": 132,
+   "descent_m": 121,
+   "max_grade_200m": 4.2,
+   "min_grade_200m": -4.0,
+   "ele_min": 5,
+   "ele_max": 31,
+   "roads": [
+    "A830",
+    "Blar Mhor Roundabout",
+    "A830",
+    "A82",
+    "A82",
+    "Victoria Road"
+   ],
+   "bridges": 8
+  }
+ },
+ "R2_glencoe_pass_hin": {
+  "stats": {
+   "length_km": 24.3,
+   "ascent_m": 353,
+   "descent_m": 128,
+   "max_grade_200m": 6.1,
+   "min_grade_200m": -6.9,
+   "ele_min": 2,
+   "ele_max": 312,
+   "roads": [
+    "Oldtown Road",
+    "A82",
+    "Ballachulish Bridge",
+    "A82",
+    "A82"
+   ],
+   "bridges": 18
+  }
+ },
+ "R3_loch_leven_runde": {
+  "stats": {
+   "length_km": 36.6,
+   "ascent_m": 335,
+   "descent_m": 336,
+   "max_grade_200m": 6.9,
+   "min_grade_200m": -6.9,
+   "ele_min": 2,
+   "ele_max": 64,
+   "roads": [
+    "Lochside Cottages",
+    "A82",
+    "B863",
+    "Lorn Drive",
+    "Carnoch Crofts Road",
+    "Lorn Drive",
+    "B863",
+    "Kearan Road",
+    "Wades Road",
+    "Brown Terrace",
+    "Wades Road",
+    "Kearan Road",
+    "B863",
+    "A82",
+    "Oldtown Road",
+    "Oldtown Road",
+    "A82",
+    "Ballachulish Bridge",
+    "A82",
+    "A82",
+    "Lochside Cottages"
+   ],
+   "bridges": 17
+  }
+ },
+ "R4_durchquerung": {
+  "stats": {
+   "length_km": 70.3,
+   "ascent_m": 601,
+   "descent_m": 363,
+   "max_grade_200m": 6.1,
+   "min_grade_200m": -6.0,
+   "ele_min": 2,
+   "ele_max": 312,
+   "roads": [
+    "A830",
+    "Blar Mhor Roundabout",
+    "A830",
+    "A82",
+    "A82",
+    "Victoria Road",
+    "Fassifern Road",
+    "Gordon Square",
+    "High Street",
+    "A82",
+    "Achintore Road",
+    "A82",
+    "Oldtown Road",
+    "Oldtown Road",
+    "A82",
+    "Ballachulish Bridge",
+    "A82",
+    "A82"
+   ],
+   "bridges": 31
+  }
+ },
+ "R5_alnwick_burgrunde": {
+  "stats": {
+   "length_km": 35.5,
+   "ascent_m": 432,
+   "descent_m": 432,
+   "max_grade_200m": 8.2,
+   "min_grade_200m": -9.2,
+   "ele_min": 3,
+   "ele_max": 171
+  }
+ }
+}
