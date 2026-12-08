@@ -108,7 +108,7 @@ function smokeWalkTrainer(logger as Logger) as Boolean { // 2. indoor trainer, f
     for (var i = 0; i < 40; i++) {
         tn++;
         SmokeKit.smokeEv(T, dc, P, seen, E_TICK, tn, System.getTimer());
-        if (i % 5 == 0) { SmokeKit.smokeEv(T, dc, P, seen, E_ITEM, tn, WQ_ITEM + (i / 5) % 4); }
+        if (i % 5 == 0 && T.scr == S_TREC) { SmokeKit.smokeEv(T, dc, P, seen, E_ITEM, tn, WQ_ITEM + (i / 5) % 4); } // the quarters exist on the ride only (on the pause list the row index would be clamped to Discard)
         if (i == 10 || i == 11) { SmokeKit.smokeEv(T, dc, P, seen, E_DOWN, tn, null); } // the watt page, the body page
         if (i == 12) { SmokeKit.smokeEv(T, dc, P, seen, E_SWIPE_UP, tn, null); }   // the stats page
         if (i == 13) { SmokeKit.smokeEv(T, dc, P, seen, E_UP, tn, null); SmokeKit.smokeEv(T, dc, P, seen, E_UP_HOLD, tn, null); SmokeKit.smokeEv(T, dc, P, seen, E_DOWN_HOLD, tn, null); }
@@ -179,6 +179,7 @@ function smokeWalkWorkout(logger as Logger) as Boolean { // 2b. trainer workout 
     SmokeKit.smokeEv(U, dc, P, seen, E_ITEM, un, 3);
     Test.assertMessage(UW.i == UW.dur.size() - 1 && U.wk != null, "SKIP: the last step stays (Last step)");
     // 27.11.4: Save (in the middle of the workout): the summary with the intervals page, every page, the last page's DONE
+    un++; SmokeKit.smokeEv(U, dc, P, seen, E_TICK, un, System.getTimer());      // a second on the last step: its row (a step never ridden has none, at -1)
     SmokeKit.smokeEv(U, dc, P, seen, E_START, un, null);
     SmokeKit.smokeEv(U, dc, P, seen, E_DOWN, un, null);
     SmokeKit.smokeEv(U, dc, P, seen, E_START, un, null);                        // 1.13.2: the pause list's Save

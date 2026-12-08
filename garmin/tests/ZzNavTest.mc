@@ -75,7 +75,7 @@ function navLists(logger as Logger) as Boolean {
     Test.assertMessage(S.sel == SMODE_SEL && FREE_SESS.equals(Draw.labelOf(S, 0)) && FREE_ROW.equals(Draw.labelOf(S, 1)), "1.14.0: Free session first, the choice on Exercises");
     NavKit.pick(NS, 1);
     var NP = NavKit.show(S, "pick");
-    Test.assertMessage(S.scr == S_PICK && !NP.keyOf().equals(NS.keyOf()), "another screen, another menu");
+    Test.assertMessage(S.scr == S_PICK && !NP.keyOf().equals(NS.key), "another screen, another menu");
     NavKit.pick(NP, 0);
     Test.assertMessage(S.scr == S_SET, "pick: an exercise");
     S.handle(E_DONE, now, null); S.handle(E_BACK, now + 5, null);
