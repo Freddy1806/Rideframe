@@ -121,9 +121,7 @@ module PerfKit {
             var t0 = System.getTimer();
             for (var i = 0; i < PF_K; i++) {
                 ms += 50;
-                if (ev == E_DRAG) { F.handle(E_DRAG, 1700000000, [(i % 2 == 0 ? 0.02 : -0.02), ms]); }
-                else if (ev == E_ANIM) { F.lmode = 3; F.lscr = F.scr; F.ltgt = F.sel; F.lpos = F.sel - 0.5; F.lt = ms - 50; F.handle(E_ANIM, 1700000000, ms); }
-                else if (ev == E_SCROLL) { F.handle(E_SCROLL, 1700000000, i % 2 == 0 ? 1 : -1); }
+                if (ev == E_SCROLL) { F.handle(E_SCROLL, 1700000000, i % 2 == 0 ? 1 : -1); }
                 else { F.handle(ev, 1700000000, null); }
             }
             var d = System.getTimer() - t0; sum += d; if (d > mx) { mx = d; }
@@ -188,10 +186,7 @@ function perfStates(logger as Logger) as Boolean {
 }
 (:test)
 function perfInputs(logger as Logger) as Boolean {
-    PerfKit.events(E_DRAG, "drag");
-    PerfKit.events(E_ANIM, "anim");
     PerfKit.events(E_DOWN, "down");
-    PerfKit.events(E_SCROLL, "scroll");
-    PerfKit.events(E_TOUCH, "touch"); // 1.13.6: a finger down on a row (it lights)
+    PerfKit.events(E_SCROLL, "scroll"); // 1.14.0: drag, anim and touch are gone with the finger-following lists
     return true;
 }

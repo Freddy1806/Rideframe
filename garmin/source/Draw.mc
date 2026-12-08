@@ -359,7 +359,7 @@ module Draw {
         else if (s == S_PICK) { drawPick(dc, F, S, P); }
         else if (s == S_SMODE) { drawSmode(dc, F, S, P); }
         else if (s == S_MORE) { drawMore(dc, F, S, P); }
-        else if (s == S_MENU) { var fm = F.frameMs; list(dc, F, S, P, F.menu, fm > 0 ? "v" + RF_VERSION + " " + fm.toString() + "ms " + F.modeTag() + "|" + RF_VERSION + " " + fm.toString() + "ms " + F.modeTag() + "|" + RF_VERSION + " " + fm.toString() + " " + F.modeTag() : "MENU v" + RF_VERSION, "v" + RF_VERSION, true, null, null, F.sel < F.menu.size() && M_CONN.equals(F.menu[F.sel]) && F.acct.length() > 0 ? [[F.acct, P.lbl, true]] : []); } // 1.14.0: the Connected row's account // 1.13.1: the frame time; 1.13.6: and the list mode, S smooth / ST step (without them where they do not fit)
+        else if (s == S_MENU) { var mt = titleOf(F, now), ms = subOf(dc, F, S, F.sel, now); list(dc, F, S, P, F.menu, mt[0] as String, mt[1], true, null, null, ms != null ? [[ms, P.lbl, true]] : []); } // 1.14.0: the Connected row's account (subOf) // 1.13.1: the frame time (1.14.0: no list mode any more)
         else if (s == S_END) { drawEnd(dc, F, S, P, now); }
         else if (s == S_SAVEQ) { drawSaveq(dc, F, S, P); }
         else if (s == S_SET) { drawSet(dc, F, S, P, now); }
@@ -395,7 +395,7 @@ module Draw {
     // y / S], FlowDelegate.onTap)
     function drawHome(dc as Dc, F as Flow, S as Number, P as Palette, sum) as Void {
         if (F.homeItems()[0].equals("today")) { homeCard(dc, F, S, P, sum); return; } // 1.12.: the start menu with the TODAY card
-        var items = F.homeItems(), n = items.size(), c = S / 2, G = gap(S), ph = S * 0.14, w = (S * 0.52).toNumber(), pos = F.listPos(), pr = F.prRow();
+        var items = F.homeItems(), n = items.size(), c = S / 2, G = gap(S), ph = S * 0.14, w = (S * 0.52).toNumber(), pos = F.sel.toFloat();
         logo(dc, S, S * 0.12, P.cKraft, P);
         var pts = false;
         if (sum instanceof Dictionary) { pts = (sum as Dictionary)["pts"] != null; }
@@ -406,9 +406,9 @@ module Draw {
             var k = items[i] as String, b = wheelBand(d), on = b == 0;
             var f = b > 1 ? XT : (b > 0 ? byInk(dc, [TI, XT], S * HOME_DY - 2 * G - S * 0.01) : inPill(dc, "Ag", [ME, SM, XT], S, ph)), lab = homeLab(dc, F, k, f, w);
             if (y - up(dc, f) < tb + G || y + dn(dc, f, lab) > et) { continue; }
-            if (on) { pill(dc, c, y, S * 0.74, ph, pr == i ? P.fg : P.acc); } // the pill goes with the centre row
+            if (on) { pill(dc, c, y, S * 0.74, ph, P.acc); } // the pill goes with the centre row
             icon(dc, k, S * 0.25, y, S * (b > 1 ? 0.06 : (b > 0 ? 0.075 : 0.085)), on ? P.ink : (b > 1 ? P.far : P.acc));
-            putL(dc, S * 0.33, y, f, lab, w, on ? P.ink : (pr == i ? P.acc : (b > 1 ? P.far : (b > 0 ? P.dim : P.fg))), false, R0);
+            putL(dc, S * 0.33, y, f, lab, w, on ? P.ink : (b > 1 ? P.far : (b > 0 ? P.dim : P.fg)), false, R0);
             $.gRows.add([i - F.sel, y / S]);
         }
         if (pts) { points(dc, S, P, sum as Dictionary, 0); }
@@ -511,20 +511,12 @@ module Draw {
     }
     // Free or a workout (the phone's, those saved on the watch, then the standard ones)
     function drawSmode(dc as Dc, F as Flow, S as Number, P as Palette) as Void {
-        var sub = "Choose exercises|Exercises", ws = F.workouts();
-        if (F.sel > 0 && F.sel - 1 < ws.size()) {
-            var it = arrOf(ws[F.sel - 1]["it"]), n = 0;
-            for (var i = 0; i < it.size(); i++) { var x = arrOf(it[i]); if (x.size() > 1) { n += numOf(x[1]); } }
-            var ne = plural(it.size(), "exercise", "exercises");
-            sub = ne + ", " + n.toString() + " sets|" + ne + "|" + n.toString() + " sets";
-            if (ws[F.sel - 1]["std"] == true) { sub = "Standard, " + ne + "|Standard"; } // 23.11.7: built into the watch
-        }
-        list(dc, F, S, P, F.listItems(), "STRENGTH", "STRENGTH", false, sub, null, []);
+        list(dc, F, S, P, F.listItems(), "STRENGTH", "STRENGTH", false, subOf(dc, F, S, F.sel, 0), null, []); // 1.14.0: the sub line from subOf (Nav.mc too)
     }
     // BACK on the exercise list with sets logged
     function drawEnd(dc as Dc, F as Flow, S as Number, P as Palette, now as Number) as Void {
-        var ns = plural(F.sets.size(), "set", "sets");
-        list(dc, F, S, P, F.listItems(), F.endConf ? "DISCARD?" : "END WORKOUT?", F.endConf ? "DISCARD?" : "END?", true, null, null, [[ns + ", " + clock(now - F.start - F.pauseT) + "|" + ns, P.lbl, false]]);
+        var t = titleOf(F, now);
+        list(dc, F, S, P, F.listItems(), t[0] as String, t[1], true, null, null, footOf(F, P, now, null));
     }
     // after the summary: save the session as a workout (its name and size under the rows)
     function drawSaveq(dc as Dc, F as Flow, S as Number, P as Palette) as Void {
@@ -540,8 +532,7 @@ module Draw {
         list(dc, F, S, P, rows, "SAVE AS WORKOUT?", "SAVE?", true, null, null, ex);
     }
     function drawMore(dc as Dc, F as Flow, S as Number, P as Palette) as Void {
-        var m = F.moreList(), sub = null;
-        if (F.sel < m.size()) { var x = arrOf(m[F.sel]); if (x.size() > 0) { sub = Sports.group(strOf(x[0])); } }
+        var m = F.moreList(), sub = subOf(dc, F, S, F.sel, 0);
         var ex = m.size() > 0 ? [] as Array : [["Choose sports in the app:|Choose in the app:|In the app:", P.fg, false], ["Settings > Watch > More|Watch > More|Watch", P.fg, false]] as Array;
         list(dc, F, S, P, F.listItems(), "MORE SPORTS", "MORE", false, sub, null, ex);
     }
@@ -576,7 +567,7 @@ module Draw {
     // tshort, or a name (tshort null); count: the counter ("long|short", null: n/N); extra = lines at the bottom ([text ("long|short"),
     // colour, a name]), as many as fit from the first. The rows drawn go to gRows ([offset to the selection, y / S], FlowDelegate.onTap)
     function list(dc as Dc, F as Flow, S as Number, P as Palette, items as Array, title as String, tshort, isMenu as Boolean, sub, count, extra as Array) as Void {
-        var n = items.size(), c = S / 2, sel = F.sel, G = gap(S), pos = F.listPos(), pr = F.prRow();
+        var n = items.size(), c = S / 2, sel = F.sel, G = gap(S), pos = F.sel.toFloat();
         // the title: a fixed one moves down until its short form fits the circle, a name is cut (1.13.1: measured once per title, gLt)
         var tv = tshort != null ? title + "|" + tshort : title, lt = $.gLt;
         if (lt == null || !(lt[0] as String).equals(tv) || lt[1] != S) { lt = listTitle(dc, S, tv, tshort); $.gLt = lt; }
@@ -594,9 +585,9 @@ module Draw {
             var b = wheelBand(d), t = items[i] as String, on = isMenu && b == 0;
             var f = b > 1 ? XT : (b > 0 ? side : (isMenu ? inPill(dc, "Ag", [ME, SM, XT], S, ph) : fontIn(dc, t, [ME, SM], (S * 0.74).toNumber(), S * 0.15)));
             if (y - up(dc, f) < tb + G || y + dn(dc, f, t) > et || (b > 0 && roomC(dc, c, y, f, t, R0) < S * 0.3)) { continue; }
-            if (on) { pill(dc, c, y, S * 0.78, ph, pr == i ? P.fg : P.acc); } // the pill (a menu) or the marker goes with the centre row
+            if (on) { pill(dc, c, y, S * 0.78, ph, P.acc); } // the pill (a menu) or the marker goes with the centre row
             else if (b == 0) { dc.setColor(P.acc, Graphics.COLOR_TRANSPARENT); dc.fillRectangle(S * 0.1, y - S * 0.055, S * 0.012 + 1, S * 0.11); }
-            putC(dc, c, y, f, t, (S * (b > 1 ? 0.55 : (on ? 0.7 : (b > 0 ? 0.66 : 0.74)))).toNumber(), on ? P.ink : (pr == i ? P.acc : (b > 1 ? P.far : (b > 0 ? P.dim : P.fg))));
+            putC(dc, c, y, f, t, (S * (b > 1 ? 0.55 : (on ? 0.7 : (b > 0 ? 0.66 : 0.74)))).toNumber(), on ? P.ink : (b > 1 ? P.far : (b > 0 ? P.dim : P.fg)));
             $.gRows.add([i - sel, y / S]);
             if (on && y - ph / 2 < st) { st = y - ph / 2; } else if (y - up(dc, f) < st) { st = y - up(dc, f); }
             if (b == 0) { k0 = i; ky = y; kf = f; } else if (k0 >= 0 && i == k0 + 1) { nt = y - up(dc, f); }
@@ -710,18 +701,15 @@ module Draw {
         yb = sy + dn(dc, XT, no);
         // DONE at the bottom, the units (timed: hold / of 10:00) and the focus bar above it
         var py = S * 0.815, ph = S * 0.12, lab = timed && !(F.holdAt > 0) ? "GO" : "DONE", pf = inPill(dc, lab, [SM, XT], S * 0.36, ph);
-        pill(dc, c, py, S * 0.4, ph, F.prOn(PK_DONE) ? P.fg : P.acc); put(dc, c, py, pf, lab, (S * 0.36).toNumber(), P.ink, false, R0);
+        pill(dc, c, py, S * 0.4, ph, P.acc); put(dc, c, py, pf, lab, (S * 0.36).toNumber(), P.ink, false, R0);
         var uy = above(dc, py - ph / 2.0, XT, "reps", S * 0.665), bh = S * 0.016 + 1, by = uy - up(dc, XT) - G - bh;
-        // the wheel (a finger on a number): the numbers make room for its neighbours above and below
-        var wh = wheelOn(F, 0) || wheelOn(F, 1), nb = inkH(dc, XT) + G, nbot = py - ph / 2.0 - G - nb;
-        var top = yb + G + (wh ? nb : 0), bot = wh ? (by - G < nbot ? by - G : nbot) : by - G;
+        var top = yb + G, bot = by - G; // 1.14.0: no wheel (its neighbours took room here)
         if (timed) {
             var held = F.holdAt > 0, v = held ? clock(now - F.holdAt) : clock(F.reps);
             var bf = numIn(dc, [v], [NHO, NME, NMI, ME], [(S * 0.6).toNumber()], [c], top, bot, R0);
             var y = numY(dc, bf, top, bot);
             txt(dc, c, y, bf, v, P.acc);
-            if (wheelOn(F, 1)) { wheelNb(dc, F, S, P, 1, c, y, bf, yb + G, py - ph / 2.0 - G, true, false); }
-            else { dc.setColor(P.acc, Graphics.COLOR_TRANSPARENT); dc.fillRectangle(S * 0.36, by, S * 0.28, bh); put(dc, c, uy, XT, held ? "of " + clock(F.reps) : "hold", (S * 0.5).toNumber(), P.fg, false, R0); }
+            dc.setColor(P.acc, Graphics.COLOR_TRANSPARENT); dc.fillRectangle(S * 0.36, by, S * 0.28, bh); put(dc, c, uy, XT, held ? "of " + clock(F.reps) : "hold", (S * 0.5).toNumber(), P.fg, false, R0);
         } else {
             var val = [bw && F.kg == 0.0 ? "BW" : kgTxt(F.kg), F.reps.toString()] as Array<String>, unit = [bw ? "+kg" : "kg", "reps"] as Array<String>;
             var mx = [(S * 0.34).toNumber(), (S * 0.28).toNumber()] as Array<Number>, isBW = val[0].equals("BW");
@@ -732,7 +720,6 @@ module Draw {
             for (var i = 0; i < 2; i++) {
                 var on = F.focus == i, f = val[i].equals("BW") ? bwf : nfn;
                 txt(dc, xs[i], y, f, val[i], on ? P.acc : P.fg);
-                if (wheelOn(F, i)) { wheelNb(dc, F, S, P, i, xs[i], y, f, yb + G, py - ph / 2.0 - G, false, bw); continue; }
                 if (on) { dc.setColor(P.acc, Graphics.COLOR_TRANSPARENT); dc.fillRectangle(xs[i] - S * 0.12, by, S * 0.24, bh); }
                 put(dc, xs[i], uy, XT, unit[i], (S * 0.3).toNumber(), on ? P.fg : P.lbl, false, R0);
             }
@@ -759,29 +746,6 @@ module Draw {
     }
     // the y that centres the digits of font f in the rows top..bot
     function numY(dc as Dc, f, top, bot) as Float { return (top + bot) / 2.0 + (up(dc, f) - dn(dc, f, "0")) / 2.0; }
-    // 23.11.7 (FlowDelegate gWheel ...): a finger turns column c of the screen now (or lifted less than WHEEL_SHOW_MS ago)
-    function wheelOn(F as Flow, c as Number) as Boolean {
-        return gWheel == c && gWheelScr == F.scr && (gWheelEnd == 0 || System.getTimer() - gWheelEnd < WHEEL_SHOW_MS);
-    }
-    // the wheel's neighbours, one step below / above the number turned (at y in font f), small and dim above / below it (the next higher
-    // one below: it comes up with the finger); one without room between top and bot is left out
-    function wheelNb(dc as Dc, F as Flow, S as Number, P as Palette, c as Number, x, y, f, top, bot, timed as Boolean, bw as Boolean) as Void {
-        for (var d = -1; d <= 1; d += 2) {
-            var t = "";
-            if (c == 0) {
-                var k = F.kgStep(d, false);
-                if (k == F.kg) { continue; }
-                t = bw && k == 0.0 ? "BW" : kgTxt(k);
-            } else {
-                var r = F.repStep(d, false);
-                if (r == F.reps) { continue; }
-                t = timed ? clock(r) : r.toString();
-            }
-            var yy = d < 0 ? above(dc, y - up(dc, f), XT, t, S) : below(dc, y + dn(dc, f, "0"), XT, 0);
-            if (yy - up(dc, XT) < top || yy + dn(dc, XT, t) > bot) { continue; }
-            txt(dc, x, yy, XT, t, P.dim);
-        }
-    }
     // js/watchflow.js lastSet(F, e): last session's set with the number of the set now (its last one when today goes further): [kg, reps] or null
     function lastSet(F as Flow, e as Dictionary) as Array? {
         var s = arrOf(e["s"]);
@@ -946,8 +910,8 @@ module Draw {
     // 1.13.2 (js drawPause): the pause screen (every mode) is a list in menu style: Resume / Save / Discard under the sport and the time
     // ("RUN 12:34"; where it does not fit the time alone); the confirm step: Keep / Discard under "DISCARD RUN?"
     function drawPause(dc as Dc, F as Flow, S as Number, P as Palette, now as Number) as Void {
-        var t = clock(F.pausedTime()), sp = (F.rec != null ? sportName(F) : (F.tr != null ? "Trainer" : "Strength")).toUpper(), conf = F.pzOn && F.pzConf;
-        list(dc, F, S, P, F.listItems(), conf ? "DISCARD " + sp + "?" : sp + " " + t, conf ? "DISCARD?" : t, true, null, null, []);
+        var t = titleOf(F, now);
+        list(dc, F, S, P, F.listItems(), t[0] as String, t[1], true, null, null, []);
     }
     function sportName(F as Flow) as String { return F.sp.equals("other") ? F.tname : F.homeLabel(F.sp); }
     // run / ride / more: the sport, GPS (or the heart rate), the pages, the route line (UP / DOWN or a tap: RPICK; gRouteY), START
@@ -996,12 +960,7 @@ module Draw {
     }
     // None or a route sent from the phone, with its length and climb
     function drawRpick(dc as Dc, F as Flow, S as Number, P as Palette) as Void {
-        var l = F.routes, sub = "Data pages only", ex = [] as Array;
-        if (l != null) {
-            if (F.sel > 0 && F.sel - 1 < l.size()) { var r = l[F.sel - 1], cl = rnd(fltOf(r["climb"])), km = kmTxt(fltOf(r["dist"])) + " km"; sub = km + (cl > 0 ? ", " + cl.toString() + " m up|" + km : ""); }
-            if (l.size() == 0) { ex = [["Send routes from the phone|Send from the phone|From the phone", P.lbl, false]] as Array; }
-        }
-        list(dc, F, S, P, F.listItems(), "ROUTE", "ROUTE", false, sub, null, ex);
+        list(dc, F, S, P, F.listItems(), "ROUTE", "ROUTE", false, subOf(dc, F, S, F.sel, 0), null, footOf(F, P, 0, null));
     }
     function drawRec(dc as Dc, F as Flow, S as Number, P as Palette, now as Number) as Void {
         var R = F.rec;
@@ -1192,9 +1151,8 @@ module Draw {
     /* ---- 1.13.5 (js drawHist, drawHdet): the history (Flow.histAdd): the list (the sport, the day, time and distance / key number of
      *      the row in the centre) and one entry in the summary's layout (its day and time on top, SENT / SAVED at the foot) ---- */
     function drawHist(dc as Dc, F as Flow, S as Number, P as Palette) as Void {
-        var h = F.hist, n = h.size(), sub = null;
-        if (n > 0) { sub = F.histSub(h[F.sel < n ? F.sel : n - 1] as Array); }
-        list(dc, F, S, P, F.listItems(), "HISTORY", "HISTORY", false, sub, null, []);
+        var n = F.hist.size();
+        list(dc, F, S, P, F.listItems(), "HISTORY", "HISTORY", false, n > 0 ? subOf(dc, F, S, F.sel < n ? F.sel : n - 1, 0) : null, null, []);
     }
     function drawHdet(dc as Dc, F as Flow, S as Number, P as Palette) as Void {
         var h = F.hist, n = h.size();
@@ -1217,8 +1175,7 @@ module Draw {
         if (v == TL_SCAN || v == TL_OFF) {
             var n = L.list.size();
             if (n > 0) {
-                var sub = F.sel >= n ? "Ride without a trainer|No trainer" : (L.list[F.sel]["ftms"] == true ? "Smart trainer, ERG|Smart trainer" : "Power only, no ERG|Power only");
-                list(dc, F, S, P, F.listItems(), "INDOOR TRAINER", "TRAINER", false, sub, "Searching, START connects|Searching", []);
+                list(dc, F, S, P, F.listItems(), "INDOOR TRAINER", "TRAINER", false, subOf(dc, F, S, F.sel, 0), SEARCHING, []);
                 return;
             }
             var tt = alt(dc, "INDOOR TRAINER", "TRAINER", XT, roomC(dc, c, S * 0.12, XT, "I", R0)); put(dc, c, S * 0.12, XT, tt, S, P.dim, false, R0);
@@ -1348,8 +1305,8 @@ module Draw {
         var done = W == null && F.wkDone > now, lab = done ? "WORKOUT DONE" : "TARGET W";
         if (W != null) { lab = W.shown(); }
         var wc = warn.length() == 0 ? (done ? P.good : (W != null ? P.fg : P.lbl)) : P.bad;
-        var wh = wheelOn(F, 0), ly = below(dc, ty + dn(dc, tf, "0"), XT, S * 0.205), lp = warn.length() > 0 ? warn : lab, lm = roomC(dc, c, ly, XT, "W", R0);
-        if (!wh) { put(dc, c, ly, XT, warn.length() == 0 && W != null ? lp : alt(dc, first(lp), pick(dc, lp, XT, 0, false), XT, lm), S, wc, warn.length() == 0 && W != null, R0); }
+        var ly = below(dc, ty + dn(dc, tf, "0"), XT, S * 0.205), lp = warn.length() > 0 ? warn : lab, lm = roomC(dc, c, ly, XT, "W", R0);
+        put(dc, c, ly, XT, warn.length() == 0 && W != null ? lp : alt(dc, first(lp), pick(dc, lp, XT, 0, false), XT, lm), S, wc, warn.length() == 0 && W != null, R0);
         // the bottom: AVG (a workout: the time left, the next step above it), the three numbers with labels, the separator
         var by = S * 0.85, bt = 0.0;
         if (W != null) {
@@ -1382,24 +1339,16 @@ module Draw {
             txt(dc, x + (i == 2 && hOn ? S * 0.015 : 0), vl, XT, labs[i], P.lbl);
         }
         dc.setColor(P.line, Graphics.COLOR_TRANSPARENT); dc.setPenWidth(pw(S * 0.006 > 2 ? S * 0.006 : 2)); dc.drawLine(S * 0.12, sep, S * 0.88, sep); dc.setPenWidth(1);
-        // the target between the label and the separator, the small - / + beside it, the offset under it when there is one (the wheel: the
-        // neighbours instead)
+        // the target between the label and the separator, the small - / + beside it, the offset under it when there is one
         // 28.11.: a ramp says so under the target, plain: "WARM-UP" above it, "100 TO 180 W" (with the offset in it) under it, the offset after it
-        var aj = W != null ? W.adj() : 0, t = R.tgt.toString(), top = (wh ? ty + dn(dc, tf, "0") : ly + dn(dc, XT, "W")) + G, sf = XT;
+        var aj = W != null ? W.adj() : 0, t = R.tgt.toString(), top = ly + dn(dc, XT, "W") + G, sf = XT;
         var rp = W != null ? W.ramp() : null, ajt = (aj > 0 ? "+" : "-") + (aj > 0 ? aj : -aj).toString() + " W", ut = aj != 0 ? ajt : "";
         if (rp != null) { var ra = rp[0].toString() + " TO " + rp[1].toString() + " W"; ut = aj != 0 ? ra + ", " + ajt + "|" + ra : ra; }
-        var room = sep - G - top - (wh || ut.length() == 0 ? 0 : inkH(dc, sf) + G), gf = numIn(dc, [t], [NTH, NHO, NME, NMI], [(S * 0.44).toNumber()], [c], top, top + room, R0), gy = numY(dc, gf, top, top + room);
-        txt(dc, c, gy, gf, t, F.prOn(PK_TGT) ? P.fg : P.acc); $.gT0 = top / S; $.gT1 = sep / S;
+        var room = sep - G - top - (ut.length() == 0 ? 0 : inkH(dc, sf) + G), gf = numIn(dc, [t], [NTH, NHO, NME, NMI], [(S * 0.44).toNumber()], [c], top, top + room, R0), gy = numY(dc, gf, top, top + room);
+        txt(dc, c, gy, gf, t, P.acc); $.gT0 = top / S; $.gT1 = sep / S;
         var xs = [0.16, 0.84] as Array<Float>;
-        for (var i = 0; i < 2; i++) { trBtn(dc, S, P, S * xs[i], gy, (i == 0 ? "-" : "+") + R.step.toString(), i == 1, F.prOn(i == 0 ? PK_MINUS : PK_PLUS)); }
-        if (wh) {
-            for (var dd = -1; dd <= 1; dd += 2) {
-                var w = W != null ? R.tgt + dd * R.step : R.nextTarget(dd, false);
-                if (w == R.tgt) { continue; }
-                var yy = dd < 0 ? above(dc, gy - up(dc, gf), XT, "0", S) : below(dc, gy + dn(dc, gf, "0"), XT, 0);
-                if (yy - up(dc, XT) >= ty + dn(dc, tf, "0") + G && yy + dn(dc, XT, "0") <= sep - G) { txt(dc, c, yy, XT, w.toString(), P.dim); }
-            }
-        } else if (ut.length() > 0) {
+        for (var i = 0; i < 2; i++) { trBtn(dc, S, P, S * xs[i], gy, (i == 0 ? "-" : "+") + R.step.toString(), i == 1, false); }
+        if (ut.length() > 0) {
             put(dc, c, below(dc, gy + dn(dc, gf, "0"), sf, 0), sf, ut, (S * 0.8).toNumber(), P.fg, false, R0); // clear of the page dots
         }
     }
@@ -1471,7 +1420,7 @@ module Draw {
         if (i + 1 >= n) { var lf = byInk(dc, [ME, SM, XT], S * 0.12); put(dc, c, cy, lf, "Last step", (S * 0.8).toNumber(), P.fg, false, R0); return; }
         // the pill: a big touch target in the middle
         var ph = S * 0.17, pwd = S * 0.56;
-        pill(dc, c, cy, pwd, ph, F.prOn(PK_SKIP) ? P.fg : P.acc);
+        pill(dc, c, cy, pwd, ph, P.acc);
         put(dc, c, cy, inPill(dc, "SKIP", [ME, SM, XT], pwd - S * 0.04, ph), "SKIP", S, P.ink, false, R0);
         $.gK0 = (cy - ph / 2.0) / S; $.gK1 = (cy + ph / 2.0) / S; $.gKw = pwd / 2.0 / S;
         // the next step: its name and watts
@@ -1515,10 +1464,8 @@ module Draw {
     // 27.11.: the trainer's choice: a free ride (one target) or a workout (its length under it); while connecting it says so
     // 27.11.6 (js drawTPick): the chooser's step: its title, the sub line (Training / a category: its workouts; a workout: its length)
     function drawTPick(dc as Dc, F as Flow, S as Number, P as Palette) as Void {
-        var v = F.link.shown(), sub = F.tSub(F.sel), ti = "INDOOR TRAINER", ts = "TRAINER"; // 1.13.1: the sub lines kept with the list (Flow.tSub)
-        if (F.tlev == 1) { ti = "TRAINING"; ts = ti; }
-        if (F.tlev == 2) { ti = F.catName(F.tcat).toUpper(); ts = ti; }
-        list(dc, F, S, P, F.listItems(), ti, ts, false, sub, null, v == TL_READY || v == TL_REFUSED || F.tnone ? [] : [["Still connecting|Connecting|Wait", P.lbl, false]]);
+        var t = titleOf(F, 0); // 1.13.1: the sub lines kept with the list (Flow.tSub); 1.14.0: title, sub and foot shared with Nav.mc
+        list(dc, F, S, P, F.listItems(), t[0] as String, t[1], false, subOf(dc, F, S, F.sel, 0), null, footOf(F, P, 0, null));
     }
     function orDash(n as Number) as String { return n > 0 ? n.toString() : "--"; }
     // the ride's second page: this target's block (time, avg power), then the whole ride
@@ -1966,7 +1913,7 @@ module Draw {
     // TODAY (SUGGESTED) above the pill, the name in the pill, "58 min, Trainer" under it (the rows below move down for it); off the centre
     // "Today" / "Suggested" like a sport
     function homeCard(dc as Dc, F as Flow, S as Number, P as Palette, sum) as Void {
-        var items = F.homeItems(), n = items.size(), c = S / 2, G = gap(S), ph = S * 0.14, w = (S * 0.52).toNumber(), pos = F.listPos(), pr = F.prRow(), e = F.todayList()[0];
+        var items = F.homeItems(), n = items.size(), c = S / 2, G = gap(S), ph = S * 0.14, w = (S * 0.52).toNumber(), pos = F.sel.toFloat(), e = F.todayList()[0];
         logo(dc, S, S * 0.12, P.cKraft, P);
         var pts = false;
         if (sum instanceof Dictionary) { pts = (sum as Dictionary)["pts"] != null; }
@@ -1979,7 +1926,7 @@ module Draw {
             if (i == 0 && on) {
                 var nf = inPill(dc, en, [ME, SM, XT], S * 0.66, ph), lt = F.today != null ? "TODAY" : "SUGGESTED", ly = above(dc, y - ph / 2, XT, lt, S);
                 if (y - ph / 2 < tb + G || y + ph / 2 > et) { continue; }
-                pill(dc, c, y, S * 0.74, ph, pr == i ? P.fg : P.acc); put(dc, c, y, nf, en, (S * 0.66).toNumber(), P.ink, true, R0);
+                pill(dc, c, y, S * 0.74, ph, P.acc); put(dc, c, y, nf, en, (S * 0.66).toNumber(), P.ink, true, R0);
                 if (ly - up(dc, XT) >= tb + G) { put(dc, c, ly, XT, lt, S, P.acc, false, R0); }
                 var sy = below(dc, y + ph / 2, XT, 0), st = dayInfo(e, F.today == null);
                 if (sy + dn(dc, XT, "g") <= et && k0 > 0.7) { put(dc, c, sy, XT, st, (S * 0.7).toNumber(), P.fg, false, R0); }
@@ -1988,9 +1935,9 @@ module Draw {
             }
             var f = b > 1 ? XT : (b > 0 ? byInk(dc, [TI, XT], S * HOME_DY - 2 * G - S * 0.01) : inPill(dc, "Ag", [ME, SM, XT], S, ph)), lab = i == 0 ? (F.today != null ? "Today" : "Suggested") : homeLab(dc, F, k, f, w);
             if (y - up(dc, f) < tb + G || y + dn(dc, f, lab) > et) { continue; }
-            if (on) { pill(dc, c, y, S * 0.74, ph, pr == i ? P.fg : P.acc); }
+            if (on) { pill(dc, c, y, S * 0.74, ph, P.acc); }
             icon(dc, i == 0 ? spIcon(strOf(e["sp"])) : k, S * 0.25, y, S * (b > 1 ? 0.06 : (b > 0 ? 0.075 : 0.085)), on ? P.ink : (b > 1 ? P.far : P.acc));
-            putL(dc, S * 0.33, y, f, lab, w, on ? P.ink : (pr == i ? P.acc : (b > 1 ? P.far : (b > 0 ? P.dim : P.fg))), false, R0);
+            putL(dc, S * 0.33, y, f, lab, w, on ? P.ink : (b > 1 ? P.far : (b > 0 ? P.dim : P.fg)), false, R0);
             $.gRows.add([i - F.sel, y / S]);
         }
         if (pts) { points(dc, S, P, sum as Dictionary, 0); }
@@ -2052,7 +1999,7 @@ module Draw {
     function pscanScr(dc as Dc, F as Flow, S as Number, P as Palette, now as Number) as Void {
         var L = F.pm, sys = F.spwOn(now), v = sys ? TL_READY : L.shown(), c = S / 2, n = L.list.size();
         if ((v == TL_SCAN || v == TL_OFF) && n > 0) {
-            list(dc, F, S, P, F.listItems(), "POWER METER", "POWER", false, F.sel >= n ? "Ride without power|No power" : "Power meter, START connects|Power meter", "Searching, START connects|Searching", []);
+            list(dc, F, S, P, F.listItems(), "POWER METER", "POWER", false, subOf(dc, F, S, F.sel, now), SEARCHING, []);
             return;
         }
         var tt = alt(dc, "POWER METER", "POWER", XT, roomC(dc, c, S * 0.12, XT, "P", R0)); put(dc, c, S * 0.12, XT, tt, S, P.dim, false, R0);
@@ -2334,4 +2281,111 @@ module Draw {
         if (mpp > 0.0) { scaleBar(dc, S, P, c, sy, S * 0.3, mpp); }
         else { put(dc, c, S * 0.5, SM, "NO TRACK YET|NO TRACK", (S * 0.8).toNumber(), P.lbl, false, R0); }
     }
+
+    /* ---- 1.14.0 (Nav.mc: the lists are the firmware's own, WatchUi.CustomMenu): what a list screen shows, built here once for its native
+     *      menu (Nav.mc RowItem / MenuHead) and for FlowView's own list (the draw* functions above call these too) ---- */
+    const SEARCHING = "Searching, START connects|Searching";
+    // the list screen's title: [long, short] ("long|short" variants in long; short null: a name, cut where it does not fit)
+    function titleOf(F as Flow, now as Number) as Array {
+        var s = F.scr;
+        if (s == S_HOME) { return ["RIDEFRAME", "RIDEFRAME"]; }
+        if (s == S_PICK) {
+            var p = F.plan, ws = F.workouts();
+            if (p != null) { if (p[0] >= 0 && p[0] < ws.size()) { return [strOf(ws[p[0]]["n"]).toUpper(), null]; } }
+            return ["EXERCISES", "EXERCISES"];
+        }
+        if (s == S_SMODE) { return ["STRENGTH", "STRENGTH"]; }
+        if (s == S_END) { return F.endConf ? ["DISCARD?", "DISCARD?"] : ["END WORKOUT?", "END?"]; }
+        if (s == S_SAVEQ) { return ["SAVE AS WORKOUT?", "SAVE?"]; }
+        if (s == S_MORE) { return ["MORE SPORTS", "MORE"]; }
+        if (s == S_MENU) { var fm = F.frameMs.toString(); return [F.frameMs > 0 ? "v" + RF_VERSION + " " + fm + "ms|" + RF_VERSION + " " + fm + "ms|" + RF_VERSION + " " + fm : "MENU v" + RF_VERSION, "v" + RF_VERSION]; }
+        if (s == S_PAUSE) {
+            var t = clock(F.pausedTime()), sp = (F.rec != null ? sportName(F) : (F.tr != null ? "Trainer" : "Strength")).toUpper();
+            return F.pzOn && F.pzConf ? ["DISCARD " + sp + "?", "DISCARD?"] : [sp + " " + t, t];
+        }
+        if (s == S_RPICK) { return ["ROUTE", "ROUTE"]; }
+        if (s == S_HIST) { return ["HISTORY", "HISTORY"]; }
+        if (s == S_TSCAN) { return ["INDOOR TRAINER", "TRAINER"]; }
+        if (s == S_PSCAN) { return ["POWER METER", "POWER"]; }
+        if (s == S_TPICK) { if (F.tlev == 1) { return ["TRAINING", "TRAINING"]; } if (F.tlev == 2) { var cn = F.catName(F.tcat).toUpper(); return [cn, cn]; } return ["INDOOR TRAINER", "TRAINER"]; }
+        if (s == S_TODAY) { return F.today != null ? ["TODAY", "TODAY"] : ["SUGGESTED", "SUGGESTED"]; }
+        return ["", ""];
+    }
+    // row i's label (the start list: its sport's name, the TODAY row the workout's; the others: Flow.listItems / todayList)
+    function labelOf(F as Flow, i as Number) as String {
+        var s = F.scr;
+        if (s == S_HOME) {
+            var k = F.homeItems();
+            if (i < 0 || i >= k.size()) { return ""; }
+            if ("today".equals(k[i])) { var l = F.todayList(); return l.size() > 0 ? strOf(l[0]["n"]) : "Today"; }
+            return F.homeLabel(k[i] as String);
+        }
+        if (s == S_TODAY) { var t = F.todayList(); return i >= 0 && i < t.size() ? strOf(t[i]["n"]) : ""; }
+        var r = s == S_MENU ? F.menu : F.listItems();
+        return i >= 0 && i < r.size() ? r[i] as String : "";
+    }
+    // row i's sub line ("long|short" variants) or null; dc / S only for the exercise list (pickSub)
+    function subOf(dc as Dc, F as Flow, S as Number, i as Number, now as Number) as String or Null {
+        var s = F.scr;
+        if (s == S_PICK) { return pickSub(dc, F, S, i); }
+        if (s == S_SMODE) {
+            var ws = F.workouts();
+            if (i <= 0 || i - 1 >= ws.size()) { return "Choose exercises|Exercises"; }
+            var it = arrOf(ws[i - 1]["it"]), n = 0;
+            for (var j = 0; j < it.size(); j++) { var x = arrOf(it[j]); if (x.size() > 1) { n += numOf(x[1]); } }
+            var ne = plural(it.size(), "exercise", "exercises");
+            if (ws[i - 1]["std"] == true) { return "Standard, " + ne + "|Standard"; } // 23.11.7: built into the watch
+            return ne + ", " + n.toString() + " sets|" + ne + "|" + n.toString() + " sets";
+        }
+        if (s == S_MORE) { var m = F.moreList(); if (i >= 0 && i < m.size()) { var y = arrOf(m[i]); if (y.size() > 0) { return Sports.group(strOf(y[0])); } } return null; }
+        if (s == S_RPICK) {
+            var l = F.routes;
+            if (l == null || i <= 0 || i - 1 >= l.size()) { return i <= 0 ? "Data pages only" : null; }
+            var r = l[i - 1], cl = rnd(fltOf(r["climb"])), km = kmTxt(fltOf(r["dist"])) + " km";
+            return km + (cl > 0 ? ", " + cl.toString() + " m up|" + km : "");
+        }
+        if (s == S_HIST) { var h = F.hist; return i >= 0 && i < h.size() ? F.histSub(h[i] as Array) : null; }
+        if (s == S_TSCAN) { var L = F.link; return i >= L.list.size() ? "Ride without a trainer|No trainer" : (L.list[i]["ftms"] == true ? "Smart trainer, ERG|Smart trainer" : "Power only, no ERG|Power only"); }
+        if (s == S_PSCAN) { return i >= F.pm.list.size() ? "Ride without power|No power" : "Power meter, START connects|Power meter"; }
+        if (s == S_TPICK) { return F.tSub(i); }
+        if (s == S_MENU) { return i >= 0 && i < F.menu.size() && M_CONN.equals(F.menu[i]) && F.acct.length() > 0 ? F.acct : null; } // 1.14.0: the account's name
+        if (s == S_TODAY) { var t = F.todayList(); return i >= 0 && i < t.size() ? dayInfo(t[i], i > 0 || F.today == null) : null; }
+        if (s == S_HOME) { var k = F.homeItems(); if (i >= 0 && i < k.size() && "today".equals(k[i])) { var d = F.todayList(); if (d.size() > 0) { return (F.today != null ? "Today, " : "Suggested, ") + first(dayInfo(d[0], false)); } } return null; }
+        return null;
+    }
+    // row i's sport icon (Draw.icon's keys) or null
+    function iconOf(F as Flow, i as Number) as String or Null {
+        var s = F.scr;
+        if (s == S_HOME) { var k = F.homeItems(); if (i < 0 || i >= k.size()) { return null; } if ("today".equals(k[i])) { var l = F.todayList(); return l.size() > 0 ? spIcon(strOf(l[0]["sp"])) : null; } return k[i] as String; }
+        if (s == S_TODAY) { var t = F.todayList(); return i >= 0 && i < t.size() ? spIcon(strOf(t[i]["sp"])) : null; }
+        if (s == S_HIST) { var h = F.hist; return i >= 0 && i < h.size() ? strOf((h[i] as Array)[H_K]) : null; }
+        if (s == S_MORE) { return "more"; }
+        if (s == S_TSCAN) { return i < F.link.list.size() ? "trainer" : null; }
+        return null;
+    }
+    // row i's value on the right, or null: a history entry's state (SENT once it went to RIDEFRAME, else SAVED on the watch)
+    function rightOf(F as Flow, i as Number) as String or Null {
+        if (F.scr == S_HIST) { var h = F.hist; if (i >= 0 && i < h.size()) { return numOf((h[i] as Array)[H_UP]) == 1 ? "SENT" : "SAVED"; } }
+        return null;
+    }
+    // the lines under the list ([text ("long|short"), colour, a name]); none of them follows the selection
+    function footOf(F as Flow, P as Palette, now as Number, sum) as Array {
+        var s = F.scr;
+        if (s == S_END) { var ns = plural(F.sets.size(), "set", "sets"); return [[ns + ", " + clock(now - F.start - F.pauseT) + "|" + ns, P.lbl, false]] as Array; }
+        if (s == S_RPICK) { var l = F.routes; if (l != null) { if (l.size() == 0) { return [["Send routes from the phone|Send from the phone|From the phone", P.lbl, false]] as Array; } } return [] as Array; }
+        if (s == S_TPICK) { var v = F.link.shown(); return v == TL_READY || v == TL_REFUSED || F.tnone ? [] as Array : [["Still connecting|Connecting|Wait", P.lbl, false]] as Array; }
+        if (s == S_TSCAN || s == S_PSCAN) { return [[SEARCHING, P.lbl, false]] as Array; }
+        if (s == S_PICK) { var k = F.sets.size(); return k > 0 ? [[plural(k, "set", "sets") + " done", P.lbl, false]] as Array : [] as Array; }
+        if (s == S_SAVEQ) {
+            var q = F.saveq;
+            if (q == null) { return [] as Array; }
+            var it = q["it"] as Array, n = 0;
+            for (var i = 0; i < it.size(); i++) { n += numOf((it[i] as Array)[1]); }
+            var ne = plural(it.size(), "exercise", "exercises");
+            return [[strOf(q["n"]), P.fg, true], [ne + ", " + n.toString() + " sets|" + ne + "|" + n.toString() + " sets", P.lbl, false]] as Array;
+        }
+        if (s == S_HOME && sum instanceof Dictionary) { var d = sum as Dictionary; if (d["pts"] != null) { return [[rnd(fltOf(d["pts"])).toString() + " pts", P.fg, false]] as Array; } }
+        return [] as Array;
+    }
+
 }

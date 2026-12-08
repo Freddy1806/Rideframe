@@ -558,9 +558,9 @@ test('1.13.1 SKIP: a skipped interval is ended early, not done (no repetition co
 test('1.13.1 SKIP in Monkey C: TWork.skip, Flow.wkSkip, the page, the pill (Draw gK0 / gK1 / gKw, FlowDelegate PK_SKIP E_ITEM 3)', () => {
   const rd = f => readFileSync(new URL('../garmin/source/' + f, import.meta.url), 'utf8'), tmc = rd('Trainer.mc'), fmc = rd('Flow.mc'), dmc = rd('Draw.mc'), dg = rd('FlowDelegate.mc');
   for (const s of ['function skip(t as Number, hr as Number) as Boolean', 'skp += s0 + dur[k] - t; s0 = t; i = k + 1;', 'var x = tot - skp - t;']) assert.ok(tmc.includes(s), s);
-  for (const s of ['function wkSkip(now as Number)', 'const PK_SKIP = 7;', 'o.add("skip")', 'if (tPage().equals("skip")) { wkSkip(now); }']) assert.ok(fmc.includes(s), s);
+  for (const s of ['function wkSkip(now as Number)', 'o.add("skip")', 'if (tPage().equals("skip")) { wkSkip(now); }']) assert.ok(fmc.includes(s), s);
   for (const s of ['function trSkip(', '"SKIP STEP|SKIP"', '"Last step"', '$.gK0 = ']) assert.ok(dmc.includes(s), s);
-  assert.ok(dg.includes('app.input(E_PRESS, [PK_SKIP, -1, E_ITEM, 3, ms, false]);'));
+  assert.ok(dg.includes('app.input(E_ITEM, 3);'), 'FlowDelegate: the SKIP pill skips at once');
 });
 
 /* ---- 1.13.1 (the owner on the fenix 8: a trainer free ride ended by itself after some minutes, the ride lost): garmin/tests/ZzSmokeTest.mc
@@ -593,6 +593,6 @@ test('1.13.1 Monkey C: a trainer ride survives refused device calls; the system 
   for (const s of ['catch (e) { System.println("rec: no trainer session"); s = null; }', 'catch (e) { System.println("rec: trainer start / stop"); }', 'catch (e) { System.println("fit: trainer values");',
     'catch (e) { System.println("rec: session not closed"); }']) assert.ok(rec.includes(s), s);
   const st = app.slice(app.indexOf('function onStop('), app.indexOf('function now()')); assert.ok(st.indexOf('recorder.shutdown()') < st.indexOf('Storage.setValue("queue"'), 'onStop: the ride first');
-  assert.ok(app.includes('if (!"ind".equals(d["k"])) { pending = true; WatchUi.requestUpdate(); }')); assert.ok(ble.includes('if (us == null) { continue; }'));
+  assert.ok(app.includes('if (!"ind".equals(d["k"])) { navSync(); pending = true; WatchUi.requestUpdate(); }')); assert.ok(ble.includes('if (us == null) { continue; }'));
   assert.ok(sm.includes('function smokeTrainerLong(') && sm.includes('for (var s = 0; s < 1800; s++)'));
 });

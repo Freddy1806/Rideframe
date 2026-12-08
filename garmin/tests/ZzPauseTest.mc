@@ -145,12 +145,12 @@ function pauseTapGuard(logger as Logger) as Boolean { // taps within CONF_MS of 
     var F = PauseKit.mode(0);
     F.msNow = 5000;
     PauseKit.paused(F);
-    PauseKit.ev(F, E_PRESS, [PK_ROW, 2, E_ITEM, 2, 5100, false]);
+    PauseKit.ev(F, E_ITEM, [2, 5100]);                          // 1.14.0: Nav.select's E_ITEM [row, ms]
     Test.assertMessage(F.scr == S_PAUSE && !F.pzConf, "a tap 100 ms after it opened: dropped");
     F.msNow = 5000 + CONF_MS;                                   // RideframeApp.input sets it to the input's System.getTimer()
-    PauseKit.ev(F, E_PRESS, [PK_ROW, 2, E_ITEM, 2, 5000 + CONF_MS, false]);
+    PauseKit.ev(F, E_ITEM, [2, 5000 + CONF_MS]);
     Test.assertMessage(F.pzConf, "later: Discard asks");
-    PauseKit.ev(F, E_PRESS, [PK_ROW, 1, E_ITEM, 1, 5000 + CONF_MS + 50, false]);
+    PauseKit.ev(F, E_ITEM, [1, 5000 + CONF_MS + 50]);
     Test.assertMessage(F.pzConf && F.rec != null, "a tap right after it asked: dropped (never discards by a double tap)");
     return true;
 }

@@ -13,8 +13,8 @@
 // 23.11.: the indoor trainer (ERG, js/watchflow.js tOpen ... onTRec): HOME -> S_TSCAN (find / connect, Trainer.mc TLink) -> S_TREC (target, - / +,
 // power, cadence, heart rate; 28.11.: the pages of tPages) <-> S_PAUSE (1.13.2: START; the ride menu is gone) -> S_TSUM. E_BLE carries the radio's
 // events (TrainerBle.mc), O_TRAINER keeps the trainer's name and the last target, O_SAVEACT with tsum saves the ride (tbody = the upload).
-// 23.11.7: E_WHEEL (a finger turning kg / reps / the trainer's target, wheel), lists 1:1 with the finger (dragRow), a swipe without drag
-// events moves a list SWIPE_ROWS rows, the six standard workouts (stdWorkouts) after the saved ones.
+// 23.11.7: a swipe without drag events moves a list SWIPE_ROWS rows (1.14.0: the wheel and lists that followed the finger are gone; the
+// lists are the firmware's, Nav.mc), the six standard workouts (stdWorkouts) after the saved ones.
 // 28.11. (27.11.3): the ride's pages (tPages: target, workout, body, stats; the phone's config "tp"), UP / DOWN page, held = +/- a step, the
 // menu says "Back to ride" (it never paused). 27.11.: trainer workouts (js/watchflow.js tPick ... wkStep): S_TSCAN START -> S_TPICK (Free ride or a workout of rideList: the server's,
 // GET /api/watch/rides, else the built-in 30 / 15) -> S_TREC steps through it (Trainer.mc TWork) by the ride's clock; + / - = the offsets.
@@ -29,8 +29,7 @@
 // "x" / "y", Recorder.mc), a graphic alone; an older config without a map screen keeps its route page ("map" on) last.
 // 1.13.1 (the owner's first ride with 1.13.0: "everything is extremely jerky; in the workout chooser the touchscreen does not work at all,
 // not even the buttons scroll"): the list model is kept (listItems / lInval, tSub) instead of being made again for every frame and every
-// event; step mode (stepLists: a MIP watch, or frames slower than 80 ms, RideframeApp): lists move by whole rows (E_SCROLL), no slide,
-// coast or snap; UP / DOWN held on a list = a row per repeat; frameMs (the app's frame time, the menu title shows it); the trainer's SKIP
+// event; (1.14.0: step mode is gone with the finger-following lists); UP / DOWN held on a list = a row per repeat; frameMs (the app's frame time, the menu title shows it); the trainer's SKIP
 // page (tPages "skip", wkSkip, the pill E_ITEM 3).
 // 1.13.2 (the owner: "I cannot stop. I pressed every button"; js/watchflow.js PAUSE_ROWS ... keyUp): one pause list in every mode. START
 // (top right) pauses on S_REC, S_TREC and strength's rest (strength's menu: Pause) and opens S_PAUSE: Resume (selected) / Save / Discard,
@@ -68,11 +67,6 @@ const S_TSUM = 22;         // its summary
 const DRAG_ROW = 0.2;
 const DRAG_MENU = 0.17;
 const SWIPE_ROWS = 3;
-// 23.11.7 (js WHEEL_STEP, WHEEL_SHOW, DRAG_MIN): the wheel: a finger dragged over kg / reps (the trainer's target) steps it once per
-// WHEEL_STEP of the screen, finger up = more; the neighbours show until WHEEL_SHOW_MS after the finger lifts; a drag after DRAG_MIN
-const WHEEL_STEP = 0.075;
-const WHEEL_SHOW_MS = 600;
-const DRAG_MIN = 0.03;
 // the start menu (js/watchflow.js HOME_FIT, HOME_LAY): four rows at once; first row y, row step (= touch target) in screen fractions
 const HOME_FIT = 4;
 const HOME_Y0 = 0.27;
@@ -109,39 +103,12 @@ const E_SCROLL = 21;       // 23.11.: a finger dragged over a list or the summar
 const E_DONE = 22;         // 23.11.: the set screen's DONE pill (logs at once; START goes weight -> reps -> logged)
 const E_START_HOLD = 23;   // 23.11.: START held: weight <-> reps
 const E_BLE = 24;          // 23.11.: the trainer's radio (TrainerBle.mc): arg = { "k" => "found" | "conn" | "drop" | "done" | "ind", ... }
-const E_WHEEL = 25;        // 23.11.7: a finger dragged over a number (js 'wheel'), arg = [column (0 kg / 1 reps), steps (+ = finger up = more)]
-const E_DRAG = 26;         // 27.11.6: a finger moved a list (js 'drag'), arg = [screen fraction (Float, + = on down the list), System.getTimer() ms]
-const E_DRAG_END = 27;     // 27.11.6: it lifted (js 'dragEnd'), arg = ms
-const E_ANIM = 28;         // 27.11.6: the app's timer while a list moves or a tap flashes (js 'anim'), arg = ms
+// 25 .. 29, 32: E_WHEEL, E_DRAG, E_DRAG_END, E_ANIM, E_PRESS, E_TOUCH until 1.13.6 (the wheel, lists that followed the finger, the tap
+// flash, the lit row); 1.14.0: the lists are the firmware's (Nav.mc), a tap acts at once; the numbers stay free
 const E_PBLE = 30;         // 1.12.: the power meter's radio (TrainerBle.mc while pm is on), arg as E_BLE
 const E_SPW = 31;          // 1.12.1: the watch's own power (Activity.Info.currentPower) once a second, arg = watts, null = none
-const E_PRESS = 29;        // 27.11.6: a tapped row / button (js 'press'), arg = [PK_*, row, ev, its arg, ms, later (Boolean: the action after the flash)]
-const E_TOUCH = 32;        // 1.13.6: the finger went down on list row arg (lit at once), -1 = none / it moved on (js 'touch', FlowDelegate Touch)
-// 27.11.6 (js PRESS_MS ... DRAG_IDLE_MS): the list's motion and the tap flash (Flow.lDrag ... anim; js/watchflow.js has the reasons)
-const PRESS_MS = 130;
-const ANIM_MS = 50;
-const L_OVER = 0.3;
-const V_COAST = 3.0;
-const V_STOP = 1.5;
-const V_MAX = 25.0;
-const COAST_TAU = 200;
-const COAST_MS = 500;
-const SNAP_TAU = 60;
-const DRAG_IDLE_MS = 1500;
 const TICK_MS = 200;       // RideframeApp's timer on the live screens
-// 1.13.6 (js STEP_MS, SMOOTH_MS, FRAME_CAP, Flow.frameDone): the lists' smoothed frame time (listMs, each frame at most FRAME_CAP) over
-// STEP_MS turns step mode on, SMOOTH_MS or less turns it off again (hysteresis); never while a list moves
-const STEP_MS = 60;
-const SMOOTH_MS = 40;
-const FRAME_CAP = 120;
 const IDLE_MS = 1000;      // and on the others
-// the things a tap flashes (js 'row', 'done', 'minus', 'plus', 'tgt', 'skip'; 6 was the trainer's resume pill until 1.13.2, free)
-const PK_ROW = 1;
-const PK_DONE = 2;
-const PK_MINUS = 3;
-const PK_PLUS = 4;
-const PK_TGT = 5;
-const PK_SKIP = 7;          // 1.13.1: the trainer's SKIP pill (js 'skip')
 // vibration cues
 const C_SET = 1;
 const C_PR = 2;
@@ -493,33 +460,9 @@ class Flow {
     var hrMax as Number = 0;
     var pairD as Array<Number> = [0, 0, 0, 0, 0, 0] as Array<Number>;
     var pairI as Number = 0;
-    // 27.11.6 (js lpos ... pr): the list's position in rows while a finger drags it (lmode 1), it coasts (2) or snaps / slides (3), on
-    // screen lscr; lbtn: UP / DOWN slide it (the selection is already the new row); the tap flash: what (PK_*), which row, on which
-    // screen, since when (ms), the action waiting for it (prEv -1: none)
-    var lpos as Float = 0.0;
-    var lvel as Float = 0.0;
-    var lmode as Number = 0;
-    var lscr as Number = -1;
-    var ltgt as Number = 0;
-    var lt as Number = 0;
-    var lat as Number = 0;
-    var l0 as Number = 0;
-    var lbtn as Boolean = false;
-    var prK as Number = 0;
-    var prI as Number = -1;
-    var prScr as Number = -1;
-    var prAt as Number = 0;
-    var prEv as Number = -1;
-    var prArg = null;
-    // 1.13.1 (js F.stepL, F.frameMs, F.lc): step mode (pxList false: lists move by whole rows, no animation), the app's smoothed frame time
-    // in ms (0 = none yet), the kept list model: its rows, TPICK's sub lines, and its key (the screen, tlev, tcat)
-    var stepLists as Boolean = false;
+    // 1.13.1 (js F.frameMs, F.lc): the app's smoothed frame time in ms (0 = none yet), the kept list model: its rows, TPICK's sub lines,
+    // and its key (the screen, tlev, tcat)
     var frameMs as Number = 0;
-    var listMs as Number = 0;      // 1.13.6 (js F.listMs): the lists' frames only, each at most FRAME_CAP (decides smooth / step)
-    var prSeen as Boolean = false; // 1.13.6 (js F.pr.seen): a frame showed the pressed row / button (its action needs no more waiting)
-    var hovI as Number = -1;       // 1.13.6 (js F.hov): the row under the finger (-1 none), on which screen, a frame showed it
-    var hovScr as Number = -1;
-    var hovSeen as Boolean = false;
     var bsel as Number = 0;        // 1.13.6 (js F.bsel): the row of the screen the menu came from
     var lItems as Array<String> or Null = null;
     var lSubs as Array or Null = null;
@@ -821,133 +764,18 @@ class Flow {
     function stepValue(d as Number, big as Boolean) as Void {
         if (focus == 0) { kg = kgStep(d, big); } else { reps = repStep(d, big); }
     }
-    // js: wheel(F, now, arg) (23.11.7): arg = [column, steps]; S_SET: the column takes the focus (timed: the seconds), steps of UP / DOWN;
-    // S_TREC: the target, steps of the current step size (sent latest wins); a step that changed something: C_TICK
-    function wheel(now as Number, arg) as Void {
-        var a = arrOf(arg);
-        if (a.size() < 2) { return; }
-        var n = numOf(a[1]), d = n < 0 ? -1 : 1, k = n < 0 ? -n : n;
-        if (scr == S_SET) {
-            focus = (isTime(curEx()) || numOf(a[0]) != 0) ? 1 : 0;
-            var k0 = kg, r0 = reps;
-            for (var i = 0; i < k; i++) { stepValue(d, false); }
-            if (kg != k0 || reps != r0) { cues.add(C_TICK); }
-        } else if (scr == S_TREC) {
-            var R = tr;
-            if (R == null) { return; }
-            if (!tPage().equals("target")) { return; }
-            var t0 = R.tgt, w = t0;
-            if (wk != null) { if (n != 0) { wkStep(n * R.step, now); if (R.tgt != t0) { cues.add(C_TICK); } } return; } // 27.11.: a workout: the offset
-            for (var j = 0; j < k; j++) { R.tgt = w; w = R.nextTarget(d, false); }
-            R.tgt = t0;
-            if (w != t0) { tTarget(w, now); cues.add(C_TICK); }
-        }
-    }
-    // js: dragRow(s): the finger distance (screen fraction) that moves the list on screen s by one row
-    /* ---- 27.11.6: lists follow the finger (js/watchflow.js lDrag ... dragRow, the same numbers) ---- */
-    // js pxList(F): the screen shows a list that follows the finger (FlowDelegate sends E_DRAG there, else E_SCROLL rows)
-    function pxList() as Boolean {
-        var s = scr;
-        if (flash != null || stepLists) { return false; } // 1.13.1: step mode: whole rows (E_SCROLL), nothing animated
-        if (s == S_TSCAN) { var v = link.shown(); return v == TL_SCAN || v == TL_OFF; }
-        if (s == S_PSCAN) { var v2 = pm.shown(); return v2 == TL_SCAN || v2 == TL_OFF; }
-        return s == S_PICK || s == S_MENU || s == S_HOME || s == S_MORE || s == S_SMODE || s == S_RPICK || s == S_END || s == S_SAVEQ || s == S_PAUSE || s == S_TPICK || s == S_HIST;
-    }
-    function lCount() as Number { return pxList() ? listItems().size() : 0; }
-    function lSel(n as Number) as Number { var r = rnd(lpos); return r < 0 ? 0 : (r > n - 1 ? n - 1 : r); }
-    function lClamp(x as Float, n as Number) as Float { var hi = (n - 1).toFloat() + L_OVER; return x < -L_OVER ? -L_OVER : (x > hi ? hi : x); }
-    // js listPos(F): where the list is drawn, in rows
-    function listPos() as Float { return lmode != 0 && lscr == scr ? lpos : sel.toFloat(); }
-    // js prRow(F) / prOn(F, k): the row / the button a tap flashes right now
-    function prRow() as Number { return prK == PK_ROW && prScr == scr ? prI : (hovI >= 0 && hovScr == scr ? hovI : -1); } // 1.13.6: also the row under the finger
-    function prOn(k as Number) as Boolean { return prK == k && prScr == scr; }
-    function lDrag(d as Float, ms as Number) as Void {
-        var n = lCount(), row = dragRow();
-        if (n == 0) { return; }
-        if (lmode == 0 || lscr != scr) { lpos = sel.toFloat(); lvel = 0.0; lscr = scr; lat = ms; }
-        else if (lmode != 1) { lvel = 0.0; lat = ms; } // a moving list caught by the finger
-        else {
-            var dt = ms - lat;
-            if (dt > 0) { var vi = d / row * 1000.0 / dt.toFloat(); lvel = dt > 200 ? vi : lvel * 0.3 + vi * 0.7; }
-        }
-        lvel = lvel < -V_MAX ? -V_MAX : (lvel > V_MAX ? V_MAX : lvel);
-        lpos = lClamp(lpos + d / row, n);
-        lmode = 1; lbtn = false; lat = ms; lt = ms; sel = lSel(n);
-    }
-    function lRelease(ms as Number) as Void {
-        if (lmode != 1) { return; }
-        var n = lCount();
-        if (n == 0 || lscr != scr) { lmode = 0; return; }
-        if (ms - lat > 120) { lvel = 0.0; } // the finger rested before it lifted
-        lt = ms; l0 = ms;
-        if (absF(lvel) >= V_COAST && lpos >= 0.0 && lpos <= (n - 1).toFloat()) { lmode = 2; } else { lmode = 3; ltgt = lSel(n); }
-    }
-    function lStep(ms as Number) as Void {
-        if (lmode == 0) { return; }
-        var n = lCount();
-        if (n == 0 || lscr != scr) { lmode = 0; lbtn = false; return; }
-        if (lmode == 1) { if (ms - lat > DRAG_IDLE_MS) { lRelease(ms); } return; } // a drag whose end never came
-        var dt = lt < 0 ? ANIM_MS : ms - lt;
-        lt = ms; dt = dt < 0 ? 0 : (dt > 100 ? 100 : dt); // a late timer: no big jump
-        if (lmode == 2) {
-            lpos = lClamp(lpos + lvel * dt.toFloat() / 1000.0, n); lvel = lvel * COAST_TAU.toFloat() / (COAST_TAU + dt).toFloat();
-            if (lpos < 0.0 || lpos > (n - 1).toFloat() || absF(lvel) < V_STOP || ms - l0 >= COAST_MS) {
-                lmode = 3; var t = rnd(lpos + lvel * 0.08); ltgt = t < 0 ? 0 : (t > n - 1 ? n - 1 : t);
-            }
-        } else {
-            var k = dt.toFloat() / SNAP_TAU.toFloat();
-            lpos = lpos + (ltgt.toFloat() - lpos) * (k > 1.0 ? 1.0 : k);
-            if (absF(ltgt.toFloat() - lpos) < 0.02) { lpos = ltgt.toFloat(); lmode = 0; }
-        }
-        if (!lbtn) { sel = lSel(n); }
-        if (lmode == 0) { lbtn = false; }
-    }
-    // UP / DOWN moved the selection one row (d = +1 on down the list): the list slides there
-    function lBtn(d as Number) as Void {
-        if (!pxList()) { return; }
-        lpos = (sel - d).toFloat(); ltgt = sel; lmode = 3; lt = -1; lscr = scr; lbtn = true;
-    }
-    function lStop() as Void { lmode = 0; lbtn = false; }
-    // a tap on a row / button: a = [PK_*, row, ev, its arg, ms, later]
-    // true: the action runs now (handle() steps it: a button that acts while it flashes); false: after the flash, or none
-    function press(a as Array) as Boolean {
-        var k = numOf(a[0]), later = a[5] == true, i = numOf(a[1]);
-        if (k == PK_ROW && (lmode == 2 || lmode == 3) && !lbtn) { lStop(); return false; } // a tap on a moving list stops it
-        if (later && hovSeen && hovScr == scr && hovI == i) { lStop(); prK = 0; prEv = -1; cues.add(C_TAP); return true; } // 1.13.6: the row was lit since the finger went down: at once, no flash
-        lStop();
-        prK = k; prI = i; prScr = scr; prAt = numOf(a[4]); prEv = later ? numOf(a[2]) : -1; prArg = a[3]; prSeen = false;
-        cues.add(C_TAP);
-        return !later;
-    }
-    // js touch(F, i) (1.13.6, E_TOUCH): the finger went down on row i (lit at once), -1 = none / it moved on; a coasting list stops
-    function touch(i as Number) as Void {
-        if ((lmode == 2 || lmode == 3) && !lbtn) { lStop(); hovI = -1; return; }
-        hovI = i; hovScr = scr; hovSeen = false;
-    }
-    // js frameDone(F, ms, auto) (1.13.6; RideframeApp.frameDone on every frame): the frame time, the lists' frame time, smooth / step
-    // (hysteresis, never while a list moves); a frame drawn marks the lit / pressed row as seen
+    /* ---- 1.14.0 (the owner on the fenix 8 with 1.13.6: touch "abgehackt"): the lists are the firmware's own (Nav.mc, WatchUi.CustomMenu),
+     *      so nothing here follows a finger, coasts, snaps, flashes a tapped row or turns a wheel any more; 1.13.6's step mode and its
+     *      frame-time rule are gone with it (js/watchflow.js frameDone). frameDone only keeps the smoothed frame time (the timer's floor). ---- */
     function frameDone(ms as Number) as Void {
-        if (prK != 0) { prSeen = true; }
-        if (hovI >= 0) { hovSeen = true; }
         if (ms < 0) { return; }
         frameMs = frameMs == 0 ? ms : (frameMs * 3 + ms + 2) / 4;
-        if (!isListScr(scr)) { return; }
-        var c = ms > FRAME_CAP ? FRAME_CAP : ms;
-        listMs = listMs == 0 ? c : (listMs * 3 + c + 2) / 4;
-        if (lmode != 0) { return; }
-        if (!stepLists && listMs > STEP_MS) { stepLists = true; } else if (stepLists && listMs <= SMOOTH_MS) { stepLists = false; }
     }
+    // js LISTS: the list screens (on the watch the firmware draws them when Nav.native says so; FlowView draws them otherwise)
     function isListScr(s as Number) as Boolean {
         return s == S_PICK || s == S_MENU || s == S_HOME || s == S_MORE || s == S_SMODE || s == S_RPICK || s == S_END || s == S_SAVEQ || s == S_PAUSE || s == S_TPICK || s == S_HIST;
     }
-    // js modeTag(F): the menu title's mode, S smooth / ST step
-    function modeTag() as String { return stepLists ? "ST" : "S"; }
-    // js animating(F): the app's timer runs at ANIM_MS while this is true
-    function animating() as Boolean { return lmode == 2 || lmode == 3 || prK != 0; }
-    // js stepDue(F, ms): the app sends E_ANIM now
-    function stepDue(ms as Number) as Boolean { return animating() || (lmode == 1 && ms - lat > DRAG_IDLE_MS); }
-    // js prWait(F): a tapped row waits for its flash (FlowDelegate drops taps meanwhile)
-    function prWait() as Boolean { return prK != 0 && prEv >= 0; }
+    // js dragRow(s): FlowView's fallback list (a finger is the firmware's on a native one); kept for Draw's row pitch
     function dragRow() as Float {
         if (scr == S_HOME) { return HOME_DY; }
         if (scr == S_MENU || scr == S_END || scr == S_SAVEQ || scr == S_PAUSE) { return DRAG_MENU; }
@@ -1357,8 +1185,8 @@ class Flow {
             if (ev == E_BACK) { pm.stop(); sel = 0; scr = S_HOME; return; }
             if (n == 0) { if (ev == E_START || ev == E_TAP) { pSkip(now); } return; } // nothing found yet: the SKIP pill
             if (ev == E_SCROLL) { var x = sel + numOf(arg); sel = x < 0 ? 0 : (x > n ? n : x); return; }
-            if (ev == E_UP) { sel = (sel + n) % (n + 1); lBtn(-1); }
-            else if (ev == E_DOWN) { sel = (sel + 1) % (n + 1); lBtn(1); }
+            if (ev == E_UP) { sel = (sel + n) % (n + 1); }
+            else if (ev == E_DOWN) { sel = (sel + 1) % (n + 1); }
             else if (ev == E_START || ev == E_TAP || ev == E_ITEM) {
                 var i = ev == E_ITEM ? numOf(arg) : sel; i = i < 0 ? 0 : (i > n ? n : i);
                 if (i >= n) { pSkip(now); } else { pm.connect(strOf(pm.list[i]["name"]), now); }
@@ -1801,8 +1629,8 @@ class Flow {
             if (ev == E_SCROLL) { var x = sel + numOf(arg); sel = x < 0 ? 0 : (x > n ? n : x); return; }
             if (ev == E_BACK) { link.stop(); twd = -1; sel = 0; scr = S_HOME; return; }
             if (n == 0) { if (ev == E_START || ev == E_TAP) { tSkip(now); } return; }
-            if (ev == E_UP) { sel = (sel + n) % (n + 1); lBtn(-1); }
-            else if (ev == E_DOWN) { sel = (sel + 1) % (n + 1); lBtn(1); }
+            if (ev == E_UP) { sel = (sel + n) % (n + 1); }
+            else if (ev == E_DOWN) { sel = (sel + 1) % (n + 1); }
             else if (ev == E_START || ev == E_TAP || ev == E_ITEM) {
                 var i = ev == E_ITEM ? numOf(arg) : sel; i = i < 0 ? 0 : (i > n ? n : i);
                 if (i >= n) { tSkip(now); } else { link.connect(strOf(link.list[i]["name"]), now); }
@@ -1881,32 +1709,12 @@ class Flow {
         // 1.13.2: BACK does nothing on the ride (no laps on the trainer; the ride menu is gone)
     }
 
-    // js: handle(F, ev, now, arg). 27.11.7 (the Mac build: "Stack Overflow Error" through handle -> flushPress -> handle): flat. A tapped
-    // row's pending action and then this input are each one call of step() from here; nothing calls handle() from inside handle()
-    // (Connect IQ's stack is small; step() has many locals, this one few)
+    // js: handle(F, ev, now, arg). 27.11.7 (the Mac build: "Stack Overflow Error" through handle -> flushPress -> handle): flat. This
+    // input is one call of step() from here; nothing calls handle() from inside handle() (Connect IQ's stack is small; step() has many
+    // locals, this one few). 1.14.0: a tap acts at once (no flash, no waiting row). On the pause screen a row taken right after it opened /
+    // changed step is dropped (pzGuard, CONF_MS): a tapped row comes as E_ITEM [i, ms] (Nav.select, FlowDelegate.tapAt)
     function handle(ev as Number, now as Number, arg) as Void {
-        if (ev == E_ANIM) { // the app's ANIM_MS timer: a row's action once its flash is over, the moving list's next frame
-            var ms = numOf(arg);
-            if (prK != 0 && (prSeen || ms - prAt >= PRESS_MS || ms < prAt)) { // 1.13.6: once a frame showed it
-                var e = prEv, x = prArg;
-                prK = 0; prI = -1; prEv = -1; prArg = null;
-                if (e >= 0) { step(e, now, x); lInval(); }
-            }
-            lStep(ms);
-            return;
-        }
-        if (prWait() && !quiet(ev)) { // a tapped row's action comes before the next input
-            var e2 = prEv, x2 = prArg;
-            prEv = -1; prArg = null; prK = 0; prI = -1;
-            step(e2, now, x2); lInval();
-        }
-        if (ev == E_TOUCH) { touch(numOf(arg)); return; }
-        if (ev == E_PRESS) {
-            if (arg instanceof Array) { var a = arg as Array; if (pzGuard(numOf(a[4]))) { hovI = -1; return; } if (press(a)) { step(numOf(a[2]), now, a[3]); } } // 1.13.2: a tap right after the pause screen opened / changed step: dropped
-            hovI = -1; lInval();
-            return;
-        }
-        if (!quiet(ev)) { hovI = -1; }
+        if (ev == E_ITEM && arg instanceof Array) { var a = arg as Array; if (a.size() < 2 || pzGuard(numOf(a[1]))) { return; } arg = numOf(a[0]); }
         var o0 = out.size();
         step(ev, now, arg);
         if (ev == E_SWIPE_RIGHT && out.size() > o0) { noExit(o0); } // 1.13.6: a swipe never leaves the app (only the BACK key)
@@ -1914,8 +1722,6 @@ class Flow {
         // 1.13.1: anything but a movement or the radio's data (several a second on S_TPICK with the trainer connected) may change the
         // list's rows (the screen / step change is in its key)
     }
-    // js QUIET: the inputs that are no input of the rider's (they never run a pending row action first, never dark a lit row)
-    function quiet(ev as Number) as Boolean { return ev == E_TICK || ev == E_HR || ev == E_SAMPLE || ev == E_SEG || ev == E_BLE || ev == E_PBLE || ev == E_SPW; }
     // 1.13.6: the O_EXIT outputs a swipe added (from index o0) are dropped
     function noExit(o0 as Number) as Void {
         var r = [] as Array<Dictionary>;
@@ -1926,7 +1732,7 @@ class Flow {
     function pageEv(ev as Number) as Boolean { return ev == E_UP || ev == E_DOWN || ev == E_SWIPE_UP || ev == E_SWIPE_DOWN || ev == E_SWIPE_LEFT || ev == E_SWIPE_RIGHT; }
     // js MOVES (1.13.1): the inputs that only move the selection (or count the clock), never change a list's rows
     function motion(ev as Number) as Boolean {
-        return ev == E_DRAG || ev == E_DRAG_END || ev == E_SCROLL || ev == E_UP || ev == E_DOWN || ev == E_UP_HOLD || ev == E_DOWN_HOLD || ev == E_TICK || ev == E_HR || ev == E_SAMPLE;
+        return ev == E_SCROLL || ev == E_UP || ev == E_DOWN || ev == E_UP_HOLD || ev == E_DOWN_HOLD || ev == E_TICK || ev == E_HR || ev == E_SAMPLE;
     }
     // one input (handle() calls it, nothing else does)
     function step(ev as Number, now as Number, arg) as Void {
@@ -1967,11 +1773,7 @@ class Flow {
             if (scr == S_SET && holdAt > 0 && !holdCued && now - holdAt >= reps) { holdCued = true; cues.add(C_HOLD); }
             return;
         }
-        if (ev == E_DRAG) { if (flash == null && arg instanceof Array) { lDrag(fltOf((arg as Array)[0]), numOf((arg as Array)[1])); } return; }
-        if (ev == E_DRAG_END) { lRelease(numOf(arg)); return; }
-        lStop(); // any other input stops a moving list where it is
         if (flash != null) { flash = null; if (ev != E_MENU && !(ev == E_START && (scr == S_REC || scr == S_TREC || scr == S_REST)) && !(pageEv(ev) && (scr == S_REC || scr == S_TREC))) { return; } } // 1.13.6: a recording's page change goes through the lap / PR flash // the first touch after a record only clears the flash (1.13.2: START still pauses; 1.13.4: on the rest too, a PR's flash swallowed it)
-        if (ev == E_WHEEL) { wheel(now, arg); return; }
         // 1.13.6 (js): sideways on a recording's pages (REC, TREC) left = the next page, right = the page before (never a lap, a stop);
         // on the paged summaries (SUM, TSUM) left = the next page; elsewhere left = the menu, right = BACK (start screen: nothing, handle())
         if ((ev == E_SWIPE_LEFT || ev == E_SWIPE_RIGHT) && (scr == S_REC || scr == S_TREC)) { ev = ev == E_SWIPE_LEFT ? E_DOWN : E_UP; }
@@ -2038,8 +1840,8 @@ class Flow {
                 }
                 return;
             }
-            if (ev == E_UP) { sel = (sel + n - 1) % n; lBtn(-1); }
-            else if (ev == E_DOWN) { sel = (sel + 1) % n; lBtn(1); }
+            if (ev == E_UP) { sel = (sel + n - 1) % n; }
+            else if (ev == E_DOWN) { sel = (sel + 1) % n; }
             else if (ev == E_START || ev == E_ITEM || (ev == E_TAP && s != S_PICK && s != S_MENU && s != S_PAUSE)) {
                 var i = ev == E_ITEM ? numOf(arg) : sel;
                 pickItem(i < 0 ? 0 : (i > n - 1 ? n - 1 : i), now);

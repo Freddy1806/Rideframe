@@ -1,5 +1,5 @@
-// 23.11.8: the on-device smoke walk (monkeyc -t, then the simulator's Run No Evil / Test): Flow driven by random buttons, touches, wheel
-// turns and drags on a set-up with worst-case names and numbers, plus scripted trips through the indoor trainer (a pretend FTMS trainer
+// 23.11.8: the on-device smoke walk (monkeyc -t, then the simulator's Run No Evil / Test): Flow driven by random buttons, touches,
+// swipes and rows chosen (1.14.0: no wheel, no finger-following lists) on a set-up with worst-case names and numbers, plus scripted trips through the indoor trainer (a pretend FTMS trainer
 // answering over E_BLE) and a run saved from the pause list, so every screen is drawn by Draw.screen on this watch's own fonts: TREC, PAUSE,
 // TSUM and RSUM included. Fails when a screen it must reach was never drawn; a crash in Draw / Flow fails it too.
 // Only in test builds: (:test) code is left out of every other build (monkey.jungle).
@@ -72,27 +72,21 @@ module SmokeKit {
 function smokeWalkRandom(logger as Logger) as Boolean { // 1. random walks
     var dc = SmokeKit.smokeDc(), P = new Palette(), setup = SmokeKit.smokeSetup(), seen = {} as Dictionary, steps = 0;
     var evs = [E_UP, E_DOWN, E_START, E_START, E_START, E_BACK, E_TAP, E_ITEM, E_SCROLL, E_DONE, E_FOCUS, E_START_HOLD, E_TICK, E_HR, E_SWIPE_UP,
-        E_SWIPE_DOWN, E_SWIPE_LEFT, E_SWIPE_RIGHT, E_UP_HOLD, E_DOWN_HOLD, E_MENU, E_WHEEL, E_WHEEL,
-        E_DRAG, E_DRAG, E_DRAG, E_DRAG_END, E_ANIM, E_ANIM, E_PRESS] as Array<Number>;
-    var wm = 0; // 27.11.6: the ms the drags, the lifts, the timer and the taps carry
-    // 1. random walks (buttons, taps, swipes, drags over lists = E_SCROLL, the wheel over kg / reps / the target = E_WHEEL)
+        E_SWIPE_DOWN, E_SWIPE_LEFT, E_SWIPE_RIGHT, E_UP_HOLD, E_DOWN_HOLD, E_MENU, E_ITEM, E_ITEM] as Array<Number>;
+    var wm = 0; // the ms a tapped row carries (1.14.0: E_ITEM [i, ms], the pause screen's guard)
+    // 1. random walks (buttons, taps, swipes, rows chosen as a bare index (Nav.select's E_ITEM [i, ms] half the time), E_SCROLL)
     for (var run = 0; run < 6; run++) {
         Math.srand(run * 7919 + 13);
         var F = new Flow(setup, true, [], null, null, null, null, null), now = 1700000000;
         for (var i = 0; i < 700; i++) {
             var ev = evs[Math.rand() % evs.size()], arg = null;
-            if (ev == E_ITEM) { arg = Math.rand() % 5; }
+            if (ev == E_ITEM) { wm += 20 + Math.rand() % 800; arg = Math.rand() % 2 == 0 ? Math.rand() % 5 : [Math.rand() % 5, wm]; }
             else if (ev == E_SCROLL) { arg = (Math.rand() % 5) - 2; }
             else if (ev == E_FOCUS) { arg = Math.rand() % 2; }
             else if (ev == E_HR) { arg = 60 + Math.rand() % 140; }
-            else if (ev == E_WHEEL) { arg = [Math.rand() % 2, (Math.rand() % 9) - 4]; gWheel = (arg as Array)[0] as Number; gWheelScr = F.scr; gWheelEnd = 0; }
             else if (ev == E_TICK) { arg = System.getTimer(); }
-            else if (ev == E_DRAG) { wm += 20 + Math.rand() % 80; arg = [((Math.rand() % 21) - 10) / 100.0, wm]; }
-            else if (ev == E_DRAG_END || ev == E_ANIM) { wm += 20 + Math.rand() % 80; arg = wm; }
-            else if (ev == E_PRESS) { wm += 20 + Math.rand() % 80; var pi = Math.rand() % 5; arg = [PK_ROW, pi, E_ITEM, pi, wm, Math.rand() % 2 == 0]; }
             now += 1 + Math.rand() % 20;
             SmokeKit.smokeEv(F, dc, P, seen, ev, now, arg);
-            gWheel = -1;
             steps++;
         }
     }
@@ -103,7 +97,7 @@ function smokeWalkRandom(logger as Logger) as Boolean { // 1. random walks
 (:test)
 function smokeWalkTrainer(logger as Logger) as Boolean { // 2. indoor trainer, free ride
     var dc = SmokeKit.smokeDc(), P = new Palette(), setup = SmokeKit.smokeSetup(), seen = {} as Dictionary;
-    // 2. the indoor trainer: ride, the wheel on the target, every page (28.11.: DOWN pages, held UP = + one step), the pause list, Save
+    // 2. the indoor trainer: ride, - / + on the target (taps), every page (28.11.: DOWN pages, held UP = + one step), the pause list, Save
     var T = new Flow(setup, true, [], null, null, null, null, null), tn = 1700000000;
     T.setHrZones([100, 120, 140, 155, 170, 190]); // 27.11.4: the summary's zones (on the watch: the profile's, Health.mc bikeZones)
     SmokeKit.smokeEv(T, dc, P, seen, E_ITEM, tn, T.homeItems().indexOf("trainer"));
@@ -114,7 +108,7 @@ function smokeWalkTrainer(logger as Logger) as Boolean { // 2. indoor trainer, f
     for (var i = 0; i < 40; i++) {
         tn++;
         SmokeKit.smokeEv(T, dc, P, seen, E_TICK, tn, System.getTimer());
-        if (i % 5 == 0) { gWheel = 0; gWheelScr = T.scr; gWheelEnd = 0; SmokeKit.smokeEv(T, dc, P, seen, E_WHEEL, tn, [0, i % 10 == 0 ? 3 : -2]); gWheel = -1; }
+        if (i % 5 == 0) { SmokeKit.smokeEv(T, dc, P, seen, E_ITEM, tn, i % 10 == 0 ? 1 : 0); }
         if (i == 10 || i == 11) { SmokeKit.smokeEv(T, dc, P, seen, E_DOWN, tn, null); } // the body page, the stats page
         if (i == 12) { SmokeKit.smokeEv(T, dc, P, seen, E_SWIPE_UP, tn, null); }   // wraps to the target page
         if (i == 13) { SmokeKit.smokeEv(T, dc, P, seen, E_UP, tn, null); SmokeKit.smokeEv(T, dc, P, seen, E_UP_HOLD, tn, null); SmokeKit.smokeEv(T, dc, P, seen, E_DOWN_HOLD, tn, null); }
@@ -188,31 +182,23 @@ function smokeWalkWorkout(logger as Logger) as Boolean { // 2b. trainer workout 
     return true;
 }
 (:test)
-function smokeWalkList(logger as Logger) as Boolean { // 2c. exercise list drag
+function smokeWalkList(logger as Logger) as Boolean { // 2c. the exercise list (FlowView's own list: Nav leaves it to FlowView only when it is not native)
     var dc = SmokeKit.smokeDc(), P = new Palette(), setup = SmokeKit.smokeSetup(), seen = {} as Dictionary;
-    // 2c. 27.11.6: a finger drags the exercise list by its pixels and flicks it: it coasts, snaps onto a row; UP / DOWN step one row; a
-    //     tapped row flashes, then it is chosen
-    var L = new Flow(setup, true, [], null, null, null, null, null), ln = 1700000000, lm = 1000;
+    // 2c. 1.14.0: the list moves by whole rows (UP / DOWN one, wrapping; E_SCROLL rows, clamped; a swipe SWIPE_ROWS); a tapped row is chosen
+    //     at once (no flash, no waiting)
+    var L = new Flow(setup, true, [], null, null, null, null, null), ln = 1700000000;
     SmokeKit.smokeEv(L, dc, P, seen, E_ITEM, ln, L.homeItems().indexOf("kraft"));
     SmokeKit.smokeEv(L, dc, P, seen, E_START, ln, null);                        // Free: the exercise list
-    Test.assertMessage(L.scr == S_PICK && L.pxList(), "the exercise list follows the finger");
-    SmokeKit.smokeEv(L, dc, P, seen, E_DRAG, ln, [0.08, lm]);
-    Test.assertMessage(L.sel == 0 && absF(L.listPos() - 0.4) < 0.001, "a drag of 0.08 S: 0.4 rows, drawn between two rows");
-    for (var i = 0; i < 4; i++) { lm += 60; SmokeKit.smokeEv(L, dc, P, seen, E_DRAG, ln, [0.06, lm]); }
-    var p0 = L.listPos();
-    SmokeKit.smokeEv(L, dc, P, seen, E_DRAG_END, ln, lm + 10);
-    Test.assertMessage(L.lmode == 2 && L.animating(), "a flick coasts");
-    for (var k = 0; k < 40 && L.animating(); k++) { lm += ANIM_MS; SmokeKit.smokeEv(L, dc, P, seen, E_ANIM, ln, lm); }
-    Test.assertMessage(!L.animating() && L.listPos() == L.sel.toFloat() && L.listPos() > p0, "it coasted on and snapped onto a row");
-    var s0 = L.sel, nl = L.listItems().size();
+    var nl = L.listItems().size();
+    Test.assertMessage(L.scr == S_PICK && L.sel == 0 && nl > 2, "the exercise list");
     SmokeKit.smokeEv(L, dc, P, seen, E_DOWN, ln, null);
-    Test.assertMessage(L.sel == (s0 + 1) % nl, "DOWN: one row");
-    for (var k = 0; k < 10 && L.animating(); k++) { lm += ANIM_MS; SmokeKit.smokeEv(L, dc, P, seen, E_ANIM, ln, lm); }
-    Test.assertMessage(L.listPos() == L.sel.toFloat(), "the list slid there");
-    SmokeKit.smokeEv(L, dc, P, seen, E_PRESS, ln, [PK_ROW, L.sel, E_ITEM, L.sel, lm, true]);
-    Test.assertMessage(L.scr == S_PICK && L.prRow() == L.sel, "the tapped row flashes");
-    SmokeKit.smokeEv(L, dc, P, seen, E_ANIM, ln, lm + PRESS_MS);
-    Test.assertMessage(L.scr == S_SET, "then it is chosen");
+    Test.assertMessage(L.sel == 1, "DOWN: one row");
+    SmokeKit.smokeEv(L, dc, P, seen, E_UP, ln, null); SmokeKit.smokeEv(L, dc, P, seen, E_UP, ln, null);
+    Test.assertMessage(L.sel == nl - 1, "UP wraps");
+    SmokeKit.smokeEv(L, dc, P, seen, E_SCROLL, ln, 9);
+    Test.assertMessage(L.sel == nl - 1, "a scroll never wraps");
+    SmokeKit.smokeEv(L, dc, P, seen, E_ITEM, ln, [0, 1000]);
+    Test.assertMessage(L.scr == S_SET, "a tapped row: chosen at once");
     logger.debug("smokeWalkList screens seen " + seen.keys().toString());
     SmokeKit.mustSee(seen, [S_PICK, S_SET] as Array<Number>);
     return true;
@@ -421,7 +407,6 @@ function swimFields(logger as Logger) as Boolean { // 10. the pool swim's texts 
 function smokeTrainerLong(logger as Logger) as Boolean {
     var dc = SmokeKit.smokeDc(), P = new Palette(), setup = SmokeKit.smokeSetup(), seen = {} as Dictionary;
     var T = new Flow(setup, true, [], null, null, null, null, null), tn = 1700000000;
-    T.stepLists = true;
     SmokeKit.smokeEv(T, dc, P, seen, E_ITEM, tn, T.homeItems().indexOf("trainer"));
     SmokeKit.smokeTrainer(T, dc, P, seen, tn);
     for (var k = 0; k < 4 && T.scr != S_TREC; k++) { SmokeKit.smokeEv(T, dc, P, seen, E_START, tn, null); }
@@ -495,7 +480,6 @@ function smokeOutdoorLong(logger as Logger) as Boolean {
     var cf = Fields.defaultCfg(), rc = cf["ride"] as Dictionary;
     rc["pause"] = 1;
     var F = new Flow(SmokeKit.smokeSetup(), true, [], cf, null, null, null, null), now = 1700000000;
-    F.stepLists = true;                               // the fenix 8 is a MIP watch
     SmokeMap.toRide(F, dc, P, seen, now);
     Test.assertMessage(F.lapPage() >= 0 && F.hasMapPage(), "the lap page and the map page are there");
     var R = F.rec as Rec, m0 = System.getSystemStats().usedMemory, laps = 0, stopped = 0, blips = 0, want = false;
@@ -545,25 +529,17 @@ function smokeOutdoorLong(logger as Logger) as Boolean {
     Test.assertMessage(F.scr == S_RSUM && F.rsum != null, "saved");
     return true;
 }
-// 1.13.1: step mode (a MIP watch): the lists move by whole rows; drags (E_SCROLL), held buttons and taps on the trainer's chooser
+// 1.13.1 / 1.14.0: the trainer's chooser by whole rows: DOWN, DOWN held (a row per repeat), a scroll, a row chosen at once
 (:test)
 function smokeWalkStep(logger as Logger) as Boolean {
     var dc = SmokeKit.smokeDc(), P = new Palette(), seen = {} as Dictionary, now = 1700000000;
     var F = PerfKit.tpick(2);
-    F.stepLists = true;
-    Test.assertMessage(!F.pxList(), "step mode: no pixel list");
     SmokeKit.smokeEv(F, dc, P, seen, E_DOWN, now, null);
-    Test.assertMessage(F.lmode == 0 && !F.animating(), "DOWN: one row, no slide");
     var s0 = F.sel;
     SmokeKit.smokeEv(F, dc, P, seen, E_DOWN_HOLD, now, null);
     Test.assertMessage(F.sel == (s0 + 1) % F.listItems().size(), "DOWN held: a row per repeat");
     SmokeKit.smokeEv(F, dc, P, seen, E_SCROLL, now, -2);
-    SmokeKit.smokeEv(F, dc, P, seen, E_DRAG, now, [0.3, 100]);
-    SmokeKit.smokeEv(F, dc, P, seen, E_DRAG_END, now, 150);
-    Test.assertMessage(F.lmode == 0, "no coast, no snap");
-    SmokeKit.smokeEv(F, dc, P, seen, E_PRESS, now, [PK_ROW, F.sel, E_ITEM, F.sel, 1000, true]);
-    Test.assertMessage(F.prWait(), "the tap flashes");
-    SmokeKit.smokeEv(F, dc, P, seen, E_ANIM, now, 1000 + PRESS_MS);
-    Test.assertMessage(F.scr != S_TPICK || F.tlev != 2, "then the workout is chosen");
+    SmokeKit.smokeEv(F, dc, P, seen, E_ITEM, now, [F.sel, 1000]);
+    Test.assertMessage(F.scr != S_TPICK || F.tlev != 2, "the workout is chosen at once");
     return true;
 }

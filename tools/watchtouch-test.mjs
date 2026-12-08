@@ -144,18 +144,35 @@ test('1.13.1 watch-perf: the trainer chooser\'s frame costs no more than 3 x the
   assert.equal(f.pick.scr, SCR.PICK); assert.equal(f.menu.scr, SCR.MENU); assert.equal(f['trec-target'].scr, SCR.TREC); assert.equal(f['data-page'].scr, SCR.REC);
   const e = events(); assert.ok(e.down.items >= 5, 'the category with the most workouts'); for (const k of Object.keys(e)) assert.equal(e[k].scr, SCR.TPICK, k);
 });
-test('1.13.1 Monkey C: step mode, holds, the kept list model, the frame time, merged drag samples, taps never blocked past PRESS_MS', () => {
-  const rd = f => readFileSync(new URL('../garmin/' + f, import.meta.url), 'utf8'), fmc = rd('source/Flow.mc'), dg = rd('source/FlowDelegate.mc'), app = rd('source/RideframeApp.mc'), vw = rd('source/FlowView.mc'), dmc = rd('source/Draw.mc');
-  for (const s of ['if (flash != null || stepLists) { return false; }', 'const STEP_MS = 60;', 'const SMOOTH_MS = 40;', 'const FRAME_CAP = 120;', 'function frameDone(ms as Number) as Void',
-    'if (!stepLists && listMs > STEP_MS) { stepLists = true; } else if (stepLists && listMs <= SMOOTH_MS) { stepLists = false; }', 'if (prK != 0 && (prSeen || ms - prAt >= PRESS_MS || ms < prAt))', 'if (isList && (ev == E_UP_HOLD || ev == E_DOWN_HOLD)) { ev = ev == E_UP_HOLD ? E_UP : E_DOWN; }',
-    'function lInval() as Void { lItems = null; lSubs = null; }', 'function tSub(i as Number) as String or Null', 'const T_FREE_SUB = "One target, + / - change it|One target";']) assert.ok(fmc.includes(s), s);
-  assert.ok(!app.includes('f.stepLists = !isAmoled();'), '1.13.6: no display rule');
-  for (const s of ['function frameDone(ms as Number) as Void', 'flow.frameDone(ms);', 'if (frameMs != flow.frameMs) { frameMs = flow.frameMs; retime(); }',
-    'var fl = ((frameMs * 3 / 2 + 49) / 50) * 50;', 'if (tickP < TICK_MS && ms - slowAt < TICK_MS - 20)', 'pending = true; WatchUi.requestUpdate();']) assert.ok(app.includes(s), s);
+test('1.14.0 Monkey C: holds, the kept list model, the frame time; no finger-following, no step mode, no tap flash, no wheel', () => {
+  const rd = f => readFileSync(new URL('../garmin/' + f, import.meta.url), 'utf8'), code = t => t.replace(/\/\/[^\n]*/g, '');
+  const fmc = rd('source/Flow.mc'), dg = rd('source/FlowDelegate.mc'), app = rd('source/RideframeApp.mc'), vw = rd('source/FlowView.mc'), dmc = rd('source/Draw.mc');
+  for (const s of ['function frameDone(ms as Number) as Void', 'if (isList && (ev == E_UP_HOLD || ev == E_DOWN_HOLD)) { ev = ev == E_UP_HOLD ? E_UP : E_DOWN; }',
+    'function lInval() as Void { lItems = null; lSubs = null; }', 'function tSub(i as Number) as String or Null', 'const T_FREE_SUB = "One target, + / - change it|One target";',
+    'if (ev == E_ITEM && arg instanceof Array) { var a = arg as Array; if (a.size() < 2 || pzGuard(numOf(a[1]))) { return; } arg = numOf(a[0]); }']) assert.ok(fmc.includes(s), s);
+  for (const re of [/stepLists|listMs|STEP_MS|SMOOTH_MS|FRAME_CAP|modeTag|function lDrag|function lStep|function press\(|function touch\(|function wheel\(|E_DRAG|E_ANIM|E_PRESS|E_TOUCH|E_WHEEL|PRESS_MS|ANIM_MS|PK_ROW|hovI|prK/])
+    assert.ok(!re.test(code(fmc)), 'Flow.mc without ' + re);
+  for (const s of ['flow.frameDone(ms);', 'if (frameMs != flow.frameMs) { frameMs = flow.frameMs; retime(); }', 'var fl = ((frameMs * 3 / 2 + 49) / 50) * 50;',
+    'if (tickP < TICK_MS && ms - slowAt < TICK_MS - 20)', 'pending = true; WatchUi.requestUpdate();', 'nav.sync();', 'return n.initial();']) assert.ok(app.includes(s), s);
+  assert.ok(!/animating|stepDue|gWheel|E_ANIM/.test(code(app)), 'RideframeApp.mc: no animation timer, no wheel');
   assert.ok(vw.includes('app.frameDone(System.getTimer() - t0);'));
-  for (const s of ['if (acc != 0.0 && !(pend && ms - sent < flow.frameMs))', 'touch.move(u, v, ms, app.pending);', 'function busy(ms as Number) as Boolean { return near(ms) && (done != TD_NO || any || caught); }']) assert.ok(dg.includes(s), s);
-  for (const s of ['function listTitle(', 'function listFoot(', 'function listCount(', 'function putC(', 'F.tSub(F.sel)']) assert.ok(dmc.includes(s), s);
+  for (const re of [/class Touch\b/, /onDrag|DragEvent/, /E_PRESS|E_TOUCH|E_WHEEL|E_DRAG|gWheel|TM_WHEEL/]) assert.ok(!re.test(code(dg)), 'FlowDelegate.mc without ' + re);
+  for (const s of ['function onNextPage() as Boolean', 'function onPreviousPage() as Boolean', 'function page(ev as Number, t as Number) as Void', 'if (ev == pageEv && t - pageAt < PAGE_DEDUP_MS) { return; }',
+    'const PAGE_DEDUP_MS = 300;', 'const KEY_PAGE_MS = 600;', 'if (pad.k < 0 && t - keyAt >= KEY_PAGE_MS) { page(E_SWIPE_UP, t); }', 'if (t - escAt > 1000) { page(E_SWIPE_RIGHT, t); }',
+    'function tapAt(u as Float, v as Float, ms as Number) as Void', 'app.input(E_DONE, null);', 'app.input(E_ITEM, [i, ms]);']) assert.ok(dg.includes(s), 'FlowDelegate.mc ' + s);
+  for (const s of ['function listTitle(', 'function listFoot(', 'function listCount(', 'function putC(', 'function titleOf(', 'function subOf(', 'function footOf(', 'function labelOf(', 'function iconOf(', 'return F.tSub(i);'])
+    assert.ok(dmc.includes(s), 'Draw.mc ' + s);
+  assert.ok(!/wheelOn|wheelNb|prOn|prRow|listPos/.test(code(dmc)), 'Draw.mc: no wheel neighbours, no flash colours');
   assert.ok(!/F\.rideList\(\)|F\.tRows\(\)/.test(dmc.slice(dmc.indexOf('function drawTPick'), dmc.indexOf('function orDash'))), 'drawTPick builds nothing per frame');
+});
+test('1.14.0 Monkey C Nav.mc: every list screen is a CustomMenu; one view deep (switchToView); E_ITEM [i, ms] / E_BACK; crash guards; ZzNavTest walks them', () => {
+  const rd = f => readFileSync(new URL('../garmin/' + f, import.meta.url), 'utf8'), nav = rd('source/Nav.mc'), zt = rd('tests/ZzNavTest.mc'), code = t => t.replace(/\/\/[^\n]*/g, '');
+  for (const s of ['class RowItem extends WatchUi.CustomMenuItem', 'class MenuHead extends WatchUi.Drawable', 'class MenuDel extends WatchUi.Menu2InputDelegate', 'new WatchUi.CustomMenu(ih, pal.ink,',
+    'WatchUi.switchToView(menu, mdel, WatchUi.SLIDE_IMMEDIATE);', 'WatchUi.switchToView(view, del, WatchUi.SLIDE_IMMEDIATE);', 'app.input(E_ITEM, [i, t]);', 'app.input(E_BACK, null);',
+    'try { nav.drawRow(dc, idx, isFocused()); } catch (ex) { nav.app.guard("row", ex); }', 'try { nav.back(); } catch (ex) { nav.app.guard("back", ex); }', 'const NAV_GUARD_MS = 350;']) assert.ok(nav.includes(s), 'Nav.mc ' + s);
+  assert.ok(!/pushView|popView/.test(code(nav)), 'never pushView / popView: the stack stays one deep');
+  assert.ok(!/Menu2InputDelegate\.onBack|super/.test(code(nav)), 'onBack never pops (the default would)');
+  for (const s of ['"home"', '"smode"', '"pick"', '"end"', '"menu"', '"pause"', '"pause confirm"', '"hist"', '"tscan"', '"tpick"', 'onSelect', 'onBack()', 'onFooter()', 'NU.patch();']) assert.ok(zt.includes(s), 'ZzNavTest.mc ' + s);
 });
 
 /* ---- 1.13.2 (the owner on the fenix 8: "I cannot stop. I pressed every button"): the keys (js/watchflow.js keyDown / keyTimer / keyUp,
@@ -198,7 +215,7 @@ test('1.13.2 Monkey C KeyPad has the JavaScript\'s numbers and rules; the hold t
     assert.ok(del.includes(s), 'FlowDelegate.mc ' + s);
   for (const s of ['E_HOLD_START', 'E_HOLD_END', 'onPill', 'pillHold', 'function onHold(']) assert.ok(!del.includes(s), 'FlowDelegate.mc without ' + s);
   for (const s of [/E_HOLD_(START|END)\b(?! \/)/, /HOLD_MS/, /needsFrame\(/, /pzHolding/, /holdPart/, /S_TEND/, /function onPause/]) assert.ok(!s.test(fmc.replace(/\/\/[^\n]*/g, '')), 'Flow.mc without ' + s);
-  for (const s of ['function pzItem(', 'function pzBack(', 'function pzGuard(', 'function savePaused(', 'if (pzGuard(numOf(a[4]))) { hovI = -1; return; }', 'else if (ev == E_START) { pause(now); }', 'const CONF_MS = 600;'])
+  for (const s of ['function pzItem(', 'function pzBack(', 'function pzGuard(', 'function savePaused(', 'if (a.size() < 2 || pzGuard(numOf(a[1]))) { return; }', 'else if (ev == E_START) { pause(now); }', 'const CONF_MS = 600;'])
     assert.ok(fmc.includes(s), 'Flow.mc ' + s);
   assert.ok(!/holdPart|drawTEnd|Hold to finish/.test(dmc), 'Draw.mc: no ring, no ride menu');
   assert.ok(app.includes('flow.msNow = System.getTimer();') && !app.includes('needsFrame'), 'RideframeApp.mc: the tap guard\'s clock');

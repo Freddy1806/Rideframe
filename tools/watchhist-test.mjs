@@ -104,7 +104,7 @@ test('1.13.5 history is mirrored in garmin/source (Flow.mc, Draw.mc, RideframeAp
   for (const [k, v] of Object.entries(H)) assert.ok(fmc.includes(`const ${k} = ${v};`), 'Flow.mc ' + k);
   assert.ok(fmc.indexOf('out.add({ "k" => O_SAVEACT } as Dictionary); out.add({ "k" => O_HIST, "w" => HW_REC }') > 0, 'the native save first');
   for (const s of ['function drawHist(', 'function drawHdet(', 'function sumBody(', 'else if (s == S_HIST) { drawHist(', 'else if (s == S_HDET) { drawHdet(']) assert.ok(dmc.includes(s), 'Draw.mc ' + s);
-  assert.ok(del.includes('s == S_HIST'), 'FlowDelegate: the list scrolls');
+  assert.ok(/function isListScr\(s as Number\)[\s\S]{0,300}?s == S_HIST/.test(fmc), 'Flow.mc isListScr: the history is a list (Nav.mc: the firmware\'s menu)');
   const keep = app.slice(app.indexOf('function histKeep('), app.indexOf('function storeHist('));
   assert.match(keep, /try \{[\s\S]*flow\.histAdd\(w, histId, localStamp\(\)\)[\s\S]*Application\.Storage\.setValue\("hist", flow\.hist\)[\s\S]*\} catch \(ex\) \{ guard\("hist", ex\); \}/);
   assert.ok(app.includes('f.setHist(Application.Storage.getValue("hist"))') && app.includes('histId = strOf(b["id"])') && app.includes('flow.histUp(strOf(acts[0]["id"]))'));

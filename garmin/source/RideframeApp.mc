@@ -53,20 +53,19 @@ class RideframeApp extends Application.AppBase {
     var hrAt as Number = 0;     // 24.11.: System.getTimer() of the last heart rate a sensor event brought
     var hrPoll as Number = 0;   // and of the last poll (once a second while the events are silent)
     var healthAt as Number = 0; // 25.11.: Time.now() seconds of the last recovery snapshot sent
-    // 27.11.6 (touch-concept.md: 5 full redraws a second competed with the drag events): one timer, three speeds (retime): ANIM_MS while a
-    // list moves or a tap flashes, TICK_MS on the live screens (pause, rest, a recording / ride / strength session, the wheel), IDLE_MS
-    // on the others. Input redraws at once (input); the timer redraws only when the second changed (every clock on screen counts whole
-    // seconds), the screen changed in the tick or the wheel's neighbours are due to go.
+    // 27.11.6: one timer, two speeds (retime; 1.14.0: nothing animates any more): TICK_MS on the live screens (pause, rest, a recording /
+    // ride / strength session), IDLE_MS on the others. Input redraws at once (input); the timer redraws only when the second changed
+    // (every clock on screen counts whole seconds) or the screen changed in the tick.
     var tickP as Number = 0;    // the timer's period now
     var slowAt as Number = 0;   // System.getTimer() of the last full tick
     var drawnSec as Number = -1; // Time.now() of the last frame (FlowView.onUpdate)
-    var wheelSeen as Number = 0; // gWheelEnd whose "neighbours gone" frame was drawn
     var spwPoll as Number = 0;  // 1.12.1: System.getTimer() of the last E_SPW (the watch's own power, once a second on S_PSCAN)
     // 1.13.1 (the owner on the fenix 8 with 1.13.0: "everything is extremely jerky"): what a frame costs on this watch (FlowView.onUpdate,
-    // Draw.screen timed; smoothed, 0 = none yet) and whether a frame asked for is not drawn yet (FlowDelegate merges drag samples then).
-    // The timer never runs faster than about 1.5 frames (retime); frames slower than STEP_MS turn on step mode (Flow.stepLists)
+    // Draw.screen timed; smoothed, 0 = none yet) and whether a frame asked for is not drawn yet. The timer never runs faster than about
+    // 1.5 frames (retime)
     var frameMs as Number = 0;
     var pending as Boolean = false;
+    var nav = null;             // 1.14.0: Nav.mc, the firmware's lists (a CustomMenu per list screen) and FlowView for the rest
 
     function initialize() { AppBase.initialize(); }
 
@@ -94,11 +93,13 @@ class RideframeApp extends Application.AppBase {
         var aq = Application.Storage.getValue("aqueue");
         if (aq instanceof Array) { acts = aq as Array<Dictionary>; }
         sensorsOn();
-        // 1.13.6: smooth or step is no longer the display's: the lists' measured frame time decides (Flow.frameDone); smooth until measured
         timer = new Timer.Timer();
         retime();
         if (token != null) { sendHealth(); refresh(); push(); pushAct(); }
-        return [new FlowView(f, self), new FlowDelegate(f, self)];
+        // 1.14.0: the one view on the stack: the screen's menu (Nav.native) or FlowView; Nav switches between them from now on
+        var n = new Nav(self, f, new FlowView(f, self), new FlowDelegate(f, self));
+        nav = n;
+        return n.initial();
     }
 
     (:glance)
@@ -200,11 +201,18 @@ class RideframeApp extends Application.AppBase {
         flow.handle(ev, now(), arg);
         if (wasStart == 0 && flow.start != 0) { startRecording(); }
         drain();
+        navSync();
         pending = true; WatchUi.requestUpdate();
         retime();
     }
-    // 1.13.1: FlowView.onUpdate drew a frame in ms milliseconds. 1.13.6: Flow.frameDone keeps the smoothed frame time (the menu title,
-    // the timer's floor), the lists' own and decides smooth / step both ways (js frameDone); the timer follows a new frame time
+    // 1.14.0: the right view for flow.scr (Nav.sync) and a frame; after every web answer, radio event and tick that may change the screen
+    function navSync() as Void {
+        if (nav == null) { return; }
+        try { nav.sync(); } catch (ex) { guard("nav", ex); }
+    }
+    function redraw() as Void { navSync(); WatchUi.requestUpdate(); }
+    // 1.13.1: FlowView.onUpdate drew a frame in ms milliseconds; Flow.frameDone keeps the smoothed frame time (the menu title, the
+    // timer's floor); the timer follows a new frame time
     function frameDone(ms as Number) as Void {
         pending = false;
         flow.frameDone(ms);
@@ -213,8 +221,7 @@ class RideframeApp extends Application.AppBase {
     // the timer's speed for what is on screen now (Timer: at most 3 timers, 50 ms minimum; this one is restarted, never a second one)
     function retime() as Void {
         var s = flow.scr, p = IDLE_MS;
-        if (flow.animating()) { p = ANIM_MS; }
-        else if (s == S_PAUSE || s == S_REST || s == S_SET || flow.rec != null || flow.tr != null || flow.start != 0 || gWheel >= 0) { p = TICK_MS; }
+        if (s == S_PAUSE || s == S_REST || s == S_SET || flow.rec != null || flow.tr != null || flow.start != 0) { p = TICK_MS; }
         var fl = ((frameMs * 3 / 2 + 49) / 50) * 50; // 1.13.1: never faster than about 1.5 frames (in steps of 50 ms): a tick per frame at most
         if (p < fl) { p = fl; }
         if (p == tickP) { return; }
@@ -227,8 +234,7 @@ class RideframeApp extends Application.AppBase {
     }
     function tick() as Void {
         var ms = System.getTimer();
-        if (flow.stepDue(ms)) { input(E_ANIM, ms); } // a moving list / a tap's flash (input redraws)
-        if (tickP < TICK_MS && ms - slowAt < TICK_MS - 20) { return; } // the rest only every TICK_MS (1.13.1: also at a slower animation tick)
+        if (tickP < TICK_MS && ms - slowAt < TICK_MS - 20) { return; } // the rest only every TICK_MS (a timer faster than that: none since 1.14.0)
         slowAt = ms;
         var t = now(), sc = flow.scr;
         flow.msNow = ms;
@@ -246,10 +252,11 @@ class RideframeApp extends Application.AppBase {
             recorder.segsAsked();
             api.segments(recorder.segLat, recorder.segLon, flow.sp, method(:onSegs));
         }
-        // the wheel's neighbours go WHEEL_SHOW_MS after the lift (one frame then); the wheel is done after that
-        var wheelDue = gWheelEnd != 0 && gWheelEnd != wheelSeen && ms - gWheelEnd >= WHEEL_SHOW_MS;
-        if (wheelDue) { wheelSeen = gWheelEnd; gWheel = -1; }
-        if (t != drawnSec || flow.scr != sc || wheelDue) { pending = true; WatchUi.requestUpdate(); }
+        navSync(); // a screen the tick changed (the heart rate step's NEXT, a rest's end), rows that came (a trainer found)
+        if (t != drawnSec || flow.scr != sc) {
+            if (nav != null && nav.menu != null) { drawnSec = t; } // 1.14.0: a menu on screen (FlowView.onUpdate does not run): once a second
+            pending = true; WatchUi.requestUpdate();
+        }
         retime();
     }
     // 23.11.: an event of the trainer's radio (TrainerBle callbacks); 1.12.: the power meter's while its link is on (never both at once)
@@ -262,7 +269,7 @@ class RideframeApp extends Application.AppBase {
         if (flow == null) { return; }
         flow.handle(flow.pm.st != TL_OFF ? E_PBLE : E_BLE, now(), d);
         drain();
-        if (!"ind".equals(d["k"])) { pending = true; WatchUi.requestUpdate(); }
+        if (!"ind".equals(d["k"])) { navSync(); pending = true; WatchUi.requestUpdate(); }
     }
     // the link's actions to the radio; TrainerBle is made the first time there is one (it registers the GATT profiles then)
     // 1.12.: both links (the trainer's, the power meter's), one after the other
@@ -400,11 +407,11 @@ class RideframeApp extends Application.AppBase {
     }
     function onSetup(code as Number, data) as Void {
         if (code == 401) { unpair(); return; }
-        if (code == 200 && data instanceof Dictionary) { flow.setSetup(data); store("setup", data as Dictionary); WatchUi.requestUpdate(); }
+        if (code == 200 && data instanceof Dictionary) { flow.setSetup(data); store("setup", data as Dictionary); redraw(); }
     }
     // 27.11.: { ftp, rides }: the trainer's workouts in watts, a Storage value of their own (the setup stays small)
     function onRides(code as Number, data) as Void {
-        if (code == 200 && data instanceof Dictionary) { var d = data as Dictionary; flow.setRides(d["rides"], d["ftp"]); store("rides", d); WatchUi.requestUpdate(); }
+        if (code == 200 && data instanceof Dictionary) { var d = data as Dictionary; flow.setRides(d["rides"], d["ftp"]); store("rides", d); redraw(); }
     }
     // 1.12.1: { today, sug }: the plan's workout of today and the suggestions, kept with the day (an old day's are not shown)
     function onToday(code as Number, data) as Void {
@@ -412,13 +419,13 @@ class RideframeApp extends Application.AppBase {
             var d = data as Dictionary;
             flow.setToday(d["today"], d["sug"]);
             store("today", { "day" => Time.today().value(), "today" => d["today"], "sug" => d["sug"] } as Dictionary);
-            WatchUi.requestUpdate();
+            redraw();
         }
     }
     // 1.14.0: { name, label }: the account's name, kept in Storage "name" (a String: Storage.setValue directly)
     function onMe(code as Number, data) as Void {
         if (code == 401) { unpair(); return; }
-        if (code == 200 && data instanceof Dictionary) { var n = (data as Dictionary)["name"]; if (n instanceof String) { flow.setAcct(n); keepName(); } }
+        if (code == 200 && data instanceof Dictionary) { var n = (data as Dictionary)["name"]; if (n instanceof String) { flow.setAcct(n); keepName(); redraw(); } }
     }
     function keepName() as Void {
         try { Application.Storage.setValue("name", flow.acct); } catch (ex) { System.println("storage: name not kept"); }
@@ -428,7 +435,7 @@ class RideframeApp extends Application.AppBase {
     }
     function onConfig(code as Number, data) as Void {
         if (code == 401) { unpair(); return; }
-        if (code == 200 && cfgOk(data)) { flow.setConfig(data); store("cfg", data as Dictionary); WatchUi.requestUpdate(); }
+        if (code == 200 && cfgOk(data)) { flow.setConfig(data); store("cfg", data as Dictionary); redraw(); }
     }
     // a cache that does not fit is simply not kept (the app then uses what it has in memory now, the defaults next time)
     function store(key as String, v as Dictionary) as Void {
@@ -443,7 +450,7 @@ class RideframeApp extends Application.AppBase {
         } else {
             flow.pairedResult(false, null);
         }
-        drain(); WatchUi.requestUpdate();
+        drain(); redraw();
     }
     // 23.11.: a workout saved on the watch: the strength list has it at once; setup and cfg keep it until the server sends it back
     function keepTpl() as Void {
@@ -468,7 +475,7 @@ class RideframeApp extends Application.AppBase {
         flow.sent(id, res);
         saveQueue();
         if (res == R_OK) { storeHist(); } // 1.13.5: a strength entry shows SENT
-        WatchUi.requestUpdate();
+        redraw();
         if (res != R_RETRY && flow.queue.size() > 0) { push(); }
         else if (res == R_OK) { refresh(); }
     }
@@ -517,7 +524,7 @@ class RideframeApp extends Application.AppBase {
     }
     function onRoutes(code as Number, data) as Void {
         if (code == 401) { unpair(); return; }
-        if (code == 200 && data instanceof Dictionary) { flow.setRoutes((data as Dictionary)["routes"]); WatchUi.requestUpdate(); }
+        if (code == 200 && data instanceof Dictionary) { flow.setRoutes((data as Dictionary)["routes"]); redraw(); }
     }
     function loadRoute(id as String) as Void {
         if (DEMO_FEED && id.find("demo-") == 0) { flow.setRoute(recorder.demoRoute(id.equals("demo-ride") ? "ride" : "run")); return; }
@@ -570,7 +577,7 @@ class RideframeApp extends Application.AppBase {
         Application.Storage.deleteValue("token");
         flow.paired = false;
         if (flow.rec == null) { flow.scr = S_PAIR; } // a running recording goes on; pairing waits for its end
-        WatchUi.requestUpdate();
+        redraw(); // 1.14.0: flow.scr set directly: Nav switches to FlowView now
     }
 
     // ---- optional: the strength workout as a native strength activity, so it also lands in Garmin Connect ----
