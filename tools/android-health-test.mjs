@@ -11,7 +11,7 @@ const PLUGIN = 'app/node_modules/@capgo/capacitor-health/android/src/main/Androi
 const app = R('app/android/app/src/main/AndroidManifest.xml'), uses = [...app.matchAll(/<uses-permission\s+android:name="([^"]+)"([^>]*)\/>/g)].map(m => ({ n: m[1], remove: /tools:node="remove"/.test(m[2]) }));
 
 test('the app asks Health Connect for READ_SLEEP only; every other health permission of the plugin is removed', { skip: !existsSync(new URL('../' + PLUGIN, import.meta.url)) && 'app/node_modules missing' }, () => {
-  const plugin = R(PLUGIN), theirs = [...plugin.matchAll(/android:name="(android\.permission\.health\.[A-Z_]+)"/g)].map(m => m[1]);
+  const plugin = R(PLUGIN), theirs = [...plugin.matchAll(/android:name="(android\.permission\.health\.[A-Z0-9_]+)"/g)].map(m => m[1]);
   assert.ok(theirs.includes('android.permission.health.READ_SLEEP') && theirs.length > 10, 'the plugin declares its list');
   const merged = new Set(theirs); for (const u of uses) if (u.remove) merged.delete(u.n); else merged.add(u.n);
   assert.deepEqual([...merged].filter(n => n.startsWith('android.permission.health.')), ['android.permission.health.READ_SLEEP']);
