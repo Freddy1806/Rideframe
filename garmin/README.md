@@ -23,7 +23,8 @@ Target watches: Forerunner 265 / 265S (416 / 360 px round AMOLED, touch + 5 butt
 | `source/Fields.mc` | field ids, labels, units per sport, the built-in config (= `compact(defaults(), null, NEXT_VER)`), `fieldText` (= `js/watchfields.js`) |
 | `source/Sports.mc` | Strava type of a "more" sport → Garmin `Activity.SPORT_*` / `SUB_SPORT_*`, GPS or not, group name |
 | `source/Draw.mc` | every screen drawn with `dc` calls, sizes as fractions of the screen (= `DRAW` in `js/watchsim.js`, `js/watchdraw.js`) |
-| `source/FlowView.mc`, `source/FlowDelegate.mc` | one view, one BehaviorDelegate: buttons, holds, taps, swipes to flow events |
+| `source/FlowView.mc`, `source/FlowDelegate.mc` | the self-drawn screens' view and BehaviorDelegate: buttons, holds, taps (at once), swipes (one page each) to flow events; 1.14.0: no drag handling |
+| `source/Nav.mc` | 1.14.0: every list screen as the firmware's own `WatchUi.CustomMenu` (one `RowItem` per row, drawn by `Draw.mc`'s row builders), `MenuDel` (`Menu2InputDelegate`: a row = `E_ITEM`, BACK = `E_BACK`), and `Nav.sync()`, which switches between the menu and `FlowView` after every input (the view stack stays one deep) |
 | `source/Api.mc` | `Communications.makeWebRequest` client, bearer token from `Application.Storage` |
 | `source/Recorder.mc` | run / ride / more: `ActivityRecording` session, GPS (`Position`), one sample a second, the activity body, segment and route following once a second, the demo feed flag |
 | `source/Feed.mc` | 19.11.: segment timing (`SegFeed`) and route following (`RouteTrack`) on the watch, flat arrays of local metres (= `js/watchfeed.js`, tests: `tools/watchfeed-test.mjs`) |
@@ -33,8 +34,9 @@ Target watches: Forerunner 265 / 265S (416 / 360 px round AMOLED, touch + 5 butt
 | `source/Trainer.mc` | 23.11.: the indoor trainer as pure state machines: `TLink` (scan, connect, FTMS / Wahoo setup, latest-wins target, lost / refused) and `TRide` (target steps, seconds, NP, the upload's series) (= `js/watchtrainer.js`, tests: `tools/watchtrainer-test.mjs`) |
 | `source/TrainerBle.mc` | 23.11.: the radio: `TLink.act` to `Toybox.BluetoothLowEnergy`, the `BleDelegate` callbacks back as `E_BLE` events (the preview's twin is the pretend KICKR `js/watchkickr.js`) |
 
-One view for all screens on purpose: the flow decides the screen (exactly like the preview), so there is no view
-stack to keep in step with it. BACK on the start screen leaves the app.
+The flow decides the screen (exactly like the preview). 1.14.0: the list screens are native menus (`Nav.mc`), the rest is
+`FlowView`; `Nav.sync()` replaces whatever is shown (`switchToView`), so the view stack is always one deep. BACK on the start
+list leaves the app.
 
 ## Set up on a Mac
 
@@ -165,8 +167,8 @@ once on the same screen (**Keep** selected / Discard). No hold to finish. See th
 switches kg / reps; a tap on a value focuses it. BACK in `SET` / `REST` → `PICK` (the exercise just done selected); BACK in
 `PICK` → `END` (Keep training / Finish & save / Discard, Discard asks again) when sets are logged, else back to `SMODE`.
 Finish → `SUM` (paged: totals with avg / max heart rate, then one page per exercise) → `SAVEQ` "Save as workout?" (Update
-<name> / Save as new / No; not asked when a saved workout was done exactly as planned) → `HOME`. Lists scroll with the finger
-(`scroll` event, one row per 0.1 of the screen dragged, `DRAG_ROW`); a swipe still moves one row.
+<name> / Save as new / No; not asked when a saved workout was done exactly as planned) → `HOME`. 1.14.0: the lists are the
+firmware's own menus on the watch (they scroll like Garmin's); the preview moves them row by row (`scroll`).
 **Keys and gestures while recording (1.13.2).** A key with no hold meaning on the screen acts when it goes down (START
 everywhere but `SET`; BACK on `REC`, `TREC`, `PAUSE`); the others on the release; a hold only counts when its timer came on time
 (`KeyPad` in `FlowDelegate.mc`, `keyDown` / `keyTimer` / `keyUp` in `js/watchflow.js`), so a short press is never lost.
@@ -174,7 +176,7 @@ everywhere but `SET`; BACK on `REC`, `TREC`, `PAUSE`); the others on the release
 | Screen | START | BACK | BACK held | UP / DOWN | UP / DOWN held | tap | swipe up / down |
 |---|---|---|---|---|---|---|---|
 | `REC` (run, ride, more) | pause list | lap (first closes the fuel banner / segment popup) | nothing | page | page | closes the banner / popup (else nothing) | page (1.13.6: also left = next, right = before) |
-| `TREC` (trainer) | pause list | nothing (no laps) | nothing | page | + / − one step (a workout: its offset) | target page: − / + zones, the target = step size; SKIP page: the SKIP pill; other pages: nothing (1.13.6) | page (1.13.6: also left = next, right = before) |
+| `TREC` (trainer) | pause list | nothing (no laps by key; 1.14.0: a workout laps by itself at every step boundary) | nothing | page | + / − 5 W (a workout: its offset) | 1.14.0: the watt page (page 2): −5 / +5 / −1 / +1 by quadrant; SKIP page: the SKIP pill; other pages (the first too): nothing | page (also left = next, right = before) |
 | `REST` (strength) | pause list | exercise list | menu (Pause in it) | rest + / − 15 s | – | skips the rest | – |
 | `SET` (strength) | kg → reps → logged | exercise list | menu | value | value fast | DONE / a value | – |
 | `PAUSE` list | the row | Resume | nothing | row | row | the row (dropped within 600 ms of the screen opening / changing) | rows |
@@ -182,7 +184,7 @@ everywhere but `SET`; BACK on `REC`, `TREC`, `PAUSE`); the others on the release
 
 **One way to operate (1.13.3, `tools/watch-design.cjs` → `8_concept.png`).** START confirms or stops, BACK goes back (a lap while
 recording), UP / DOWN move or page, touch is optional. Where the screens still differ: `TREC` changes the watts only with UP / DOWN
-held (or a tap on − / +), BACK does nothing there and the SKIP pill is touch only; `SET` switches kg ↔ reps with START held; the
+held (5 W) or (1.14.0) the watt page's four buttons, BACK does nothing there and the SKIP pill is touch only; `SET` switches kg ↔ reps with START held; the
 strength menu (Undo last set, Skip exercise, Change exercise) opens with BACK held or a swipe; on `REST` only a tap skips the rest
 (buttons: BACK, exercise list); the summaries take a tap differently (`TSUM`: next page, `SUM` / `RSUM`: done).
 **Frame caches (1.13.3, `Draw.mc` `gFm`, `gPf`, `gMx`, `gPs`, `cacheFor`; `js/watchscreens.js` `FM`, `PF`, `MX`, `LC.ps`).** The font
@@ -274,7 +276,17 @@ POST /api/watch/activity            Authorization: Bearer <watch token>, body at
   "hr": 151, "maxHr": 178,           bpm, 0 = no sensor
   "kcal": 712,
   "power": 221,                      W, optional (rides)
-  "laps": 11 }                       optional, a count (stored as nLaps)
+  "laps": 11,                        optional, a count (stored as nLaps)
+  "wk": "30/15, 3 x 13",             1.14.0, trainer workouts only: the title (60)
+  "wid": "c_30_15_3x13",             1.14.0: the workout's id ([A-Za-z0-9_-], 1 to 64; left out otherwise)
+  "st": [[0, 480, 480, 144, 2, 151, 128, 88, "Warm-up"], …] }
+                                     1.14.0: one row per planned step, in order: [at, t, d, w, k, aw, ahr, acad, label?]
+                                     at = ride second it started (the series' clock, pauses not counted; -1 never ridden),
+                                     t = seconds ridden (a skipped step: as ridden, may be 0), d = planned s, w = target W held
+                                     (time-weighted, with the offsets), k = 0 rest / 1 work / 2 warm-up / 3 cool-down, aw / ahr /
+                                     acad = averages measured in it (0 unknown), label (24, optional). Under 6000 characters
+                                     (ST_JSON): the labels go first, then st (wk / wid stay). Checked by tools/watch-feed.mjs
+                                     validateAct on the branch strava-workout (not on this branch yet).
 → { "ok": true, "id": "watch-…", "dup"?: true, "merged"?: true }
 ```
 
@@ -326,8 +338,11 @@ preview (`watch.html`) runs it against a pretend KICKR (`js/watchkickr.js`, pane
 with Cycling Power and a name); a tap or START connects; the trainer used last connects by itself. States: Searching,
 Connecting, Connected (ERG ready, or "Power only, no ERG"), **Refuses control** (another app has it: close it, or ride without
 ERG), **Lost · reconnecting** (keeps trying the whole ride, the target is sent again when it is back). START rides:
-the target big (start = the last target, default 100 W, 30 to 1000 W), UP / DOWN = ± the step (held: 25 W), a tap on the
-left / right half = − / +, a tap on the target = step 5 / 10 / 25 W; power, cadence, heart rate and the time below. START =
+page 1 a free ride: the target big (start = the last target, default 100 W, 30 to 1000 W), power, cadence, heart rate and
+the time; page 1 in a workout (1.14.0, `trNow`): the step counting down on the bezel, the reps as segments, SET / REP, the time
+left big, watts ridden / target, heart rate, cadence, what comes next. Page 2 (1.14.0, fixed, the config cannot remove it): the
+watt page, the watts ridden and TARGET in the middle, −5 / +5 / −1 / +1 in the four quadrants (the only touch control of the
+watts; orange for the second a button was pressed). UP / DOWN held = ± 5 W on any page. START =
 pause (the clock stops, the trainer goes to 30 W) and the pause list (Resume / Save / Discard). UP / DOWN and swipe up / down =
 the pages. BACK does nothing (1.13.2: the ride menu is gone; the watts change only on the target page). Save: the summary (time, avg / max power, kJ, cadence,
 avg / max heart rate), the trainer is let go (the laptop can take it).
@@ -540,7 +555,51 @@ becoming a second session.
 4. **After a real crash**: the start menu's first row (`crash? @mm:ss mem used/total k 1.13.4` or `closed @…`), and the
    simulator / `CIQ_LOG.YML` (GARMIN/APPS/LOGS on the watch) for the VM error and its line.
 
-## 1.13.6: Touch, one concept
+## 1.14.0: native lists, one page per swipe, the trainer's watt page and workout page
+
+**Lists are Garmin's own** (`Nav.mc`; Connect IQ API, docs checked on developer.garmin.com: `WatchUi.CustomMenu` (`initialize(itemHeight,
+backgroundColor, {:title, :footer, :focus})`), `WatchUi.CustomMenuItem` (`draw(dc)`, `isFocused()`, a `:drawable` is required),
+`WatchUi.Menu2InputDelegate` (`onSelect`, `onBack`, `onFooter`), `Menu2.addItem` / `deleteItem`, `WatchUi.switchToView`). Every list
+screen (start list, More, strength mode / exercises / end, route choice, History, menu, pause list and its confirm step, trainer list /
+chooser, power meters, Today) is a `CustomMenu`; each row is a `RowItem` that draws itself from the flow with `Draw.mc`'s row builders
+(`labelOf`, `subOf`, `iconOf`, `rightOf`): ink background, paper text, the focused row on an orange (#ff5a1f) pill. Scrolling, focus,
+inertia and the key / touch handling are the firmware's. A row chosen = `E_ITEM [index, ms]`, BACK = `E_BACK` (the start list: the app
+closes). `Nav.sync()` runs after every input, web answer and BLE event: same screen = rows added / removed in place (`patch`), another
+screen or step = a new menu, a screen that is no list = `FlowView`. A select within `NAV_GUARD_MS` (350) of a menu appearing is the key
+that opened it and is dropped. The pause list's 600 ms guard (`pzGuard`) still applies. MENU from the exercise list: its footer "MENU"
+(touch) or the set screen (Menu2InputDelegate has no `onMenu`).
+
+**No finger-following.** The drag recogniser, the kg / reps and trainer wheels, smooth / step list modes, `E_DRAG*`, `E_ANIM`, `E_PRESS`
+and the frame-time thresholds are gone. The self-drawn screens take: `onTap` at once (`FlowDelegate.tapAt`), one page per swipe (`onSwipe`,
+`onNextPage` / `onPreviousPage`, `onBack` without the key; `PAGE_DEDUP_MS` 300 drops the same swipe's second report; `onNextPage` /
+`onPreviousPage` within `KEY_PAGE_MS` 600 of a key are that key's), UP / DOWN one page. Up / left = next, down / right = before. No swipe
+laps, pauses, saves or exits.
+
+| Screen | tap | swipe up / down | swipe left | swipe right | keys |
+|---|---|---|---|---|---|
+| Lists (native menus) | the row | the firmware's scrolling | the firmware's | the firmware's (may be BACK: VERIFY) | UP / DOWN move, START the row, BACK back (start list: exit) |
+| Data pages (REC) | closes the banner / popup, else nothing | next / before | next page | page before (never a lap) | START pause list, BACK lap |
+| Trainer ride (TREC) | watt page: −5 / +5 / −1 / +1 by quadrant; SKIP page: the pill; other pages: nothing | next / before | next page | page before | START pause list, BACK nothing, UP / DOWN held ± 5 W |
+| Set (strength) | DONE logs, a value focuses | – | menu | exercise list | as before (no wheel) |
+| Rest, summaries, Ready, Pair, History entry | as in 1.13.6 | page / value as before | – | – | as before |
+
+**The trainer's watt page** (page 2, `tPages` = target, watts, then the config's; `trWatts`, `FlowDelegate.wattQ` = `js/watchtouch.js
+wattQ`): the watts ridden big in the middle, `TARGET 251 W` (a workout: `, +10 W`) under them; four buttons centred at (0.29 / 0.71,
+0.255 / 0.765) S, 0.28 × 0.16 S, but a tap anywhere in a quadrant outside the centre block (|u − 0.5| < 0.2, 0.37 < v < 0.65) and inside
+the circle is its button: `E_ITEM 4..7`. −1 / +1 are exact (a free ride: target ± 1 in 30..1000; a workout: the offset ± 1 in ±150);
+−5 / +5 are exact too (no 5 W grid). The first page has no buttons any more. There is no ride menu with watts (gone since 1.13.2).
+
+**A workout's first page** (`trNow`): bezel = the step now counting down (orange in work, grey otherwise); inner ring = one segment per rep
+of the set (done paper, now orange, to come dark grey), the sets in the rest between sets, the workout's entries outside repeats; top
+`SET 2/3, REP 7/13` / `REP 2/5` / `STEP 3/11`; the time left biggest; `362 / 370` (orange when more than 5 % off while riding); heart rate,
+cadence; `NEXT 0:15 FLOAT` / `LAST REP` / `LAST STEP`. Counters from the repeat structure (`TWork.posOf`, `count`, `lastRep`): a repeat of
+repeats is a set, a repeat of steps the reps; the server's `wkCompact` folds flat runs into repeats, so the watch does not guess.
+
+**Laps and the upload of a workout.** A lap in the FIT at every step boundary (natural, skipped, the end; `TRide.lapN`,
+`Recorder.sync` → `Session.addLap`), so Garmin Connect and Strava show the intervals. BACK takes no lap on the trainer (it does nothing
+there, as since 1.13.2). The upload gets `wk`, `wid`, `st` (see the activity format above).
+
+## 1.13.6: Touch, one concept (superseded by 1.14.0 for lists, drags and the trainer's buttons)
 
 The owner on the fenix 8 Solar 47 mm with 1.13.5: "Touch works fluidly now, but it does not FEEL fluid. Switching between the menus
 [the data pages while riding] is stuttery, and touch basically does not work for it at all"; and "I have no menu yet that shows what I
