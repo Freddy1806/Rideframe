@@ -13,6 +13,7 @@ import { readiness, suggestion } from './readiness.js';
 import { week, startHref, dayKey, monday, addDays, KIND_NAME } from './planlib.js';
 import { insights } from './insights.js';
 import { health, body, getJSON, svg, IC } from './cards.js';
+import { sleepInfo, connectSleep, autoSync } from './sleepsync.js';
 
 const DAY = 864e5, $ = (s, r = document) => r.querySelector(s);
 const KIND_ICON = { ride: 'ride', run: 'run', strength: 'kraft', rest: 'rest', other: 'other' };
@@ -25,6 +26,7 @@ export function inputsOf(acts, ld, h, now = Date.now()) {
   const x = {}, L = h?.latest || {};
   if (L.bb && fresh(L.bb.day, now)) x.bb = L.bb.v;
   if (L.ss && fresh(L.ss.day, now)) x.sleep = L.ss.v;
+  else if (L.sl && L.sl.day === dayKey(now)) x.sleepMin = L.sl.v; // 8.12.: last night from the phone's health store (the night that ended today)
   const days = (h?.days || []).filter(d => d.rhr > 0);
   if (days.length && fresh(days[0].day, now)) { const prev = days.slice(1, 8); if (prev.length >= 3) x.rhr = { v: days[0].rhr, avg: prev.reduce((s, d) => s + d.rhr, 0) / prev.length }; }
   if (acts.some(a => now - a.date < 28 * DAY)) {
@@ -39,13 +41,16 @@ export function inputsOf(acts, ld, h, now = Date.now()) {
 const greeting = (name, now = new Date()) => { const h = now.getHours(); return `Good ${h < 5 ? 'evening' : h < 12 ? 'morning' : h < 18 ? 'afternoon' : 'evening'}${name ? ', ' + esc(String(name).trim().split(/[\s._@-]+/).find(Boolean) || name) : ''}`; };
 const MISS = { bb: ['Body battery', 'from your watch', 'handy.html#settings-watch'], rhr: ['Resting HR', 'from your watch', 'handy.html#settings-watch'], form: ['Form', 'record training', null], load: ['Yesterday', 'record training', null] };
 
-/** the hero: a ring with the value, the word, the sentence, the chips */
-export function heroHTML(r, { acc, loading = false } = {}) {
+/** the hero: a ring with the value, the word, the sentence, the chips. sleep = js/sleepsync.js sleepInfo(): without last night the Sleep
+ *  chip says "connect" (in the app with the Health plugin: the permission flow; in a browser: where sleep comes from) or, connected
+ *  but nothing there, links to the Body page (where the hint lives) */
+export function heroHTML(r, { acc, loading = false, sleep = { app: false, can: false, on: false } } = {}) {
   if (loading) return `<section class="tdhero tdload" aria-busy="true" aria-label="Readiness, loading"><div class="tdring"><svg viewBox="0 0 120 120" aria-hidden="true"><circle class="tdtrack" cx="60" cy="60" r="52"/></svg></div><div class="tdhw"><span class="cdsk"><i></i><i></i></span></div></section>`;
   const v = r.score, band = v == null ? 'none' : v >= 75 ? 'top' : v >= 55 ? 'ok' : v >= 35 ? 'easy' : 'rest', C2 = 2 * Math.PI * 52;
   const chips = r.parts.map(p => `<li class="tdchip"><span>${esc(p.label)}</span><b>${esc(p.value)}</b></li>`);
   for (const k of r.missing) {
-    if (k === 'sleep') { chips.push('<li><button type="button" class="tdchip tdmiss" id="tdSleep" aria-expanded="false"><span>Sleep</span><b>connect</b></button></li>'); continue; }
+    if (k === 'sleep') { if (sleep.can ? !acc : sleep.app) continue; // in the app: needs an account (and the plugin)
+      chips.push(sleep.on ? '<li><a class="tdchip tdmiss" href="body.html"><span>Sleep</span><b>no data</b></a></li>' : `<li><button type="button" class="tdchip tdmiss" id="tdSleep"${sleep.can ? '' : ' aria-expanded="false"'}><span>Sleep</span><b>connect</b></button></li>`); continue; }
     if (!MISS[k] || (!acc && (k === 'bb' || k === 'rhr'))) continue;
     const [l, how, href] = MISS[k]; chips.push(`<li>${href ? `<a class="tdchip tdmiss" href="${href}">` : '<span class="tdchip tdmiss">'}<span>${l}</span><b>${how}</b>${href ? '</a>' : '</span>'}</li>`);
   }
@@ -54,7 +59,7 @@ export function heroHTML(r, { acc, loading = false } = {}) {
       <span class="tdnum">${v == null ? '–' : v}</span><span class="tdof">readiness</span></div>
     <div class="tdhw"><h2 id="tdWord">${esc(r.word)}</h2><p class="tdwhy">${esc(r.why)}</p></div>
     <ul class="tdchips" aria-label="What the value is made of">${chips.join('')}</ul>
-    <p class="tdsleep" id="tdSleepTxt" hidden>RIDEFRAME has no sleep source yet: the watch app cannot read Garmin's sleep score. Readiness works without it.</p></section>`;
+    <p class="tdsleep" id="tdSleepTxt" role="status" hidden>${sleep.can ? '' : 'Sleep: open the RIDEFRAME app.'}</p></section>`;
 }
 
 /** today's training, led by the plan (27.11., owner): a planned session big (name, minutes, the workout's shape, Start); a rest day small;
@@ -98,9 +103,13 @@ export function mountToday(B, ctx) {
   if (B.hello) B.hello.innerHTML = `<span class="label">${new Date(now).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</span><h1>${greeting(ctx.acc?.name)}</h1>`;
   const drawHero = () => {
     const x = inputsOf(ctx.acts, ctx.ld, st.h, now); st.r = readiness(x); st.form = x.form ?? null;
-    B.hero.innerHTML = heroHTML(st.r, { acc: ctx.acc });
-    const sl = $('#tdSleep', B.hero); if (sl) sl.onclick = () => { const t = $('#tdSleepTxt', B.hero); t.hidden = !t.hidden; sl.setAttribute('aria-expanded', String(!t.hidden)); };
+    const S = sleepInfo(); B.hero.innerHTML = heroHTML(st.r, { acc: ctx.acc, sleep: S });
+    const sl = $('#tdSleep', B.hero), t = $('#tdSleepTxt', B.hero);
+    if (sl && !S.can) sl.onclick = () => { t.hidden = !t.hidden; sl.setAttribute('aria-expanded', String(!t.hidden)); };
+    else if (sl) sl.onclick = async () => { sl.disabled = true; const a = await connectSleep(); if (a.error) { t.textContent = a.error; t.hidden = false; sl.disabled = false; } }; // success: the rf-sleep event redraws
   };
+  // 8.12.: sleep from Apple Health / Health Connect (js/sleepsync.js): a new upload redraws the hero with last night
+  if (ctx.acc && sleepInfo().can) { addEventListener('rf-sleep', () => getJSON('health', '/api/account/health?days=8', ctx.acc, 0).then(h => { st.h = h; if (B.hero.isConnected) { drawHero(); drawPlan(); } }, () => {})); autoSync(); }
   const m0 = monday(today);
   const loadPlan = () => getJSON('plan', `/api/account/plan?from=${m0}&to=${addDays(m0, 6)}`, ctx.acc, 0).then(j => { st.entries = j.entries || []; st.msg = ''; }, () => { st.entries = st.entries || []; st.msg = 'The plan could not be loaded right now.'; });
   const changed = () => loadPlan().then(drawPlan);
