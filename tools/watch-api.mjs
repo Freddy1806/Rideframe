@@ -16,6 +16,8 @@ import { linkStrava, validateAct, storeActivity, linkStrength, segQuery, segment
 const { DATA, readJSON, writeJSON, send, body, limited, clientIp, userDir, sha, count, MAX_FILES } = shared;
 const WF = join(DATA, 'watches.json');
 const CODE_MS = 10 * 60e3, MAX_WATCHES = 10, USED_EVERY = 10 * 60e3, MAX_SETS = 120;
+/** 1.14.0: the areas a free strength session may name (the watch's "What did you train?": Push, Pull, Legs, Core, Full body, Mobility) */
+export const AREAS = ['push', 'pull', 'legs', 'core', 'full', 'mobility'];
 let wlock = Promise.resolve(); // serialise writes to watches.json
 function withW(fn) { const run = wlock.then(async () => fn(await readJSON(WF, { codes: {}, devs: {} }))); wlock = run.catch(() => {}); return run; }
 const clean = (s, n) => String(s ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().replace(/\s+/g, ' ').slice(0, n);
@@ -168,7 +170,16 @@ export function validate(b) {
   if (start < 1e11) start *= 1000; // the watch sends Unix seconds (Monkey C numbers are 32 bit); ms are taken too
   const now = Date.now(); if (start > now + 10 * 60e3 || start < now - 60 * 864e5) return { error: 'start is not within the last 60 days.' };
   const dur = Math.round(+b.duration || 0); if (!(dur >= 0 && dur <= 6 * 3600)) return { error: 'duration: 0 to 6 hours in seconds.' };
-  if (!Array.isArray(b.sets) || !b.sets.length || b.sets.length > MAX_SETS) return { error: `sets: 1 to ${MAX_SETS}.` };
+  // 1.14.0: a free session (the watch's "Free session": timed, no sets) says so with free: true; only then may sets be empty, and it may
+  // carry the areas trained (AREAS, at most each once). Without free: true the shape is unchanged (sets 1 to MAX_SETS, areas not taken).
+  const free = b.free === true;
+  if (!Array.isArray(b.sets) || (!free && !b.sets.length) || b.sets.length > MAX_SETS) return { error: free ? `sets: 0 to ${MAX_SETS}.` : `sets: 1 to ${MAX_SETS}.` };
+  if (free && !(dur >= 60)) return { error: 'duration: a free session is at least a minute.' };
+  let areas = [];
+  if (free && b.areas != null) {
+    if (!Array.isArray(b.areas) || b.areas.length > AREAS.length || b.areas.some(a => !AREAS.includes(a))) return { error: `areas: some of ${AREAS.join(', ')}.` };
+    areas = AREAS.filter(a => b.areas.includes(a));
+  }
   const sets = [];
   for (const s of b.sets) {
     const ex = String(s?.ex || ''), kg = +s?.kg || 0, reps = +s?.reps, t = Math.round(+s?.t || 0);
@@ -180,7 +191,7 @@ export function validate(b) {
   }
   const hr = b.hr && typeof b.hr === 'object' ? { avg: Math.round(+b.hr.avg || 0), max: Math.round(+b.hr.max || 0) } : null;
   const okHr = v => v >= 30 && v <= 240;
-  return { id, start, dur, sets, hr: hr && okHr(hr.avg) && okHr(hr.max) ? hr : null, kcal: +b.kcal > 0 && +b.kcal < 5000 ? Math.round(+b.kcal) : 0, label: clean(b.name, 40) };
+  return { id, start, dur, sets, hr: hr && okHr(hr.avg) && okHr(hr.max) ? hr : null, kcal: +b.kcal > 0 && +b.kcal < 5000 ? Math.round(+b.kcal) : 0, label: clean(b.name, 40), ...(free ? { free, areas } : {}) };
 }
 const nameAt = t => { const h = new Date(t).getHours(); return h < 11 ? 'Morning workout' : h < 17 ? 'Midday workout' : 'Evening workout'; };
 /** builds the record and marks records (pr) against the account's earlier sessions, like kraft.js markPrs */
@@ -197,6 +208,7 @@ export function toRecord(v, info, history) {
     if (hit) prs++; }
   const rec = { id: 'watch-' + v.id, name: v.label || nameAt(v.start), start: v.start, date: v.start + v.dur * 1000, dur: v.dur, source: 'watch', ex };
   if (prs) rec.prs = prs; if (v.hr) { rec.avgHr = v.hr.avg; rec.maxHr = v.hr.max; } if (v.kcal) rec.kcal = v.kcal;
+  if (v.free) { rec.free = true; if (v.areas.length) rec.areas = v.areas; } // 1.14.0: a free session (no exercises)
   return rec;
 }
 

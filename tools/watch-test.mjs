@@ -112,6 +112,22 @@ test('session: validated, stored once as a strength record with records, shows i
   const other = await call('GET', '/api/account/kraft', { token: B }); assert.deepEqual(other.j.ids, [], 'nothing lands in another account');
 });
 
+test('1.14.0 free session: free: true allows no sets and carries the areas; without it the old shape holds', async () => {
+  const t = await pairWith(A), start = nowS() - 2000;
+  const good = { id: 'free00001', start, duration: 1200, sets: [], free: true, areas: ['legs', 'push', 'core'], hr: { avg: 121, max: 158 } };
+  const bad = [[{ ...good, free: undefined }, /sets: 1/], [{ ...good, free: 'yes' }, /sets: 1/], [{ ...good, areas: ['arms'] }, /areas/], [{ ...good, areas: 'legs' }, /areas/],
+    [{ ...good, areas: Array(7).fill('legs') }, /areas/], [{ ...good, duration: 30 }, /duration/], [{ ...good, sets: Array(121).fill({ ex: 'bench', kg: 1, reps: 1, t: 1 }) }, /sets: 0/]];
+  for (const [b, re] of bad) { const r = await call('POST', '/api/watch/strength', { bearer: t, body: b }); assert.equal(r.status, 400, JSON.stringify(b).slice(0, 80)); assert.match(r.j.error, re); }
+  const r = await call('POST', '/api/watch/strength', { bearer: t, body: good }); assert.equal(r.status, 200); assert.equal(r.j.prs, 0);
+  const w = (await call('GET', '/api/account/kraft/watch-free00001', { token: A })).j;
+  assert.deepEqual([w.free, w.areas, w.dur, w.avgHr, w.maxHr, w.ex], [true, ['push', 'legs', 'core'], 1200, 121, 158, []], 'the areas in a fixed order');
+  const n = await call('POST', '/api/watch/strength', { bearer: t, body: { ...good, id: 'free00002', areas: undefined } }); assert.equal(n.status, 200, 'no areas: skipped');
+  assert.equal((await call('GET', '/api/account/kraft/watch-free00002', { token: A })).j.areas, undefined);
+  const s = await call('POST', '/api/watch/strength', { bearer: t, body: { id: 'notfree01', start, duration: 300, sets: [{ ex: 'bench', kg: 50, reps: 5, t: 10 }], areas: ['legs'] } });
+  assert.equal(s.status, 200); const x = (await call('GET', '/api/account/kraft/watch-notfree01', { token: A })).j; assert.equal(x.areas, undefined); assert.equal(x.free, undefined);
+  for (const id of ['watch-free00001', 'watch-free00002', 'watch-notfree01']) assert.equal((await call('DELETE', '/api/account/kraft/' + id, { token: A })).status, 200, 'removed again: ' + id);
+});
+
 test('setup after a watch session: last time is the newest session, also one from earlier the same day', async () => {
   const t = await pairWith(A), ex = async id => (await call('GET', '/api/watch/strength/setup', { bearer: t })).j.ex.find(e => e.id === id);
   assert.deepEqual((await ex('bench')).s, [[85, 8], [80, 8]], 'the watch session above (an hour ago) beats the phone one from 2 days ago, sets in the order done');
