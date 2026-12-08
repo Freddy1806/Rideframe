@@ -168,7 +168,7 @@ function sleepTile(H, L, ser, ago, I = sleepInfo(), sleepMsg = '') {
   if (!H) return '';
   if (I.can && !I.on) return `<button type="button" class="kcard bcc brec bnone bconn" id="bSleepGo"><span class="label">Sleep</span><b>Connect ${esc(I.store)}</b>${sleepMsg ? `<small role="status">${esc(sleepMsg)}</small>` : ''}</button>`;
   if (I.hint) return `<div class="kcard bcc brec bnone bhint"><span class="label">Sleep</span><small>${esc(I.hint)}</small><button type="button" class="bx" id="bSleepX" aria-label="Dismiss">×</button></div>`;
-  if (!I.app && !L.ss) return '<div class="kcard bcc brec bnone"><span class="label">Sleep</span><small>Sleep: open the RIDEFRAME app</small></div>';
+  if (!I.app && !L.ss) return '<div class="kcard bcc brec bnone bweb"><small>Sleep: open the RIDEFRAME app</small></div>';
   return '';
 }
 let sleepMsg = '';

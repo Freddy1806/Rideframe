@@ -129,4 +129,4 @@ body.hasnav #body { padding-bottom: calc(env(safe-area-inset-bottom) + 92px); } 
 .bcc .bsl { color: var(--paper); opacity: .8; font-variant-numeric: tabular-nums; }
 .bcc.bconn { font: inherit; color: inherit; text-align: left; cursor: pointer; border-style: dashed; } .bcc.bconn b { font-size: 15px; white-space: normal; margin-top: 2px; }
 .bcc.bconn:disabled { opacity: .6; cursor: default; }
-.bcc.bhint > small { padding-right: 22px; line-height: 1.35; } .bcc.bhint .bx { position: absolute; top: 2px; right: 2px; width: 32px; height: 32px; border: 0; background: none; color: var(--muted); font-size: 18px; cursor: pointer; }
+.bcc.bhint, .bcc.bconn { text-align: left; } .bcc.bhint > small { padding-right: 22px; line-height: 1.35; } .bcc.bweb { justify-content: center; } .bcc.bhint .bx { position: absolute; top: 2px; right: 2px; width: 32px; height: 32px; border: 0; background: none; color: var(--muted); font-size: 18px; cursor: pointer; }
