@@ -1,3 +1,4 @@
+// 8.12.: and the phone's sleep (POST /api/account/health with the phone login): strict checks per night, watch and phone keys apart, a night replaced as a whole.
 // The watch's recovery values (tools/health-api.mjs): POST /api/watch/health from a paired watch (the body js/watchflow.js healthBody
 // builds, = garmin/source/Health.mc), validation (ranges, day vs t, unknown keys), the merge per day (newest snapshot wins per field,
 // first / last seen), GET /api/account/health for the phone, other accounts, and the 400-day limit.
@@ -105,4 +106,53 @@ test('27.11.7 the card: a value of today older than 3 h (body battery, recovery 
   assert.equal(staleTime({ v: 1, day: today, t: N - STALE_MS }, N, 'bb'), '', 'exactly 3 h: not yet');
   assert.equal(staleTime({ v: 1, day: today, t: N - STALE_MS - 60e3 }, N, 'bb'), '18:15'); assert.equal(staleTime({ v: 1, day: today }, N, 'bb'), '', 'no time: nothing');
   assert.equal(staleTime({ v: 1, day: today, t: at(1, 0) }, N, 'rt'), '01:00'); assert.equal(staleTime({ v: 1, day: today, t: at(1, 0) }, N, 'ss'), '');
+});
+
+// 8.12.: sleep from the phone's health store (Apple Health / Health Connect), POST /api/account/health with the phone login
+const at = (ago, h, m = 0) => { const d = new Date(now - ago * DAY); d.setHours(h, m, 0, 0); return d.getTime(); };
+const night = (ago, o = {}) => { const e = at(ago, 6, 30); return { day: dk(e), sl: 440, sld: 70, slr: 95, sll: 275, slw: 20, sls: S(e) - 480 * 60, sle: S(e), ...o }; };
+
+test('phone sleep: signed in only, checked strictly, stored per day of waking up next to the watch values', async () => {
+  const P = await register('Sleepy Sam'), w = await pairWith(P.token), post = (body, token = P.token) => call('POST', '/api/account/health', { token, body });
+  assert.equal((await post({ src: 'apple', nights: [night(1)] }, '')).status, 401, 'the phone login only');
+  assert.equal((await call('POST', '/api/account/health', { bearer: w, body: { src: 'apple', nights: [night(1)] } })).status, 401, 'not the watch token');
+  for (const [b, re] of [[{ nights: [night(1)] }, /src/], [{ src: 'fitbit', nights: [night(1)] }, /src/], [{ src: 'apple' }, /nights: 1 to 31/], [{ src: 'hc', nights: [] }, /nights/],
+    [{ src: 'hc', nights: Array.from({ length: 32 }, (_, i) => night(i + 1)) }, /nights: 1 to 31/], [{ src: 'hc', nights: [night(1)], ss: 80 }, /unknown key ss/], [[1], /JSON object/]]) {
+    const r = await post(b); assert.equal(r.status, 400, JSON.stringify(b).slice(0, 80)); assert.match(r.j.error, re); }
+  assert.equal((await post('{nope')).status, 400);
+  assert.equal((await post({ src: 'hc', nights: [{ ...night(1), pad: 'x'.repeat(9000) }] })).status, 413, 'the body limit (8 KB: 31 nights fit)');
+  const full = { src: 'hc', nights: Array.from({ length: 31 }, (_, i) => night(i + 1, { sl: 470, slw: 5, sld: 50 + i, slr: 80 + i, sll: 240 + i })) };
+  assert.ok(JSON.stringify(full).length < 8e3, 'a 31-night upload stays under the limit: ' + JSON.stringify(full).length);
+  // per night: refused with its reason, the others are kept
+  const bad = [night(2, { ss: 80 }), night(3, { bb: 50 }), night(4, { sl: 1500 }), night(5, { sl: 400, sld: 300, slr: 200 }), night(6, { sls: night(6).sle + 60 }), night(7, { day: dk(now - 12 * DAY) }),
+    night(8, { sl: -5 }), night(9, { sle: S(now + 3600e3), sls: S(now - 3600e3) }), night(10, { sl: '400' }), night(11, { sls: night(11).sle - 26 * 3600 }), night(12, { sl: undefined }), night(13, { sle: night(13).sle + 0.5 })];
+  const r = await post({ src: 'apple', nights: [night(1), ...bad] }); assert.equal(r.status, 200, r.text);
+  assert.deepEqual(r.j.stored, [dk(at(1, 6, 30))]); assert.equal(r.j.rejected.length, bad.length);
+  assert.deepEqual(r.j.rejected.map(x => x.error.split(/[ :]/)[0]), ['unknown', 'unknown', 'sl', 'the', 'sle', 'day', 'sl', 'sle', 'sl', 'sle', 'sl', 'sls,'], 'the watch keys (ss, bb) are not the phone\'s');
+  const all = await post({ src: 'apple', nights: bad.slice(0, 2) }); assert.equal(all.status, 400); assert.equal(all.j.rejected.length, 2);
+  // the watch cannot write sleep keys
+  const wr = await call('POST', '/api/watch/health', { bearer: w, body: { day: dk(now), t: S(now), bb: 70, sl: 400, slsrc: 'apple' } }); assert.equal(wr.status, 200);
+  assert.deepEqual(wr.j.kept, ['bb']); assert.deepEqual(wr.j.dropped.sort(), ['sl', 'slsrc']);
+  assert.equal((await call('POST', '/api/watch/health', { bearer: w, body: { day: dk(at(1, 6)), t: S(at(1, 21)), ss: 81, rhr: 49 } })).status, 200);
+  const g = (await call('GET', '/api/account/health?days=7', { token: P.token })).j, d1 = g.days.find(x => x.day === dk(at(1, 6, 30)));
+  assert.deepEqual([d1.sl, d1.sld, d1.slr, d1.sll, d1.slw, d1.sls, d1.sle, d1.slsrc], [440, 70, 95, 275, 20, night(1).sls, night(1).sle, 'apple']);
+  assert.equal(d1.ss, 81, 'the watch\'s sleep score stays next to it, untouched'); assert.equal(d1.first, S(at(1, 21)) * 1000, 'first / last stay the watch\'s');
+  assert.equal(g.latest.sl.v, 440); assert.equal(g.latest.slsrc.v, 'apple'); assert.deepEqual(g.keys.sl, ['minutes asleep', 'minutes']); assert.deepEqual(g.keys.sls, ['sleep start', 'Unix s']);
+  assert.equal(g.latest.ss.v, 81, 'ss keeps coming only from the watch');
+  const ok31 = await post(full); assert.equal(ok31.status, 200, ok31.text); assert.equal(ok31.j.stored.length, 31);
+});
+
+test('phone sleep: a newer upload of a night replaces it as a whole (no stages of an older read left over); 400 days', async () => {
+  const Q = await register('Night Nora'), post = body => call('POST', '/api/account/health', { token: Q.token, body });
+  assert.equal((await post({ src: 'hc', nights: [night(1)] })).status, 200);
+  assert.equal((await post({ src: 'hc', nights: [night(1, { sl: 455, sld: undefined, slr: undefined, sll: undefined, slw: undefined })] })).status, 200);
+  const d = (await call('GET', '/api/account/health?days=3', { token: Q.token })).j.days[0];
+  assert.equal(d.sl, 455); assert.equal(d.sld, undefined, 'the stages of the older read are gone'); assert.equal(d.slw, undefined); assert.equal(d.slsrc, 'hc'); assert.equal(d.first, undefined, 'no watch: no first / last');
+  process.env.RIDEFRAME_DATA = DATA;
+  const H = await import('./health-api.mjs'), uid = 'zz-sleep';
+  const old = H.validateNight(night(1), 'apple', now), newer = H.validateNight(night(1, { sl: 450 }), 'hc', now + 1000), stale = H.validateNight(night(1, { sl: 460 }), 'hc', now - 1000);
+  await H.storeHealth(uid, [old, newer]); await H.storeHealth(uid, stale);
+  const r = (await H.healthOf(uid, 3))[0]; assert.equal(r.sl, 450, 'the newest upload wins, a late older one does not overwrite'); assert.equal(r.slsrc, 'hc');
+  assert.equal(H.KEEP_DAYS, 400); assert.ok(H.validateNight(night(399), 'apple').day); assert.match(H.validateNight(night(402), 'apple').error, /older than 400/);
+  assert.deepEqual(H.SLEEP_KEYS.filter(k => H.WATCH_KEYS.includes(k)), [], 'phone and watch keys apart');
 });
