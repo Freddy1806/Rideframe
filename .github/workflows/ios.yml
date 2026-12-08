@@ -1,0 +1,86 @@
+# Builds the RIDEFRAME iPhone app (folder app/, Capacitor, platform ios) on a GitHub Mac with Xcode 26.
+# Job "check": every push that touches app/ builds the app for the simulator without signing (does it compile?).
+# Job "testflight": started by hand (Actions -> iPhone-App bauen -> Run workflow, upload = true). Signs with Apple's
+# cloud signing via an App Store Connect API key and uploads the build to TestFlight. Needs these repository secrets:
+#   ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (full text of the .p8 file), APPLE_TEAM_ID
+# Nothing goes to the public App Store from here: releasing a TestFlight build to the store is a separate click in App Store Connect.
+name: iPhone-App bauen
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths: ['app/**', 'js/native.js', '.github/workflows/ios.yml']
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: 'Zu TestFlight hochladen'
+        type: boolean
+        default: true
+      version:
+        description: 'Versionsnummer im Store (z.B. 1.0.0)'
+        default: '1.0.0'
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: macos-26
+    defaults: { run: { working-directory: app } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)" && xcodebuild -version
+      - run: npm ci
+      - run: npx cap sync ios
+      - run: xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build | tail -40; exit ${PIPESTATUS[0]}
+
+  testflight:
+    if: github.event_name == 'workflow_dispatch' && inputs.upload
+    needs: check
+    runs-on: macos-26
+    defaults: { run: { working-directory: app } }
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      TEAM: ${{ secrets.APPLE_TEAM_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)" && xcodebuild -version
+      - name: Schlüssel prüfen
+        run: |
+          for v in ASC_KEY_ID ASC_ISSUER_ID TEAM; do [ -n "${!v}" ] || { echo "::error::Secret fehlt: $v"; exit 1; }; done
+          printf '%s' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc.p8"
+          grep -q 'BEGIN PRIVATE KEY' "$RUNNER_TEMP/asc.p8" || { echo "::error::ASC_KEY_P8 ist kein .p8-Schlüssel"; exit 1; }
+        env: { ASC_KEY_P8: '${{ secrets.ASC_KEY_P8 }}' }
+      - run: npm ci
+      - run: npx cap sync ios
+      - name: Archiv bauen (signiert)
+        run: |
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/RIDEFRAME.xcarchive" archive \
+            DEVELOPMENT_TEAM="$TEAM" CODE_SIGN_STYLE=Automatic \
+            MARKETING_VERSION="${{ inputs.version }}" CURRENT_PROJECT_VERSION="$((100 + ${{ github.run_number }}))" \
+            -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/asc.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" | tail -60; exit ${PIPESTATUS[0]}
+      - name: Zu TestFlight hochladen
+        run: |
+          cat > "$RUNNER_TEMP/export.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>$TEAM</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+            <key>uploadSymbols</key><true/>
+          </dict></plist>
+          EOF
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/RIDEFRAME.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/export.plist" -exportPath "$RUNNER_TEMP/out" \
+            -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/asc.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+          echo "Build $((100 + ${{ github.run_number }})) (Version ${{ inputs.version }}) ist bei Apple. Nach ca. 10-30 Min in App Store Connect unter TestFlight sichtbar."
+      - if: always()
+        run: rm -f "$RUNNER_TEMP/asc.p8"

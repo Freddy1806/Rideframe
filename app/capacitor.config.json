@@ -13,5 +13,9 @@
     "backgroundColor": "#0b0b0b",
     "useLegacyBridge": true,
     "allowMixedContent": false
+  },
+  "ios": {
+    "backgroundColor": "#0b0b0b",
+    "contentInset": "never"
   }
 }
