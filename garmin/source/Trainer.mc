@@ -529,7 +529,10 @@ class TWork {
     var lab as Array<String> = [] as Array<String>;
     var cnt as Array<String> = [] as Array<String>;    // "7/13, SET 2/3" inside repeats, else ""
     var kd as Array<Number> = [] as Array<Number>;     // 28.11.: the step's kind (its colour): WK_WORK, WK_WARM, WK_COOL, else 0 (recovery)
-    var ctx as Array<Array<Number>> = [] as Array<Array<Number>>;
+    var ctx as Array<Array<Number>> = [] as Array<Array<Number>>; // [round, rounds, rc, 1 = a set (a repeat of repeats)]
+    var pos as Array<Number> = [] as Array<Number>;    // 1.14.0 (js W.pos, wkPack): the step's rep and set, packed
+    var top as Array<Number> = [] as Array<Number>;    // 1.14.0: the workout entry it belongs to (a repeat is one)
+    var topN as Number = 0;
     var tot as Number = 0;
     var skp as Number = 0;        // 1.13.1 (js W.skp): the seconds left out by skipped steps (skip)
     var i as Number = 0;          // the step now (dur.size() = over)
@@ -589,15 +592,17 @@ class TWork {
     function add(l as Array) as Void {
         for (var j = 0; j < l.size(); j++) {
             if (dur.size() >= WK_STEPS) { return; }
-            var e = l[j];
+            var e = l[j], d0 = dur.size();
             if (!(e instanceof Array)) { continue; }
             var a = e as Array;
             if (a.size() < 2) { continue; }
             if (wkNum(a[0]) && a[1] instanceof Array) {
                 var nn = numOf(a[0]), sub = a[1] as Array, trim = a.size() > 2 && numOf(a[2]) == 1;
                 nn = nn < 0 ? 0 : (nn > 100 ? 100 : nn);
+                var st = 0; // 1.14.0: a repeat of repeats is a set, a repeat of steps the reps
+                for (var q = 0; q < sub.size(); q++) { var x = sub[q]; if (x instanceof Array && (x as Array).size() >= 2 && wkNum((x as Array)[0]) && (x as Array)[1] instanceof Array) { st = 1; } }
                 for (var r = 0; r < nn; r++) {
-                    ctx.add([r, nn, rc] as Array<Number>); rc++;
+                    ctx.add([r, nn, rc, st] as Array<Number>); rc++;
                     if (trim && r == nn - 1) { if (sub.size() > 1) { add(sub.slice(0, sub.size() - 1)); } } else { add(sub); }
                     ctx = ctx.slice(0, ctx.size() - 1) as Array<Array<Number>>;
                 }
@@ -608,9 +613,37 @@ class TWork {
                 dur.add(sec); w.add(cl(numOf(a[1]))); w2.add(x2 < 0 ? -1 : cl(x2));
                 hard.add(h instanceof Boolean ? h as Boolean : numOf(h) == 1); lab.add(a.size() > 4 ? strOf(a[4]) : ""); cnt.add(cntOf()); kd.add(kindOf(dur.size() - 1));
                 sk.add(ctx.size() >= 2 ? ctx[ctx.size() - 2][2] : -1); // 27.11.4: the set it belongs to
+                pos.add(pack()); top.add(topN);
             }
+            if (ctx.size() == 0 && dur.size() > d0) { topN++; }
         }
     }
+    // js: wkPack(ctx) (1.14.0): rp + 1 | rn << 7 | (sp + 1) << 14 | sn << 21: the step's rep (round of the innermost repeat of steps)
+    // and their count, its set (round of the innermost repeat of repeats) and their count, -1 / 0 none
+    function pack() as Number {
+        var rp = -1, rn = 0, sp = -1, sn = 0;
+        for (var k = ctx.size() - 1; k >= 0; k--) {
+            var c = ctx[k];
+            if (c[3] == 1) { if (sp < 0) { sp = c[0]; sn = c[1]; } } else if (rp < 0 && sp < 0) { rp = c[0]; rn = c[1]; }
+        }
+        return (rp + 1) | (rn << 7) | ((sp + 1) << 14) | (sn << 21);
+    }
+    // js: wkPos(W, i): step k's [rp, rn, sp, sn]
+    function posOf(k as Number) as Array<Number> {
+        var v = k < pos.size() ? pos[k] : 0;
+        return [(v & 127) - 1, (v >> 7) & 127, ((v >> 14) & 127) - 1, (v >> 21) & 127] as Array<Number>;
+    }
+    // js: wkCount(W) (1.14.0): "SET 2/3, REP 7/13" (short: "REP 7/13"), "REP 2/5", "SET 1/3" (the rest between sets), "STEP 3/7" outside repeats
+    function count() as String {
+        if (i >= dur.size()) { return ""; }
+        var p = posOf(i), r = p[0] >= 0 ? "REP " + (p[0] + 1).toString() + "/" + p[1].toString() : "", st = p[2] >= 0 ? "SET " + (p[2] + 1).toString() + "/" + p[3].toString() : "";
+        if (r.length() > 0 && st.length() > 0) { return st + ", " + r + "|" + st + " " + r + "|" + r; }
+        if (r.length() > 0) { return r; }
+        if (st.length() > 0) { return st; }
+        return "STEP " + (top[i] + 1).toString() + "/" + topN.toString(); // the workout's entries, a repeat counted once
+    }
+    // js: wkLastRep(W) (1.14.0): the last rep of the last set
+    function lastRep() as Boolean { var p = posOf(i); return p[0] >= 0 && p[0] == p[1] - 1 && (p[2] < 0 || p[2] == p[3] - 1); }
     // js: wkKind(X, i) (28.11.): the builder's step types: work (hard), warm-up (label or a ramp up), cool-down (label or a ramp down), else recovery
     function kindOf(k as Number) as Number {
         var l = lab[k].toLower();

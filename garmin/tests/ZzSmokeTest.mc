@@ -150,6 +150,16 @@ function smokeWalkWorkout(logger as Logger) as Boolean { // 2b. trainer workout 
         SmokeKit.smokeEv(U, dc, P, seen, E_START, un, null);
     }
     Test.assertMessage(backed && U.scr == S_TREC && U.tPages().size() == 6, "a workout ride with six pages (1.13.1: SKIP after the workout page; 1.14.0: the watt page second)");
+    // 1.14.0: the counters of the built-in 3 x 13 x 30/15 (js tools/watchtrainer-test.mjs "1.14.0 counters")
+    var CW = U.wk as TWork;
+    Test.assertMessage(CW.count().equals("STEP 1/11") && CW.topN == 11, "the warm-up: STEP 1/11 (" + CW.count() + ")");
+    var nLast = 0, sawSet = false;
+    for (var q = 0; q < CW.dur.size(); q++) {
+        var p = CW.posOf(q);
+        if (p[0] == 12 && p[1] == 13 && p[2] == 2 && p[3] == 3 && CW.hard[q]) { nLast++; }
+        if (p[0] < 0 && p[2] == 0 && p[3] == 3) { sawSet = true; }
+    }
+    Test.assertMessage(nLast == 1 && sawSet, "rep 13/13 of set 3/3 once, the rest between the sets in set 1/3");
     for (var i = 0; i < 1300; i++) {
         un++;
         SmokeKit.smokeEv(U, dc, P, seen, E_TICK, un, System.getTimer());

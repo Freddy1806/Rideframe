@@ -7,7 +7,7 @@ import { SCR, HOME, MENU, curEx, setNo, restLeft, clock, homeItems, homeTop, lis
   pausedTime, HOME_FIT, HOME_X, VERSION, loading, rides, hrOn, tPages, tsPages, dragRow, tCats, catOf, catName, tRows,
   todayList, todaySteps, TODAY_SPN, lapView, spwOn, tSub, pcalShown, histSub, histLab, histWhen, H_K, H_N, H_LT, H_T, H_D, H_HR, H_HX, H_PW, H_NP, H_KC, H_LAPS, H_SETS, H_UP } from './watchflow.js';
 import { FIELDS, fieldText, labelOf, isWidget } from './watchfields.js';
-import { shown, live as tLive, hasCad, wkLeft, wkTotLeft, wkShown, wkNextW, wkAdj, wkRamp, wkPlat, newWk, REC_NONE, calOn } from './watchtrainer.js';
+import { shown, live as tLive, hasCad, wkLeft, wkTotLeft, wkShown, wkNextW, wkAdj, wkRamp, wkPlat, newWk, REC_NONE, calOn, wkPos, wkCount, wkLastRep, WK_COOL } from './watchtrainer.js';
 import { groupOf } from './sports.js';
 
 const VC = G.TEXT_JUSTIFY_CENTER | G.TEXT_JUSTIFY_VCENTER, VL = G.TEXT_JUSTIFY_LEFT | G.TEXT_JUSTIFY_VCENTER;
@@ -945,8 +945,8 @@ function drawTHr(dc, F, S, P, now) {
 }
 // 27.11.2: two small marks at the very top of the ride: the trainer (green connected, white without control, red lost) and the heart
 // (red while a heart rate comes, grey without)
-function linkMarks(dc, F, S, P, now) {
-  const v = shown(F.link), y = S * .046;
+function linkMarks(dc, F, S, P, now, y) { // 1.14.0: at y (a workout's first page: inside its rings)
+  const v = shown(F.link);
   icon(dc, 'trainer', S / 2 - S * .04, y, S * .045, v === 'ready' ? P.good : (v === 'refused' ? P.fg : P.bad));
   heart(dc, S / 2 + S * .04, y, S * .036, hrOn(F, now) ? P.hr : P.dim);
 }
@@ -955,9 +955,11 @@ const avgPw = R => R.t ? Math.round(R.pwSum / R.t) : 0;
 // and the trainer / heart marks on every page
 function drawTRec(dc, F, S, P, now, ui) {
   const R = F.tr; if (!R) return;
-  const pg = tPages(F), n = pg.length, id = pg[R.pg % n];
-  trRing(dc, F, S, P, n, id === 'wk'); pageDots(dc, S, P, n, R.pg % n); linkMarks(dc, F, S, P, now);
-  if (id === 'wk' && F.wk) trWork(dc, F, S, P, now);
+  const pg = tPages(F), n = pg.length, id = pg[R.pg % n], W = F.wk, wn = id === 'target' && W != null && W.i < W.dur.length; // 1.14.0: a workout's first page: trNow
+  if (!wn) trRing(dc, F, S, P, n, id === 'wk');
+  pageDots(dc, S, P, n, R.pg % n); linkMarks(dc, F, S, P, now, wn ? S * .125 : S * .046);
+  if (wn) trNow(dc, F, S, P, now, n);
+  else if (id === 'wk' && F.wk) trWork(dc, F, S, P, now);
   else if (id === 'skip' && F.wk) trSkip(dc, F, S, P);
   else if (id === 'body') trBody(dc, F, S, P, now);
   else if (id === 'stats') trStats(dc, S, P, R);
@@ -969,9 +971,11 @@ function drawTRec(dc, F, S, P, now, ui) {
 function kindCol(P, k) { return k === 1 ? P.acc : (k === 2 ? P.wWarm : (k === 3 ? P.wCool : P.wRec)); }
 // a band on the bezel from p0 to p1 degrees clockwise from 12 o'clock, in pieces of at most 180 degrees (none under 1: an arc from a
 // degree to itself would be a whole circle), the page dots' gap (ga degrees each side of 9 o'clock) left out
-function arcP(dc, S, col, p0, p1, ga) {
-  const c = S / 2, r = S / 2 - T(S * .01);
-  dc.setColor(col); dc.setPenWidth(pw(S * .02));
+function arcP(dc, S, col, p0, p1, ga) { arcR(dc, S, col, p0, p1, ga, S / 2 - T(S * .01), pw(S * .02)); }
+// 1.14.0: arcP at radius r with the pen p (the workout's first page: its bezel ring and the reps' segments)
+function arcR(dc, S, col, p0, p1, ga, r, p) {
+  const c = S / 2;
+  dc.setColor(col); dc.setPenWidth(p);
   const cuts = ga > 0 ? [[p0, p1 < 270 - ga ? p1 : 270 - ga], [p0 > 270 + ga ? p0 : 270 + ga, p1]] : [[p0, p1]];
   for (let j = 0; j < cuts.length; j++) {
     let a = cuts[j][0]; const b = cuts[j][1];
@@ -1018,6 +1022,49 @@ function trWatts(dc, F, S, P, now) {
   const top = S * (WQ_Y[0] + WQ_H / 2) + G, bot = ty - up(dc, XT) - 2 * G, pv = String(tLive(F.link, now).pw);
   const gf = numIn(dc, [pv], [NTH, NHO, NME, NMI], [T(S * .5)], [c], top, bot, R0);
   txt(dc, c, numY(dc, gf, top, bot), gf, pv, P.fg);
+}
+// 1.14.0 (the owner: "the time left in the interval and how many reps / sets are left, at one glance; the watts need not be huge"): a
+// workout's first page. The bezel: the step now counting down (full at 12 o'clock, it empties clockwise; orange in a work step, grey in
+// the others, grey while paused) over a dark track; inside it one segment per rep of the set now (done paper, now orange, to come dark
+// grey; the rest between sets: the sets; outside repeats: the workout's entries, wkCount); the counter on top, the time left in the step
+// the biggest number, the watts ridden with "/ target" (orange when more than 5 % off), heart rate left, cadence right, what comes next
+// at the bottom. No buttons (the watt page has them). A free ride keeps trTarget
+function trNow(dc, F, S, P, now, n) {
+  const R = F.tr, W = F.wk, L = F.link, c = S / 2, G = gap(S), i = W.i, run = R.st === 'run', ga = n > 1 ? (n - 1) * 5 + 6 : 0, rn = .42;
+  const bw = pw(S * .036), br = S / 2 - bw / 2, lf = wkLeft(W, R.t);
+  arcR(dc, S, P.faint, 0, 360, ga, br, bw);
+  arcR(dc, S, run && W.hard[i] ? P.acc : P.dim, 360 - 360.0 * lf / W.dur[i], 360, ga, br, bw);
+  const p = wkPos(W, i), sw = pw(S * .016), sr = br - bw / 2 - G - sw / 2;
+  let m = W.topN, k = W.top[i];
+  if (p[0] >= 0) { m = p[1]; k = p[0]; } else if (p[2] >= 0) { m = p[3]; k = p[2]; }
+  const sa = 360.0 / m, sg = sa > 6 ? 2.5 : 0;
+  for (let j = 0; j < m; j++) arcR(dc, S, j < k ? P.fg : (j === k ? P.acc : P.faint), j * sa + sg, (j + 1) * sa - sg, ga, sr, sw);
+  // the counter, the time left
+  const cy = S * .235;
+  put(dc, c, cy, XT, wkCount(W), T(S * .7), W.hard[i] ? P.acc : P.lbl, false, rn);
+  // from the bottom up (a larger font size setting squeezes the time, never the lines under it): what comes next, heart rate and
+  // cadence, the watts; the time left in the room above them
+  const pv = tLive(L, now).pw, ps = String(pv), ts = ' / ' + R.tgt, off = run && R.tgt > 0 && Math.abs(pv - R.tgt) * 20 > R.tgt;
+  const wf = fontIn(dc, ps, [ME, SM, XT], T(S * .4), S * .12), ny = S * .8, by = above(dc, ny - up(dc, XT), SM, '0', S), wy = above(dc, by - up(dc, SM), wf, '0', S);
+  const tl = clock(lf), top = cy + dn(dc, XT, 'S') + G, bot = wy - up(dc, wf) - 2 * G;
+  const tf = numIn(dc, [tl], [NTH, NHO, NME, NMI], [T(S * .7)], [c], top, bot, rn);
+  txt(dc, c, numY(dc, tf, top, bot), tf, tl, P.fg);
+  // the watts ridden and the target: one line, centred together
+  const w1 = dc.getTextWidthInPixels(ps, wf), w2 = dc.getTextWidthInPixels(ts, XT), x0 = c - (w1 + w2) / 2;
+  txtL(dc, x0, wy, wf, ps, off ? P.acc : P.fg); txtL(dc, x0 + w1, wy + dn(dc, wf, '0') - dn(dc, XT, '0'), XT, ts, P.lbl);
+  // heart rate left, cadence right: each centred as a unit (the heart and its number; the number and RPM where it fits)
+  const dx = S * .15, hs = F.hr > 0 ? String(F.hr) : '--', cs = hasCad(L, now) ? String(tLive(L, now).cad) : '--';
+  const wl = S * .05 + dc.getTextWidthInPixels(hs, SM), xl = c - dx - wl / 2;
+  heart(dc, xl + S * .018, by, S * .03, hrOn(F, now) ? P.hr : P.dim); txtL(dc, xl + S * .05, by, SM, hs, P.fg);
+  const wc = dc.getTextWidthInPixels(cs, SM), wr = wc + S * .01 + dc.getTextWidthInPixels('RPM', XT), lim = c + half(S, by - up(dc, SM), by + dn(dc, SM, '0'), rn);
+  if (c + dx + wr / 2 <= lim && c + dx - wr / 2 >= xl + wl + G) { const xr = c + dx - wr / 2; txtL(dc, xr, by, SM, cs, P.fg); txtL(dc, xr + wc + S * .01, by + dn(dc, SM, '0') - dn(dc, XT, '0'), XT, 'RPM', P.lbl); }
+  else txt(dc, c + dx, by, SM, cs, P.fg);
+  // what comes next
+  const nw = i + 1 < W.dur.length;
+  let nx = 'LAST STEP|LAST';
+  if (wkLastRep(W)) nx = 'LAST REP|LAST';
+  else if (nw) { const d = clock(W.dur[i + 1]), l = W.kd[i + 1] === WK_COOL ? 'COOL-DOWN' : (W.lab[i + 1].length > 0 ? W.lab[i + 1].toUpperCase() : (W.hard[i + 1] ? 'WORK' : 'EASY')); nx = 'NEXT ' + d + ' ' + l + '|' + d + ' ' + l + '|NEXT ' + d + '|' + d; }
+  put(dc, c, ny, XT, nx, T(S * .7), P.lbl, false, rn);
 }
 // the target page, the overview (the owner: "one sheet with everything"): the time left in the step (a free ride: the ride's time) with the
 // ring, the step's label (a ramp: "WARM-UP 100 TO 180 W"), the target big (1.14.0: no - / + here, the watt page has them), the offset under it

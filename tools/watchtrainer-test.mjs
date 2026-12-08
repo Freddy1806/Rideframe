@@ -603,3 +603,33 @@ test('1.13.1 Monkey C: a trainer ride survives refused device calls; the system 
   assert.ok(app.includes('if (!"ind".equals(d["k"])) { navSync(); pending = true; WatchUi.requestUpdate(); }')); assert.ok(ble.includes('if (us == null) { continue; }'));
   assert.ok(sm.includes('function smokeTrainerLong(') && sm.includes('for (var s = 0; s < 1800; s++)'));
 });
+
+/* ---- 1.14.0 (the owner): a workout's first page, the reps and sets left at one glance (js/watchtrainer.js wkPos / wkCount / wkLastRep,
+ *      js/watchscreens.js trNow; garmin Trainer.mc TWork.posOf / count / lastRep, Draw.mc trNow) ---- */
+import { wkPos, wkCount, wkLastRep } from '../js/watchtrainer.js';
+import { screen as drawScreen, palette as palOf } from '../js/watchscreens.js';
+import { Dc as WDc } from '../js/watchdc.js';
+/** every step's counter, in order, neighbours that are the same once */
+const counts = W => { const r = []; for (let i = 0; i < W.dur.length; i++) { W.i = i; const c = wkCount(W); if (r.at(-1) !== c) r.push(c); } W.i = 0; return r; };
+test('1.14.0 counters: 3 x 13 x 30/15 (sets of reps), 5 x 5 min (reps), a ramp test and one long interval (steps); the server folds flat steps into repeats', () => {
+  const B = newWk(wkFallback(250)), c = counts(B);
+  assert.deepEqual(c.slice(0, 10), ['STEP 1/11', 'STEP 2/11', 'STEP 3/11', 'STEP 4/11', 'STEP 5/11', 'STEP 6/11', 'STEP 7/11', 'STEP 8/11', 'STEP 9/11', 'SET 1/3, REP 1/13|SET 1/3 REP 1/13|REP 1/13'], 'the warm-up: the workout\'s entries, a repeat counted once');
+  assert.ok(c.includes('SET 2/3, REP 7/13|SET 2/3 REP 7/13|REP 7/13') && c.includes('SET 1/3'), 'the rest between the sets: the set'); assert.equal(c.at(-1), 'STEP 11/11', 'the cool-down');
+  let last = -1; for (let i = 0; i < B.dur.length; i++) { B.i = i; if (wkLastRep(B)) { assert.equal(last, -1, 'one step only'); last = i; } }
+  assert.equal(B.lab[last], '30/15'); assert.deepEqual(wkPos(B, last), [12, 13, 2, 3], 'rep 13/13 of set 3/3 (the float of the last rep is trimmed)');
+  // the same workouts as js/workouts.js steps, flat, folded by the server (wkFromRide -> wkCompact), then expanded on the watch
+  const hard = s => s.pct >= 100, flat = (n, on, off) => { const r = []; for (let k = 0; k < n; k++) { r.push({ dur: on, pct: 120, label: 'VO2 ' + (k + 1) + '/' + n }); if (k < n - 1) r.push({ dur: off, pct: 50, label: 'Easy' }); } return r; };
+  const five = newWk(wkFromRide({ id: '5x5', name: '5 x 5 min', steps: [{ dur: 600, pct: 60, label: 'Warm-up' }, ...flat(5, 300, 300), { dur: 600, pct: 50, label: 'Cool-down' }] }, 250, hard));
+  assert.deepEqual(counts(five), ['STEP 1/3', 'REP 1/5', 'REP 2/5', 'REP 3/5', 'REP 4/5', 'REP 5/5', 'STEP 3/3'], '5 x 5 min: reps, no sets');
+  const sets = []; for (let s = 0; s < 3; s++) { sets.push(...flat(13, 30, 15)); if (s < 2) sets.push({ dur: 180, pct: 50, label: 'Rest' }); }
+  const t313 = newWk(wkFromRide({ id: '313', name: '3 x 13', steps: [{ dur: 600, pct: 60, label: 'Warm-up' }, ...sets] }, 250, hard));
+  assert.ok(counts(t313).includes('SET 3/3, REP 13/13|SET 3/3 REP 13/13|REP 13/13'), '3 x 13 flat: folded into sets of reps'); t313.i = t313.dur.length - 1; assert.ok(wkLastRep(t313));
+  const ramp = newWk({ id: 'rp', n: 'Ramp test', s: [[1200, 100, 400, 1, 'Ramp']] }); assert.deepEqual(counts(ramp), ['STEP 1/1']); assert.equal(wkLastRep(ramp), false);
+  const one = newWk({ id: 'e', n: 'Endurance', s: [[600, 150, null, 0, 'Warm-up'], [3600, 200, null, 1, 'Z2'], [300, 120, null, 0, 'Cool-down']] }); assert.deepEqual(counts(one), ['STEP 1/3', 'STEP 2/3', 'STEP 3/3']);
+  // the page: drawn on every watch, the counter on top, the time left, "LAST REP"
+  const [F] = wkRide(); const W = F.wk; W.i = last; W.s0 = 0; F.tr.t = 10; F.tr.pg = 0; F.scr = SCR.TREC; wkAt(W, 0);
+  for (const dev of ['fenix8solar47mm', 'fr265', 'fenix7pro']) { const dc = new WDc({ dev }); drawScreen(dc, F, palOf(false), 1100, null, { hasTouch: true }); const t = dc.texts.map(x => x.t); assert.ok(t.some(x => /^SET 3\/3/.test(x) || x === 'REP 13/13'), dev + ': the counter ' + t.join(' ')); assert.ok(t.includes('LAST REP'), dev + ': LAST REP'); }
+  const tmc = readFileSync(new URL('../garmin/source/Trainer.mc', import.meta.url), 'utf8'), dmc = readFileSync(new URL('../garmin/source/Draw.mc', import.meta.url), 'utf8');
+  for (const f of ['js: wkPack(ctx)', 'js: wkPos(W, i)', 'js: wkCount(W)', 'js: wkLastRep(W)', 'ctx.add([r, nn, rc, st] as Array<Number>)', 'if (ctx.size() == 0 && dur.size() > d0) { topN++; }']) assert.ok(tmc.includes(f), 'Trainer.mc ' + f);
+  for (const f of ['function trNow(', 'function arcR(', 'linkMarks(dc, F, S, P, now, wn ? S * 0.125 : S * 0.046)']) assert.ok(dmc.includes(f), 'Draw.mc ' + f);
+});

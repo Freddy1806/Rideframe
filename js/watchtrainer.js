@@ -265,6 +265,29 @@ function wkCnt(ctx) {
   const k = ctx.length; if (!k) return '';
   return (ctx[k - 1][0] + 1) + '/' + ctx[k - 1][1] + (k > 1 ? ', SET ' + (ctx[k - 2][0] + 1) + '/' + ctx[k - 2][1] : '');
 }
+/** 1.14.0 (the owner: "how many reps / sets are left at one glance"): a step's place in the workout's repeats, one number per step
+ *  (W.pos): rp + 1 | rn << 7 | (sp + 1) << 14 | sn << 21 with rp / rn its rep (round of the innermost repeat of steps) and their
+ *  count, sp / sn its set (round of the innermost repeat of repeats) and their count, -1 / 0 none. The server folds runs of the same
+ *  steps into repeats (wkCompact, GET /api/watch/rides), so the watch reads them from the structure, no guessing */
+function wkPack(ctx) {
+  let rp = -1, rn = 0, sp = -1, sn = 0;
+  for (let k = ctx.length - 1; k >= 0; k--) { const c = ctx[k]; if (c[3] === 1) { if (sp < 0) { sp = c[0]; sn = c[1]; } } else if (rp < 0 && sp < 0) { rp = c[0]; rn = c[1]; } }
+  return (rp + 1) | (rn << 7) | ((sp + 1) << 14) | (sn << 21);
+}
+/** step i's [rp, rn, sp, sn] (wkPack) */
+export function wkPos(W, i) { const v = i < W.pos.length ? W.pos[i] : 0; return [(v & 127) - 1, (v >> 7) & 127, ((v >> 14) & 127) - 1, (v >> 21) & 127]; }
+/** 1.14.0: the counter at the top of the workout's first page: "SET 2/3, REP 7/13" (a short form where it does not fit), "REP 2/5" (one
+ *  set), "SET 1/3" (the rest between sets), "STEP 3/7" outside repeats */
+export function wkCount(W) {
+  const i = W.i; if (i >= W.dur.length) return '';
+  const p = wkPos(W, i), r = p[0] >= 0 ? 'REP ' + (p[0] + 1) + '/' + p[1] : '', st = p[2] >= 0 ? 'SET ' + (p[2] + 1) + '/' + p[3] : '';
+  if (r.length > 0 && st.length > 0) return st + ', ' + r + '|' + st + ' ' + r + '|' + r;
+  if (r.length > 0) return r;
+  if (st.length > 0) return st;
+  return 'STEP ' + (W.top[i] + 1) + '/' + W.topN; // the workout's entries, a repeat counted once
+}
+/** 1.14.0: the last rep of the workout's last set (the step now) */
+export function wkLastRep(W) { const p = wkPos(W, W.i); return p[0] >= 0 && p[0] === p[1] - 1 && (p[2] < 0 || p[2] === p[3] - 1); }
 /** 28.11.: a step's kind, for its colour (the workout builder's step types, js/myworkouts.js STEP_TYPES): 1 work (hard), 2 warm-up (its label,
  *  or a ramp up), 3 cool-down (its label, or a ramp down), 0 recovery / rest / anything else easy */
 export const WK_WORK = 1, WK_WARM = 2, WK_COOL = 3;
@@ -278,23 +301,26 @@ function wkKind(X, i) {
 }
 function wkAdd(X, l, ctx) {
   for (let j = 0; j < l.length; j++) {
-    const e = l[j];
+    const e = l[j], d0 = X.dur.length;
     if (X.dur.length >= WK_STEPS) return;
     if (isRep(e)) {
       const n = Math.max(0, Math.min(100, Math.round(e[0]))), sub = e[1], trim = e[2] === 1;
-      for (let r = 0; r < n; r++) { ctx.push([r, n, X.rc++]); wkAdd(X, trim && r === n - 1 ? sub.slice(0, sub.length - 1) : sub, ctx); ctx.pop(); }
+      const set = sub.some(isRep) ? 1 : 0; // 1.14.0: a repeat of repeats is a set, a repeat of steps the reps
+      for (let r = 0; r < n; r++) { ctx.push([r, n, X.rc++, set]); wkAdd(X, trim && r === n - 1 ? sub.slice(0, sub.length - 1) : sub, ctx); ctx.pop(); }
     } else if (isStep(e)) {
       const sec = Math.round(e[0]); if (!(sec >= 1 && sec <= 36000)) continue;
       X.dur.push(sec); X.w.push(Math.max(0, Math.min(2000, Math.round(e[1])))); X.w2.push(typeof e[2] === 'number' && e[2] >= 0 ? Math.min(2000, Math.round(e[2])) : -1);
       X.hard.push(e[3] === 1 || e[3] === true); X.lab.push(wkLab(e[4])); X.cnt.push(wkCnt(ctx)); X.kd.push(wkKind(X, X.dur.length - 1));
       X.sk.push(ctx.length >= 2 ? ctx[ctx.length - 2][2] : -1); // 27.11.4: the set it belongs to (the repeat round around its own repeat)
+      X.pos.push(wkPack(ctx)); X.top.push(X.topN); // 1.14.0: the entry of the workout it belongs to (a repeat is one)
     }
+    if (!ctx.length && X.dur.length > d0) X.topN++;
   }
 }
 /** one workout from the server (or the built-in one), ready to ride: its steps as flat lists; null when it has no step */
 export function newWk(def) {
   if (!def || !Array.isArray(def.s)) return null;
-  const W = { id: String(def.id || ''), n: wkLab(def.n), dur: [], w: [], w2: [], hard: [], lab: [], cnt: [], kd: [], sk: [], rc: 0, tot: 0, skp: 0, i: 0, s0: 0, ha: 0, ea: 0, ri: WK_RI, ro: WK_RO };
+  const W = { id: String(def.id || ''), n: wkLab(def.n), dur: [], w: [], w2: [], hard: [], lab: [], cnt: [], kd: [], sk: [], pos: [], top: [], topN: 0, rc: 0, tot: 0, skp: 0, i: 0, s0: 0, ha: 0, ea: 0, ri: WK_RI, ro: WK_RO };
   if (typeof def.ri === 'number') W.ri = Math.max(0, Math.round(def.ri));
   if (typeof def.ro === 'number') W.ro = Math.max(0, Math.round(def.ro));
   wkAdd(W, def.s, []);

@@ -94,6 +94,11 @@ const WKDEF = { ...WKDEF0, c: 'v' };
 const RSET = [WKDEF, { id: 'w2', n: '30 / 15, 3 x 13', c: 'v', s: [[30, 370, null, 1, '30/15']] }, { id: 'z2', n: 'Endurance 60 min', c: 'e', s: [[3600, 160]] },
   { id: 'ss', n: 'Sweet Spot 3 x 10', c: 't', s: [[3, [[600, 225, null, 1, 'SS'], [240, 120]], 1]] }, { id: 'sp', n: 'Anaerobic 8 x 30 s', c: 'a', s: [[8, [[30, 425, null, 1, 'Go'], [270, 110]], 1]] },
   { id: 'rp', n: 'Ramp test (FTP)', c: 'f', s: [[1200, 100, 400, 1, 'Ramp']] }];
+/** 1.14.0: the built-in 30/15 at 250 W FTP at ride second t (the target as the trainer gets it), pw W ridden, 92 rpm, 158 bpm */
+function fbNow(t, pw) {
+  const F = ride(); const W = F.wk = newWk(wkFallback(250)); wkAt(W, t); Object.assign(F.tr, { t, tgt: wkTarget(W, t), pg: 0 });
+  F.link.pw = pw; F.link.cad = 92; F.hr = 158; return F;
+}
 function wkRide(o = {}) {
   const F = ride(o), W = F.wk = newWk(WKDEF); W.ha = o.ha ?? 25; W.ea = o.ea ?? 0;
   const t = o.last ? W.tot - 300 : o.at ?? W.tot - 1200 + 1; wkAt(W, t); F.tr.t = t; F.tr.tgt = o.tgt || 1275; F.tr.pg = o.pg ? o.pg + 1 : 0; // 1.14.0: o.pg counts without the watt page (page 2)
@@ -244,6 +249,15 @@ export const SCENES = [
   ['trec-wk-skip-last', 'SKIP page: the last step (no pill, "Last step")', () => ({ F: wkRide({ pg: 2, last: true, tgt: 1000 }) })],
   ['trec-fb-page', 'Built-in 30/15: workout page in the openers', () => { const F = ride(); const W = F.wk = newWk(wkFallback(250)); const t = 480 + 180 + 120 + 30 + 20; wkAt(W, t); F.tr.t = t; F.tr.tgt = 130; F.tr.pg = 2; return { F }; }],
   ['trec-fb-build', 'Built-in 30/15: the build ramp on the target page', () => { const F = ride(); const W = F.wk = newWk(wkFallback(250)); const t = 480 + 90; wkAt(W, t); F.tr.t = t; F.tr.tgt = 213; F.tr.step = 5; return { F }; }],
+  // 1.14.0: a workout's first page (trNow): the step counting down on the bezel, the reps as segments, the time left biggest
+  ['trec-now-work', 'Workout page 1: a 30 s in set 1, rep 7/13, 18 s left, 362 / 370 W', () => ({ F: fbNow(1170 + 6 * 45 + 12, 362) })],
+  ['trec-now-off', 'Workout page 1: 330 W of 370 (more than 5 % off: orange)', () => ({ F: fbNow(1170 + 6 * 45 + 20, 330) })],
+  ['trec-now-rec', 'Workout page 1: the 15 s float after rep 7', () => ({ F: fbNow(1170 + 6 * 45 + 35, 131) })],
+  ['trec-now-rest', 'Workout page 1: the rest between set 1 and 2', () => ({ F: fbNow(1170 + 570 + 60, 128) })],
+  ['trec-now-last', 'Workout page 1: the last rep of the last set', () => ({ F: fbNow(1170 + 1500 + 540 + 10, 371) })],
+  ['trec-now-warm', 'Workout page 1: the warm-up ramp, step 1/11', () => ({ F: fbNow(300, 131) })],
+  ['trec-now-paused', 'Workout page 1: paused (grey)', () => { const F = fbNow(1170 + 6 * 45 + 12, 0); F.tr.st = 'pause'; F.hr = 0; F.link.cadAt = -1e9; return { F }; }],
+  ['trec-now-long', 'Workout page 1: a 1:23:45 step, 4-digit watts, a long next label', () => { const F = wkRide({ at: 1 }); const W = F.wk; W.dur[0] = 5026; W.lab[1] = 'Long over-under block name'; return { F }; }],
   ['tsum', 'Trainer saved: free ride overview', () => tsPage(tsRide(), 'ov')],
   ['tsum-wk', 'Trainer saved: a workout, all 39 intervals, 3/3 sets', () => tsPage(tsRide({ def: TS_DEF, t: 3000, pw: TS_FADE }), 'ov')],
   ['tsum-wk-part', 'Trainer saved: a workout ended in set 2 (21/39)', () => tsPage(tsRide({ def: TS_DEF, t: 300 + 120 + 13 * 45 + 180 + 8 * 45 + 10, pw: TS_FADE }), 'ov')],
