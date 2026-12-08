@@ -169,7 +169,7 @@ export function workoutText(title, S, ride = {}) {
 /** everything the upload needs from a saved ride: { steps, summary, title, text } or null (no structured workout to show) */
 export function workoutForStrava(rec, workout = null, ftp = 0) {
   const steps = stepsOfRec(rec, workout, ftp); if (!steps) return null;
-  const S = workoutSummary(rec, steps); if (!S) return null;
+  const S = workoutSummary(rec, steps); if (!S || !S.work.some(r => r.ridden > 0)) return null; // not one interval ridden: nothing to show
   const title = titleOf(rec) || workout?.name || 'Workout';
   return { steps, summary: S, title, text: workoutText(title, S, { t: rec.duration, w: rec.avgPower }) };
 }

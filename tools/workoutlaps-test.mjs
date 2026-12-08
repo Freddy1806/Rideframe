@@ -126,6 +126,8 @@ test('old rides (no log): the planned steps only when the saved intervals prove 
   assert.equal(L.stepsOfRec(old, null), null);
   const cut = L.stepsOfRec({ ...old, duration: r.duration - 200 }, w); // ended in the cool-down: fine, the rest is "not reached"
   assert.equal(cut.at(-1).s, 'p');
+  const early = ride(w, { 300: 'end' }); // ended in the warm-up: not one interval, nothing to show (the upload keeps its old text)
+  assert.equal(early.wSteps[0].s, 'p'); assert.equal(L.workoutForStrava(early), null);
 });
 
 test('long workouts without sets: one line "Intervals", never more than 12 interval lines', () => {
