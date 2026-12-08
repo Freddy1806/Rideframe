@@ -69,7 +69,10 @@
       const d = await BLE.requestDevice(opt);
       return dev(d.deviceId, d.name);
     },
-    async getDevices() { return known().map(k => dev(k.id, k.name)); },
+    async getDevices() { const l = known();
+      // iOS only connects to peripherals it has seen in this app run: hand the remembered ids to the plugin first
+      if (C.getPlatform && C.getPlatform() === 'ios' && l.length) { try { await init(); await BLE.getDevices({ deviceIds: l.map(k => k.id) }); } catch {} }
+      return l.map(k => dev(k.id, k.name)); },
   };
   try { Object.defineProperty(navigator, 'bluetooth', { value: bluetooth, configurable: true }); } catch { navigator.bluetooth = bluetooth; }
 

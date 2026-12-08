@@ -27,7 +27,7 @@ export function insights(x = {}, n = 4) {
     if (d != null && c.now != null) out.push({ k: 'bodyfat', text: Math.abs(d) < 0.3 ? `Body fat (est.) steady over ${span}, about ${c.now.toFixed(1)} %.` : `Body fat (est.) ${d < 0 ? 'down' : 'up'} ${Math.abs(d).toFixed(1)} points in ${span}, about ${c.now.toFixed(1)} %.`, href: 'body.html' }); }
   const F = x.fit; if (F && !F.empty && acts.length) { const d = Math.round(F.d28);
     out.push({ k: 'fitness', text: Math.abs(d) < 2 ? `Fitness steady at ${Math.round(F.ctl)} over 4 weeks.` : `Fitness ${d > 0 ? 'up' : 'down'} ${Math.abs(d)} in 4 weeks, now ${Math.round(F.ctl)}.`, href: 'profil.html' }); }
-  const s = streak(acts);
+  const s = streak(acts, 3, now);
   if (s >= 2) out.push({ k: 'streak', text: `${s} weeks in a row with 3 or more active days.`, href: 'statistik.html' });
   else if (acts.length) { const n28 = acts.filter(a => now - a.date < 28 * DAY).length; if (n28) out.push({ k: 'streak', text: `${n28} session${n28 === 1 ? '' : 's'} in the last 4 weeks, about ${Math.round(n28 / 4 * 10) / 10} a week.`, href: 'statistik.html' }); }
   const a = acts[0]; if (a && x.last) out.push({ k: 'last', text: `Last session ${dayTxt(a.date, now)}: ${x.last.name}, ${hm(durOf(a))}.`, href: x.last.href || 'aktivitaeten.html' });

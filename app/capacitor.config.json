@@ -12,6 +12,15 @@
   "android": {
     "backgroundColor": "#0b0b0b",
     "useLegacyBridge": true,
-    "allowMixedContent": false
+    "allowMixedContent": false,
+    "includePlugins": [
+      "@capacitor-community/background-geolocation",
+      "@capacitor-community/bluetooth-le",
+      "@capgo/capacitor-health"
+    ]
+  },
+  "ios": {
+    "backgroundColor": "#0b0b0b",
+    "contentInset": "never"
   }
 }

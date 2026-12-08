@@ -321,6 +321,13 @@ test('coach tools: weight and health', async () => {
   assert.deepEqual(h.data.latest.sleep_score, { value: 85, day: d(now) }); assert.deepEqual(h.data.latest.recovery_time_min, { value: 600, day: d(now - day) }, 'the newest day that has it');
   assert.equal(h.data.days[0].training_status, 'Productive'); assert.equal(h.data.days[1].resting_hr, 48);
   assert.equal((await tool(cpath, 'get_health', { days: 91 })).ok, false);
+  // 8.12.: the night from the phone (Apple Health / Health Connect) in the same rows, with clear names, start / end as local time
+  const end = new Date(now).setHours(6, 40, 0, 0) <= now ? new Date(now).setHours(6, 40, 0, 0) : new Date(now - day).setHours(6, 40, 0, 0), sle = Math.round(end / 1000);
+  assert.equal((await call('POST', '/api/account/health', { token: C, body: { src: 'apple', nights: [{ day: d(end), sl: 452, sld: 61, slr: 98, sll: 293, slw: 18, sls: sle - 470 * 60, sle }] } })).status, 200);
+  const s = await tool(cpath, 'get_health', { days: 7 }), row = s.data.days.find(x => x.day === d(end));
+  assert.equal(row.sleep_min, 452); assert.equal(row.deep_sleep_min, 61); assert.equal(row.rem_sleep_min, 98); assert.equal(row.light_sleep_min, 293); assert.equal(row.awake_in_night_min, 18);
+  assert.match(row.sleep_end, /^\d{4}-\d{2}-\d{2} 06:40$/); assert.equal(row.sleep_source, 'Apple Health'); assert.deepEqual(s.data.latest.sleep_min, { value: 452, day: d(end) });
+  assert.match(s.data.units.sleep_min, /minutes asleep/); assert.match(s.data.units.sleep_score, /watch/);
 });
 
 test('coach tools: another account sees nothing of the first; an empty account gets empty answers', async () => {

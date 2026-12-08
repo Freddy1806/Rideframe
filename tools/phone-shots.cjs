@@ -69,7 +69,7 @@ const seedActs = p => p.evaluate(async () => {
     for (const [n, e] of [[0, { kind: 'strength', title: 'Push day' }], [2, { kind: 'run', title: 'Easy run', minutes: 45 }], [4, { kind: 'rest', title: 'Rest day' }], [6, { kind: 'ride', title: 'Long ride', minutes: 150 }]])
       if (wd(n) !== today) await api('POST', '/api/account/plan', { day: wd(n), ...e }, T);
 
-    const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+    const ctx = await b.newContext({ viewport: { width: +(process.env.VW || 390), height: +(process.env.VH || 844) }, deviceScaleFactor: +(process.env.DSF || 2), isMobile: true, hasTouch: true });
     const P = await ctx.newPage(); P.on('pageerror', e => errs.push(P.url().replace(BASE, '') + ': ' + e.message));
     const as = async a => { await P.goto(BASE + '/reset.html').catch(() => {}); await P.evaluate(a => a ? localStorage.setItem('rf_account', JSON.stringify({ token: a.token, name: a.name })) : localStorage.removeItem('rf_account'), a); };
     const shot = async (nm, full = false) => { const f = path.join(OUT, nm + '.png'); await P.screenshot({ path: f, fullPage: full }); files.push(f); };

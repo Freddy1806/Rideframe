@@ -123,3 +123,10 @@ body.hasnav #body { padding-bottom: calc(env(safe-area-inset-bottom) + 92px); } 
 .binfo { width: 28px; height: 28px; margin-left: auto; border-radius: 50%; border: 1px solid var(--line-2); font: italic 800 14px/1 Georgia, serif; color: var(--muted); position: relative; }
 .binfo::after { content: ''; position: absolute; inset: -8px 0 -8px -16px; } /* 44 px to tap, nothing past the edge */
 @media (min-width: 560px) { .bcomp { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+/* 8.12.: sleep from the phone's health store (js/sleepsync.js): last night two tiles wide (duration, deep / REM, its line); else the
+   connect button, the Garmin Connect path when the store has no sleep, or the browser line */
+.bcc.bsleep, .bcc.bconn, .bcc.bhint { grid-column: span 2; }
+.bcc .bsl { color: var(--paper); opacity: .8; font-variant-numeric: tabular-nums; }
+.bcc.bconn { font: inherit; color: inherit; text-align: left; cursor: pointer; border-style: dashed; } .bcc.bconn b { font-size: 15px; white-space: normal; margin-top: 2px; }
+.bcc.bconn:disabled { opacity: .6; cursor: default; }
+.bcc.bhint, .bcc.bconn { text-align: left; } .bcc.bhint > small { padding-right: 22px; line-height: 1.35; } .bcc.bweb { justify-content: center; } .bcc.bhint .bx { position: absolute; top: 2px; right: 2px; width: 32px; height: 32px; border: 0; background: none; color: var(--muted); font-size: 18px; cursor: pointer; }
