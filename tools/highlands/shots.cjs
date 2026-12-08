@@ -1,6 +1,7 @@
 // Highland Crossing in headless Chromium: loads preview.html?route=highlands70 at a list of positions, waits until the
 // world is built, saves a screenshot each and fails on page errors / console errors.
 //   NODE_PATH=$(npm root -g) node tools/highlands/shots.cjs <outdir> [extra query, e.g. "fakeassets"] [at:yaw:label,...]
+// ROUTE=<id>: another Highland track (highlands_leven, alnwick_loop), default highlands70.
 // LIVE=1: no still, plays the preview for 20 s instead and reports the train moving (and errors while streaming).
 // Default positions: the viaduct (km 0.1) and castle (km 0.5), Loch Eil with the train (15), Fort William (26.7), Ballachulish bridge (47.3), Glen Coe mist (62), wraiths (63.4).
 const { chromium } = require('playwright');
@@ -20,9 +21,9 @@ const free = () => new Promise(r => { const s = net.createServer().listen(0, '12
   for (const s of LIST) {
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 } }), errs = [], info = [];
     page.on('pageerror', e => errs.push('pageerror: ' + e.message));
-    page.on('console', m => { const t = m.text(); if (m.type() === 'error' && !/favicon|404|Failed to load resource/.test(t)) errs.push('console: ' + t); if (/RIDEFRAME (Highlands|Viadukt|Stadt|Kaskaden|Bäume|Schattengeister)/.test(t)) info.push(t); });
+    page.on('console', m => { const t = m.text(); if (m.type() === 'error' && !/favicon|404|Failed to load resource/.test(t)) errs.push('console: ' + t); if (/RIDEFRAME (Highlands|Viadukt|Stadt|Kaskaden|Bäume|Schattengeister|Wahrzeichen|Weidetiere)/.test(t)) info.push(t); });
     const look = /\//.test(String(s.yawRaw)) ? '&lookat=' + s.yawRaw.split('/').join(',') : s.yaw ? '&yaw=' + s.yaw : ''; // yaw field: degrees, or x/z/dy to look at a point
-    const url = `${BASE}/preview.html?route=highlands70&at=${s.at}${process.env.LIVE ? '' : '&shot'}&noao${look}${EXTRA ? '&' + EXTRA : ''}`;
+    const url = `${BASE}/preview.html?route=${process.env.ROUTE || 'highlands70'}&at=${s.at}${process.env.LIVE ? '' : '&shot'}&noao${look}${EXTRA ? '&' + EXTRA : ''}`;
     const t0 = Date.now();
     try {
       await page.goto(url, { waitUntil: 'load', timeout: 120000 });

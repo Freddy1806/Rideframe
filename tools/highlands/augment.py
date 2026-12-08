@@ -1,5 +1,8 @@
 # Highland Crossing: adds what the 3D world needs to the route JSON from build_track.py (run once after every rebuild).
-#   python3 tools/highlands/augment.py <track.json> <track.bin> <osm glenfinnan.json> <out.json>
+#   python3 tools/highlands/augment.py <track.json> <track.bin> <osm glenfinnan.json> <out.json> [<copernicus dir> [<route cfg.json>]]
+# Without a route cfg it builds route A (Highland Crossing) as before. With one (routes B and C, the Loch Leven and Northumberland
+# loops), the railway is left out unless cfg "rail" is true, and the stretches, set pieces (lat/lon) and the world settings
+# ("world", "hl": see js/world/highlands.js CFG) come from the cfg.
 # Adds (all world metres: x east, z south, relative to the route start, like "route"):
 #   lakes     inland lochs above sea level (flat DEM plateaus): water surface level + shore polygon
 #   sea_fill  flat low lochs (Loch Shiel, 2-3 m) drawn as sea: polygons whose DEM is lowered below 0 at load time
@@ -16,7 +19,8 @@ import matplotlib; matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 
 src, binf, osmf, out = sys.argv[1:5]
-cop_dir = sys.argv[5] if len(sys.argv) > 5 else None  # Copernicus GLO-30 tiles (*.npy, see fix_water) -> also writes <out>.bin
+cop_dir = sys.argv[5] if len(sys.argv) > 5 and sys.argv[5] != '-' else None  # Copernicus GLO-30 tiles (*.npy, see fix_water) -> also writes <out>.bin
+CFG = json.load(open(sys.argv[6])) if len(sys.argv) > 6 else None  # routes B, C
 J = json.load(open(src)); n = J['n']; PIX = J['pixel_m']
 H = np.fromfile(binf, '<u2').reshape(n, n).astype(np.float32) / 10
 W, N = J['grid_west_m'], J['grid_north_m']; e0, n0 = J['start_utm']
@@ -53,7 +57,7 @@ def fix_water():
     rc = ((R[:, 0] + e0 - W) / PIX).astype(int); rr = ((N - (n0 - R[:, 1])) / PIX).astype(int); ok = (rc >= 0) & (rc < n) & (rr >= 0) & (rr < n)
     mask[rr[ok], rc[ok]] = True
     road = nd.distance_transform_edt(~mask) * PIX < 25
-    sea = have & (C <= 0.3) & ~road
+    sea = have & (C <= (CFG or {}).get('sea_max', 0.3)) & ~road  # cfg sea_max: upper Loch Leven sits at 0.5 in GLO-30
     sea = nd.binary_opening(sea, iterations=1)
     over = have & ~sea & ~road & (C < 25) & (H - C > 12)
     before = H.copy()
@@ -100,61 +104,64 @@ for lid in np.argsort(-sizes):
     if len(poly) < 4: continue
     entry = {'level': round(float(lvl), 1), 'shore': poly, 'area_m2': int(sizes[lid] * PIX * PIX)}
     (sea_fill if lvl <= 3.0 else lakes).append(entry)
+if CFG is not None and CFG.get('lakes') is False: lakes = []  # lowland: flat DEM plateaus are fields and quarries, not lochs
 print('lakes', [(l['level'], l['area_m2'], len(l['shore'])) for l in lakes]); print('sea_fill', [(l['level'], l['area_m2']) for l in sea_fill])
 
 # ---------------- railway ----------------
-osm = json.load(open(osmf))['elements']
-nodes = {e['id']: (e['lat'], e['lon']) for e in osm if e['type'] == 'node'}
-ways = [e for e in osm if e['type'] == 'way' and e.get('tags', {}).get('railway') == 'rail' and not e['tags'].get('service')
-        and (e['tags'].get('name') == 'West Highland Line' or e['tags'].get('usage') == 'branch')]
-G = {}
-for w in ways:
-    fl = {'viaduct': 2}.get(w['tags'].get('bridge'), 1 if w['tags'].get('bridge') else 0)
-    for a, b in zip(w['nodes'], w['nodes'][1:]):
-        G.setdefault(a, []).append((b, fl)); G.setdefault(b, []).append((a, fl))
-NW = {i: world(*nodes[i]) for i in G}
-inside = lambda p: -3500 < p[0] < 33000 and -9000 < p[1] < 30000
-start = min((i for i in G if inside(NW[i])), key=lambda i: NW[i][0])  # westmost node in sight (towards Mallaig)
-fw = world(56.8205, -5.1062)  # Fort William station
-goal = min(G, key=lambda i: math.hypot(NW[i][0] - fw[0], NW[i][1] - fw[1]))
-prev = {start: None}; q = [start]
-while q:
-    a = q.pop(0)
-    if a == goal: break
-    for b, fl in G[a]:
-        if b not in prev: prev[b] = (a, fl); q.append(b)
-path = []; a = goal
-while a is not None: p = prev[a]; path.append((a, p[1] if p else 0)); a = p[0] if p else None
-path.reverse()
-pts = [(NW[i][0], NW[i][1], fl) for i, fl in path]
-# resample to 5 m
-seg = np.hypot(np.diff([p[0] for p in pts]), np.diff([p[1] for p in pts])); sc = np.r_[0, np.cumsum(seg)]; LR = sc[-1]
-S = np.arange(0, LR, 5.0); xs = np.interp(S, sc, [p[0] for p in pts]); zs = np.interp(S, sc, [p[1] for p in pts])
-k = np.clip(np.searchsorted(sc, S, side='right'), 1, len(pts) - 1); fl = np.array([pts[i][2] for i in k])
-fl = np.array([max(fl[max(0, i - 1):i + 2]) for i in range(len(fl))])  # bridges a sample longer at both ends
-g = np.array([dem(x, z) for x, z in zip(xs, zs)])
-# formation: smoothed ground (median 150 m, then 2x moving average +-60 m), bridges bridged linearly
-gm = nd.median_filter(np.where(fl > 0, np.nan, g), size=31, mode='nearest')
-gm = np.where(np.isnan(gm), g, gm)
-top = gm.copy()
-br = fl > 0; i = 0
-while i < len(top):
-    if br[i]:
-        j = i
-        while j < len(top) and br[j]: j += 1
-        a = max(0, i - 3); b = min(len(top) - 1, j + 2); top[a:b + 1] = np.interp(np.arange(a, b + 1), [a, b], [gm[a], gm[b]]); i = j
-    else: i += 1
-for _ in range(2): top = nd.uniform_filter1d(top, 25, mode='nearest')
-top = np.maximum(top, 1.2)  # never in the sea
-top += 0.3
-# road crossings: rail within 7 m of the road centre
-for i in range(len(xs)):
-    dr, dd, kk = near_route(xs[i], zs[i])
-    if dd < 7.5: fl[i] = 3
-rail = [[round(float(x), 1), round(float(z), 1), round(float(y), 2), int(f)] for x, z, y, f in zip(xs, zs, top, fl)]
-vi = [i for i, f in enumerate(fl) if f == 2]
-print('rail', len(rail), 'pts', round(LR), 'm; viaduct', len(vi) * 5, 'm, top', round(float(top[vi].mean()), 1) if vi else '-', 'ground min', round(float(g[vi].min()), 1) if vi else '-')
-print('rail crossings at', [round(near_route(xs[i], zs[i])[0]) for i in range(len(xs)) if fl[i] == 3][::4])
+rail = None
+if CFG is None or CFG.get('rail'):
+    osm = json.load(open(osmf))['elements']
+    nodes = {e['id']: (e['lat'], e['lon']) for e in osm if e['type'] == 'node'}
+    ways = [e for e in osm if e['type'] == 'way' and e.get('tags', {}).get('railway') == 'rail' and not e['tags'].get('service')
+            and (e['tags'].get('name') == 'West Highland Line' or e['tags'].get('usage') == 'branch')]
+    G = {}
+    for w in ways:
+        fl = {'viaduct': 2}.get(w['tags'].get('bridge'), 1 if w['tags'].get('bridge') else 0)
+        for a, b in zip(w['nodes'], w['nodes'][1:]):
+            G.setdefault(a, []).append((b, fl)); G.setdefault(b, []).append((a, fl))
+    NW = {i: world(*nodes[i]) for i in G}
+    inside = lambda p: -3500 < p[0] < 33000 and -9000 < p[1] < 30000
+    start = min((i for i in G if inside(NW[i])), key=lambda i: NW[i][0])  # westmost node in sight (towards Mallaig)
+    fw = world(56.8205, -5.1062)  # Fort William station
+    goal = min(G, key=lambda i: math.hypot(NW[i][0] - fw[0], NW[i][1] - fw[1]))
+    prev = {start: None}; q = [start]
+    while q:
+        a = q.pop(0)
+        if a == goal: break
+        for b, fl in G[a]:
+            if b not in prev: prev[b] = (a, fl); q.append(b)
+    path = []; a = goal
+    while a is not None: p = prev[a]; path.append((a, p[1] if p else 0)); a = p[0] if p else None
+    path.reverse()
+    pts = [(NW[i][0], NW[i][1], fl) for i, fl in path]
+    # resample to 5 m
+    seg = np.hypot(np.diff([p[0] for p in pts]), np.diff([p[1] for p in pts])); sc = np.r_[0, np.cumsum(seg)]; LR = sc[-1]
+    S = np.arange(0, LR, 5.0); xs = np.interp(S, sc, [p[0] for p in pts]); zs = np.interp(S, sc, [p[1] for p in pts])
+    k = np.clip(np.searchsorted(sc, S, side='right'), 1, len(pts) - 1); fl = np.array([pts[i][2] for i in k])
+    fl = np.array([max(fl[max(0, i - 1):i + 2]) for i in range(len(fl))])  # bridges a sample longer at both ends
+    g = np.array([dem(x, z) for x, z in zip(xs, zs)])
+    # formation: smoothed ground (median 150 m, then 2x moving average +-60 m), bridges bridged linearly
+    gm = nd.median_filter(np.where(fl > 0, np.nan, g), size=31, mode='nearest')
+    gm = np.where(np.isnan(gm), g, gm)
+    top = gm.copy()
+    br = fl > 0; i = 0
+    while i < len(top):
+        if br[i]:
+            j = i
+            while j < len(top) and br[j]: j += 1
+            a = max(0, i - 3); b = min(len(top) - 1, j + 2); top[a:b + 1] = np.interp(np.arange(a, b + 1), [a, b], [gm[a], gm[b]]); i = j
+        else: i += 1
+    for _ in range(2): top = nd.uniform_filter1d(top, 25, mode='nearest')
+    top = np.maximum(top, 1.2)  # never in the sea
+    top += 0.3
+    # road crossings: rail within 7 m of the road centre
+    for i in range(len(xs)):
+        dr, dd, kk = near_route(xs[i], zs[i])
+        if dd < 7.5: fl[i] = 3
+    rail = [[round(float(x), 1), round(float(z), 1), round(float(y), 2), int(f)] for x, z, y, f in zip(xs, zs, top, fl)]
+    vi = [i for i, f in enumerate(fl) if f == 2]
+    print('rail', len(rail), 'pts', round(LR), 'm; viaduct', len(vi) * 5, 'm, top', round(float(top[vi].mean()), 1) if vi else '-', 'ground min', round(float(g[vi].min()), 1) if vi else '-')
+    print('rail crossings at', [round(near_route(xs[i], zs[i])[0]) for i in range(len(xs)) if fl[i] == 3][::4])
 
 # ---------------- sea side (build_track's own test misses most of Loch Eil / Loch Linnhe) ----------------
 # sea within 400 m beside the road (DEM 0 or a low loch drawn as sea): -1 left, 1 right, 0 none or both
@@ -170,47 +177,63 @@ side = [int(v) for v in np.round(nd.median_filter(np.array(side, float), size=31
 J['sea_side'] = side; J['sea_side_note'] = 'recomputed by tools/highlands/augment.py: sea within 400 m, -1 left, 1 right, 0 none or both'
 print('sea side share', round(sum(v != 0 for v in side) / len(side), 2))
 
-# ---------------- names of the open stretches ----------------
-stretches = [
-    {'name': 'Loch Shiel and Glenfinnan', 'from_m': 0, 'to_m': 2600},
-    {'name': 'Along Loch Eil', 'from_m': 2600, 'to_m': 19000},
-    {'name': 'Banavie and the Caledonian Canal', 'from_m': 21000, 'to_m': 25500},
-    {'name': 'Loch Linnhe shore', 'from_m': 28000, 'to_m': 40700},
-    {'name': 'Corran Narrows to Loch Leven', 'from_m': 42200, 'to_m': 47300},
-    {'name': 'Ballachulish Bridge', 'from_m': 47300, 'to_m': 47750},
-    {'name': 'Glen Coe', 'from_m': 53800, 'to_m': 64500},
-    {'name': 'Pass of Glen Coe', 'from_m': 60500, 'to_m': 64500},
-    {'name': 'Rannoch Moor', 'from_m': 64500, 'to_m': 71000},
-]
+if CFG is not None:  # routes B, C: stretches by road distance, set pieces at their real lat/lon, facing the nearest road point
+    stretches = CFG.get('stretches', [])
+    sp = {}
+    for nm, v in CFG.get('setpieces', {}).items():
+        v = v if isinstance(v, dict) else {'lat': v[0], 'lon': v[1]}
+        x, z = world(v['lat'], v['lon']); dr, dd, kk = near_route(x, z)
+        e = {'x': round(x, 1), 'z': round(z, 1), 'y': round(dem(x, z), 2), 'd': round(dr), 'off_m': round(dd, 1), 'yaw': round(math.atan2(R[kk, 0] - x, R[kk, 1] - z), 3)}
+        for k2 in v:
+            if k2 not in ('lat', 'lon'): e[k2] = v[k2]
+        sp[nm] = e
+    print('setpieces', {k: (v['d'], v['off_m']) for k, v in sp.items()})
+else:
+    # ---------------- names of the open stretches ----------------
+    stretches = [
+        {'name': 'Loch Shiel and Glenfinnan', 'from_m': 0, 'to_m': 2600},
+        {'name': 'Along Loch Eil', 'from_m': 2600, 'to_m': 19000},
+        {'name': 'Banavie and the Caledonian Canal', 'from_m': 21000, 'to_m': 25500},
+        {'name': 'Loch Linnhe shore', 'from_m': 28000, 'to_m': 40700},
+        {'name': 'Corran Narrows to Loch Leven', 'from_m': 42200, 'to_m': 47300},
+        {'name': 'Ballachulish Bridge', 'from_m': 47300, 'to_m': 47750},
+        {'name': 'Glen Coe', 'from_m': 53800, 'to_m': 64500},
+        {'name': 'Pass of Glen Coe', 'from_m': 60500, 'to_m': 64500},
+        {'name': 'Rannoch Moor', 'from_m': 64500, 'to_m': 71000},
+    ]
 
-# ---------------- set pieces ----------------
-sp = {}
-vx, vz = world(56.8765, -5.4318); sp['viaduct'] = {'x': round(vx, 1), 'z': round(vz, 1)}
-mx, mz = world(56.8695, -5.4380); sp['monument'] = {'x': round(mx, 1), 'z': round(mz, 1), 'y': round(dem(mx, mz), 2)}
-# castle: a shore promontory on the west side of Loch Shiel, 1.5-3 km SW of the viaduct, seen from the start
-shiel = max(sea_fill, key=lambda l: l['area_m2']) if sea_fill else None
-best = None
-if shiel:
-    for (sx, sz) in shiel['shore']:
-        dv = math.hypot(sx - vx, sz - vz); ang = math.degrees(math.atan2(sx - vx, -(sz - vz)))  # bearing from north
-        if not (1500 < dv < 3200 and 185 < (ang % 360) < 265): continue
-        # promontory: water on many sides within 120 m; land behind (west) rising
-        wet = sum(dem(sx + 120 * math.cos(a), sz + 120 * math.sin(a)) < 2.6 for a in np.linspace(0, 2 * math.pi, 16, endpoint=False))
-        rise = dem(sx - 250, sz) - dem(sx, sz)
-        ds = math.hypot(sx, sz)
-        score = wet * 2 + min(rise, 60) / 15 - abs(ds - 2400) / 600
-        if best is None or score > best[0]: best = (score, sx, sz, wet, rise)
-if best:
-    _, cx_, cz_, wet, rise = best
-    yaw = math.atan2(-cx_, -cz_)  # local +Z (gate) towards the start of the route across the water
-    sp['castle'] = {'x': round(cx_, 1), 'z': round(cz_, 1), 'y': 0.0, 'yaw': round(yaw, 3), 'far_lod_m': 600}
-    print('castle', sp['castle'], 'wet', wet, 'rise', round(rise), 'dist to start', round(math.hypot(cx_, cz_)))
-st = world(56.8724, -5.4497); sp['station'] = {'x': round(st[0], 1), 'z': round(st[1], 1)}
-for nm, la, lo in [('glencoe_village', 56.6830, -5.1010), ('kinlocheil', 56.8560, -5.3330), ('kingshouse', 56.6655, -4.8540)]:
-    x, z = world(la, lo); sp[nm] = {'x': round(x, 1), 'z': round(z, 1), 'd': round(near_route(x, z)[0])}
+    # ---------------- set pieces ----------------
+    sp = {}
+    vx, vz = world(56.8765, -5.4318); sp['viaduct'] = {'x': round(vx, 1), 'z': round(vz, 1)}
+    mx, mz = world(56.8695, -5.4380); sp['monument'] = {'x': round(mx, 1), 'z': round(mz, 1), 'y': round(dem(mx, mz), 2)}
+    # castle: a shore promontory on the west side of Loch Shiel, 1.5-3 km SW of the viaduct, seen from the start
+    shiel = max(sea_fill, key=lambda l: l['area_m2']) if sea_fill else None
+    best = None
+    if shiel:
+        for (sx, sz) in shiel['shore']:
+            dv = math.hypot(sx - vx, sz - vz); ang = math.degrees(math.atan2(sx - vx, -(sz - vz)))  # bearing from north
+            if not (1500 < dv < 3200 and 185 < (ang % 360) < 265): continue
+            # promontory: water on many sides within 120 m; land behind (west) rising
+            wet = sum(dem(sx + 120 * math.cos(a), sz + 120 * math.sin(a)) < 2.6 for a in np.linspace(0, 2 * math.pi, 16, endpoint=False))
+            rise = dem(sx - 250, sz) - dem(sx, sz)
+            ds = math.hypot(sx, sz)
+            score = wet * 2 + min(rise, 60) / 15 - abs(ds - 2400) / 600
+            if best is None or score > best[0]: best = (score, sx, sz, wet, rise)
+    if best:
+        _, cx_, cz_, wet, rise = best
+        yaw = math.atan2(-cx_, -cz_)  # local +Z (gate) towards the start of the route across the water
+        sp['castle'] = {'x': round(cx_, 1), 'z': round(cz_, 1), 'y': 0.0, 'yaw': round(yaw, 3), 'far_lod_m': 600}
+        print('castle', sp['castle'], 'wet', wet, 'rise', round(rise), 'dist to start', round(math.hypot(cx_, cz_)))
+    st = world(56.8724, -5.4497); sp['station'] = {'x': round(st[0], 1), 'z': round(st[1], 1)}
+    for nm, la, lo in [('glencoe_village', 56.6830, -5.1010), ('kinlocheil', 56.8560, -5.3330), ('kingshouse', 56.6655, -4.8540)]:
+        x, z = world(la, lo); sp[nm] = {'x': round(x, 1), 'z': round(z, 1), 'd': round(near_route(x, z)[0])}
 J['lakes'] = [{'level': l['level'], 'shore': l['shore']} for l in lakes]
 J['sea_fill'] = [l['shore'] for l in sea_fill]
-J['rail'] = rail; J['stretches'] = stretches; J['setpieces'] = sp
+if rail: J['rail'] = rail
+J['stretches'] = stretches; J['setpieces'] = sp
+if CFG is not None:
+    for k2 in ('world', 'hl', 'loop'):
+        if k2 in CFG: J[k2] = CFG[k2]
 J['augment_note'] = 'lakes, sea_fill, rail, stretches, setpieces: tools/highlands/augment.py (RIDEFRAME); rail © OpenStreetMap contributors (ODbL)'
 json.dump(J, open(out, 'w'), separators=(',', ':'), ensure_ascii=False)
 if cop_dir:

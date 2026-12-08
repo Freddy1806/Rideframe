@@ -1,0 +1,124 @@
+{
+ "world": "highlands",
+ "loop": true,
+ "stretches": [
+  {
+   "name": "The Aln valley",
+   "from_m": 900,
+   "to_m": 5720
+  },
+  {
+   "name": "Lesbury to Alnmouth",
+   "from_m": 6420,
+   "to_m": 8150
+  },
+  {
+   "name": "Over the Aln estuary",
+   "from_m": 9050,
+   "to_m": 9630
+  },
+  {
+   "name": "Coast road to Warkworth",
+   "from_m": 10230,
+   "to_m": 14700
+  },
+  {
+   "name": "Coquet valley",
+   "from_m": 15800,
+   "to_m": 19500
+  },
+  {
+   "name": "High fields to Shilbottle",
+   "from_m": 19500,
+   "to_m": 25440
+  },
+  {
+   "name": "Down to Alnwick",
+   "from_m": 26340,
+   "to_m": 30290
+  }
+ ],
+ "setpieces": {
+  "alnwick_castle": [
+   55.4158,
+   -1.7059
+  ],
+  "warkworth_castle": [
+   55.345,
+   -1.611
+  ]
+ },
+ "lakes": false,
+ "hl": {
+  "look": "lowland",
+  "glen": [],
+  "moor": [],
+  "cascades": null,
+  "mist": {
+   "at": [
+    8600,
+    9400,
+    16200
+   ]
+  },
+  "wraiths": [],
+  "ravens": [],
+  "owls": [
+   {
+    "sp": "warkworth_castle",
+    "y": 18,
+    "n": 3
+   },
+   {
+    "sp": "alnwick_castle",
+    "y": 30,
+    "n": 2
+   }
+  ],
+  "owlery": null,
+  "ruins": [
+   21500
+  ],
+  "keeps": [],
+  "market": null,
+  "stones": [
+   22800
+  ],
+  "landmarks": [
+   {
+    "sp": "alnwick_castle",
+    "models": [
+     "burg_northumberland",
+     "highland_burg"
+    ],
+    "clear": 8,
+    "magic": true,
+    "far_lod_m": 900
+   },
+   {
+    "sp": "warkworth_castle",
+    "models": [
+     "burgruine"
+    ],
+    "scale": 2.5,
+    "clear": 6,
+    "extra": [
+     [
+      "torhaus_ruine",
+      30,
+      -6,
+      0.3,
+      1.4
+     ]
+    ]
+   }
+  ],
+  "terraces": [],
+  "finishInn": false,
+  "stoneMax": 90,
+  "grey": 0.4,
+  "fog": 0.95,
+  "magic": true,
+  "townRun": 1100
+ }
+}

@@ -1,0 +1,5 @@
+[
+{"file": "burg_northumberland.glb", "category": "building", "size": [98.08, 35.0, 91.65], "anim": [], "note": "Grosse mittelalterliche Sandsteinburg (Northumberland-Typ): Ringmauer mit eckigen und runden Mauertuermen, Barbakane mit zwei achteckigen Tortuermen und Torgang, Shell-Keep aus Halbrundtuermen mit hohem Viereckturm und eigenem Tor, Zinnen ueberall, Steinfiguren auf den Zinnen, Spitzbogenfenster, Schiessscharten; Tor zeigt nach vorn; Mauern reichen 4 m unter Gelaende"},
+{"file": "hecke_weissdorn_a.glb", "category": "plant", "size": [2.16, 2.13, 5.35], "anim": [], "note": "Weissdorn-Hecke, 4.6 m Segment, 1.7 m hoch, geschnitten (Strassenrand): dichter Blattkoerper, Zweigkarten (Alpha-Maske), rote Mehlbeeren, Staemme und Laub am Fuss; Laenge entlang Z, Segmente reihen sich aneinander"},
+{"file": "hecke_weissdorn_b.glb", "category": "plant", "size": [2.55, 2.88, 5.15], "anim": [], "note": "Weissdorn-Hecke, 4.6 m Segment, 2.3 m hoch, verwildert mit Brombeere: dichter Blattkoerper, Zweigkarten (Alpha-Maske), rote Mehlbeeren, Staemme und Laub am Fuss; Laenge entlang Z, Segmente reihen sich aneinander", "variant_of": "hecke_weissdorn_a.glb"}
+]

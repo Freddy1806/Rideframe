@@ -12,7 +12,7 @@ CAT = {'building': 'house', 'bridge': 'bridge', 'vehicle': 'vehicle', 'creature'
        'rock': 'rock', 'prop': 'prop', 'figure': 'figure_idle'}
 ZONE = {'kiefer': [0, 270], 'birke': [0, 250], 'eberesche': [0, 320], 'erle': [0, 120], 'laerche': [0, 230],
         'tote_kiefer': [40, 420], 'verwunschener_baum': [0, 160]}
-LANDSCAPE = re.compile(r'^(viadukt|dampflok_v2$|waggon_v2|waggon_aussicht|waggon_gepaeck|schattengeist|eulenturm|runenstein|highland_burg|burgruine|torhaus_ruine|telegrafenmast|bahnuebergang|ballachulish|steinbruecke|gleis|zauberburg|denkmal|nebelbank|wasserfall|felswand|findling|geroell|'
+LANDSCAPE = re.compile(r'^(burg_northumberland|hecke_|viadukt|dampflok_v2$|waggon_v2|waggon_aussicht|waggon_gepaeck|schattengeist|eulenturm|runenstein|highland_burg|burgruine|torhaus_ruine|telegrafenmast|bahnuebergang|ballachulish|steinbruecke|gleis|zauberburg|denkmal|nebelbank|wasserfall|felswand|findling|geroell|'
                        r'stehender_stein|steinkreis|steinmann|bach_steine|torfloch|torfmoos|heidekraut|farn|moorgras|wollgras|schilf|ginster|distel|fingerhut|trockenmauer)')
 SKIP = {('glb', 'kiefer_a.glb'), ('glb', 'kiefer_b.glb'), ('glb', 'kiefer_c.glb')}  # superseded by natur/kiefer_a..d (+ far LODs)
 entries, seen, far = [], {}, {}
@@ -29,7 +29,7 @@ for d in dirs:
         g = info(p); w = round(g['max'][0] - g['min'][0], 2); h = round(g['max'][1] - g['min'][1], 2); dep = round(g['max'][2] - g['min'][2], 2)
         cat = CAT.get(e.get('category'), 'prop')
         if base == 'kirche': cat = 'church'
-        if base.startswith(('zauberburg', 'denkmal', 'eulenturm', 'highland_burg', 'burgruine', 'torhaus_ruine')): cat = 'landmark'
+        if base.startswith(('zauberburg', 'denkmal', 'eulenturm', 'highland_burg', 'burgruine', 'torhaus_ruine', 'burg_northumberland')): cat = 'landmark'
         if base.startswith(('ruderboot', 'fischerboot')): cat = 'boat'
         if base.startswith('wasserfall'): cat = 'waterfall_hl'
         n = {'file': 'highlands/' + f, 'name': base, 'category': cat, 'size': [w, h, dep], 'y0': g['min'][1], 'world': 'highlands',

@@ -1,0 +1,152 @@
+{
+ "world": "highlands",
+ "loop": true,
+ "stretches": [
+  {
+   "name": "South shore of Loch Leven",
+   "from_m": 2150,
+   "to_m": 8500
+  },
+  {
+   "name": "Head of Loch Leven",
+   "from_m": 8500,
+   "to_m": 11230
+  },
+  {
+   "name": "North shore of Loch Leven",
+   "from_m": 12830,
+   "to_m": 24000
+  },
+  {
+   "name": "Loch Leven narrows",
+   "from_m": 24000,
+   "to_m": 26550
+  },
+  {
+   "name": "Ballachulish Bridge",
+   "from_m": 27350,
+   "to_m": 27900
+  },
+  {
+   "name": "A82 by Loch Leven",
+   "from_m": 27900,
+   "to_m": 30830
+  }
+ ],
+ "setpieces": {
+  "glencoe_village": [
+   56.683,
+   -5.101
+  ],
+  "kinlochleven": [
+   56.7135,
+   -4.964
+  ]
+ },
+ "sea_max": 0.6,
+ "hl": {
+  "look": "highland",
+  "glen": [
+   [
+    8500,
+    10500,
+    15500,
+    17500
+   ]
+  ],
+  "moor": [],
+  "cascades": [
+   10200,
+   17000,
+   3
+  ],
+  "mist": {
+   "at": [
+    3200,
+    5600,
+    7800,
+    9900,
+    15600,
+    19500,
+    21800,
+    24500,
+    29000
+   ]
+  },
+  "wraiths": [
+   {
+    "d": 5400,
+    "shore": true
+   },
+   {
+    "d": 21500,
+    "shore": true
+   }
+  ],
+  "ravens": [
+   9500,
+   18500
+  ],
+  "owls": [],
+  "owlery": {
+   "sp": "kinlochleven",
+   "at": [
+    [
+     180,
+     48
+    ],
+    [
+     260,
+     55
+    ],
+    [
+     -220,
+     50
+    ],
+    [
+     340,
+     45
+    ]
+   ]
+  },
+  "ruins": [
+   4300,
+   7200,
+   15800,
+   19800,
+   23600
+  ],
+  "keeps": [
+   [
+    "torhaus_ruine",
+    22600,
+    [
+     60,
+     80,
+     -70
+    ]
+   ],
+   [
+    "burgruine",
+    6500,
+    [
+     -60,
+     70,
+     -80
+    ]
+   ]
+  ],
+  "market": "glencoe_village",
+  "stones": [
+   3200,
+   17800,
+   25200
+  ],
+  "landmarks": [],
+  "terraces": [
+   "Kinlochleven"
+  ],
+  "finishInn": false,
+  "stoneMax": 42
+ }
+}

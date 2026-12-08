@@ -1,0 +1,67 @@
+{
+ "id": "highlands_leven",
+ "name": "Loch Leven Loop",
+ "loop": true,
+ "pixel_m": 10,
+ "osm": [
+  "/home/user/hw/data/glencoe.json",
+  "/home/user/hw/data/glenfinnan.json"
+ ],
+ "dems": [
+  "/home/user/hw/dem/glencoe_z14.npz",
+  "/home/user/hw/dem/glenfinnan_z14.npz",
+  "/home/user/hw/dem/mapbg_z13.npz"
+ ],
+ "waypoints": [
+  [
+   56.67945,
+   -5.12916
+  ],
+  [
+   56.68361,
+   -5.10653
+  ],
+  [
+   56.71495,
+   -4.96449
+  ],
+  [
+   56.69445,
+   -5.18162
+  ],
+  [
+   56.67945,
+   -5.12916
+  ]
+ ],
+ "places": [
+  {
+   "name": "Ballachulish",
+   "type": "village",
+   "lat": 56.68,
+   "lon": -5.129,
+   "r": 600
+  },
+  {
+   "name": "Glencoe",
+   "type": "village",
+   "lat": 56.683,
+   "lon": -5.101,
+   "r": 600
+  },
+  {
+   "name": "Kinlochleven",
+   "type": "village",
+   "lat": 56.7135,
+   "lon": -4.964,
+   "r": 800
+  },
+  {
+   "name": "North Ballachulish",
+   "type": "village",
+   "lat": 56.7,
+   "lon": -5.179,
+   "r": 400
+  }
+ ]
+}

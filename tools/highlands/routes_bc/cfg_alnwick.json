@@ -1,0 +1,110 @@
+{
+ "id": "alnwick_loop",
+ "name": "Castle Loop Northumberland",
+ "loop": true,
+ "pixel_m": 10,
+ "osm": [
+  "/home/user/hw/data/alnwick.json"
+ ],
+ "dems": [
+  "/home/user/hw/dem/alnwick_z14.npz",
+  "/home/user/hw/dem/mapbg_z13.npz"
+ ],
+ "ref_cost": {
+  "A1": 30
+ },
+ "waypoints": [
+  [
+   55.41568,
+   -1.70834
+  ],
+  [
+   55.41255,
+   -1.70355
+  ],
+  [
+   55.39742,
+   -1.60735
+  ],
+  [
+   55.39029,
+   -1.61281
+  ],
+  [
+   55.39273,
+   -1.62962
+  ],
+  [
+   55.3459,
+   -1.6116
+  ],
+  [
+   55.3536,
+   -1.7039
+  ],
+  [
+   55.3725,
+   -1.6964
+  ],
+  [
+   55.40562,
+   -1.69867
+  ],
+  [
+   55.4106,
+   -1.71012
+  ],
+  [
+   55.41247,
+   -1.70919
+  ],
+  [
+   55.41568,
+   -1.70834
+  ]
+ ],
+ "places": [
+  {
+   "name": "Alnwick",
+   "type": "town",
+   "lat": 55.4135,
+   "lon": -1.7065,
+   "r": 900
+  },
+  {
+   "name": "Lesbury",
+   "type": "village",
+   "lat": 55.3985,
+   "lon": -1.626,
+   "r": 350
+  },
+  {
+   "name": "Hipsburn",
+   "type": "hamlet",
+   "lat": 55.3925,
+   "lon": -1.632,
+   "r": 300
+  },
+  {
+   "name": "Alnmouth",
+   "type": "village",
+   "lat": 55.388,
+   "lon": -1.6115,
+   "r": 450
+  },
+  {
+   "name": "Warkworth",
+   "type": "village",
+   "lat": 55.346,
+   "lon": -1.6115,
+   "r": 550
+  },
+  {
+   "name": "Shilbottle",
+   "type": "village",
+   "lat": 55.373,
+   "lon": -1.693,
+   "r": 450
+  }
+ ]
+}
