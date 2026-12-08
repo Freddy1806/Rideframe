@@ -25,7 +25,24 @@ export async function linkStrava(req, uid) {
 }
 
 /* ---- POST /api/watch/activity: a run / ride / more recording, stored like a manual "+ Add activity" entry ---- */
-const ACT = { id: 1, type: 1, start: 1, duration: 1, moving: 1, dist: 1, climb: 1, hr: 1, maxHr: 1, kcal: 1, power: 0, laps: 0, maxPower: 0, np: 0, kj: 0, cad: 0, s: 0 }; // 1 = required
+const ACT = { id: 1, type: 1, start: 1, duration: 1, moving: 1, dist: 1, climb: 1, hr: 1, maxHr: 1, kcal: 1, power: 0, laps: 0, maxPower: 0, np: 0, kj: 0, cad: 0, s: 0, wk: 0, wid: 0, st: 0 }; // 1 = required
+/* 08.12. (owner: a workout ridden with the watch must show on Strava like one ridden on the TV): the trainer's structured workout.
+ * wk = its title (60), wid = its id, st = its steps as ridden, one per planned step in order (at most ST_MAX):
+ * [at, t, d, w, k, aw, ahr, acad, label?]: at = ride second it started (the series' clock) or -1 when never ridden, t = seconds ridden,
+ * d = planned seconds (0 = open end), w = target W held (with the +/- offsets), k = 0 rest / 1 work / 2 warm-up / 3 cool-down,
+ * aw / ahr / acad = avg W / bpm / rpm measured in the step (0 = unknown), label = the step's name (24, optional).
+ * The host names the Strava activity with them once it is linked (tools/strava-note.mjs). */
+const ST_MAX = 400, ST_HI = [86400, 86400, 86400, 3000, 3, 3000, 250, 250];
+function steps(st) {
+  if (st == null) return null;
+  if (!Array.isArray(st) || !st.length || st.length > ST_MAX) throw new Error(`st: 1 to ${ST_MAX} steps.`);
+  return st.map(x => {
+    if (!Array.isArray(x) || x.length < 8 || x.length > 9) throw new Error('st: [at, t, d, w, k, aw, ahr, acad, label?] each.');
+    const v = x.slice(0, 8).map((n, i) => { if (typeof n !== 'number' || !Number.isFinite(n) || n < (i === 0 ? -1 : 0) || n > ST_HI[i]) throw new Error(`st: value ${i + 1} out of range.`); return Math.round(n); });
+    if (x.length === 9) { if (typeof x[8] !== 'string') throw new Error('st: the label is a string.'); const l = clean(x[8], 24); if (l) v.push(l); }
+    return v;
+  });
+}
 /** 23.11. (the indoor trainer): s = { dt (s per value), pw, cad, hr, tgt (W) }: one value per dt seconds, at most 400 each, all the same length */
 const SER = { pw: 3000, cad: 250, hr: 250, tgt: 2000 }, SER_MAX = 400;
 function series(s) {
@@ -56,7 +73,9 @@ export async function validateAct(b) {
     const now = Date.now(); if (start > now + 10 * 60e3 || start < now - 60 * 864e5) return { error: 'start is not within the last 60 days.' };
     const v = { id, type: b.type, start, duration: num('duration', 1, 86400), moving: num('moving', 0, 86400), dist: num('dist', 0, 1e6), climb: num('climb', 0, 20000),
       hr: num('hr', 0, 250), maxHr: num('maxHr', 0, 250), kcal: num('kcal', 0, 20000), power: num('power', 0, 3000), laps: num('laps', 0, 1000),
-      maxPower: num('maxPower', 0, 3000), np: num('np', 0, 3000), kj: num('kj', 0, 20000), cad: num('cad', 0, 250), s: series(b.s) };
+      maxPower: num('maxPower', 0, 3000), np: num('np', 0, 3000), kj: num('kj', 0, 20000), cad: num('cad', 0, 250), s: series(b.s), st: steps(b.st),
+      wk: b.wk == null ? '' : typeof b.wk === 'string' ? clean(b.wk, 60) : null, wid: b.wid == null ? '' : typeof b.wid === 'string' && /^[\w-]{1,64}$/.test(b.wid) ? b.wid : null };
+    if (v.wk === null) return { error: 'wk: the workout title (text).' }; if (v.wid === null) return { error: 'wid: a workout id.' };
     if (v.moving > v.duration + 60) return { error: 'moving: at most the duration.' };
     if (v.hr && v.hr < 25) v.hr = 0; if (v.maxHr && v.maxHr < 25) v.maxHr = 0; // a sensor that is not worn
     return v;
@@ -69,6 +88,8 @@ export async function toActivity(v) {
     maxPower: Math.max(v.maxPower, v.power), np: v.np, kj: v.kj, samples: samplesOf(v.s) }, 'watch', 'watch-' + v.id);
   if (v.cad) r.avgCad = v.cad;
   if (v.s) r.ergTarget = v.s.tgt; // the trainer's ERG target per sample (23.11.)
+  if (v.wk) r.wkName = v.wk; if (v.wid) r.wkId = v.wid; // 08.12.: the structured workout (not workoutId: that one means a RIDEFRAME definition ridden second by second)
+  if (v.st) { const { fromWatchSteps } = await import('../js/workoutlaps.js'), w = fromWatchSteps(v.st); if (w) r.wSteps = w; }
   if (v.type === 'VirtualRide') r.outdoor = false; // the indoor trainer: never a track
   if (v.laps) r.nLaps = v.laps; // a count (rides keep their laps as a list in laps) if (v.dist > 0 && v.type !== 'VirtualRide' && v.type !== 'VirtualRun') r.outdoor = true;
   return r;
@@ -95,7 +116,9 @@ export async function storeActivity(uid, v) {
     const rec = await toActivity(v), near = await ridesNear(uid, v.start), { sameAct, mergeAct } = await AI();
     const merged = near.find(x => x.r.watch === v.id); if (merged) return [200, { ok: true, id: merged.r.id, dup: true, merged: true }];
     const twin = near.find(x => x.r.source === 'strava' && sameAct(rec, x.r));
-    if (twin) { const m = { ...mergeAct(twin.r, rec), watch: v.id }; if (!twin.r.samples?.length && rec.samples?.length) { m.samples = rec.samples; if (rec.avgCad && !m.avgCad) m.avgCad = rec.avgCad; } await writeJSON(twin.f, m); return [200, { ok: true, id: m.id, merged: true }]; }
+    if (twin) { const m = { ...mergeAct(twin.r, rec), watch: v.id }; if (!twin.r.samples?.length && rec.samples?.length) { m.samples = rec.samples; if (rec.avgCad && !m.avgCad) m.avgCad = rec.avgCad; if (rec.ergTarget) m.ergTarget = rec.ergTarget; }
+      for (const k of ['wkName', 'wkId', 'wSteps']) if (rec[k] != null) m[k] = rec[k]; // the workout: the host names the Strava activity with it (strava-note.mjs)
+      await writeJSON(twin.f, m); return [200, { ok: true, id: m.id, merged: true }]; }
     if (await count(dir) >= MAX_FILES) return [507, { error: 'Storage for this account is full.' }];
     await writeJSON(f, rec); return [200, { ok: true, id: rec.id }];
   });

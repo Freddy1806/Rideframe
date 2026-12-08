@@ -69,7 +69,7 @@ test('activity: strict validation, size limit, auth', async () => {
   for (const k of ['id', 'type', 'start', 'duration', 'moving', 'dist', 'climb', 'hr', 'maxHr', 'kcal']) { const b = ACT(); delete b[k]; bad.push([b, new RegExp(k)]); }
   for (const [b, re] of bad) { const r = await post(b); assert.equal(r.status, 400, JSON.stringify(b).slice(0, 90)); assert.match(r.j.error, re); }
   assert.equal((await call('POST', '/api/watch/activity', { bearer: t, raw: '{nope' })).status, 400);
-  assert.equal((await call('POST', '/api/watch/activity', { bearer: t, raw: JSON.stringify({ ...ACT(), pad: 'x'.repeat(9000) }) })).status, 413, 'over 8 KB');
+  assert.equal((await call('POST', '/api/watch/activity', { bearer: t, raw: JSON.stringify({ ...ACT(), pad: 'x'.repeat(17000) }) })).status, 413, 'over 16 KB (08.12.: the workout steps)');
   assert.deepEqual((await call('GET', '/api/account/rides', { token: A })).j.ids, [], 'nothing bad was stored');
 });
 test('activity: stored once as a normal ride record (like + Add activity), source watch, in the list and the week points', async () => {
@@ -110,6 +110,29 @@ test('indoor trainer (23.11.): a VirtualRide with avg / max power, NP, kJ, caden
   const m = await call('POST', '/api/watch/activity', { bearer: t2, body: b }); assert.deepEqual(m.j, { ok: true, id: 'st99777', merged: true });
   const mm = (await call('GET', '/api/account/rides/st99777', { token: B })).j; assert.deepEqual((await call('GET', '/api/account/rides', { token: B })).j.ids, ['st99777']);
   assert.deepEqual([mm.avgPower, mm.maxPower, mm.np, mm.kj, mm.avgCad, mm.samples.length, mm.watch], [203, 412, 211, 980, 88, n, 'erg1234567'], 'Strava keeps its numbers, the watch adds the rest');
+});
+test('trainer workout (08.12.): title, id and the steps as ridden are kept (wkName, wkId, wSteps), strictly checked, also into a Strava twin', async () => {
+  const A = await register('Workout Rider'), t = await pairWith(A), post = b => call('POST', '/api/watch/activity', { bearer: t, body: b });
+  const st = [[0, 600, 600, 150, 2, 152, 120, 85, 'Warm-up']]; let at = 600;
+  for (let s = 1; s <= 3; s++) for (let k = 1; k <= 13; k++) { st.push([at, 30, 30, 370, 1, 366, 170, 95]); at += 30; if (k < 13) { st.push([at, 15, 15, 125, 0, 130, 165, 80]); at += 15; } else if (s < 3) { st.push([at, 180, 180, 130, 0, 131, 140, 85]); at += 180; } }
+  st.push([at, 240, 600, 120, 3, 118, 125, 80]); at += 240;
+  const n = Math.ceil(at / 10), s = { dt: 10, pw: Array(n).fill(250), cad: Array(n).fill(88), hr: Array(n).fill(150), tgt: Array(n).fill(200) };
+  const b = ACT({ id: 'wk12345678', type: 'VirtualRide', start: nowS() - 9000, duration: at + 30, moving: at, dist: 0, climb: 0, hr: 150, maxHr: 182, kcal: 700, laps: 0, power: 230, maxPower: 420, np: 270, kj: 700, cad: 88, s,
+    wk: '30/15, 3 x 13', wid: 'c_30_15_3x13', st });
+  assert.ok(JSON.stringify(b).length < 16e3, 'a 3 × 13 with its 10 s series fits in 16 KB: ' + JSON.stringify(b).length);
+  const r = await post(b); assert.equal(r.status, 200, JSON.stringify(r.j));
+  const w = (await call('GET', '/api/account/rides/watch-wk12345678', { token: A })).j;
+  assert.deepEqual([w.wkName, w.wkId, w.workoutId, w.wSteps.length], ['30/15, 3 x 13', 'c_30_15_3x13', undefined, st.length]);
+  assert.deepEqual(w.wSteps[1], { l: 'Interval 1', k: 'work', at: 600, t: 30, d: 30, w: 370, aw: 366, ahr: 170, acad: 95 });
+  assert.equal(w.wSteps.at(-1).s, 'p', 'the cool-down was cut short at the end');
+  for (const [x, re] of [[{ st: [[0, 1, 1, 1, 1]] }, /st:/], [{ st: [[0, 30, 30, 370, 7, 0, 0, 0]] }, /st:/], [{ st: [[-2, 30, 30, 370, 1, 0, 0, 0]] }, /st:/], [{ st: [] }, /st:/], [{ wk: 5 }, /wk/], [{ wid: 'a b' }, /wid/]]) {
+    const e = await post({ ...b, id: 'badwk12345', ...x }); assert.equal(e.status, 400, JSON.stringify(x)); assert.match(e.j.error, re); }
+  // Strava first (Garmin Connect was faster): the workout goes into the imported record
+  const B = await register('Workout Twin'), t2 = await pairWith(B), sv = fromStrava({ id: 99888, name: 'Afternoon Ride', sport_type: 'VirtualRide', start_date: new Date((b.start + 20) * 1000).toISOString(), elapsed_time: at + 20, moving_time: at, distance: 0 });
+  assert.equal((await call('PUT', '/api/account/rides/' + sv.id, { token: B, body: sv })).status, 200);
+  assert.deepEqual((await call('POST', '/api/watch/activity', { bearer: t2, body: b })).j, { ok: true, id: 'st99888', merged: true });
+  const m = (await call('GET', '/api/account/rides/st99888', { token: B })).j;
+  assert.deepEqual([m.wkName, m.wkId, m.wSteps.length, m.watch, m.ergTarget.length], ['30/15, 3 x 13', 'c_30_15_3x13', st.length, 'wk12345678', n]);
 });
 test('dedupe, Strava first: the watch fills the imported record, one entry, resend stays one', async () => {
   const A = await register('Strava First'), t = await pairWith(A), start = nowS() - 7200;

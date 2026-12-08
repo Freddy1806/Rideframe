@@ -108,10 +108,12 @@ export function workoutSummary(rec, steps) {
   if (!steps?.length || !steps.some(s => s.k === 'work')) return null;
   const sm = rec?.samples || [];
   const seen = {}, many = {}; for (const s of steps) if (s.k === 'work') many[s.l] = (many[s.l] || 0) + 1;
+  const lbl = s => s.k === 'work' && many[s.l] > 1 && !/\d/.test(s.l) ? `${s.l} ${seen[s.l] = (seen[s.l] || 0) + 1}` : s.l; // "Pyramid 3"; "VO2max 2/5" stays
   const rows = steps.map(s => {
+    if (s.aw != null && s.t > 0) return { label: lbl(s), kind: s.k, target: s.f ? 0 : s.w || 0, planned: s.o ? 0 : s.d, ridden: s.t, w: s.aw || null, wMax: s.mw || null, hr: s.ahr || null, cad: s.acad || null, n: s.t, state: s.s || '' }; // measured per step (the watch)
     const x = s.at != null && s.t > 0 ? sm.filter(p => p[0] > s.at && p[0] <= s.at + s.t) : [];
     const ps = x.map(p => p[2] || 0), hr = x.map(p => p[5] || 0).filter(v => v > 0), cad = x.map(p => p[4] || 0).filter(v => v > 0);
-    const label = s.k === 'work' && many[s.l] > 1 && !/\d/.test(s.l) ? `${s.l} ${seen[s.l] = (seen[s.l] || 0) + 1}` : s.l; // "Pyramid 3"; "VO2max 2/5" stays
+    const label = lbl(s);
     return { label, kind: s.k, target: s.f ? 0 : s.w || 0, planned: s.o ? 0 : s.d, ridden: s.t, w: x.length ? Math.round(mean(ps)) : null, wMax: x.length ? Math.max(...ps) : null,
       hr: hr.length ? Math.round(mean(hr)) : null, cad: cad.length ? Math.round(mean(cad)) : null, n: x.length, state: s.s || '' };
   });
@@ -170,4 +172,41 @@ export function workoutForStrava(rec, workout = null, ftp = 0) {
   const S = workoutSummary(rec, steps); if (!S) return null;
   const title = titleOf(rec) || workout?.name || 'Workout';
   return { steps, summary: S, title, text: workoutText(title, S, { t: rec.duration, w: rec.avgPower }) };
+}
+
+/* ---- watch rides (tools/strava-note.mjs): the watch's own record reaches Strava through Garmin Connect, RIDEFRAME only names it ---- */
+const WK = ['rest', 'work', 'warm', 'cool'];
+/** the watch's steps as ridden (POST /api/watch/activity st: [[at, t, d, w, k, aw, ahr, acad, label?]]: at = ride second it started or
+ *  -1, t = seconds ridden, d = planned (0 = open), w = target W held, k 0 rest / 1 work / 2 warm-up / 3 cool-down, aw / ahr / acad =
+ *  avg W / bpm / rpm measured in the step (0 = unknown), label optional) -> rec.wSteps; undefined when unusable */
+export function fromWatchSteps(st) {
+  if (!Array.isArray(st) || !st.length) return undefined;
+  let lastI = -1; st.forEach((x, i) => { if (x[0] >= 0 && x[1] > 0) lastI = i; });
+  if (lastI < 0) return undefined;
+  let n = 0; const name = x => typeof x[8] === 'string' && x[8] ? x[8] : '';
+  return st.map((x, i) => { const [at, t, d, w, k, aw, ahr, acad] = x, kind = WK[k] || 'rest', ran = at >= 0 && t > 0;
+    const l = name(x) || (kind === 'work' ? `Interval ${++n}` : { rest: 'Rest', warm: 'Warm-up', cool: 'Cool-down' }[kind]);
+    const r = { l, k: kind, at: ran ? Math.round(at) : null, t: ran ? Math.round(t) : 0, d: Math.round(d || 0), w: Math.round(w || 0) };
+    if (ran && aw > 0) { r.aw = Math.round(aw); if (ahr > 0) r.ahr = Math.round(ahr); if (acad > 0) r.acad = Math.round(acad); }
+    if (!ran) r.s = i < lastI ? 'x' : 'n'; else if (d > 0 && t < d - 2) r.s = i < lastI ? 'x' : 'p';
+    if (!(d > 0)) r.o = 1; if (!(w > 0)) r.f = 1;
+    return r; });
+}
+/** title and description of a watch workout ride: { name, description } or null (no workout title). With the steps (st) the same
+ *  text as the trainer ride; with only the 10 s series the hard part from the ERG target; else the ride's numbers. */
+export function watchText(rec) {
+  const title = String(rec?.wkName || '').trim(); if (!title) return null;
+  const tail = [`Ride ${mmss(rec.elapsed || rec.duration)}`, rec.avgPower ? `avg ${rec.avgPower} W` : '', rec.np ? `NP ${rec.np} W` : '', rec.avgHr ? `${rec.avgHr} bpm` : ''].filter(Boolean).join(' · ');
+  const foot = 'Ridden on the trainer with the RIDEFRAME watch app.';
+  const W = Array.isArray(rec.wSteps) && rec.wSteps.length ? workoutForStrava({ ...rec, duration: rec.elapsed || rec.duration }) : null;
+  if (W) return { name: brand(title), description: `${W.text}\n\n${foot}` };
+  const sm = rec.samples || [], tg = Array.isArray(rec.ergTarget) && rec.ergTarget.length === sm.length ? rec.ergTarget : null, top = tg ? Math.max(0, ...tg) : 0;
+  const lines = [title + (top ? ` · target ${top} W` : '')];
+  if (top > 0 && sm.length > 1) {
+    const dt = Math.max(1, Math.round((sm[sm.length - 1][0] - sm[0][0]) / (sm.length - 1))), hard = sm.filter((s, i) => tg[i] >= 0.9 * top);
+    const hr = hard.map(s => s[5]).filter(v => v > 0);
+    if (hard.length) lines.push(`At target: ${mmss(hard.length * dt)} · avg ${Math.round(mean(hard.map(s => s[2])))} W${hr.length ? ` · ${Math.round(mean(hr))} bpm` : ''}`);
+  }
+  lines.push(tail);
+  return { name: brand(title), description: `${lines.join('\n')}\n\n${foot}` };
 }
