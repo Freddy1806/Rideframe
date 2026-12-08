@@ -39,13 +39,13 @@ export function newTouch() {
 const tList = F => ['scan', 'off'].includes(shown(F.link));
 const pList = (F, now) => !spwOn(F, now) && ['scan', 'off'].includes(shown(F.pm)) && F.pm.list.length > 0;
 /** the screens a dragged finger scrolls (FlowDelegate.scrollable) */
-export const scrollable = (F, now) => !F.flash && ([SCR.PICK, SCR.MENU, SCR.HOME, SCR.MORE, SCR.SMODE, SCR.RPICK, SCR.END, SCR.SAVEQ, SCR.SUM, SCR.PAUSE, SCR.TPICK, SCR.HIST, SCR.TODAY].includes(F.scr)
+export const scrollable = (F, now) => !F.flash && ([SCR.PICK, SCR.MENU, SCR.HOME, SCR.MORE, SCR.SMODE, SCR.RPICK, SCR.END, SCR.SAVEQ, SCR.SUM, SCR.PAUSE, SCR.TPICK, SCR.HIST, SCR.TODAY, SCR.AREAS].includes(F.scr)
   || F.scr === SCR.TSCAN && tList(F) || F.scr === SCR.PSCAN && pList(F, now));
 /** what a vertical drag does: 'list' on a list, else 'none' (1.14.0: no wheel over kg / reps or the trainer's target) */
 export const dragModeAt = (F, now) => scrollable(F, now) ? 'list' : 'none';
 /** the row drawn nearest to v (within 0.09 S): [offset, y] or null (the rows as the screen drew them, js/watchscreens.js LAY.rows) */
 export const rowAt = (rows, v) => { let b = null; for (const r of rows) if (Math.abs(r[1] - v) < .09 && (!b || Math.abs(r[1] - v) < Math.abs(b[1] - v))) b = r; return b; };
-const MENUS = [SCR.MENU, SCR.END, SCR.SAVEQ, SCR.PAUSE], PICKS = [SCR.PICK, SCR.MORE, SCR.SMODE, SCR.RPICK, SCR.TSCAN, SCR.TPICK, SCR.PSCAN, SCR.HIST, SCR.TODAY];
+const MENUS = [SCR.MENU, SCR.END, SCR.SAVEQ, SCR.PAUSE], PICKS = [SCR.PICK, SCR.MORE, SCR.SMODE, SCR.RPICK, SCR.TSCAN, SCR.TPICK, SCR.PSCAN, SCR.HIST, SCR.TODAY, SCR.AREAS];
 /** the list row (its index) a finger at v is on, -1 none: the start menu, the menus, the pick lists, TODAY (the rows as drawn) */
 export function rowHit(F, u, v, L, now) {
   const s = F.scr;

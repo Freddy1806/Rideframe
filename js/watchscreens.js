@@ -5,7 +5,7 @@
 import { G } from './watchdc.js';
 import { SCR, HOME, MENU, curEx, setNo, restLeft, clock, homeItems, homeTop, listItems, workouts, planItem, pickRows, doneOf, prefillOf, lastSet, lastTxt, recPages, routeInfo,
   pausedTime, HOME_FIT, SET_LAB, VERSION, loading, rides, hrOn, tPages, tsPages, dragRow, tCats, catOf, catName, tRows,
-  homeLabel, homeSub, todayOf, dayLab, daySub, SET_ROW, lapView, spwOn, tSub, pcalShown, histSub, histLab, histWhen, H_K, H_N, H_LT, H_T, H_D, H_HR, H_HX, H_PW, H_NP, H_KC, H_LAPS, H_SETS, H_UP } from './watchflow.js';
+  homeLabel, homeSub, todayOf, dayLab, daySub, SET_ROW, lapView, spwOn, tSub, pcalShown, histSub, histLab, histWhen, H_K, H_N, H_LT, H_T, H_D, H_HR, H_HX, H_PW, H_NP, H_KC, H_LAPS, H_SETS, H_UP, AREAS, AREA_Q } from './watchflow.js';
 import { FIELDS, fieldText, labelOf, isWidget } from './watchfields.js';
 import { shown, live as tLive, hasCad, wkLeft, wkTotLeft, wkShown, wkNextW, wkAdj, wkRamp, wkPlat, newWk, REC_NONE, calOn, wkPos, wkCount, wkLastRep, WK_COOL } from './watchtrainer.js';
 import { groupOf } from './sports.js';
@@ -69,6 +69,11 @@ function dumbbell(dc, x, y, s, col) {
 export function heart(dc, x, y, s, col) {
   dc.setColor(col); const r = s * .32, d = rr(r);
   dc.fillCircle(ri(x - r), ri(y - r * .4), d); dc.fillCircle(ri(x + r), ri(y - r * .4), d); dc.fillPolygon([[ri(x - 2 * r), ri(y - r * .2)], [ri(x + 2 * r), ri(y - r * .2)], [ri(x), ri(y + s * .55)]]);
+}
+/** the preview only (on the watch the firmware draws ToggleMenuItem's own toggle): a box, filled when ticked (chk1) */
+function chkBox(dc, k, x, y, s, col) {
+  const h = s * .8; dc.setColor(col);
+  if (k === 'chk1') dc.fillRoundedRectangle(x - h / 2, y - h / 2, h, h, h * .2); else { dc.setPenWidth(pw(s * .1)); dc.drawRoundedRectangle(x - h / 2, y - h / 2, h, h, h * .2); dc.setPenWidth(1); }
 }
 export function icon(dc, k, x, y, s, col) {
   if (k === 'kraft') { dumbbell(dc, x, y, s, col); return; }
@@ -216,6 +221,8 @@ export function screen(dc, F, P, now, sum, ui = {}) {
   else if (s === SCR.SET) drawSet(dc, F, S, P, now, ui);
   else if (s === SCR.REST) drawRest(dc, F, S, P, now);
   else if (s === SCR.SUM) drawSum(dc, F, S, P);
+  else if (s === SCR.KREC) drawKrec(dc, F, S, P, now); // 1.14.0: the free strength session
+  else if (s === SCR.AREAS) { const t = navTitle(F); list(dc, F, S, P, listItems(F), t[0], t[1], true, null, null, []); } // a native list on the watch (Nav.mc: Menu2)
   else if (s === SCR.PAIR) drawPair(dc, F, S, P);
   else if (s === SCR.READY) drawReady(dc, F, S, P);
   else if (s === SCR.REC) drawRec(dc, F, S, P, now);
@@ -336,9 +343,9 @@ function drawPick(dc, F, S, P) {
 }
 // Free or a workout (the phone's, those saved on the watch, then the standard ones)
 function drawSmode(dc, F, S, P) {
-  let sub = 'Choose exercises|Exercises'; const ws = workouts(F);
-  if (F.sel > 0 && F.sel - 1 < ws.length) {
-    const w = ws[F.sel - 1], it = w.it; let n = 0; for (let i = 0; i < it.length; i++) n += it[i][1] | 0;
+  let sub = F.sel === 0 ? 'Time and heart rate, no sets|Timed, no sets|Timed' : 'Choose exercises|Exercises'; const ws = workouts(F); // 1.14.0: Free session first
+  if (F.sel > 1 && F.sel - 2 < ws.length) {
+    const w = ws[F.sel - 2], it = w.it; let n = 0; for (let i = 0; i < it.length; i++) n += it[i][1] | 0;
     sub = plural(it.length, 'exercise', 'exercises') + ', ' + n + ' sets|' + plural(it.length, 'exercise', 'exercises') + '|' + n + ' sets';
     if (w.std) sub = 'Standard, ' + plural(it.length, 'exercise', 'exercises') + '|Standard';
   }
@@ -605,8 +612,37 @@ function flashLay(dc, F, S, f, lap) {
   return [f.until, S, 1, a, ay, pf(dc, lt, a, am, false), nf, numY(dc, nf, top, bot), ct, lf, ly, pf(dc, l, lf, T(S * .8) < lm ? T(S * .8) : lm, false)];
 }
 // the summary: page 0 the totals, then one page per exercise with every set (as many as fit, then "+ n more")
+// 1.14.0: the free strength session (Free session): FREE SESSION on top, the time without the pauses large, the heart rate under it,
+// the recording arc; START (the only key) opens the pause list
+function drawKrec(dc, F, S, P, now) {
+  const c = S / 2, G = gap(S), t = clock(Math.max(0, now - F.start - F.pauseT));
+  recRing(dc, S, P, true);
+  const tf = byInk(dc, [SM, XT], S * .1), ty = S * .22; put(dc, c, ty, tf, 'FREE SESSION|STRENGTH', S, P.acc, false, R0);
+  const hf = byInk(dc, [ME, SM, XT], S * .12), hy = S * .74; hrClock(dc, F, S, P, hy, now, hf, false);
+  const top = ty + dn(dc, tf, 'S') + G, bot = hy - up(dc, hf) - 2 * G;
+  const nf = numIn(dc, [t], [NTH, NHO, NME, NMI], [T(S * .8)], [c], top, bot, R0);
+  txt(dc, c, numY(dc, nf, top, bot), nf, t, P.fg);
+}
+// 1.14.0: a free session's summary: its state, the time, the areas ticked (or "No areas"), the heart rate, DONE
+function drawFsum(dc, F, S, P) {
+  const s = F.sum, c = S / 2, G = gap(S), st = s.st, a = s.areas || [], n = a.length;
+  const sf = byInk(dc, [SM, XT], S * .1), sy = S * .15 > up(dc, sf) + S * .1 ? S * .15 : up(dc, sf) + S * .1;
+  let stt = 'Sends when the phone is near|Waiting for the phone|Not sent yet', sc = P.fg, f = XT;
+  if (st === 'saved') { stt = 'SAVED'; sc = P.acc; f = sf; } else if (st === 'sending') { stt = 'SENDING'; sc = P.dim; f = sf; } else if (st === 'failed') { stt = 'NOT SAVED'; sc = P.acc; f = sf; }
+  put(dc, c, sy, f, stt, S, sc, false, R0);
+  put(dc, c, S * .87, XT, 'DONE', S, P.lbl, false, R0);
+  const hy = S * .73, ay = S * .62, at = n ? a.join(', ') + '|' + (n > 2 ? a.slice(0, 2).join(', ') + ' +' + (n - 2) + '|' : '') + plural(n, 'area', 'areas') : 'No areas';
+  put(dc, c, ay, XT, at, T(S * .8), n ? P.acc : P.lbl, false, R0);
+  const ht = s.hr ? s.hr.avg + ' avg, ' + s.hr.max + ' max|' + s.hr.avg + ' avg' : 'no heart rate|no HR';
+  const hm = roomC(dc, c, hy, XT, 'g', R0) - S * .07 - 2, h2 = pick(dc, ht, XT, hm, false), hw = twC(dc, h2, XT), x0 = c - (hw + S * .07) / 2;
+  heart(dc, x0 + S * .02, hy, S * .042, P.hr); putL(dc, x0 + S * .07, hy, XT, h2, S, P.fg, false, R0);
+  const top = sy + dn(dc, f, 'S') + G, bot = ay - up(dc, XT) - 2 * G, ct = clock(s.dur);
+  const nf = numIn(dc, [ct], [NHO, NME, NMI], [T(S * .7)], [c], top, bot, R0);
+  txt(dc, c, numY(dc, nf, top, bot), nf, ct, P.fg);
+}
 function drawSum(dc, F, S, P) {
   const s = F.sum, c = S / 2, G = gap(S); if (!s) return;
+  if (s.free) { drawFsum(dc, F, S, P); return; }
   const exs = s.ex, pg = F.sel;
   pageDots(dc, S, P, exs.length + 1, pg);
   const dy0 = S * .87, bt = dy0 - up(dc, XT) - G;
@@ -1826,7 +1862,7 @@ function trackPage(dc, S, P, R) {
  *      title and the footer from Draw.labelOf / subOf / iconOf / titleOf / footOf. The preview draws the same rows in the same item
  *      heights (Nav.build) with the selection in the middle, the title above the first row and the footer under the last. Where the
  *      firmware puts its rows on a round screen is its own business (not documented): this is the closest reading, not a copy. ---- */
-export const NAV_SCR = [SCR.HOME, SCR.MENU, SCR.TODAY, SCR.TPICK];
+export const NAV_SCR = [SCR.HOME, SCR.MENU, SCR.TODAY, SCR.TPICK, SCR.AREAS];
 export const navOn = F => !F.flash && NAV_SCR.includes(F.scr) && listItems(F).length > 0;
 /** row i's label, sub line ("long|short", null none), icon (null none), the settings row (set apart), the highlighted row (today's) */
 export function navLab(F, i) { const s = F.scr; if (s === SCR.HOME) return homeLabel(F, homeItems(F)[i]); const l = listItems(F); return i >= 0 && i < l.length ? l[i] : ''; }
@@ -1843,6 +1879,7 @@ export function navIcon(F, i) {
   if (s === SCR.HOME) { const k = homeItems(F)[i]; return k === SET_ROW ? 'set' : k; }
   if (s === SCR.TODAY) return F.dsp;
   if (s === SCR.MENU) return F.menu[i] === MENU.HIST ? 'hist' : null;
+  if (s === SCR.AREAS) return i < AREAS.length ? (F.areas & (1 << i) ? 'chk1' : 'chk0') : null; // 1.14.0: the firmware's toggles (Menu2 ToggleMenuItem), drawn as boxes
   return null;
 }
 /** the sub line is a name (cut at its end, no variants): today's workout, the account */
@@ -1855,6 +1892,7 @@ export function navTitle(F) {
   if (s === SCR.HOME) return ['RIDEFRAME', 'RIDEFRAME'];
   if (s === SCR.MENU) return F.start ? ['MENU', 'MENU'] : ['HISTORY & SETTINGS|SETTINGS', 'SETTINGS'];
   if (s === SCR.TODAY) { const t = (HOME[F.dsp] || '').toUpperCase(); return [t, t]; }
+  if (s === SCR.AREAS) return [AREA_Q, null]; // 1.14.0: Menu2's :title, as the firmware writes it
   if (F.tlev === 1) return ['TRAINING', 'TRAINING'];
   if (F.tlev === 2) { const t = catName(F.tcat).toUpperCase(); return [t, t]; }
   return ['INDOOR TRAINER', 'TRAINER'];
@@ -1895,7 +1933,7 @@ export function drawRow(dc, F, S, P, i, foc, oy, w, h, ox = 0) {
   const is = h * (st ? .3 : .42), iw = ic != null ? is + w * .03 : 0, rw = rv != null ? twC(dc, rv, sf) + w * .03 : 0;
   const tw = T(w * .72 - iw - rw), lt = pf(dc, lab, lf, tw, true), lw = twC(dc, lt, lf);
   const x0 = c - (iw + lw + rw) / 2, ly = oy + top + lhh / 2;
-  if (ic != null) icon(dc, ic, x0 + is / 2, ly, is, on >= 0 ? on : (st ? P.dim : P.acc));
+  if (ic != null) (ic === 'chk0' || ic === 'chk1' ? chkBox : icon)(dc, ic, x0 + is / 2, ly, is, on >= 0 ? on : (st ? P.dim : P.acc));
   txtL(dc, x0 + iw, ly, lf, lt, on >= 0 ? on : (st ? P.dim : (hot ? P.acc : P.fg)));
   if (rv != null) txtL(dc, x0 + iw + lw + w * .03, ly, sf, rv, on >= 0 ? on : P.lbl);
   if (hs) txt(dc, c, oy + top + lhh + shh / 2, sf, pf(dc, sub, sf, T(w * .8), su), on >= 0 ? on : P.dim);

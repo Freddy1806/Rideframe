@@ -71,7 +71,9 @@ function navLists(logger as Logger) as Boolean {
     Test.assertMessage(Q.scr == S_HOME, "a select within NAV_GUARD_MS: dropped");
     // strength: the choice, the exercise list (a row = the set screen), END (BACK with sets), the menu
     var S = NavKit.flow("kraft"); S.handle(E_ITEM, now, S.homeItems().indexOf("kraft"));
-    var NS = NavKit.show(S, "smode"); NavKit.pick(NS, 0);
+    var NS = NavKit.show(S, "smode");
+    Test.assertMessage(S.sel == SMODE_SEL && FREE_SESS.equals(Draw.labelOf(S, 0)) && FREE_ROW.equals(Draw.labelOf(S, 1)), "1.14.0: Free session first, the choice on Exercises");
+    NavKit.pick(NS, 1);
     var NP = NavKit.show(S, "pick");
     Test.assertMessage(S.scr == S_PICK && !NP.keyOf().equals(NS.keyOf()), "another screen, another menu");
     NavKit.pick(NP, 0);
@@ -146,5 +148,56 @@ function navLists(logger as Logger) as Boolean {
     // a screen that is no list stays FlowView's
     var V = TouchKit.run(), NV = new Nav(new NavKit.App(V), V, null, null);
     Test.assertMessage(!NV.isNative(), "a recording's data page: FlowView");
+    return true;
+}
+
+// 1.14.0 (the owner 08.12.): Free session: one row starts the timed recording (S_KREC, out O_KREC); START = the pause list; Save asks once
+// "What did you train?" as the firmware's own check list (Nav.buildAreas: a Menu2 of ToggleMenuItems, Done, Skip); BACK or Skip saves
+// without areas; the queue gets { free: true, sets: [], areas: [keys] } (tools/watch-api.mjs validate takes it)
+(:test)
+function navAreas(logger as Logger) as Boolean {
+    var now = 1700000000;
+    var F = NavKit.flow("kraft"); F.handle(E_ITEM, now, F.homeItems().indexOf("kraft"));
+    Test.assertMessage(F.scr == S_SMODE && F.sel == SMODE_SEL, "the choice, on Exercises");
+    F.handle(E_ITEM, now, 0);
+    var kr = false;
+    for (var i = 0; i < F.out.size(); i++) { if (numOf(F.out[i]["k"]) == O_KREC) { kr = true; } }
+    Test.assertMessage(F.scr == S_KREC && F.free && F.start == now && kr, "Free session: the timed recording at once (O_KREC)");
+    F.handle(E_HR, now + 60, 120); F.handle(E_HR, now + 61, 140);
+    F.handle(E_BACK, now + 100, null); F.handle(E_TAP, now + 100, null); F.handle(E_UP, now + 100, null);
+    Test.assertMessage(F.scr == S_KREC, "BACK, a tap, UP: nothing");
+    F.msNow = 1000; F.handle(E_START, now + 1200, null);
+    Test.assertMessage(F.scr == S_PAUSE && F.pausedTime() == 1200, "START: the pause list, the time");
+    F.msNow = 5000; F.handle(E_ITEM, now + 1300, [1, 5000]);
+    Test.assertMessage(F.scr == S_AREAS && F.listItems().size() == 8 && AREA_DONE.equals(F.listItems()[6]) && AREA_SKIP.equals(F.listItems()[7]), "Save: What did you train?");
+    var A = new NavKit.App(F), N = new Nav(A, F, null, null);
+    Test.assertMessage(N.isNative(), "a native list");
+    N.build();
+    Test.assertMessage(N.menu instanceof WatchUi.Menu2 && !(N.menu instanceof WatchUi.CustomMenu) && N.count == 8, "a Menu2 (toggles), not a CustomMenu");
+    var t0 = (N.menu as WatchUi.Menu2).getItem(0);
+    Test.assertMessage(t0 instanceof WatchUi.ToggleMenuItem && !(t0 as WatchUi.ToggleMenuItem).isEnabled(), "Push: a toggle, off");
+    N.shownAt = System.getTimer() - NAV_GUARD_MS - 1;
+    var m = N.menu as WatchUi.Menu2;
+    (N.mdel as MenuDel).onSelect(m.getItem(2) as WatchUi.MenuItem); (N.mdel as MenuDel).onSelect(m.getItem(3) as WatchUi.MenuItem);
+    (N.mdel as MenuDel).onSelect(m.getItem(0) as WatchUi.MenuItem); (N.mdel as MenuDel).onSelect(m.getItem(0) as WatchUi.MenuItem);
+    Test.assertMessage(F.scr == S_AREAS && F.areas == 12 && (m.getItem(2) as WatchUi.ToggleMenuItem).isEnabled() && !(m.getItem(0) as WatchUi.ToggleMenuItem).isEnabled(), "Legs, Core ticked; Push twice: off (areaSync)");
+    (N.mdel as MenuDel).onSelect(m.getItem(6) as WatchUi.MenuItem);
+    var q = F.queue[F.queue.size() - 1] as Dictionary, ar = q["areas"] as Array, su = F.sum as Dictionary;
+    Test.assertMessage(F.scr == S_SUM && q["free"] == true && (q["sets"] as Array).size() == 0 && numOf(q["duration"]) == 1200 && ar.size() == 2 && "legs".equals(ar[0]) && "core".equals(ar[1]), "Done: queued free, no sets, the areas' keys");
+    Test.assertMessage(q["hr"] instanceof Dictionary && numOf((q["hr"] as Dictionary)["max"]) == 140 && su["free"] == true && !F.free, "the heart rate; the summary");
+    Draw.screen(SmokeKit.smokeDc(), F, new Palette(), now, null);
+    F.handle(E_START, now + 1400, null);
+    Test.assertMessage(F.scr == S_HOME, "DONE: the start list");
+    // BACK on the question: saved, no areas
+    var G = NavKit.flow("kraft"); G.handle(E_ITEM, now, G.homeItems().indexOf("kraft")); G.handle(E_ITEM, now, 0); G.handle(E_START, now + 90, null);
+    G.msNow = 9000; G.handle(E_ITEM, now + 90, [1, 9000]); G.handle(E_ITEM, now + 90, 0);
+    var NG = new Nav(new NavKit.App(G), G, null, null); NG.build(); NG.shownAt = System.getTimer() - NAV_GUARD_MS - 1;
+    (NG.mdel as MenuDel).onBack();
+    var qg = G.queue[G.queue.size() - 1] as Dictionary;
+    Test.assertMessage(G.scr == S_SUM && qg["free"] == true && (qg["areas"] as Array).size() == 0, "BACK: saved without areas (Push ticked before is not kept)");
+    // Discard on the pause list: nothing queued
+    var D = NavKit.flow("kraft"); D.handle(E_ITEM, now, D.homeItems().indexOf("kraft")); D.handle(E_ITEM, now, 0); var dq = D.queue.size();
+    D.handle(E_START, now + 30, null); D.msNow = 9000; D.handle(E_ITEM, now + 30, [2, 9000]); D.handle(E_ITEM, now + 30, [1, 9900]);
+    Test.assertMessage(D.scr == S_HOME && D.queue.size() == dq && !D.free, "Discard: nothing queued");
     return true;
 }

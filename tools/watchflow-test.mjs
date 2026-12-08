@@ -300,18 +300,18 @@ test('more: the sports from the phone, one fixed page, no route', () => {
   const E = newFlow(null, { cfg: { ...CFG(), more: [] } }); go(E, [['item', 4]]); assert.equal(E.scr, SCR.MORE); go(E, ['start']); assert.equal(E.scr, SCR.MORE, 'empty list: nothing to start'); go(E, ['back']); assert.equal(E.scr, SCR.HOME);
 });
 test('strength: Exercises or a saved workout in one list; free = recent, then top 20, then the rest', () => {
-  const F = fl({ last: 'kraft' }); go(F, ['start']); assert.equal(F.scr, SCR.SMODE); assert.deepEqual(listItems(F), ['Free', 'Push day', 'Pull day', 'Leg day', 'Upper body', 'Lower body', 'Full body', 'One-arm pull-up', 'One-arm push-up'], '23.11.7: the saved Push day hides the standard one');
+  const F = fl({ last: 'kraft' }); go(F, ['start']); assert.equal(F.scr, SCR.SMODE); assert.deepEqual(listItems(F), ['Free session', 'Free', 'Push day', 'Pull day', 'Leg day', 'Upper body', 'Lower body', 'Full body', 'One-arm pull-up', 'One-arm push-up'], '23.11.7: the saved Push day hides the standard one');
   go(F, ['start']); assert.equal(F.scr, SCR.PICK); assert.deepEqual(listItems(F), ['Pull-ups', 'Squat', 'Biceps curls', 'Bench press', 'Plank']);
   go(F, ['start']); assert.equal(curEx(F).id, 'pull'); go(F, ['done', 'back']); assert.equal(F.scr, SCR.PICK); assert.equal(F.sel, 0, 'the list opens on the current exercise');
-  const G = mk(); go(G, ['start']); assert.equal(G.scr, SCR.SMODE, '23.11.7: no saved workouts: still the list (Free + the standard ones)'); assert.equal(listItems(G).length, 9);
+  const G = mk(); go(G, ['start']); assert.equal(G.scr, SCR.SMODE, '23.11.7: no saved workouts: still the list (Free + the standard ones)'); assert.equal(listItems(G).length, 10); assert.equal(G.sel, 1, '1.14.0: on Exercises (Free); Free session one up');
   assert.deepEqual(order({ ex: [{ id: 'a' }, { id: 'b' }, { id: 'c' }], top: ['c', 'zz'], recent: ['b'] }), [1, 2, 0]);
   const S = fl({ last: 'kraft' }); go(S, ['start', 'back']); assert.equal(S.scr, SCR.HOME, 'BACK on the choice: the start menu, Strength on top'); assert.equal(S.start, 0); assert.equal(listItems(S)[S.sel], 'Strength');
   const T = fl({ last: 'kraft' }); go(T, ['start', 'start', 'back']); assert.equal(T.scr, SCR.SMODE, 'BACK on the exercises without sets: the choice again (workouts or exercises)'); assert.equal(T.start, 0);
-  handle(T, 'item', 2000, 1); assert.equal(T.start, 2000, 'a new start'); assert.ok(T.plan);
+  assert.equal(T.sel, 1); handle(T, 'item', 2000, 2); assert.equal(T.start, 2000, 'a new start'); assert.ok(T.plan);
 });
 test('workout: guided set by set with its kg, reps and rest, next exercise, timed plank, done at the end', () => {
   const F = fl({ last: 'kraft' }); go(F, ['start']); assert.equal(F.scr, SCR.SMODE);
-  handle(F, 'item', 5000, 1); assert.equal(F.scr, SCR.SET); assert.equal(curEx(F).id, 'bench'); assert.deepEqual([F.kg, F.reps, setNo(F)], [85, 6, 1]); assert.equal(F.start, 1000, 'the session started on the strength screen');
+  handle(F, 'item', 5000, 2); assert.equal(F.scr, SCR.SET); assert.equal(curEx(F).id, 'bench'); assert.deepEqual([F.kg, F.reps, setNo(F)], [85, 6, 1]); assert.equal(F.start, 1000, 'the session started on the strength screen');
   handle(F, 'done', 5060); assert.equal(F.scr, SCR.REST); assert.equal(F.restLen, 120, 'rest from the workout'); assert.deepEqual(F.plan, { w: 0, i: 0, on: true, skip: [] }); assert.equal(F.sets[0].pi, 0);
   handle(F, 'tick', 5180); assert.equal(F.scr, SCR.SET); assert.deepEqual([curEx(F).id, F.kg, F.reps, setNo(F)], ['bench', 85, 6, 2]);
   go(F, ['down']); handle(F, 'done', 5200); assert.equal(F.sets.at(-1).kg, 82.5); handle(F, 'tap', 5201); assert.equal(curEx(F).id, 'curl', 'next exercise after its sets');
@@ -347,8 +347,8 @@ test('23.11. save as workout: free session -> asked, saved on the watch and queu
   assert.deepEqual(F.saveq.it, [['pull', 2, 10, 0, 90], ['squat', 1, 5, 100, 90]]);
   go(F, ['start']); assert.equal(F.scr, SCR.SAVEQ); const q0 = F.queue.length; go(F, ['start']); assert.equal(F.scr, SCR.HOME);
   assert.equal(F.queue.length, q0 + 1); const t = F.queue.at(-1); assert.ok(t.tpl && /^w/.test(t.tpl.id)); assert.deepEqual({ ...t.tpl, id: 0 }, { id: 0, n: 'Pull-ups + Squat', it: [['pull', 2, 10, 0, 90], ['squat', 1, 5, 100, 90]] });
-  assert.deepEqual(F.out.slice(-2), [{ k: 'tpl' }, { k: 'send' }]); assert.deepEqual(listItems({ ...F, scr: SCR.SMODE }).slice(0, 3), ['Free', 'Push day', 'Pull-ups + Squat'], 'on the watch at once, before the standard ones');
-  go(F, ['start']); handle(F, 'item', 3000, 2); assert.equal(curEx(F).id, 'pull'); go(F, ['done', 'tap', 'done']); assert.equal(F.scr, SCR.REST); go(F, ['tap', 'start']); assert.equal(curEx(F).id, 'squat'); go(F, ['done']);
+  assert.deepEqual(F.out.slice(-2), [{ k: 'tpl' }, { k: 'send' }]); assert.deepEqual(listItems({ ...F, scr: SCR.SMODE }).slice(0, 4), ['Free session', 'Free', 'Push day', 'Pull-ups + Squat'], 'on the watch at once, before the standard ones');
+  go(F, ['start']); handle(F, 'item', 3000, 3); assert.equal(curEx(F).id, 'pull'); go(F, ['done', 'tap', 'done']); assert.equal(F.scr, SCR.REST); go(F, ['tap', 'start']); assert.equal(curEx(F).id, 'squat'); go(F, ['done']);
   assert.equal(F.scr, SCR.SUM); assert.equal(F.saveq, null, 'the saved workout done as saved: no question'); go(F, ['start']); assert.equal(F.scr, SCR.HOME);
   const U = fl({ last: 'kraft' }); go(U, ['start', 'down', 'start', 'done', 'menu']); go(U, [['item', U.menu.indexOf(MENU.FIN)]]); assert.deepEqual(U.saveq.rows, ['Update Push day', 'Save as new', 'No'], 'workout ended early: changed');
   go(U, ['start', 'start']); assert.equal(U.queue.at(-1).tpl.id, 'w1', 'Update keeps the id'); assert.equal(U.queue.at(-1).tpl.n, 'Push day'); assert.deepEqual(U.cfg.w[0].it, [['bench', 1, 6, 85, 120]]);
@@ -456,7 +456,7 @@ test('lists in the twin: a row step = the row distance as drawn (the preview\'s 
   const rows = LIST_LAY.rows.map(r => r[1]), menu = LIST_LAY.menu.map(r => r[1]);
   assert.ok(Math.abs(dragRow(SCR.PICK) - (rows[2] - rows[0]) / 2) < .02, 'a list row step = the mean distance of the rows around the selected one');
   assert.ok(Math.abs(DRAG_MENU - (menu[1] - menu[0])) < .001, 'a menu row step = the menu row distance'); assert.equal(SWIPE_ROWS, 3);
-  const F = fl({ last: 'kraft' }); go(F, ['start', 'swipeUp']); assert.equal(F.sel, 3, 'strength list: a swipe 3 rows'); go(F, ['swipeUp', 'swipeUp', 'swipeUp']); assert.equal(F.sel, 8, 'clamped at the end, no wrap');
+  const F = fl({ last: 'kraft' }); go(F, ['start', 'swipeUp']); assert.equal(F.sel, 4, 'strength list (on Exercises, row 1): a swipe 3 rows'); go(F, ['swipeUp', 'swipeUp', 'swipeUp']); assert.equal(F.sel, 9, 'clamped at the end, no wrap');
   go(F, ['swipeDown', 'swipeDown', 'swipeDown']); assert.equal(F.sel, 0);
 });
 test('standard workouts: built in, sensible sets, reps and rest; kg 0; the same in Flow.mc', () => {
@@ -473,7 +473,7 @@ test('standard workouts: built in, sensible sets, reps and rest; kg 0; the same 
 });
 test('standard workouts: no account, no phone: Strength lists Free + the six; Push day walks through its plan with last time\'s or start values', () => {
   const F = newFlow({ ex: [] }, { scr: SCR.HOME, last: 'kraft', paired: false }); F.scr = SCR.HOME; go(F, ['start']); assert.equal(F.scr, SCR.SMODE);
-  assert.deepEqual(listItems(F), ['Free', 'Push day', 'Pull day', 'Leg day', 'Upper body', 'Lower body', 'Full body', 'One-arm pull-up', 'One-arm push-up']);
+  assert.deepEqual(listItems(F), ['Free session', 'Free', 'Push day', 'Pull day', 'Leg day', 'Upper body', 'Lower body', 'Full body', 'One-arm pull-up', 'One-arm push-up']);
   go(F, ['down', 'start']); assert.equal(F.scr, SCR.SET); assert.deepEqual([curEx(F).id, curEx(F).n, F.kg, F.reps, setNo(F)], ['bench', 'Bench press', 20, 6, 1], 'kg 0: the start value; the plan\'s reps');
   assert.deepEqual(listItems({ ...F, scr: SCR.PICK }).slice(0, 6), ['Bench press', 'Overhead press', 'Incline bench press', 'Dips', 'Lateral raise', 'Triceps pushdown'], 'its exercises are added to the empty setup');
   assert.equal(F.setup.ex.find(e => e.id === 'dip').t, 'bw', 'with their type');
@@ -531,4 +531,36 @@ test('1.14.0 pairing rows: paired = Connected (the account as its line), Sync no
   const rd = f => readFileSync(new URL('../garmin/source/' + f, import.meta.url), 'utf8'), mc = rd('Flow.mc'), app = rd('RideframeApp.mc'), api = rd('Api.mc');
   for (const t of ['const M_CONN = "Connected";', 'const M_REPAIR = "Pair again";', `const ACCT_MAX = ${ACCT_MAX};`, 'if (paired) { r.add(M_SYNC); r.add(M_CONN); r.add(M_REPAIR); }', 'else { r.add(M_PAIR); }', 'M_PAIR.equals(item) || M_REPAIR.equals(item)']) assert.ok(mc.includes(t), 'Flow.mc ' + t);
   assert.ok(api.includes('"/api/watch/me"') && app.includes('api.account(method(:onMe));') && app.includes('f.setAcct(Application.Storage.getValue("name"));') && app.includes('flow.setAcct((data as Dictionary)["name"]); keepName();'));
+});
+
+import { FREE_SESS, AREAS, AREA_KEYS, AREA_Q, SMODE_SEL, histEntry, histSub } from '../js/watchflow.js';
+import { validate as apiValidate, AREAS as API_AREAS } from './watch-api.mjs';
+test('1.14.0 Free session: one row starts a timed recording; START = the pause list; Save asks once what was trained (Done / Skip / BACK); the upload passes the API', () => {
+  const F = fl({ last: 'kraft' }); go(F, ['start']); assert.equal(F.scr, SCR.SMODE); assert.equal(F.sel, SMODE_SEL); assert.equal(listItems(F)[0], FREE_SESS);
+  handle(F, 'item', 2000, 0); assert.equal(F.scr, SCR.KREC); assert.ok(F.free); assert.equal(F.start, 2000); assert.deepEqual(F.out.at(-1), { k: 'krec' }, 'the native strength activity');
+  handle(F, 'hr', 2100, 120); handle(F, 'hr', 2200, 150);
+  for (const e of ['back', 'tap', 'up', 'down', 'menu', 'swipeLeft', 'swipeRight', 'swipeUp']) { handle(F, e, 2300); assert.equal(F.scr, SCR.KREC, e + ': nothing'); }
+  handle(F, 'start', 3000); assert.equal(F.scr, SCR.PAUSE); assert.equal(pausedTime(F), 1000);
+  handle(F, 'item', 3100, 0); assert.equal(F.scr, SCR.KREC, 'Resume'); assert.equal(F.pauseT, 100);
+  handle(F, 'start', 3300); const q0 = F.queue.length; handle(F, 'item', 3400, 1);
+  assert.equal(F.scr, SCR.AREAS); assert.equal(F.queue.length, q0, 'nothing queued before the answer'); assert.deepEqual(listItems(F), [...AREAS, 'Done', 'Skip']);
+  handle(F, 'item', 3410, 2); handle(F, 'item', 3410, 0); handle(F, 'item', 3410, 3); handle(F, 'item', 3410, 0); assert.equal(F.areas, 12, 'Legs, Core; Push on and off');
+  handle(F, 'item', 3420, 6); assert.equal(F.scr, SCR.SUM); assert.equal(F.queue.length, q0 + 1);
+  const s = F.queue.at(-1); assert.deepEqual({ ...s, id: 0 }, { id: 0, start: 2000, duration: 3400 - 2000 - 200, sets: [], free: true, areas: ['legs', 'core'], hr: { avg: 135, max: 150 } });
+  assert.deepEqual(F.sum.areas, ['Legs', 'Core']); assert.ok(F.sum.free); assert.equal(F.saveq, null, 'no Save as workout'); assert.ok(!F.free);
+  assert.deepEqual(F.out.slice(-2), [{ k: 'send' }, { k: 'hist', w: 'sum' }]);
+  const v = apiValidate({ ...s, id: 'free123456', start: Math.round(Date.now() / 1000) - 3000 }); assert.ok(!v.error, v.error); assert.deepEqual(v.areas, ['legs', 'core']); assert.deepEqual(API_AREAS, AREA_KEYS, 'the watch and the API name the same areas');
+  const e = histEntry(F, 'sum', s.id, 12081230); assert.ok(!/sets/.test(histSub(e)), 'the history: no "0 sets"');
+  go(F, ['start']); assert.equal(F.scr, SCR.HOME);
+  const G = fl({ last: 'kraft' }); go(G, ['start', 'up', 'start']); assert.equal(G.scr, SCR.KREC, 'UP, START: Free session by the buttons');
+  handle(G, 'start', 1100); handle(G, 'item', 1100, 1); handle(G, 'item', 1100, 4); handle(G, 'back', 1100);
+  assert.equal(G.scr, SCR.SUM); assert.deepEqual(G.queue.at(-1).areas, [], 'BACK: saved, no areas'); assert.ok(!apiValidate({ ...G.queue.at(-1), id: 'free123457', start: Math.round(Date.now() / 1000) - 300 }).error);
+  const H = fl({ last: 'kraft' }); go(H, ['start', 'up', 'start']); handle(H, 'start', 1100); handle(H, 'item', 1100, 1); handle(H, 'item', 1100, 7); assert.equal(H.scr, SCR.SUM); assert.deepEqual(H.queue.at(-1).areas, [], 'Skip');
+  const D = fl({ last: 'kraft' }); go(D, ['start', 'up', 'start']); const dq = D.queue.length; handle(D, 'start', 1100); handle(D, 'item', 1100, 2); handle(D, 'item', 1100, 1);
+  assert.equal(D.scr, SCR.HOME); assert.equal(D.queue.length, dq, 'Discard: nothing'); assert.ok(!D.free);
+  assert.equal(AREA_Q, 'What did you train?');
+  const fmc = readFileSync(new URL('../garmin/source/Flow.mc', import.meta.url), 'utf8'), nmc = readFileSync(new URL('../garmin/source/Nav.mc', import.meta.url), 'utf8'), amc = readFileSync(new URL('../garmin/source/RideframeApp.mc', import.meta.url), 'utf8');
+  for (const x of ['const FREE_SESS = "Free session";', 'const AREA_KEYS = ["push", "pull", "legs", "core", "full", "mobility"];', 'function freeEnd(', 'function freeGo(', 'if (s == S_KREC) { if (ev == E_START) { pause(now); } return; }', 'const SMODE_SEL = 1;']) assert.ok(fmc.includes(x), 'Flow.mc ' + x);
+  assert.ok(nmc.includes('new WatchUi.ToggleMenuItem(AREAS[i], null, i,') && nmc.includes('function areaSync()'), 'Nav.mc: the Menu2 of toggles');
+  assert.ok(amc.includes('else if (k == O_KREC) { if (rec == null) { startRecording(true); } }') && amc.includes('flow.scr == S_AREAS'), 'RideframeApp.mc: the native recording, paused while asked');
 });

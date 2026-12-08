@@ -161,7 +161,7 @@ START = pause, BACK = lap, or first closes the segment popup) ⇄ `PAUSE` → `R
 mode (run, ride, more, the trainer, strength: START on the rest or the menu's Pause; its clock and a running rest stop):
 **Resume** (selected) / **Save** / **Discard**, the title the sport and the time. Save saves at once (the summary); Discard asks
 once on the same screen (**Keep** selected / Discard). No hold to finish. See the key table below. `MORE` lists
-`cfg.more`, its sports record one fixed page. Strength (23.11.): `HOME` → `START` → `SMODE` (one list: **Exercises**, then the saved workouts; skipped when there are none) →
+`cfg.more`, its sports record one fixed page. Strength (23.11.): `HOME` → `START` → `SMODE` (one list: 1.14.0 **Free session**, **Exercises** (selected), then the saved workouts; skipped when there are none) →
 `PICK` (a workout's exercises first with "1/4 sets", then the rest: recent, top 21, the others) ⇄ `SET` → `REST` → `SET` ….
 `SET`: START on kg goes to reps, START on reps logs; the DONE pill (touch) logs at once; START held 0.7 s (`startHold`)
 switches kg / reps; a tap on a value focuses it. BACK in `SET` / `REST` → `PICK` (the exercise just done selected); BACK in
@@ -599,6 +599,8 @@ laps, pauses, saves or exits.
 | Data pages (REC) | closes the banner / popup, else nothing | next / before | next page | page before (never a lap) | START pause list, BACK lap |
 | Trainer ride (TREC) | watt page: −5 / +5 / −1 / +1 by quadrant; SKIP page: the pill; other pages: nothing | next / before | next page | page before | START pause list, BACK nothing, UP / DOWN held ± 5 W |
 | Set (strength) | DONE logs, a value focuses | – | menu | exercise list | as before (no wheel) |
+| Free session (KREC) | nothing | nothing | nothing | nothing | START pause list; BACK, UP, DOWN nothing |
+| What did you train? (native Menu2) | a toggle / Done / Skip | the firmware's scrolling | the firmware's | the firmware's (may be BACK: VERIFY) | UP / DOWN move, START the row, BACK = Skip |
 | Rest, summaries, Ready, Pair, History entry | as in 1.13.6 | page / value as before | – | – | as before |
 
 **The trainer's watt page** (page 2, `tPages` = target, watts, then the config's; `trWatts`, `FlowDelegate.wattQ` = `js/watchtouch.js
@@ -612,6 +614,19 @@ watts ridden (largest) and `TARGET 370 W` (a workout: `, +10 W`; short `TGT …`
 at 9 o'clock. A tap anywhere in a quarter outside the disc and inside the circle is that quarter: `E_ITEM 4..7`; a tap in the disc
 does nothing. −1 / +1 are exact (a free ride: target ± 1 in 30..1000; a workout: the offset ± 1 in ±150);
 −5 / +5 are exact too (no 5 W grid). The first page has no buttons any more. There is no ride menu with watts (gone since 1.13.2).
+
+**Free session** (the owner 08.12.; strength's choice, first row; the choice still opens on Exercises, so START, START is unchanged):
+one row (a tap, or UP then START) starts a timed strength recording at once (`S_KREC`, `drawKrec`): FREE SESSION, the time without
+the pauses large, the heart rate. The native activity is `ActivityRecording` SPORT_TRAINING / SUB_SPORT_STRENGTH_TRAINING (`O_KREC`:
+recorded even without the `recordActivity` setting, a free session being a timed recording by design). START = the pause list
+(Resume / Save / Discard; Discard asks once); BACK, UP, DOWN, taps and swipes do nothing. No sets. Save asks once **What did you
+train?** (`S_AREAS`): the firmware's own list, a `WatchUi.Menu2` titled "What did you train?" of six `ToggleMenuItem`s (Push, Pull,
+Legs, Core, Full body, Mobility; several at once), then `MenuItem`s Done and Skip (`Nav.buildAreas`; CheckboxMenu would take only
+CheckboxMenuItems, so Done and Skip would need boxes). Done saves the ticked areas; Skip or BACK saves none: it never blocks the save.
+The recording is paused while it asks. Then the summary (`drawFsum`: the state, the time, the areas, avg / max heart rate, DONE; no
+"Save as workout?") → the start list. The upload: `POST /api/watch/strength` `{ id, start, duration, sets: [], free: true, areas:
+["legs", "core"], hr }`; the server takes it only with `free: true` (tools/watch-api.mjs `validate`, its own commit: roll it out on the
+host first, else the watch gets 400 and drops the session, "NOT SAVED"). The phone's strength list does not show the areas yet.
 
 **A workout's first page** (`trNow`): bezel = the step now counting down (orange in work, grey otherwise); inner ring = one segment per rep
 of the set (done paper, now orange, to come dark grey), the sets in the rest between sets, the workout's entries outside repeats; top

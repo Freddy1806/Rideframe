@@ -383,6 +383,8 @@ module Draw {
         else if (s == S_SET) { drawSet(dc, F, S, P, now); }
         else if (s == S_REST) { drawRest(dc, F, S, P, now); }
         else if (s == S_SUM) { drawSum(dc, F, S, P); }
+        else if (s == S_KREC) { drawKrec(dc, F, S, P, now); } // 1.14.0: the free strength session
+        else if (s == S_AREAS) { var at = titleOf(F, now); list(dc, F, S, P, F.listItems(), at[0] as String, at[1], true, null, null, [] as Array); } // native: Nav (Menu2)
         else if (s == S_PAIR) { drawPair(dc, F, S, P); }
         else if (s == S_READY) { drawReady(dc, F, S, P); }
         else if (s == S_REC) { drawRec(dc, F, S, P, now); }
@@ -849,9 +851,46 @@ module Draw {
         return [u, S, 1, a1, ay, pf(dc, lt, a1, am1, false), nf, numY(dc, nf, top, bot), ct, lf, ly, pf(dc, l, lf, (S * 0.8).toNumber() < lm ? (S * 0.8).toNumber() : lm, false)] as Array;
     }
     // the summary: page 0 the totals, then one page per exercise with every set (as many as fit, then "+ n more")
+    // 1.14.0 (js drawKrec): the free strength session (Free session): FREE SESSION on top, the time without the pauses large, the heart
+    // rate under it, the recording arc; START (the only key) opens the pause list
+    function drawKrec(dc as Dc, F as Flow, S as Number, P as Palette, now as Number) as Void {
+        var c = S / 2, G = gap(S), el = now - F.start - F.pauseT, t = clock(el > 0 ? el : 0);
+        recRing(dc, S, P, true);
+        var tf = byInk(dc, [SM, XT], S * 0.1), ty = S * 0.22; put(dc, c, ty, tf, "FREE SESSION|STRENGTH", S, P.acc, false, R0);
+        var hf = byInk(dc, [ME, SM, XT], S * 0.12), hy = S * 0.74; hrClock(dc, F, S, P, hy, now, hf, false);
+        var top = ty + dn(dc, tf, "S") + G, bot = hy - up(dc, hf) - 2 * G;
+        var nf = numIn(dc, [t], [NTH, NHO, NME, NMI], [(S * 0.8).toNumber()], [c], top, bot, R0);
+        txt(dc, c, numY(dc, nf, top, bot), nf, t, P.fg);
+    }
+    // 1.14.0 (js drawFsum): a free session's summary: its state, the time, the areas ticked (or "No areas"), the heart rate, DONE
+    function drawFsum(dc as Dc, F as Flow, S as Number, P as Palette) as Void {
+        var s = F.sum;
+        if (s == null) { return; }
+        var c = S / 2, G = gap(S), st = numOf(s["st"]), a = arrOf(s["areas"]), n = a.size();
+        var sf = byInk(dc, [SM, XT], S * 0.1), sy = S * 0.15 > up(dc, sf) + S * 0.1 ? S * 0.15 : up(dc, sf) + S * 0.1;
+        var stt = "Sends when the phone is near|Waiting for the phone|Not sent yet", sc = P.fg, f = XT;
+        if (st == ST_SAVED) { stt = "SAVED"; sc = P.acc; f = sf; } else if (st == ST_SENDING) { stt = "SENDING"; sc = P.dim; f = sf; } else if (st == ST_FAILED) { stt = "NOT SAVED"; sc = P.acc; f = sf; }
+        put(dc, c, sy, f, stt, S, sc, false, R0);
+        put(dc, c, S * 0.87, XT, "DONE", S, P.lbl, false, R0);
+        var hy = S * 0.73, ay = S * 0.62, at = "No areas";
+        if (n > 0) {
+            var j = "", j2 = "";
+            for (var i = 0; i < n; i++) { j += (i > 0 ? ", " : "") + strOf(a[i]); if (i < 2) { j2 += (i > 0 ? ", " : "") + strOf(a[i]); } }
+            at = j + "|" + (n > 2 ? j2 + " +" + (n - 2).toString() + "|" : "") + plural(n, "area", "areas");
+        }
+        put(dc, c, ay, XT, at, (S * 0.8).toNumber(), n > 0 ? P.acc : P.lbl, false, R0);
+        var hd = s["hr"], ht = "no heart rate|no HR";
+        if (hd instanceof Dictionary) { var hx = hd as Dictionary, av = numOf(hx["avg"]).toString(); ht = av + " avg, " + numOf(hx["max"]).toString() + " max|" + av + " avg"; }
+        var hm = roomC(dc, c, hy, XT, "g", R0) - S * 0.07 - 2, h2 = pick(dc, ht, XT, hm, false), hw = twC(dc, h2, XT), x0 = c - (hw + S * 0.07) / 2;
+        heart(dc, x0 + S * 0.02, hy, S * 0.042, P.hr); putL(dc, x0 + S * 0.07, hy, XT, h2, S, P.fg, false, R0);
+        var top = sy + dn(dc, f, "S") + G, bot = ay - up(dc, XT) - 2 * G, ct = clock(numOf(s["dur"]));
+        var nf = numIn(dc, [ct], [NHO, NME, NMI], [(S * 0.7).toNumber()], [c], top, bot, R0);
+        txt(dc, c, numY(dc, nf, top, bot), nf, ct, P.fg);
+    }
     function drawSum(dc as Dc, F as Flow, S as Number, P as Palette) as Void {
         var s = F.sum, c = S / 2, G = gap(S);
         if (s == null) { return; }
+        if (s["free"] == true) { drawFsum(dc, F, S, P); return; } // 1.14.0: a free session
         var exs = arrOf(s["ex"]), pg = F.sel;
         pageDots(dc, S, P, exs.size() + 1, pg);
         var dy0 = S * 0.87, bt = dy0 - up(dc, XT) - G;
@@ -2310,6 +2349,7 @@ module Draw {
         if (s == S_PSCAN) { return ["POWER METER", "POWER"]; }
         if (s == S_TPICK) { if (F.tlev == 1) { return ["TRAINING", "TRAINING"]; } if (F.tlev == 2) { var cn = F.catName(F.tcat).toUpper(); return [cn, cn]; } return ["INDOOR TRAINER", "TRAINER"]; }
         if (s == S_TODAY) { var st = F.homeLabel(F.dsp).toUpper(); return [st, st]; } // 1.14.0: the sport's choice
+        if (s == S_AREAS) { return [AREA_Q, null]; } // 1.14.0: Menu2's :title (the fallback list only)
         return ["", ""];
     }
     // row i's label (Flow.listItems; the menu: Flow.menu)
@@ -2325,11 +2365,12 @@ module Draw {
         if (s == S_PICK) { return pickSub(dc, F, S, i); }
         if (s == S_SMODE) {
             var ws = F.workouts();
-            if (i <= 0 || i - 1 >= ws.size()) { return "Choose exercises|Exercises"; }
-            var it = arrOf(ws[i - 1]["it"]), n = 0;
+            if (i == 0) { return "Time and heart rate, no sets|Timed, no sets|Timed"; } // 1.14.0: Free session
+            if (i == 1 || i - 2 >= ws.size()) { return "Choose exercises|Exercises"; }
+            var it = arrOf(ws[i - 2]["it"]), n = 0;
             for (var j = 0; j < it.size(); j++) { var x = arrOf(it[j]); if (x.size() > 1) { n += numOf(x[1]); } }
             var ne = plural(it.size(), "exercise", "exercises");
-            if (ws[i - 1]["std"] == true) { return "Standard, " + ne + "|Standard"; } // 23.11.7: built into the watch
+            if (ws[i - 2]["std"] == true) { return "Standard, " + ne + "|Standard"; } // 23.11.7: built into the watch
             return ne + ", " + n.toString() + " sets|" + ne + "|" + n.toString() + " sets";
         }
         if (s == S_MORE) { var m = F.moreList(); if (i >= 0 && i < m.size()) { var y = arrOf(m[i]); if (y.size() > 0) { return Sports.group(strOf(y[0])); } } return null; }

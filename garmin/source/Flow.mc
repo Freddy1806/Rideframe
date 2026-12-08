@@ -79,6 +79,8 @@ const S_TODAY = 25;        // 1.14.0: a sport's choice with today's entry: Today
 const S_PSCAN = 26;        // 1.12.: the outdoor ride's power meter step (the watch's own one, else the app's own link pm)
 const S_HIST = 27;         // 1.13.5: the history (the start menu's MENU: History), a list of the last activities
 const S_HDET = 28;         // 1.13.5: one of them (UP / DOWN the one before / after)
+const S_KREC = 29;         // 1.14.0 (js SCR.KREC): the free strength session (Free session): the time, the heart rate; START = the pause list
+const S_AREAS = 30;        // 1.14.0 (js SCR.AREAS): after its Save, once: What did you train? (Nav.mc: a Menu2 of ToggleMenuItems)
 // events (js: the ev strings of handle())
 const E_UP = 1;
 const E_DOWN = 2;
@@ -152,6 +154,15 @@ const SET_ROW = "set";                // 1.14.0 (js SET_ROW, SET_LAB): the start
 const SET_LAB = "History & settings";
 const ACCT_MAX = 40;                  // 1.14.0 (js ACCT_MAX)
 const FREE_ROW = "Free";
+// 1.14.0 (js FREE_SESS, AREAS, AREA_KEYS, AREA_DONE, AREA_SKIP, AREA_Q, SMODE_SEL): the strength choice's first row, the areas a free
+// session may name (the upload's keys: tools/watch-api.mjs AREAS), the last two rows, the question; the choice opens on Exercises (row 1)
+const FREE_SESS = "Free session";
+const AREAS = ["Push", "Pull", "Legs", "Core", "Full body", "Mobility"];
+const AREA_KEYS = ["push", "pull", "legs", "core", "full", "mobility"];
+const AREA_DONE = "Done";
+const AREA_SKIP = "Skip";
+const AREA_Q = "What did you train?";
+const SMODE_SEL = 1;
 const FREE_RIDE = "Free ride (ERG)";   // 27.11.: js FREE_RIDE
 const T_FREE_SUB = "One target, + / - change it|One target"; // 1.13.1: js T_FREE_SUB (Free ride's sub line)
 // 27.11.6 (js TRAINING, CATS): S_TPICK is a chooser in three steps (tlev): Free ride / Training, the categories with workouts, a category's
@@ -207,6 +218,7 @@ const O_ERRCLR = 12;       // 1.13.4: the last error was read (the menu row): th
 // An entry is an Array of HN values: [sport, name, start (Unix s), local MMDDhhmm, moving s, metres, avg HR, max HR, avg W, NP, kcal (the
 // trainer: kJ), laps (strength: exercises), sets, 1 = uploaded, the upload's id]
 const O_HIST = 13;
+const O_KREC = 14;         // 1.14.0 (js 'krec'): a free session started: the app records the native strength activity (even without recordActivity)
 // 1.13.5 (js F.pcal '', 'ask', 'cal'): the power meter's calibration on S_PSCAN
 const PC_OFF = 0;
 const PC_ASK = 1;
@@ -497,6 +509,9 @@ class Flow {
     var holdCued as Boolean = false;
     // the pause screen, every mode (js: F.pz { from, sel0, at, conf, ms } and F.pauseT; pzOn = F.pz != null)
     var pauseT as Number = 0;                                   // strength: seconds paused in this session
+    var free as Boolean = false;                                // 1.14.0 (js F.free, F.areas, F.fEnd): a free session runs; the areas ticked (bits); its end
+    var areas as Number = 0;
+    var fEnd as Number = 0;
     var pzOn as Boolean = false;
     var pzFrom as Number = S_HOME;
     var pzSel0 as Number = 0;
@@ -795,7 +810,7 @@ class Flow {
     }
     // js LISTS: the list screens (on the watch the firmware draws them when Nav.native says so; FlowView draws them otherwise)
     function isListScr(s as Number) as Boolean {
-        return s == S_PICK || s == S_MENU || s == S_HOME || s == S_MORE || s == S_SMODE || s == S_RPICK || s == S_END || s == S_SAVEQ || s == S_PAUSE || s == S_TPICK || s == S_HIST || s == S_TODAY;
+        return s == S_PICK || s == S_MENU || s == S_HOME || s == S_MORE || s == S_SMODE || s == S_RPICK || s == S_END || s == S_SAVEQ || s == S_PAUSE || s == S_TPICK || s == S_HIST || s == S_TODAY || s == S_AREAS;
     }
     // js dragRow(s): FlowView's fallback list (a finger is the firmware's on a native one); kept for Draw's row pitch
     function dragRow() as Float {
@@ -998,6 +1013,7 @@ class Flow {
     function newId(now as Number) as String { return Math.rand().format("%08x") + now.format("%x"); }
     // js: finish(F, now): the session goes into the queue (sent and retried by the app), the summary shows, then the question to save it
     function finish(now as Number) as Void {
+        if (free) { fEnd = now; areas = 0; sel = 0; scr = S_AREAS; return; } // 1.14.0: a free session asks once what it was
         if (sets.size() == 0) { reset(); return; }
         var id = newId(now);
         var dur = now - start - pauseT; if (dur < 1) { dur = 1; }
@@ -1018,7 +1034,27 @@ class Flow {
         sel = 0; scr = S_SUM; cues.add(C_DONE); out.add({ "k" => O_KEEP } as Dictionary); out.add({ "k" => O_SEND } as Dictionary);
         out.add({ "k" => O_HIST, "w" => HW_SUM } as Dictionary); // 1.13.5: then the history
     }
+    // 1.14.0 (js freeEnd): Done (a = the areas ticked) / Skip / BACK (a = 0): queued (POST /api/watch/strength free: true), the summary
+    function freeEnd(a as Number, now as Number) as Void {
+        var id = newId(now), dur = fEnd - start - pauseT, ks = [] as Array<String>, ls = [] as Array<String>;
+        if (dur < 1) { dur = 1; }
+        for (var i = 0; i < AREAS.size(); i++) { if ((a & (1 << i)) != 0) { ks.add(AREA_KEYS[i]); ls.add(AREAS[i]); } }
+        var sess = { "id" => id, "start" => start, "duration" => dur, "sets" => [] as Array, "free" => true, "areas" => ks } as Dictionary, h = null;
+        if (hrN > 0) { h = { "avg" => rnd(hrSum.toFloat() / hrN), "max" => hrMax } as Dictionary; sess["hr"] = h; }
+        queue.add(sess);
+        sum = { "id" => id, "dur" => dur, "sets" => 0, "vol" => 0, "exs" => 0, "prs" => 0, "st" => paired ? ST_SENDING : ST_QUEUED, "hr" => h, "ex" => [] as Array,
+                "at" => start, "free" => true, "areas" => ls } as Dictionary;
+        saveq = null; free = false; areas = 0; fEnd = 0;
+        sets = [] as Array<Dictionary>; start = 0; pauseT = 0; restEnd = 0; plan = null; planSkip = [] as Array<Number>; holdAt = 0; hrN = 0; hrSum = 0; hrMax = 0;
+        sel = 0; scr = S_SUM; cues.add(C_DONE); out.add({ "k" => O_SEND } as Dictionary); out.add({ "k" => O_HIST, "w" => HW_SUM } as Dictionary);
+    }
+    // 1.14.0 (js freeGo): Free session: the timed recording starts at once (its clock from now)
+    function freeGo(now as Number) as Void {
+        free = true; start = now; pauseT = 0; sets = [] as Array<Dictionary>; plan = null; planSkip = [] as Array<Number>; hrN = 0; hrSum = 0; hrMax = 0; sel = 0; scr = S_KREC;
+        cues.add(C_START); out.add({ "k" => O_KREC } as Dictionary);
+    }
     function reset() as Void {
+        free = false; areas = 0; fEnd = 0;
         sets = [] as Array<Dictionary>; start = 0; pauseT = 0; pzConf = false; pzOn = false; restEnd = 0; plan = null; planSkip = [] as Array<Number>;
         flash = null; sum = null; saveq = null; endConf = false; holdAt = 0; sel = 0; scr = S_HOME; // 24.11.: the start menu, Strength on top
     }
@@ -1027,7 +1063,7 @@ class Flow {
     function strength(now as Number) as Void {
         start = now; sets = [] as Array<Dictionary>; sum = null; plan = null; last = "kraft"; sel = 0;
         if (exCount() == 0) { out.add({ "k" => O_SETUP } as Dictionary); }
-        if (workouts().size() > 0) { scr = S_SMODE; } else { toPick(false); }
+        if (workouts().size() > 0) { sel = SMODE_SEL; scr = S_SMODE; } else { toPick(false); } // 1.14.0: on Exercises; Free session one up
     }
     // js: saveTpl(F, asNew): on the watch at once (the strength list), for the account through the queue (POST /api/watch/workout)
     function saveTpl(asNew as Boolean, now as Number) as Void {
@@ -1051,7 +1087,7 @@ class Flow {
         if (sets.size() > 0) { endConf = false; sel = 0; scr = S_END; return; }
         var w = workouts().size();
         reset();
-        if (w > 0) { scr = S_SMODE; }
+        if (w > 0) { sel = 1; scr = S_SMODE; } // 1.14.0: on Exercises
     }
     // js: sent(F, id, res)
     function sent(id as String, res as Number) as Void {
@@ -1821,6 +1857,7 @@ class Flow {
         var paged = isList || s == S_REC || s == S_SUM || s == S_TSCAN;
         if (s == S_THR) { onTHr(ev, now); return; }
         if (s == S_TREC) { onTRec(ev, now, arg); return; } // before the swipe mapping: swipe up / down pages there like UP / DOWN
+        if (s == S_KREC) { if (ev == E_START) { pause(now); } return; } // 1.14.0: the free session: START = the pause list, nothing else
         if (s == S_TSUM) { onTSum(ev); return; }
         // 23.11.7: a swipe on a list (only when no drag events came: FlowDelegate swallows the swipe that ends a drag) moves it SWIPE_ROWS
         // rows with the finger, no wrapping; the data pages and the summary a page; a number counts up
@@ -1892,6 +1929,7 @@ class Flow {
                 else if (s == S_TPICK) { tUp(); }                                                       // 27.11.6: one step up
                 else if (s == S_HIST) { histBack(); }                                                   // 1.14.0: History & settings
                 else if (s == S_TODAY) { homeTo(dsp); }                                                 // 1.14.0: the start list on this sport
+                else if (s == S_AREAS) { freeEnd(0, now); }                                              // 1.14.0: BACK = Skip (saved, no areas)
                 else { reset(); } // SMODE: the strength screen; SAVEQ: = No
             }
             return;
@@ -2023,7 +2061,8 @@ class Flow {
         else if (s == S_HOME) { var h = homeItems(); for (var i = 0; i < h.size(); i++) { r.add(homeLabel(h[i])); } }
         else if (s == S_TODAY) { var e = todayOf(dsp); if (e != null) { r.add(dayLab(e)); } r.add("Start"); } // 1.14.0: the sport's choice
         else if (s == S_MORE) { var m = moreList(); for (var i = 0; i < m.size(); i++) { var x = arrOf(m[i]); r.add(x.size() > 1 ? strOf(x[1]) : ""); } }
-        else if (s == S_SMODE) { r.add(FREE_ROW); var w = workouts(); for (var i = 0; i < w.size(); i++) { r.add(strOf(w[i]["n"])); } }
+        else if (s == S_SMODE) { r.add(FREE_SESS); r.add(FREE_ROW); var w = workouts(); for (var i = 0; i < w.size(); i++) { r.add(strOf(w[i]["n"])); } }
+        else if (s == S_AREAS) { for (var i = 0; i < AREAS.size(); i++) { r.add(AREAS[i]); } r.add(AREA_DONE); r.add(AREA_SKIP); } // 1.14.0
         else if (s == S_RPICK) { r.add("None"); var l = routes; if (l != null) { for (var i = 0; i < l.size(); i++) { r.add(strOf(l[i]["name"])); } } }
         else if (s == S_END) {
             if (endConf) { var k = sets.size(); r = ["Keep", "Discard " + k.toString() + (k == 1 ? " set" : " sets")] as Array<String>; }
@@ -2057,7 +2096,8 @@ class Flow {
         }
         else if (s == S_TODAY) { var e = todayOf(dsp); if (e != null && i == 0) { todayGo(e, now); } else { sportStart(dsp, now); } }
         else if (s == S_MORE) { var x = arrOf(moreList()[i]); ready("other", x.size() > 0 ? strOf(x[0]) : "", x.size() > 1 ? strOf(x[1]) : ""); }
-        else if (s == S_SMODE) { if (start == 0) { start = now; } if (i == 0) { toPick(false); } else { startPlan(i - 1, now); } }
+        else if (s == S_SMODE) { if (start == 0) { start = now; } if (i == 0) { freeGo(now); } else if (i == 1) { toPick(false); } else { startPlan(i - 2, now); } }
+        else if (s == S_AREAS) { if (i < AREAS.size()) { areas = areas ^ (1 << i); } else { freeEnd(i == AREAS.size() ? areas : 0, now); } } // 1.14.0: a tick, Done, Skip
         else if (s == S_RPICK) { chooseRoute(i); }
         else if (s == S_END) {
             if (endConf) { if (i == 1) { reset(); } else { endConf = false; sel = 2; } } // the second step: Discard for real, or keep
@@ -2147,7 +2187,7 @@ class Flow {
         var day = histDay(numOf(e[H_LT])), t = Fields.hms(numOf(e[H_T])), k = strOf(e[H_K]), d = numOf(e[H_D]), key = "";
         if (d >= 100) { key = (d / 1000.0).format("%.1f") + " km"; }
         else if (k.equals("trainer") && numOf(e[H_PW]) > 0) { key = numOf(e[H_PW]).toString() + " W"; }
-        else if (k.equals("kraft")) { key = numOf(e[H_SETS]).toString() + " sets"; }
+        else if (k.equals("kraft") && numOf(e[H_SETS]) > 0) { key = numOf(e[H_SETS]).toString() + " sets"; } // 1.14.0: a free session has none
         return key.length() > 0 ? day + ", " + t + ", " + key + "|" + day + ", " + key + "|" + day : day + ", " + t + "|" + day;
     }
     // js: histBack(F): BACK on the list: History & settings, History selected (1.14.0; BACK there: the start list on its row)

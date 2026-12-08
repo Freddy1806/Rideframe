@@ -27,7 +27,7 @@ import { newLink, scan as tScan, connect as tConnect, stop as tStop, setTarget, 
   newWk, wkAt, wkTarget, wkTune, nextBy, wkLeft, wkEasy, wkFallback, WK_FB_ID, wkRec, wkClose, rideReport, hrZones, wkSkip, wkDur, calOn, calStart, wkStSec, wkBody } from './watchtrainer.js';
 export const SCR = { HOME: 'home', START: 'start', SMODE: 'smode', PICK: 'pick', SET: 'set', REST: 'rest', MENU: 'menu', SUM: 'sum', PAIR: 'pair', GLANCE: 'glance',
   MORE: 'more', READY: 'ready', REC: 'rec', PAUSE: 'pause', RSUM: 'rsum', RPICK: 'rpick', END: 'end', SAVEQ: 'saveq', TSCAN: 'tscan', TREC: 'trec', TSUM: 'tsum', TPICK: 'tpick', THR: 'thr',
-  TODAY: 'today', PSCAN: 'pscan', HIST: 'hist', HDET: 'hdet' };
+  TODAY: 'today', PSCAN: 'pscan', HIST: 'hist', HDET: 'hdet', KREC: 'krec', AREAS: 'areas' };
 export const KG_STEP = 2.5, KG_HOLD = 10, KG_MAX = 500, REPS_HOLD = 5, REPS_MAX = 100, SEC_STEP = 5, SEC_HOLD = 15, SEC_MAX = 600, REST_STEP = 15, PR_SECS = 3;
 export const LAP_SECS = 5, SEG_SECS = 5, PAUSE_MS = .7; // the lap banner and the segment result seconds, auto pause below 0.7 m/s
 /** 1.13.4 (the owner: auto pause resumed as soon as he moved his arm): it pauses below PAUSE_MS at once, but resumes only after RESUME_N samples
@@ -61,6 +61,15 @@ export function tsPages(F) { const s = F.tsum, r = ['ov']; if (s && s.iw && s.iw
 export function setHrZones(F, z) { F.hrZ = hrZones(z); }
 /** 23.11.: the strength list: the exercises (free), then the saved workouts (the phone's and those saved on the watch) */
 export const FREE = 'Free';
+/* ---- 1.14.0 (the owner 08.12.): "Free session", the strength choice's first row: one tap starts a timed strength recording (KREC: the
+ *      time large, the heart rate; the native strength activity even without the recordActivity setting, out 'krec'); START = the pause
+ *      list (Resume / Save / Discard). No sets. Save asks once "What did you train?" (AREAS, on the watch a Menu2 of ToggleMenuItems: the
+ *      areas, then Done and Skip; BACK or Skip = none, never blocks the save), then the summary. The upload: POST /api/watch/strength
+ *      { free: true, sets: [], duration, hr, areas: AREA_KEYS } (tools/watch-api.mjs validate). ---- */
+export const FREE_SESS = 'Free session', AREAS = ['Push', 'Pull', 'Legs', 'Core', 'Full body', 'Mobility'], AREA_KEYS = ['push', 'pull', 'legs', 'core', 'full', 'mobility'];
+/** the strength choice opens on Exercises (row 1), as before 1.14.0: START, START still opens the exercise list; Free session is one up */
+export const SMODE_SEL = 1;
+export const AREA_DONE = 'Done', AREA_SKIP = 'Skip', AREA_Q = 'What did you train?';
 /** shown in the menu title on the watch and in the preview, so the user can tell which file is on the watch; raise it with every watch file (garmin/source/Flow.mc VERSION) */
 export const VERSION = '1.14.0';
 /** BACK from the exercise list once sets are logged: nothing is lost without a second step */
@@ -89,7 +98,7 @@ export function newFlow(setup, o = {}) {
     rides: [], ftp: 0, wk: null, tw: -1, wkDone: 0, wkSum: null, hrZ: null,
     tlev: 0, tcat: '',
     today: null, sug: [], dsp: '', tnone: false, hrTo: 'tpick', pm: newLink(o.pm || '', true), fuel: null, spw: -1, spwAt: -1e9,
-    frameMs: 0, lc: null, err: '', hist: [], hi: 0, pcs: 0, pcal: '', acct: '' }; // 1.13.1: the frame time (the timer's floor), the list model's cache // 1.12.: today, the power meter, the fuel banner; 1.12.1: the watch's own power (spw)
+    frameMs: 0, lc: null, err: '', hist: [], hi: 0, pcs: 0, pcal: '', acct: '', free: false, areas: 0, fEnd: 0 }; // 1.13.1: the frame time (the timer's floor), the list model's cache // 1.12.: today, the power meter, the fuel banner; 1.12.1: the watch's own power (spw)
   setSetup(F, setup); setErr(F, o.err); setHist(F, o.hist); setAcct(F, o.acct); // 1.13.4: the crash guard's last error (Storage "err")
   return F; // 1.14.0: not paired the start list too (recording needs no phone); History & settings says Pair with phone
 }
@@ -243,7 +252,7 @@ export function stepValue(F, d, big) { const v = stepOf(F, F.focus, d, big); if 
 /** 1.14.0: the finger distance (screen fraction) that moves a list in the preview by one row (js/watchtouch.js: row by row, no
  *  finger-following; the watch's lists are the firmware's own, garmin/source/Nav.mc) */
 /** the list screens (Flow.mc isListScr; on the watch the firmware draws them, garmin/source/Nav.mc) */
-export const LISTS = [SCR.PICK, SCR.MENU, SCR.HOME, SCR.MORE, SCR.SMODE, SCR.RPICK, SCR.END, SCR.SAVEQ, SCR.PAUSE, SCR.TPICK, SCR.HIST, SCR.TODAY];
+export const LISTS = [SCR.PICK, SCR.MENU, SCR.HOME, SCR.MORE, SCR.SMODE, SCR.RPICK, SCR.END, SCR.SAVEQ, SCR.PAUSE, SCR.TPICK, SCR.HIST, SCR.TODAY, SCR.AREAS];
 export const dragRow = s => s === SCR.HOME ? HOME_LAY.dy : [SCR.MENU, SCR.END, SCR.SAVEQ, SCR.PAUSE].includes(s) ? DRAG_MENU : DRAG_ROW;
 /* ---- 1.14.0 (the owner on the fenix 8 with 1.13.6: touch "abgehackt"): the lists are the firmware's own on the watch (Nav.mc,
  *      WatchUi.CustomMenu), so nothing here follows a finger, coasts, snaps or flashes a tapped row any more; 1.13.6's step mode and its
@@ -330,6 +339,7 @@ function sumEx(F) {
 }
 /** finish: the session goes into the queue (sent and retried by the caller), the summary shows (then the question to save it as a workout) */
 export function finish(F, now) {
+  if (F.free) { F.fEnd = now; F.areas = 0; F.sel = 0; F.scr = SCR.AREAS; return; } // 1.14.0: a free session asks once what it was
   if (!F.sets.length) { reset(F); return; }
   const id = F.newId(), dur = Math.max(1, Math.round(now - F.start - F.pauseT)), sess = { id, start: Math.round(F.start), duration: dur, sets: F.sets.map(({ ex, kg, reps, t }) => ({ ex, kg, reps, t })) };
   const hr = F.hrN ? { avg: Math.round(F.hrSum / F.hrN), max: F.hrMax } : null; if (hr) sess.hr = hr;
@@ -340,13 +350,29 @@ export function finish(F, now) {
   F.sel = 0; F.scr = SCR.SUM; F.cues.push('done'); F.out.push({ k: 'keep' }, { k: 'send' }, { k: 'hist', w: 'sum' }); // 1.13.5: then the history
 }
 /** 24.11.: a finished or discarded session (and BACK out of strength) ends on the start menu, Strength on top (there is no strength ready screen any more) */
-function reset(F) { F.sets = []; F.start = 0; F.pauseT = 0; F.pz = null; F.restEnd = 0; F.plan = null; F.flash = null; F.sum = null; F.saveq = null; F.endConf = false; F.sel = 0; F.scr = SCR.HOME; }
-/** 24.11. (Freddy: "that can come directly when you tap Strength"): Strength on the start menu opens the choice (Exercises + saved workouts)
- *  or, without saved workouts, the exercise list; the session clock starts here. No setup yet: asked for, the list says it is loading. */
+/** 1.14.0: the free session's Done (a = the areas ticked, bits in AREAS order) / Skip / BACK (a = 0): queued, the summary */
+function freeEnd(F, a) {
+  const id = F.newId(), dur = Math.max(1, Math.round(F.fEnd - F.start - F.pauseT)), keys = AREA_KEYS.filter((k, i) => a & (1 << i));
+  const sess = { id, start: Math.round(F.start), duration: dur, sets: [], free: true, areas: keys }, hr = F.hrN ? { avg: Math.round(F.hrSum / F.hrN), max: F.hrMax } : null; if (hr) sess.hr = hr;
+  F.queue.push(sess);
+  F.sum = { id, dur, sets: 0, vol: 0, exs: 0, prs: 0, st: F.paired ? 'sending' : 'queued', hr, ex: [], at: Math.round(F.start), free: true, areas: AREAS.filter((k, i) => a & (1 << i)) };
+  F.saveq = null; F.free = false; F.areas = 0; F.fEnd = 0;
+  F.sets = []; F.start = 0; F.pauseT = 0; F.restEnd = 0; F.plan = null; F.hrN = F.hrSum = F.hrMax = 0;
+  F.sel = 0; F.scr = SCR.SUM; F.cues.push('done'); F.out.push({ k: 'send' }, { k: 'hist', w: 'sum' });
+}
+/** 1.14.0: Free session: the timed recording starts at once (its clock from now) */
+function freeGo(F, now) {
+  F.free = true; F.start = now; F.pauseT = 0; F.sets = []; F.plan = null; F.hrN = F.hrSum = F.hrMax = 0; F.sel = 0; F.scr = SCR.KREC;
+  F.cues.push('start'); F.out.push({ k: 'krec' });
+}
+function reset(F) { F.free = false; F.areas = 0; F.fEnd = 0; F.sets = []; F.start = 0; F.pauseT = 0; F.pz = null; F.restEnd = 0; F.plan = null; F.flash = null; F.sum = null; F.saveq = null; F.endConf = false; F.sel = 0; F.scr = SCR.HOME; }
+/** 24.11. (Freddy: "that can come directly when you tap Strength"): Strength on the start menu opens the choice (1.14.0: Free session,
+ *  Exercises, the saved workouts; the standard workouts are built in, so there always is one) or, without any workout, the exercise
+ *  list; the session clock starts here. No setup yet: asked for, the list says it is loading. */
 function strength(F, now) {
   F.start = now; F.sets = []; F.sum = null; F.plan = null; F.last = 'kraft'; F.sel = 0;
   if (!F.setup.ex.length) F.out.push({ k: 'setup' });
-  if (workouts(F).length) F.scr = SCR.SMODE; else toPick(F, false);
+  if (workouts(F).length) { F.sel = SMODE_SEL; F.scr = SCR.SMODE; } else toPick(F, false);
 }
 /** the exercise list has no exercises because the setup has not come yet */
 export const loading = F => !F.setup.ex.length;
@@ -407,7 +433,7 @@ export function histWhen(lt) { const h = Math.trunc(lt / 100) % 100, m = lt % 10
 /** the row's sub line ("long|shorter|short"): the day, the time, the distance or its key number */
 export function histSub(e) {
   const day = histDay(e[H_LT]), t = clock(e[H_T]), k = e[H_K];
-  const key = e[H_D] >= 100 ? (e[H_D] / 1000).toFixed(1) + ' km' : (k === 'trainer' && e[H_PW] > 0 ? e[H_PW] + ' W' : (k === 'kraft' ? e[H_SETS] + ' sets' : ''));
+  const key = e[H_D] >= 100 ? (e[H_D] / 1000).toFixed(1) + ' km' : (k === 'trainer' && e[H_PW] > 0 ? e[H_PW] + ' W' : (k === 'kraft' && e[H_SETS] > 0 ? e[H_SETS] + ' sets' : ''));
   return key.length > 0 ? day + ', ' + t + ', ' + key + '|' + day + ', ' + key + '|' + day : day + ', ' + t + '|' + day;
 }
 /** the local MMDDhhmm of a Date (the app: Gregorian.info of Time.now(), RideframeApp.localStamp) */
@@ -421,7 +447,7 @@ function onHdet(F, ev) {
   else if (ev === 'back' || ev === 'start' || ev === 'tap') { F.sel = clamp(F.hi, 0, Math.max(0, n - 1)); F.scr = SCR.HIST; }
 }
 /** BACK on the exercise list: with sets logged the end question, else back to the choice (nothing to lose) */
-function pickBack(F) { if (F.sets.length) { F.endConf = false; F.sel = 0; F.scr = SCR.END; } else { const w = workouts(F).length; reset(F); if (w) F.scr = SCR.SMODE; } }
+function pickBack(F) { if (F.sets.length) { F.endConf = false; F.sel = 0; F.scr = SCR.END; } else { const w = workouts(F).length; reset(F); if (w) { F.sel = 1; F.scr = SCR.SMODE; } } } // 1.14.0: on Exercises
 /** answer of one send: res = 'ok' (stored, also for a duplicate), 'drop' (the server refused it for good) or 'retry' (no phone / no server) */
 export function sent(F, id, res) {
   if (res !== 'retry') F.queue = F.queue.filter(s => s.id !== id);
@@ -908,6 +934,7 @@ function step(F, ev, now, arg) {
   const s = F.scr, list = LISTS.includes(s), paged = list || s === SCR.REC || s === SCR.SUM || s === SCR.TSCAN;
   if (s === SCR.THR) { onTHr(F, ev, now); return; }
   if (s === SCR.TREC) { onTRec(F, ev, now, arg); return; } // before the swipe mapping: swipe up / down pages there like UP / DOWN
+  if (s === SCR.KREC) { if (ev === 'start') pause(F, now); return; } // 1.14.0: the free session: START = the pause list, nothing else
   if (s === SCR.TSUM) { onTSum(F, ev); return; }
   // 23.11.7: a swipe on a list (only when no drag events came: FlowDelegate / watchsim swallow the swipe that ends a drag) moves it
   // SWIPE_ROWS rows with the finger, no wrapping; the data pages and the summary a page; a number counts up
@@ -957,6 +984,7 @@ function step(F, ev, now, arg) {
       else if (s === SCR.TPICK) tUp(F);
       else if (s === SCR.HIST) histBack(F); // 1.14.0: History & settings
       else if (s === SCR.TODAY) homeTo(F, F.dsp); // 1.14.0: the start list on this sport
+      else if (s === SCR.AREAS) freeEnd(F, 0); // 1.14.0: BACK = Skip (saved, no areas)
       else reset(F); // SMODE: the strength screen
     }
     return;
@@ -1057,7 +1085,8 @@ function listBuild(F) {
   if (s === SCR.HOME) return homeItems(F).map(k => homeLabel(F, k));
   if (s === SCR.TODAY) { const e = todayOf(F, F.dsp); return e ? [dayLab(F, e), 'Start'] : ['Start']; }
   if (s === SCR.MORE) return F.cfg.more.map(m => m[1]);
-  if (s === SCR.SMODE) return [FREE, ...workouts(F).map(w => w.n)];
+  if (s === SCR.SMODE) return [FREE_SESS, FREE, ...workouts(F).map(w => w.n)];
+  if (s === SCR.AREAS) return [...AREAS, AREA_DONE, AREA_SKIP];
   if (s === SCR.RPICK) return ['None', ...(F.routes || []).map(r => r.name)];
   if (s === SCR.END) return F.endConf ? ['Keep', `Discard ${F.sets.length} ${F.sets.length === 1 ? 'set' : 'sets'}`] : END_ROWS;
   if (s === SCR.SAVEQ) return F.saveq ? F.saveq.rows : [];
@@ -1075,7 +1104,8 @@ function pickItem(F, i, now) {
   else if (s === SCR.HOME) { const k = homeItems(F)[i]; if (k === SET_ROW) { F.sel = i; openMenu(F); } else sportGo(F, k, now); }
   else if (s === SCR.TODAY) { const e = todayOf(F, F.dsp); if (e && i === 0) todayGo(F, e, now); else sportStart(F, F.dsp, now); }
   else if (s === SCR.MORE) ready(F, 'other', F.cfg.more[i][0]);
-  else if (s === SCR.SMODE) { if (!F.start) F.start = now; if (i === 0) toPick(F, false); else startPlan(F, i - 1, now); }
+  else if (s === SCR.SMODE) { if (!F.start) F.start = now; if (i === 0) freeGo(F, now); else if (i === 1) toPick(F, false); else startPlan(F, i - 2, now); }
+  else if (s === SCR.AREAS) { if (i < AREAS.length) F.areas ^= 1 << i; else freeEnd(F, i === AREAS.length ? F.areas : 0); } // 1.14.0: a tick, Done, Skip
   else if (s === SCR.RPICK) chooseRoute(F, i);
   else if (s === SCR.END) {
     if (F.endConf) { if (i === 1) reset(F); else { F.endConf = false; F.sel = 2; } } // the second step: Discard for real, or keep

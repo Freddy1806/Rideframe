@@ -127,6 +127,7 @@ class Nav {
     }
     // a new menu for the screen now, focused on flow.sel
     function build() as Void {
+        if (flow.scr == S_AREAS) { buildAreas(); return; }
         var n = rows(), f = flow.sel < 0 ? 0 : (flow.sel >= n ? n - 1 : flow.sel);
         var lh = Graphics.getFontHeight(Graphics.FONT_SMALL) + Graphics.getFontHeight(Graphics.FONT_XTINY) + 16, lo = S * 16 / 100, hi = S * 26 / 100;
         var ih = lh < lo ? lo : (lh > hi ? hi : lh), th = S * 22 / 100, fh = S * 18 / 100;
@@ -138,6 +139,7 @@ class Nav {
     // the same screen and step: rows that came or went (the trainers found, a history entry, the menu's error row); every row draws
     // from Flow, so the rest is a redraw
     function patch() as Void {
+        if (flow.scr == S_AREAS) { return; } // a fixed Menu2 (buildAreas)
         var n = rows(), m = menu as WatchUi.CustomMenu;
         // VERIFY (Menu2.html): CustomMenu has Menu2's addItem / deleteItem (it extends Menu2); deleteItem takes the index
         while (count < n) { m.addItem(new RowItem(self, count)); count++; }
@@ -146,9 +148,35 @@ class Nav {
     // a row was chosen (the firmware: a tap, or START / ENTER)
     function select(i as Number) as Void {
         var t = System.getTimer();
-        if (i < 0 || t - shownAt < NAV_GUARD_MS) { return; }
+        if (i < 0 || t - shownAt < NAV_GUARD_MS) { areaSync(); return; }
         flow.sel = i;
         app.input(E_ITEM, [i, t]);
+        areaSync();
+    }
+    // 1.14.0 (the owner 08.12.): a free session's question after Save, "What did you train?": the firmware's own check list, a Menu2 (its
+    // :title a String) of ToggleMenuItems (the areas, Flow.AREAS; the firmware flips one on select, before onSelect runs) and two MenuItems,
+    // Done and Skip; the identifiers are the row numbers, so onSelect feeds E_ITEM as on every list. Flow keeps the ticks (areas, by E_ITEM);
+    // areaSync sets the toggles from it after each select, also when NAV_GUARD_MS dropped one the firmware had flipped. BACK = E_BACK = Skip.
+    // API (developer.garmin.com/connect-iq/api-docs/Toybox/WatchUi/): Menu2.html (initialize :title / :focus, addItem: any MenuItem but a
+    // CheckboxMenuItem, getItem(index), 3.0.0), ToggleMenuItem.html (initialize(label, subLabel, identifier, enabled, options), isEnabled,
+    // setEnabled, 3.0.0: "A ToggleMenuItem can be added to a Menu2"), MenuItem.html (initialize(label, subLabel, identifier, options), getId,
+    // 3.0.0). CheckboxMenu was not taken: its addItem takes only CheckboxMenuItems, so Done and Skip would need check boxes.
+    function buildAreas() as Void {
+        var m = new WatchUi.Menu2({ :title => AREA_Q, :focus => 0 });
+        for (var i = 0; i < AREAS.size(); i++) { m.addItem(new WatchUi.ToggleMenuItem(AREAS[i], null, i, (flow.areas & (1 << i)) != 0, null)); }
+        m.addItem(new WatchUi.MenuItem(AREA_DONE, null, AREAS.size(), null));
+        m.addItem(new WatchUi.MenuItem(AREA_SKIP, null, AREAS.size() + 1, null));
+        menu = m; mdel = new MenuDel(self); key = keyOf(); count = AREAS.size() + 2; shownAt = System.getTimer();
+        flow.sel = 0;
+    }
+    function areaSync() as Void {
+        var m = menu;
+        if (m == null || flow.scr != S_AREAS) { return; }
+        for (var i = 0; i < AREAS.size(); i++) {
+            // VERIFY (Menu2.getItem): returns the item at the index (null past the end); setEnabled on a shown ToggleMenuItem redraws it
+            var it = (m as WatchUi.Menu2).getItem(i);
+            if (it instanceof WatchUi.ToggleMenuItem) { (it as WatchUi.ToggleMenuItem).setEnabled((flow.areas & (1 << i)) != 0); }
+        }
     }
     function back() as Void {
         if (System.getTimer() - shownAt < NAV_GUARD_MS) { return; }

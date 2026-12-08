@@ -199,7 +199,7 @@ class RideframeApp extends Application.AppBase {
         var wasStart = flow.start;
         flow.msNow = System.getTimer(); // 1.13.2: the pause screen's tap guard (Flow.pzMs, CONF_MS)
         flow.handle(ev, now(), arg);
-        if (wasStart == 0 && flow.start != 0) { startRecording(); }
+        if (wasStart == 0 && flow.start != 0) { startRecording(false); }
         drain();
         navSync();
         pending = true; WatchUi.requestUpdate();
@@ -352,10 +352,11 @@ class RideframeApp extends Application.AppBase {
             else if (k == O_ERRCLR) { errN = 0; try { Application.Storage.deleteValue("err"); } catch (ex) { System.println("storage: err not deleted"); } } // 1.13.4
             else if (k == O_PM) { Application.Storage.setValue("pm", flow.pm.want); } // 1.12.: the power meter used last
             else if (k == O_HIST) { histKeep(numOf(o["w"])); } // 1.13.5: after the native save (O_SAVEACT / O_KEEP came first)
+            else if (k == O_KREC) { if (rec == null) { startRecording(true); } } // 1.14.0: a free session is a recording of its own
         }
         if (flow.routeId == null) { recorder.track = null; }
         recorder.sync();
-        if (rec != null && flow.start != 0) { pauseRecording(flow.scr == S_PAUSE && flow.rec == null); } // a paused strength workout stops its timer
+        if (rec != null && flow.start != 0) { pauseRecording((flow.scr == S_PAUSE || flow.scr == S_AREAS) && flow.rec == null); } // a paused strength workout stops its timer (1.14.0: also while asked what it was)
         if (flow.scr == S_SUM && rec != null) { stopRecording(true); }
         else if (flow.start == 0 && rec != null) { stopRecording(false); } // discarded, or back to the choice before a set (23.11.)
         if (!lastKey.equals(flow.last)) { lastKey = flow.last; Application.Storage.setValue("last", lastKey); }
@@ -593,8 +594,9 @@ class RideframeApp extends Application.AppBase {
     // ---- optional: the strength workout as a native strength activity, so it also lands in Garmin Connect ----
     // Dedupe: Garmin Connect may pass it on to Strava; RIDEFRAME links a Strava "WeightTraining" within 2 minutes of a watch
     // session to it instead of keeping two (tools/watch-feed.mjs linkStrength, js/actimport.js), in either order.
-    function startRecording() as Void {
-        if (Application.Properties.getValue("recordActivity") != true || !(Toybox has :ActivityRecording)) { return; }
+    // 1.14.0: force = a free session (Free session): it is a timed recording by design, so it records even without the setting
+    function startRecording(force as Boolean) as Void {
+        if ((!force && Application.Properties.getValue("recordActivity") != true) || !(Toybox has :ActivityRecording)) { return; }
         rec = ActivityRecording.createSession({ :name => "Strength", :sport => Activity.SPORT_TRAINING, :subSport => Activity.SUB_SPORT_STRENGTH_TRAINING });
         rec.start();
     }
