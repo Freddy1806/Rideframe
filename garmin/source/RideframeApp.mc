@@ -480,9 +480,16 @@ class RideframeApp extends Application.AppBase {
         else if (res == R_OK) { refresh(); }
     }
     /* ---- 19.11.: activities, routes, segments ---- */
+    // 1.14.0 (audit): Storage takes at most 32 KB per value (Application.Storage doc: "values are limited to 32 KB in size"; too large =
+    // not saved, an exception). Trainer bodies with their series and the workout's steps are up to ~14 KB each, so three of them made
+    // the whole queue fail to save (the copy from before stayed: a ride closed before it was sent was lost). Now the newest that fit
+    // are kept; the queue in memory stays whole and is sent as before.
     function saveActs() as Void {
-        try { Application.Storage.setValue("aqueue", acts); } // VERIFY (Application.Storage.setValue): which exception a too large value throws
-        catch (e) { System.println("storage: aqueue not kept"); }
+        for (var k = 0; k <= acts.size(); k++) {
+            try { Application.Storage.setValue("aqueue", k == 0 ? acts : acts.slice(k, acts.size())); if (k > 0) { System.println("storage: aqueue kept without the " + k + " oldest"); } return; }
+            catch (e) { } // VERIFY (Application.Storage.setValue): which exception a too large value throws (any is caught)
+        }
+        System.println("storage: aqueue not kept");
     }
     // the activity just saved (Recorder.activityBody) goes into the queue; at most 10 wait, the oldest goes first
     function queueAct() as Void {
