@@ -136,7 +136,7 @@ export class Highlands {
     if (v === undefined) { const t = this.A.make(e, null, () => 0.5); v = !t.obj.userData.off; this.usable.set(e, v); }
     return v;
   }
-  find(name) { const e = this.A.list.find(x => x.file.split('/').pop().replace(/\.glb$/, '') === name); return this.ok(e) ? e : null; }
+  find(name) { const m = x => x.file.split('/').pop().replace(/\.glb$/, '') === name, e = this.A.list.find(x => m(x) && x.world === 'highlands') || this.A.list.find(m); return this.ok(e) ? e : null; } // our own first: the host has story models of the same name (drache, zauberer ...)
   _parts(e) { // meshes of a model with their transform below the root: one InstancedMesh each
     let p = this.parts.get(e); if (p) return p; p = []; e.scene.updateMatrixWorld(true);
     e.scene.traverse(o => { if (o.isMesh && !o.isSkinnedMesh && !Array.isArray(o.material)) p.push({ geo: o.geometry, mat: o.material, m: o.matrixWorld.clone() }); });
@@ -347,7 +347,7 @@ export class Highlands {
     }
   }
   _birds() { // owls round the owlery, ravens over Glen Coe; real models when the figure set brings them, else simple flapping stand-ins
-    const r = this.r, f = this.f, model = n => this.A.list.find(x => new RegExp(n).test(x.file) && this.ok(x));
+    const r = this.r, f = this.f, model = n => this.A.list.find(x => new RegExp(n).test(x.file) && x.world === 'highlands' && this.ok(x)) || this.A.list.find(x => new RegExp(n).test(x.file) && this.ok(x));
     const make = (kind) => { const e = model(kind === 'owl' ? 'eule_flug|eule(?!nturm|_sitz|schnee)' : 'rabe|krähe|kraehe');
       if (e) { const { obj, mixer } = this.A.make(e, e.clips?.find(c => /flieg|gleit|flug/i.test(c.name))?.name, r); if (mixer) { mixer.obj = obj; this.mixers.push(mixer); } return obj; }
       return standInBird(kind); };
@@ -559,13 +559,13 @@ export class Highlands {
     const lat = this.find('laterne_magisch'), f = this.f, gx = x + Math.sin(yaw) * (R + 3), gz = z + Math.cos(yaw) * (R + 3);
     if (lat) for (const sd of [-1, 1]) for (let k = 0; k < 3; k++) { const px = gx + Math.cos(yaw) * sd * 3 + Math.sin(yaw) * k * 6, pz = gz - Math.sin(yaw) * sd * 3 + Math.cos(yaw) * k * 6; if (f.road(px, pz)?.d < ROAD_W + 1) continue;
       const { obj } = this.A.make(lat, null, this.r); obj.position.set(px, f.height(px, pz) - 0.05, pz); obj.rotation.y = yaw; this.w.scene.add(obj); this.w.props.push(obj); }
-    const wz = ['zauberer', 'zauberer_gruen', 'magier'].map(n => this.A.list.find(e => e.name === n && this.ok(e))).find(Boolean);
+    const wz = ['zauberer', 'zauberer_gruen', 'magier'].map(n => this.find(n)).find(Boolean);
     if (wz) { const px = gx + Math.sin(yaw) * 8, pz = gz + Math.cos(yaw) * 8; const { obj, mixer } = this.A.make(wz, wz.clips?.find(c => /stehen|zaubern/i.test(c.name))?.name, this.r);
       obj.position.set(px, f.height(px, pz), pz); obj.rotation.y = yaw; this.w.scene.add(obj); this.w.props.push(obj); if (mixer) { mixer.obj = obj; this.mixers.push(mixer); } }
   }
   /** sheep and cattle grazing in the fields (lowland, and sheep on the Highland verges), when the set brings the models */
   _livestock() {
-    const pick = re => this.A.list.filter(e => re.test(e.name || '') && this.ok(e)), sheep = pick(/^schaf/), cows = pick(/^(kuh|rind|hochlandrind)/), r = this.r, f = this.f, { spot } = this.ctx;
+    const pick = re => { const all = this.A.list.filter(e => re.test(e.name || '') && this.ok(e)), own = all.filter(e => e.world === 'highlands'); return own.length ? own : all; }, sheep = pick(/^schaf/), cows = pick(/^(kuh|rind|hochlandrind)/), r = this.r, f = this.f, { spot } = this.ctx;
     if (!sheep.length && !cows.length) return; let n = 0;
     for (let d = 400; d < this.L - 400; d += (this.low ? 700 : 2600) + r() * 900) {
       const herd = cows.length && (!sheep.length || r() < 0.35) ? cows : sheep, sd = r() < 0.5 ? -1 : 1, off = sd * (22 + r() * 60), cnt = herd === cows ? 3 + Math.floor(r() * 5) : 5 + Math.floor(r() * 9);
