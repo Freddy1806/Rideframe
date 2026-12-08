@@ -582,15 +582,21 @@ export class Highlands {
     const kinds = (this.low ? ['wanderer', 'schueler', 'schuelerin', 'fischer', 'zauberin', 'wanderer'] : ['schueler', 'schuelerin', 'wanderer', 'hexe', 'zauberer', 'zauberin', 'fischer', 'schueler']).map(n => this.find(n)).filter(Boolean);
     const walkOk = e => e.clips?.some(c => /geh|lauf|walk/i.test(c.name)); let n = 0;
     for (const s of segs) { if (!s.village || !kinds.length) continue; const a = s.from + 30, b = s.to - 30; if (b - a < 60) continue;
-      const want = s.place === 'town' ? 34 : s.place === 'hamlet' ? 4 : 12;
+      const want = Math.min(160, Math.round((b - a) / (s.place === 'town' ? 22 : s.place === 'hamlet' ? 110 : 45))); // a busy town street, a few souls in a hamlet
       for (let k = 0; k < want; k++) { const e = kinds[Math.floor(r() * kinds.length)], d = a + r() * (b - a), sd = r() < 0.5 ? -1 : 1;
         if (walkOk(e) && r() < 0.55) { // walking along the pavement, turning at the ends of the village
-          const off = sd * (ROAD_W + 2.2 + r() * 1.2), q = spot(d, off), o = this._fig(e, q.x, q.z, { clip: /geh|lauf|walk/i, range: 220 }); if (!o) continue;
+          const off = sd * (ROAD_W + 1.5 + r() * 0.8), q = spot(d, off), o = this._fig(e, q.x, q.z, { clip: /geh|lauf|walk/i, range: 260 }); if (!o) continue;
           this.walkers.push({ o, d, off, a, b, v: (1.1 + r() * 0.4) * (r() < 0.5 ? -1 : 1) }); n++; continue; }
-        const off = sd * (ROAD_W + (s.place === 'town' ? 1.6 + r() * 1.4 : 2.5 + r() * 6)), q = spot(d, off); /* town: on the pavement in front of the terraces */ if (this._fig(e, q.x, q.z, { yaw: this._faceRoad(q.x, q.z), range: 200 })) n++; }
+        const off = sd * (ROAD_W + (s.place === 'town' ? 1.6 + r() * 1.4 : 1.8 + r() * 3.2)), q = spot(d, off); /* town: on the pavement in front of the terraces */ if (this._fig(e, q.x, q.z, { yaw: this._faceRoad(q.x, q.z), range: 200 })) n++; }
     }
-    // the piper at the start (Glenfinnan), at the monument when there is one
-    if (P.piper != null) { const m = this.sp.monument, q = m ? { x: m.x + 6, z: m.z + 4 } : spot(P.piper, ROAD_W + 6);
+    // out on the road between the villages: hikers on the verge every ~1 km, now and then a group of students or a wizard waiting by the road
+    const out = (this.low ? ['wanderer', 'wanderer', 'fischer', 'schuelerin'] : ['wanderer', 'wanderer', 'schueler', 'schuelerin', 'zauberer', 'hexe', 'fischer']).map(n => this.find(n)).filter(Boolean);
+    if (out.length) for (let d = 600 + r() * 400; d < this.L - 300; d += 800 + r() * 700) { if (segs.some(s => s.village && d > s.from - 60 && d < s.to + 60)) continue;
+      const e = out[Math.floor(r() * out.length)], sd = r() < 0.5 ? -1 : 1;
+      if (walkOk(e) && r() < 0.6) { const off = sd * (ROAD_W + 1.6 + r() * 0.8), q = spot(d, off), o = this._fig(e, q.x, q.z, { clip: /geh|lauf|walk/i, range: 260 }); if (o) this.walkers.push({ o, d, off, a: d - 90, b: d + 90, v: (1.1 + r() * 0.3) * (r() < 0.5 ? -1 : 1) }); continue; }
+      const k = 1 + Math.floor(r() * 3); for (let j = 0; j < k; j++) { const q = spot(d + j * 1.6, sd * (ROAD_W + 2 + r() * 2.5)); this._fig(out[Math.floor(r() * out.length)], q.x, q.z, { yaw: this._faceRoad(q.x, q.z), range: 240 }); } }
+    // the piper at the start (Glenfinnan): by the road, where you set off
+    if (P.piper != null) { const q = spot(P.piper, ROAD_W + 3.5);
       const o = this._fig('dudelsackspieler', q.x, q.z, { yaw: this._faceRoad(q.x, q.z), range: 400 }); if (o) this.calls.push({ o, name: 'dudelsack', R: 260, loop: true }); }
     // the crew on the platform: driver and guard
     if (P.station && this.sp.station) { const st = this.sp.station;
@@ -611,7 +617,7 @@ export class Highlands {
     const { spot } = this.ctx, r = this.r, f = this.f, P = this.cfg.people || {};
     const flyer = (name, x, z, y, R, w) => { const e = this.find(name); if (!e) return null; const { obj, mixer } = this.A.make(e, e.clips?.find(c => /flieg|flug|gleit|fly/i.test(c.name))?.name, r);
       if (mixer) { mixer.obj = obj; this.mixers.push(mixer); } obj.userData.circle = { x, z, y, R, w, ph: r() * 6.28 }; this._noMirror(obj); this._add(obj, x, z, 2500); this.flyers.push(obj); return obj; };
-    if (P.dragon != null && P.dragon < this.L) { const q = spot(P.dragon, 260), o = flyer('drache', q.x, q.z, Math.max(f.height(q.x, q.z), 0) + 75, 230, 0.08); if (o) this.calls.push({ o, name: 'drache', R: 700, every: 28 }); }
+    if (P.dragon != null && P.dragon < this.L) { const q = spot(P.dragon, 260), o = flyer('drache', q.x, q.z, Math.max(f.height(q.x, q.z), 0) + 55, 190, 0.08); if (o) this.calls.push({ o, name: 'drache', R: 700, every: 28 }); }
     const gs = typeof P.griffin === 'string' ? this.sp[P.griffin] : null; if (gs) flyer('greif', gs.x, gs.z, (gs.y ?? f.height(gs.x, gs.z)) + 75, 110, -0.12);
     const glade = (name, d, n = 1) => { if (d == null || d > this.L) return; const sd = r() < 0.5 ? -1 : 1;
       for (const off of [70, 90, 55, 110]) { const q = spot(d, sd * off); if (f.height(q.x, q.z) > 2 && (f.road(q.x, q.z)?.d ?? 99) > ROAD_W + 30) { for (let k = 0; k < n; k++) this._fig(name, q.x + (r() - 0.5) * 8, q.z + (r() - 0.5) * 8, { yaw: this._faceRoad(q.x, q.z), range: 450, R: 2 }); return; } } };
