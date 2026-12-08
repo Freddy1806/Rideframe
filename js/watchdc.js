@@ -83,6 +83,6 @@ export class Dc {
   fillRectangle(x, y, w, h) { this.shapes.push({ k: 'rect', x0: x, y0: y, x1: x + w, y1: y + h, col: this.fg }); const g = this.g; if (g) { g.fillStyle = hex(this.fg); g.fillRect(x, y, w, h); } }
   fillRoundedRectangle(x, y, w, h, r) { this.shapes.push({ k: 'pill', x0: x, y0: y, x1: x + w, y1: y + h, col: this.fg }); const g = this.g; if (g) { g.beginPath(); g.roundRect(x, y, w, h, r); g.fillStyle = hex(this.fg); g.fill(); } }
   drawRoundedRectangle(x, y, w, h, r) { this.shapes.push({ k: 'frame', x0: x, y0: y, x1: x + w, y1: y + h, col: this.fg }); const g = this.g; if (g) { g.beginPath(); g.roundRect(x, y, w, h, r); g.strokeStyle = hex(this.fg); g.lineWidth = this.pen; g.stroke(); } }
-  fillPolygon(p) { const xs = p.map(q => q[0]), ys = p.map(q => q[1]); this.shapes.push({ k: 'poly', x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys), col: this.fg });
+  fillPolygon(p) { const xs = p.map(q => q[0]), ys = p.map(q => q[1]); this.shapes.push({ k: 'poly', x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys), col: this.fg, pts: p.map(q => [q[0], q[1]]) });
     const g = this.g; if (g) { g.beginPath(); g.moveTo(p[0][0], p[0][1]); for (const q of p.slice(1)) g.lineTo(q[0], q[1]); g.closePath(); g.fillStyle = hex(this.fg); g.fill(); } }
 }

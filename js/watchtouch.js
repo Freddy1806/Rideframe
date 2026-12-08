@@ -19,6 +19,7 @@
 //    yet: one action per gesture.
 import { SCR, dragRow, listItems, tPage, tsPages, spwOn, WQ_ITEM } from './watchflow.js';
 import { shown } from './watchtrainer.js';
+import { WQ_R } from './watchscreens.js';
 
 /** TAP_SLOP: the finger may move this much (screen fraction: 13 px on 260, 21 px on 416) and it is still a tap, nothing moves yet;
  *  SWIPE_X: a sideways swipe's travel (16 %: 42 px on 260); SWIPE_RATIO: sideways at least this times the vertical travel (a swipe may
@@ -54,11 +55,10 @@ export function rowHit(F, u, v, L, now) {
   return i >= 0 && i < n ? i : -1;
 }
 /** 1.14.0: the watt page's button under a finger at (u, v): its quadrant (0 top left -5, 1 top right +5, 2 bottom left -1, 3 bottom
- *  right +1), -1 in the centre block (the watts and the target: no button) or off the round screen (FlowDelegate.mc wattQ) */
-export const WQ_CU = .2, WQ_CV0 = .37, WQ_CV1 = .65;
+ *  right +1), -1 in the centre disc (WQ_R: the watts and the target, no area) or off the round screen (FlowDelegate.mc wattQ) */
 export function wattQ(u, v) {
-  if (Math.abs(u - .5) < WQ_CU && v > WQ_CV0 && v < WQ_CV1) return -1;
-  if ((u - .5) * (u - .5) + (v - .5) * (v - .5) > .25) return -1;
+  const d = (u - .5) * (u - .5) + (v - .5) * (v - .5);
+  if (d < WQ_R * WQ_R || d > .25) return -1;
   return (v >= .5 ? 2 : 0) + (u >= .5 ? 1 : 0);
 }
 /** a tap at (u, v): the flow's event (the tap table; FlowDelegate.mc Touch.tapAt). Recording: only controls take a tap (the trainer's
@@ -70,7 +70,7 @@ export function tapAt(F, u, v, ms, io) {
   if (s === SCR.READY && F.sp !== 'other' && L.route > 0 && Math.abs(v - L.route) < .04) return send('down'); // the route line
   if (s === SCR.TREC) {
     if (F.tr && tPage(F) === 'skip') { if (L.kw > 0 && v > L.k0 - .02 && v < L.k1 + .02 && Math.abs(u - .5) < L.kw + .02) send('item', 3); return; }
-    if (F.tr && tPage(F) === 'watts') { const q = wattQ(u, v); if (q >= 0) send('item', WQ_ITEM + q); } // 1.14.0: the four buttons
+    if (F.tr && tPage(F) === 'watts') { const q = wattQ(u, v); if (q >= 0) send('item', WQ_ITEM + q); } // 1.14.0: the four quarters
     return; // 1.13.6: another page (1.14.0: the target page too): no control, nothing
   }
   if (s === SCR.THR || s === SCR.TSCAN && !tList(F) || s === SCR.PSCAN && !pList(F, io.now)) return send('tap');

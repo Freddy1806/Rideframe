@@ -204,9 +204,10 @@ export const SCENES = [
   ['trec', 'Trainer ride: 1000 W target', () => ({ F: ride() })],
   ['trec-noerg', 'Trainer ride: power only, no ERG', () => ({ F: ride({ ctl: false }) })],
   // 1.14.0: the watt page (page 2): the watts ridden, TARGET, -5 / +5 / -1 / +1 (o.wq: that button pressed)
-  ['trec-watts', 'Watt page: free ride, 1250 W ridden, target 1000 W', () => { const F = ride(); F.tr.pg = 1; return { F }; }],
-  ['trec-watts-press', 'Watt page: +1 just pressed (orange)', () => { const F = ride({ tgt: 251 }); F.tr.pg = 1; F.link.pw = 248; F.tr.wq = 3; F.tr.wqT = NOW; return { F }; }],
-  ['trec-watts-wk', 'Watt page in a workout: TARGET 1275 W, +25 W', () => { const F = wkRide(); F.tr.pg = 1; return { F }; }],
+  ['trec-watts', 'Watt dial: free ride, 362 W ridden, target 370 W', () => { const F = ride({ tgt: 370 }); F.tr.pg = 1; F.link.pw = 362; return { F }; }],
+  ['trec-watts-press', 'Watt dial: +5 just pressed (orange), 362 W, target 375 W', () => { const F = ride({ tgt: 375 }); F.tr.pg = 1; F.link.pw = 362; F.tr.wq = 1; F.tr.wqT = NOW; return { F }; }],
+  ['trec-watts-wk', 'Watt dial in a workout: 268 W, TARGET 270 W, +10 W', () => { const F = wkRide({ tgt: 270, ha: 10 }); F.tr.pg = 1; F.link.pw = 268; return { F }; }],
+  ['trec-watts-max', 'Watt dial, overflow check: 1250 W ridden, TARGET 1275 W, +25 W', () => { const F = wkRide(); F.tr.pg = 1; return { F }; }],
   ['trec-watts-wk-neg', 'Watt page in a workout: offset -150 W, 3-digit', () => { const F = wkRide({ at: 3000 + 600 + 1, ea: -150, tgt: 975 }); F.tr.pg = 1; F.link.pw = 968; return { F }; }],
   ['trec-body', 'Trainer ride: body page (free ride: page 3 of 4)', () => ({ F: ride({ pg: 1 }) })],
   ['trec-stats', 'Trainer ride: stats page (the last)', () => ({ F: ride({ pg: 2 }) })],

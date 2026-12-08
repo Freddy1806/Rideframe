@@ -88,7 +88,7 @@ function smokeTouch(logger as Logger) as Boolean {
     }
     var a2 = TR.tgt; Td.tapAt(0.5, 0.5, t); Test.assertMessage(TR.tgt == a2, "the centre block: nothing");
     for (var q2 = 0; q2 < 40; q2++) { Td.tapAt(0.25, 0.2, t); } Test.assertMessage(TR.tgt == TW_MIN, "-5 down to TW_MIN");
-    Test.assertMessage(wattQ(0.25, 0.2) == 0 && wattQ(0.75, 0.2) == 1 && wattQ(0.25, 0.8) == 2 && wattQ(0.75, 0.8) == 3 && wattQ(0.5, 0.5) == -1 && wattQ(0.02, 0.02) == -1, "wattQ");
+    Test.assertMessage(wattQ(0.25, 0.2) == 0 && wattQ(0.75, 0.2) == 1 && wattQ(0.25, 0.8) == 2 && wattQ(0.75, 0.8) == 3 && wattQ(0.5, 0.5) == -1 && wattQ(0.5, 0.3) == -1 && wattQ(0.45, 0.2) == 0 && wattQ(0.02, 0.02) == -1, "wattQ");
     Test.assertMessage(A.errs + B.errs + C.errs + Ta.errs == 0, "no input threw");
     return true;
 }

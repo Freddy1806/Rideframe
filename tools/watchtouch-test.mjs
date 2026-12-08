@@ -220,3 +220,14 @@ test('1.13.2 Monkey C KeyPad has the JavaScript\'s numbers and rules; the hold t
   assert.ok(!/holdPart|drawTEnd|Hold to finish/.test(dmc), 'Draw.mc: no ring, no ride menu');
   assert.ok(app.includes('flow.msNow = System.getTimer();') && !app.includes('needsFrame'), 'RideframeApp.mc: the tap guard\'s clock');
 });
+
+import { wattQ } from '../js/watchtouch.js';
+import { WQ_R, wqPoly } from '../js/watchscreens.js';
+test('1.14.0 the watt dial: four quarters by quadrant, nothing in the centre disc or off the screen; each quarter one polygon within the 64-point limit; Draw.mc mirrors it', () => {
+  assert.deepEqual([wattQ(.25, .2), wattQ(.75, .2), wattQ(.25, .8), wattQ(.75, .8)], [0, 1, 2, 3]);
+  assert.equal(wattQ(.5, .5), -1); assert.equal(wattQ(.5, .5 - WQ_R + .01), -1); assert.equal(wattQ(.45, .2), 0); assert.equal(wattQ(.02, .02), -1);
+  for (let q = 0; q < 4; q++) { const p = wqPoly(260, q, 4); assert.ok(p.length > 3 && p.length <= 64, 'Dc.fillPolygon: at most 64 points'); }
+  const dmc = readFileSync(new URL('../garmin/source/Draw.mc', import.meta.url), 'utf8'), del = readFileSync(new URL('../garmin/source/FlowDelegate.mc', import.meta.url), 'utf8');
+  assert.ok(dmc.includes('const WQ_R = 0.28;') && dmc.includes('function wqPoly(') && dmc.includes('dc.fillPolygon(wqPoly(S, q, g));') && !dmc.includes('WQ_X') && dmc.includes('wq = amoled ?'), 'Draw.mc: the dial');
+  assert.ok(del.includes('if (d < WQ_R * WQ_R || d > 0.25) { return -1; }') && !del.includes('WQ_CU'), 'FlowDelegate.mc: the centre disc');
+});

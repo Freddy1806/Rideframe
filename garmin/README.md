@@ -184,7 +184,7 @@ everywhere but `SET`; BACK on `REC`, `TREC`, `PAUSE`); the others on the release
 
 **One way to operate (1.13.3, `tools/watch-design.cjs` → `8_concept.png`).** START confirms or stops, BACK goes back (a lap while
 recording), UP / DOWN move or page, touch is optional. Where the screens still differ: `TREC` changes the watts only with UP / DOWN
-held (5 W) or (1.14.0) the watt page's four buttons, BACK does nothing there and the SKIP pill is touch only; `SET` switches kg ↔ reps with START held; the
+held (5 W) or (1.14.0) the watt dial's four quarters, BACK does nothing there and the SKIP pill is touch only; `SET` switches kg ↔ reps with START held; the
 strength menu (Undo last set, Skip exercise, Change exercise) opens with BACK held or a swipe; on `REST` only a tap skips the rest
 (buttons: BACK, exercise list); the summaries take a tap differently (`TSUM`: next page, `SUM` / `RSUM`: done).
 **Frame caches (1.13.3, `Draw.mc` `gFm`, `gPf`, `gMx`, `gPs`, `cacheFor`; `js/watchscreens.js` `FM`, `PF`, `MX`, `LC.ps`).** The font
@@ -341,8 +341,8 @@ ERG), **Lost · reconnecting** (keeps trying the whole ride, the target is sent 
 page 1 a free ride: the target big (start = the last target, default 100 W, 30 to 1000 W), power, cadence, heart rate and
 the time; page 1 in a workout (1.14.0, `trNow`): the step counting down on the bezel, the reps as segments, SET / REP, the time
 left big, watts ridden / target, heart rate, cadence, what comes next. Page 2 (1.14.0, fixed, the config cannot remove it): the
-watt page, the watts ridden and TARGET in the middle, −5 / +5 / −1 / +1 in the four quadrants (the only touch control of the
-watts; orange for the second a button was pressed). UP / DOWN held = ± 5 W on any page. START =
+watt page, a dial: the screen is four quarters (−5 top left, +5 top right, −1 bottom left, +1 bottom right; the only touch control
+of the watts; orange for the second one was pressed) around an ink disc with the watts ridden and TARGET. UP / DOWN held = ± 5 W on any page. START =
 pause (the clock stops, the trainer goes to 30 W) and the pause list (Resume / Save / Discard). UP / DOWN and swipe up / down =
 the pages. BACK does nothing (1.13.2: the ride menu is gone; the watts change only on the target page). Save: the summary (time, avg / max power, kJ, cadence,
 avg / max heart rate), the trainer is let go (the laptop can take it).
@@ -602,9 +602,15 @@ laps, pauses, saves or exits.
 | Rest, summaries, Ready, Pair, History entry | as in 1.13.6 | page / value as before | – | – | as before |
 
 **The trainer's watt page** (page 2, `tPages` = target, watts, then the config's; `trWatts`, `FlowDelegate.wattQ` = `js/watchtouch.js
-wattQ`): the watts ridden big in the middle, `TARGET 251 W` (a workout: `, +10 W`) under them; four buttons centred at (0.29 / 0.71,
-0.255 / 0.765) S, 0.28 × 0.16 S, but a tap anywhere in a quadrant outside the centre block (|u − 0.5| < 0.2, 0.37 < v < 0.65) and inside
-the circle is its button: `E_ITEM 4..7`. −1 / +1 are exact (a free ride: target ± 1 in 30..1000; a workout: the offset ± 1 in ±150);
+wattQ`) is a dial (the owner 08.12.: "no buttons, areas"): the round screen is four quarters that are the touch areas themselves,
+filled out to the bezel (each one `Dc.fillPolygon` of 26 points, `wqPoly`; the API's limit is 64), split by a thin ink cross
+(0.016 S), the label large towards the outer corner. Greys: AMOLED −5 #2e2e2b, +5 #63635e, −1 #232321, +1 #52524e (all between ink
+#0b0b0b and #8b8b85); a MIP watch (fenix 8, the 64-colour palette) has only two greys between black and white, so there −5 / −1 are
+#555555 with white labels and +5 / +1 #aaaaaa with black labels (the 5 W and 1 W quarters look the same there; the labels tell them
+apart). The pressed quarter is orange for that second. In the middle an ink disc (radius 0.28 S) holds the trainer / heart marks, the
+watts ridden (largest) and `TARGET 370 W` (a workout: `, +10 W`; short `TGT …` when it does not fit); the page dots sit on an ink notch
+at 9 o'clock. A tap anywhere in a quarter outside the disc and inside the circle is that quarter: `E_ITEM 4..7`; a tap in the disc
+does nothing. −1 / +1 are exact (a free ride: target ± 1 in 30..1000; a workout: the offset ± 1 in ±150);
 −5 / +5 are exact too (no 5 W grid). The first page has no buttons any more. There is no ride menu with watts (gone since 1.13.2).
 
 **A workout's first page** (`trNow`): bezel = the step now counting down (orange in work, grey otherwise); inner ring = one segment per rep

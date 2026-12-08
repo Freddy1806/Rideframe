@@ -31,6 +31,7 @@ class Palette {
     var cRun as Number; var cRide as Number; var cKraft as Number; var cOther as Number;
     var wWarm as Number; var wRec as Number; var wCool as Number;   // 28.11.: the workout builder's step colours (work = acc)
     var mip as Boolean;
+    var wq as Array<Number> = [] as Array<Number>; var wqt as Array<Number> = [] as Array<Number>;
     function initialize() {
         var amoled = isAmoled();
         mip = !amoled;
@@ -44,6 +45,9 @@ class Palette {
         acc = cKraft;
         // 28.11.: js/myworkouts.js STEP_TYPES (warm-up #f2b630, recover #2fb36b, cool-down #2f8fe0); MIP: the nearest of the 64 colours
         wWarm = amoled ? 0xF2B630 : 0xFFAA00; wRec = amoled ? 0x2FB36B : 0x00AA55; wCool = amoled ? 0x2F8FE0 : 0x00AAFF;
+        // 1.14.0 (js P.wq, P.wqt): the watt dial's quarters (-5, +5, -1, +1) and their labels; MIP: the 64 colours' two greys
+        wq = amoled ? [0x2E2E2B, 0x63635E, 0x232321, 0x52524E] as Array<Number> : [0x555555, 0xAAAAAA, 0x555555, 0xAAAAAA] as Array<Number>;
+        wqt = amoled ? [fg, fg, fg, fg] as Array<Number> : [0xFFFFFF, 0x000000, 0xFFFFFF, 0x000000] as Array<Number>;
     }
 }
 
@@ -58,13 +62,12 @@ var gT1 as Float = 0.0;
 var gK0 as Float = 0.0;
 var gK1 as Float = 0.0;
 var gKw as Float = 0.0;
-// 1.14.0: the watt page's four buttons (js WQ_X, WQ_Y, WQ_W, WQ_H, WQ_T): centres x / S (left, right column) and y / S (top, bottom row),
-// width and height / S, the labels (0 top left, 1 top right, 2 bottom left, 3 bottom right). FlowDelegate.wattQ: the touch areas
-const WQ_X = [0.29, 0.71];
-const WQ_Y = [0.255, 0.765];
-const WQ_W = 0.28;
-const WQ_H = 0.16;
+// 1.14.0 (the owner 08.12.: "no buttons, areas"; js WQ_T, WQ_R, WQ_N, WQ_L): the watt dial's labels (0 top left, 1 top right, 2 bottom
+// left, 3 bottom right), its centre disc's radius / S, the points per edge of a quarter, the labels' offset from the centre / S
 const WQ_T = ["-5", "+5", "-1", "+1"];
+const WQ_R = 0.28;
+const WQ_N = 13;
+const WQ_L = 0.275;
 // 1.13.1 (the owner: "everything is extremely jerky"): what Draw.list measured once and keeps per list (js/watchscreens.js LC): the title
 // (listTitle: [key, S, y, text, ink bottom]), the counter (listCount: [key, y, text]), the lines at the bottom (listFoot: [key, S, lines,
 // lift, top, texts]) and the rows' cut texts (fitC: text|font|width -> text, emptied with a new title)
@@ -1249,6 +1252,7 @@ module Draw {
         var R = F.tr;
         if (R == null) { return; }
         var pg = F.tPages(), n = pg.size(), id = pg[R.pg % n], W = F.wk, wn = id.equals("target") && W != null && W.i < W.dur.size(); // 1.14.0: a workout's first page: trNow
+        if (id.equals("watts")) { trWatts(dc, F, S, P, now, n, R.pg % n); return; } // 1.14.0: the dial (its own dots and marks)
         if (!wn) { trRing(dc, F, S, P, n, id.equals("wk")); }
         pageDots(dc, S, P, n, R.pg % n); linkMarks(dc, F, S, P, now, wn ? S * 0.125 : S * 0.046);
         if (wn) { trNow(dc, F, S, P, now, n); }
@@ -1256,7 +1260,6 @@ module Draw {
         else if (id.equals("skip") && F.wk != null) { trSkip(dc, F, S, P); }
         else if (id.equals("body")) { trBody(dc, F, S, P, now); }
         else if (id.equals("stats")) { trStats(dc, S, P, R); }
-        else if (id.equals("watts")) { trWatts(dc, F, S, P, now); }
         else { trTarget(dc, F, S, P, now); }
     }
     // 28.11.: the step kinds' colours, the workout builder's (js/myworkouts.js STEP_TYPES): work = the accent (orange), warm-up yellow,
@@ -1299,24 +1302,40 @@ module Draw {
         }
         if (col >= 0) { arcP(dc, S, col, from, 360, ga); }
     }
-    // 1.14.0 (the owner, js trWatts): the watt page (page 2, Flow.tPages; the only place the watts change by touch): the watts ridden now
-    // big in the middle, TARGET with the target (a workout: its offset after it) under them, four big buttons in the quadrants: -5 top left,
-    // +5 top right, -1 bottom left, +1 bottom right (faint; orange for the second it was pressed: R.wq / R.wqT). FlowDelegate.wattQ: a tap
-    // anywhere in a quadrant outside the centre block is its button
-    function trWatts(dc as Dc, F as Flow, S as Number, P as Palette, now as Number) as Void {
+    // 1.14.0 (the owner 08.12.: "no buttons, areas"; js wqPoly, trWatts): the watt page is a dial. The round screen is four quarters, the
+    // touch areas themselves (FlowDelegate.wattQ: by quadrant, nothing in the centre disc), filled out to the edge, a thin ink cross between
+    // them, in four greys (P.wq: the minus side darker, the plus side lighter, the 5 W quarter a little stronger; MIP has two greys between
+    // black and white, 0x555555 and 0xAAAAAA, so there the two minus quarters share one and the plus quarters the other, the labels ink on
+    // the light one: P.wqt). Each quarter is one filled polygon (an annulus sector: WQ_N points on the outer edge, WQ_N on the disc's edge;
+    // Dc.fillPolygon takes up to 64 points, API 1.0.0, https://developer.garmin.com/connect-iq/api-docs/Toybox/Graphics/Dc.html). The label
+    // big towards the outer corner; the pressed quarter orange for that second (R.wq / R.wqT). The centre ink disc holds the trainer / heart
+    // marks, the watts ridden (largest) and TARGET; the page dots sit on an ink notch at 9 o'clock.
+    function wqPoly(S as Number, q as Number, g as Number) as Array {
+        var c = S / 2.0, sx = q % 2 == 1 ? 1 : -1, sy = q < 2 ? -1 : 1, ox = sx * g / 2.0, oy = sy * g / 2.0, a0 = [180, 270, 90, 0][q];
+        var ro = S / 2.0 + 2, rd = S * WQ_R + g, o = [] as Array, inn = [] as Array;
+        for (var k = 0; k < WQ_N; k++) {
+            var a = (a0 + k * 90.0 / (WQ_N - 1)) * Math.PI / 180.0, cs = Math.cos(a), sn = Math.sin(a);
+            o.add([ri(c + ox + cs * ro), ri(c + oy + sn * ro)]); inn.add([ri(c + ox + cs * rd), ri(c + oy + sn * rd)]);
+        }
+        for (var j = WQ_N - 1; j >= 0; j--) { o.add(inn[j]); }
+        return o;
+    }
+    function trWatts(dc as Dc, F as Flow, S as Number, P as Palette, now as Number, n as Number, pg as Number) as Void {
         var R = F.tr;
         if (R == null) { return; }
-        var c = S / 2, G = gap(S), W = F.wk, w = S * WQ_W, h = S * WQ_H, bf = inPill(dc, "+5", [ME, SM, XT], w - S * 0.06, h);
+        var c = S / 2, G = gap(S), W = F.wk, g = pw(S * 0.016), lf = byInk(dc, [LA, ME, SM, XT], S * 0.1);
         for (var q = 0; q < 4; q++) {
-            var x = S * WQ_X[q % 2], y = S * WQ_Y[q / 2], on = R.wq == q && R.wqT == now;
-            pill(dc, x, y, w, h, on ? P.acc : P.faint);
-            txt(dc, x, y, bf, WQ_T[q], on ? P.ink : P.fg);
+            var on = R.wq == q && R.wqT == now, x = c + (q % 2 == 1 ? 1 : -1) * S * WQ_L, y = c + (q < 2 ? -1 : 1) * S * WQ_L;
+            dc.setColor(on ? P.acc : (P.wq[q] as Number), Graphics.COLOR_TRANSPARENT); dc.fillPolygon(wqPoly(S, q, g));
+            txt(dc, x, y, lf, WQ_T[q], on ? P.ink : (P.wqt[q] as Number));
         }
+        if (n > 1) { var h = S * ((n - 1) * 0.082 + 0.07); dc.setColor(P.ink, Graphics.COLOR_TRANSPARENT); dc.fillRoundedRectangle(-S * 0.04, c - h / 2, S * 0.1, h, S * 0.03); pageDots(dc, S, P, n, pg); } // the notch for the dots
+        linkMarks(dc, F, S, P, now, c - S * 0.19);
         var aj = W != null ? W.adj() : 0, ajt = (aj > 0 ? "+" : "-") + (aj > 0 ? aj : -aj).toString() + " W", tg = R.tgt.toString() + " W";
-        var tl = "TARGET " + tg + (aj != 0 ? ", " + ajt + "|" + tg + ", " + ajt + "|" + tg : "|" + tg), ty = S * 0.63;
-        put(dc, c, ty, XT, tl, (S * 0.8).toNumber(), P.lbl, false, R0);
-        var top = S * (WQ_Y[0] + WQ_H / 2) + G, bot = ty - up(dc, XT) - 2 * G, pv = F.link.livePw(now).toString();
-        var gf = numIn(dc, [pv], [NTH, NHO, NME, NMI], [(S * 0.5).toNumber()], [c], top, bot, R0);
+        var tl = "TARGET " + tg + (aj != 0 ? ", " + ajt + "|TGT " + tg + " " + ajt + "|" + tg + " " + ajt + "|" + tg : "|TGT " + tg + "|" + tg), ty = c + S * 0.12;
+        put(dc, c, ty, XT, tl, (S * 0.5).toNumber(), P.lbl, false, WQ_R);
+        var top = c - S * 0.19 + S * 0.03 + G, bot = ty - up(dc, XT) - 2 * G, pv = F.link.livePw(now).toString();
+        var gf = numIn(dc, [pv], [NTH, NHO, NME, NMI], [(S * 0.44).toNumber()], [c], top, bot, WQ_R - 0.02);
         txt(dc, c, numY(dc, gf, top, bot), gf, pv, P.fg);
     }
     // 1.14.0 (the owner: "the time left in the interval and how many reps / sets are left, at one glance; the watts need not be huge";

@@ -42,7 +42,7 @@ export const HOME = { run: 'Run', ride: 'Ride', trainer: 'Indoor trainer', kraft
 /** 28.11.: the ride's pages: the target page (the overview) always first, then the ones switched on in the phone's editor (watch config
  *  "tp", js/watchfields.js TRAINER_PAGES; a config without it: TP_DEF), the workout page only while a workout runs */
 export const TP_DEF = ['wk', 'body', 'stats'];
-/** 1.14.0 (the owner): the watt page ('watts': the watts ridden, the target, four buttons -5 / +5 / -1 / +1) is always page 2, the only
+/** 1.14.0 (the owner): the watt page ('watts': the watts ridden, the target, four quarters -5 / +5 / -1 / +1) is always page 2, the only
  *  place the watts change by touch; the config ("tp") cannot remove it (not in TP_DEF) */
 export function tPages(F) {
   const c = F.cfg && Array.isArray(F.cfg.tp) ? F.cfg.tp : TP_DEF, r = ['target', 'watts'];
@@ -825,7 +825,7 @@ function tUp(F) {
 function tChoose(F, i, now) { F.tw = i; const v = shown(F.link); if (v === 'ready' || v === 'refused' || F.tnone) tBegin(F, now); else { F.sel = 0; F.scr = SCR.TSCAN; } }
 /** TREC (28.11., the owner's first ride: "UP / DOWN must page like Garmin's own activity screens"): UP / DOWN = the previous / next page
  *  (wrapping; swipe down / up the same), UP / DOWN held = + / - one step (R.step, 5 W; repeating while held, 'tick' each);
- *  1.14.0 (the owner): the watts change by touch on the watt page only (page 2, 'watts'): its four buttons (item 4..7 = -5 / +5 / -1 / +1,
+ *  1.14.0 (the owner): the watts change by touch on the watt page only (page 2, 'watts'): its four quarters (item 4..7 = -5 / +5 / -1 / +1,
  *  R.wq / R.wqT: the button pressed, orange for that second); the target page has no buttons any more; the SKIP page's pill = item 3;
  *  1.13.2: START = the pause screen (Resume / Save / Discard); BACK, swipes left / right, MENU: nothing on a free ride */
 function onTRec(F, ev, now, arg) {

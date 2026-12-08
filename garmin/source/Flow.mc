@@ -1723,7 +1723,7 @@ class Flow {
     }
     // S_TREC (28.11., js onTRec): UP / DOWN (swipe down / up) = the previous / next page, wrapping; UP / DOWN held = + / - one step
     // (R.step, 5 W; repeating while held, C_TICK each); 1.14.0 (the owner): the watts change by touch on the watt page only ("watts",
-    // page 2): its four buttons (E_ITEM WQ_ITEM .. WQ_ITEM + 3 = -5 / +5 / -1 / +1; R.wq / R.wqT: orange for that second); the target
+    // page 2): its four quarters (E_ITEM WQ_ITEM .. WQ_ITEM + 3 = -5 / +5 / -1 / +1; R.wq / R.wqT: orange for that second); the target
     // page has no buttons any more; the SKIP page's pill = E_ITEM 3; START = the pause list
     function onTRec(ev as Number, now as Number, arg) as Void {
         var R = tr;
