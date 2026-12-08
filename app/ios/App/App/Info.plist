@@ -63,6 +63,8 @@
 	<string>RIDEFRAME uses your location to record outdoor rides (route, distance, speed and elevation).</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>RIDEFRAME keeps recording your outdoor ride while the screen is off or the phone is in your pocket.</string>
+	<key>NSHealthShareUsageDescription</key>
+	<string>RIDEFRAME reads your sleep from Apple Health (for example from Garmin Connect) to show your sleep and readiness next to your training.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>location</string>

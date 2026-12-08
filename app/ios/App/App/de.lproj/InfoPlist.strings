@@ -1,3 +1,4 @@
 "NSBluetoothAlwaysUsageDescription" = "RIDEFRAME verbindet sich per Bluetooth mit deinem Smart-Trainer, Powermeter, Herzfrequenzgurt und Trittfrequenzsensor, um deine Fahrt anzuzeigen und aufzuzeichnen.";
 "NSLocationWhenInUseUsageDescription" = "RIDEFRAME nutzt deinen Standort, um Fahrten draußen aufzuzeichnen (Strecke, Distanz, Tempo und Höhenmeter).";
 "NSLocationAlwaysAndWhenInUseUsageDescription" = "RIDEFRAME zeichnet deine Fahrt draußen weiter auf, auch wenn der Bildschirm aus ist oder das Handy in der Tasche steckt.";
+"NSHealthShareUsageDescription" = "RIDEFRAME liest deinen Schlaf aus Apple Health (z. B. von Garmin Connect), um Schlaf und Erholung neben deinem Training anzuzeigen.";
