@@ -15,7 +15,8 @@
     "allowMixedContent": false,
     "includePlugins": [
       "@capacitor-community/background-geolocation",
-      "@capacitor-community/bluetooth-le"
+      "@capacitor-community/bluetooth-le",
+      "@capgo/capacitor-health"
     ]
   },
   "ios": {

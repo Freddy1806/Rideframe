@@ -6,4 +6,6 @@
     <string name="custom_url_scheme">de.freddy.rideframe</string>
     <string name="capacitor_background_geolocation_notification_channel_name">Fahrt-Aufzeichnung</string>
     <string name="capacitor_background_geolocation_notification_icon">ic_launcher_foreground</string>
+    <!-- Health Connect: "Privacy policy" in its permission screen opens this page (PermissionsRationaleActivity of @capgo/capacitor-health) -->
+    <string name="health_connect_privacy_policy_url" translatable="false">https://mac-mini-von-gary.tailcde074.ts.net/datenschutz.html</string>
 </resources>
