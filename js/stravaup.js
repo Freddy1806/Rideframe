@@ -1,6 +1,7 @@
 // Direct upload to Strava through the host (serve.mjs + tools/strava-api.mjs, e.g. the Mac mini link).
 // Without that host (zip on localhost without a Strava app set up) the old way stays: save the .tcx and upload by hand.
 import { toTCX, stravaExport } from './tcx.js';
+import { workoutForStrava, brand } from './workoutlaps.js';
 
 const KEY = 'rf_strava_key';
 const getKey = () => { try { return localStorage.getItem(KEY) || ''; } catch { return ''; } };
@@ -39,15 +40,31 @@ export function stravaConnect(force = false) {
 }
 
 const paceTxt = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+/** a structured workout ridden on this ride (js/workoutlaps.js): its steps as ridden, the result table and the text; null otherwise.
+ *  Rides from before 08.12. keep no steps: their planned ones count only when the saved intervals prove nothing was skipped. */
+async function workoutOf(rec) {
+  try {
+    if (rec.outdoor || rec.sport === 'run' || !rec.workout) return null;
+    let def = null;
+    if (!rec.wSteps?.length && rec.workoutId && rec.ivs?.length) def = (await import('./workouts.js')).workoutById(rec.workoutId);
+    return workoutForStrava(rec, def);
+  } catch (e) { console.warn('workout for Strava:', e); return null; }
+}
+/** { name, description } of an upload (pure, tools/workoutlaps-test.mjs). A structured workout (owner 08.12.): "RIDEFRAME · <its title>"
+ *  and its intervals, target against what was ridden, first; every other ride keeps its name, branded once. */
+export function uploadText(rec, name, W = null) {
+  const km = (rec.distance / 1000).toFixed(1);
+  if (W) return { name: brand(W.title), description: `${W.text}\n\n${km} km · ${rec.gain || 0} m climb\n` + (rec.erg ? 'Workout (ERG) in RIDEFRAME (indoor, virtual route): the trainer held the target watts.' : 'Ridden in RIDEFRAME (indoor, virtual route).') };
+  return { name: brand(`${name}${rec.erg ? ' · Workout (ERG)' : ''}`),
+    description: rec.sport === 'run' ? `${km} km · ${rec.gain} m climb${rec.distance > 0 ? ` · avg ${paceTxt(rec.duration / rec.distance * 1000)} /km` : ''}\nRun with RIDEFRAME.` : rec.outdoor ? `${km} km · ${rec.gain} m climb${rec.avgPower ? ` · avg ${rec.avgPower} W` : ''}\nRecorded outdoors with RIDEFRAME.`
+      : rec.erg ? `${km} km · ${rec.gain} m climb · avg ${rec.avgPower} W\nWorkout (ERG) in RIDEFRAME (indoor, virtual route): the trainer held the target watts.` + intervalText(rec)
+      : `${km} km · ${rec.gain} m climb · avg ${rec.avgPower} W\nRidden in RIDEFRAME (indoor, virtual route).` + intervalText(rec) }; /* no image link in the description (Freddy 12.11.: it exposed the Mac mini address) */
+}
 /** uploads one ride; onState(text) gets progress. Returns the Strava activity URL. */
 export async function stravaUpload(rec, name, eleAt, onState = () => {}, imageUrl = '') {
   onState('Uploading …');
-  const km = (rec.distance / 1000).toFixed(1);
-  const r = await fetch('/api/strava/upload', { method: 'POST', headers: { ...hdr(), 'Content-Type': 'application/json' },
-    body: JSON.stringify({ tcx: toTCX(rec, name, eleAt), name: `RIDEFRAME · ${name}${rec.erg ? ' · Workout (ERG)' : ''}`, external_id: 'rideframe-' + rec.id,
-      outdoor: !!rec.outdoor, description: rec.sport === 'run' ? `${km} km · ${rec.gain} m climb${rec.distance > 0 ? ` · avg ${paceTxt(rec.duration / rec.distance * 1000)} /km` : ''}\nRun with RIDEFRAME.` : rec.outdoor ? `${km} km · ${rec.gain} m climb${rec.avgPower ? ` · avg ${rec.avgPower} W` : ''}\nRecorded outdoors with RIDEFRAME.`
-      : rec.erg ? `${km} km · ${rec.gain} m climb · avg ${rec.avgPower} W\nWorkout (ERG) in RIDEFRAME (indoor, virtual route): the trainer held the target watts.` + intervalText(rec)
-      : `${km} km · ${rec.gain} m climb · avg ${rec.avgPower} W\nRidden in RIDEFRAME (indoor, virtual route).` + intervalText(rec) /* no image link in the description (Freddy 12.11.: it exposed the Mac mini address) */ }) });
+  const W = await workoutOf(rec), r = await fetch('/api/strava/upload', { method: 'POST', headers: { ...hdr(), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...uploadText(rec, name, W), tcx: toTCX(rec, W ? W.title : name, eleAt, W ? W.steps : rec.wSteps), external_id: 'rideframe-' + rec.id, outdoor: !!rec.outdoor }) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || 'Upload failed');
   onState('Strava is processing the ride …');
