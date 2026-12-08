@@ -238,6 +238,19 @@ export const rateBusy = () => nearLimit() || (Date.now() - rate.at < 15 * 60e3 &
 /** one page (100, oldest first) of activities started after `after` (Unix s): [status, { activities, done, rateLimited, next, error }] */
 export const stravaNewActs = (key, tok, after) => activities(key, tok, new URLSearchParams({ after: String(after) }), 1);
 
+/* ---- 08.12.: a workout ridden with the watch reaches Strava through Garmin Connect under Strava's default name; the host gives that
+ *      activity its RIDEFRAME title and description once (tools/strava-note.mjs). PUT /activities/{id} needs activity:write, which the
+ *      connect flow asks for (and the callback insists on); reading one activity needs activity:read(_all). ---- */
+/** may this key change activities? (the scope it was granted; no call to Strava) */
+export async function stravaCanWrite(key) { return /(^|,)activity:write(,|$)/.test((await readJSON(TOK, {}))[key]?.scope || ''); }
+/** GET (body null) or PUT one activity: [status, json | null]. f = fetch (the tests pass their own). Never throws on Strava's answer. */
+export async function stravaActivity(tok, id, body = null, f = fetch) {
+  if (!/^\d{1,20}$/.test(String(id || ''))) return [400, null];
+  const h = { Authorization: 'Bearer ' + tok }, r = await f(`${API}/activities/${id}`, body ? { method: 'PUT', headers: { ...h, 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { headers: h });
+  if (r.headers?.get) noteRate(r);
+  return [r.status, await r.json().catch(() => null)];
+}
+
 /** the rider's own Strava routes (Routes sheet on the outdoor page): GET /athletes/{id}/routes, 50 a page, small fields only */
 async function routes(key, tok, q) {
   const t = (await readJSON(TOK, {}))[key];

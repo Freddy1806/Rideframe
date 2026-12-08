@@ -4,13 +4,16 @@
 // (js/actimport.js fromStrava + plan: one shared mapping and dedupe). Every signed-in device gets them with its next sync.
 // The link key -> account comes from the browser (watch-feed.mjs linkStrava): a signed-in page that calls /api/strava/status or
 // /activities sends both its login and its Strava key. A key used by several accounts belongs to the one that used it last.
-// Read only: nothing is ever uploaded, changed or deleted on Strava. Deleted here = never again (strava-gone.json + seen).
+// Read only, with one exception (08.12.): a workout ridden with the watch (its record carries wkName) gets its RIDEFRAME title and
+// description on its Strava activity once, after the link (tools/strava-note.mjs). Nothing is ever uploaded or deleted on Strava.
+// Deleted here = never again (strava-gone.json + seen).
 // Off: per account with the setting stravaImport === false (synced settings), for the host with RIDEFRAME_STRAVA_AUTO=0.
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { accountOf, shared } from './accounts-api.mjs';
 import { linkStrava } from './watch-feed.mjs';
-import { stravaToken, stravaCanRead, stravaNewActs, rateBusy } from './strava-api.mjs';
+import { stravaToken, stravaCanRead, stravaCanWrite, stravaNewActs, rateBusy } from './strava-api.mjs';
+import { noteActivity } from './strava-note.mjs';
 
 const { DATA, readJSON, writeJSON, userDir, full, goneOf, invalidateBoard } = shared;
 const AI = () => import('../js/actimport.js');
@@ -24,7 +27,8 @@ export async function stravaLink(req, path) {
 }
 
 const acts = new Map(); // file -> { m, a }: what plan() needs of a stored ride / strength session, never the samples
-const pick = r => r && { id: r.id, stravaId: r.stravaId, strava: r.strava, start: r.start, date: r.date, elapsed: r.elapsed, duration: r.duration, sportType: r.sportType, sport: r.sport, routeId: r.routeId, outdoor: r.outdoor, source: r.source };
+const pick = r => r && { id: r.id, stravaId: r.stravaId, strava: r.strava, start: r.start, date: r.date, elapsed: r.elapsed, duration: r.duration, sportType: r.sportType, sport: r.sport, routeId: r.routeId, outdoor: r.outdoor, source: r.source,
+  ...(r.wkName ? { wkName: true, watch: r.watch, stravaNote: !!r.stravaNote } : {}) }; // a watch workout: its Strava activity is named once (watchNotes)
 async function stored(uid) {
   const out = [];
   for (const [sub, kraft] of [['rides', false], ['kraft', true]]) {
@@ -60,10 +64,39 @@ async function one(u, key) {
     await writeJSON(f, r); n++;
   }
   if (n) invalidateBoard();
+  try { await watchNotes(key, tok, dir, local, P.link); } catch (e) { console.log('Strava: naming a watch workout failed:', String(e?.message || e).slice(0, 200)); } // never stops the import
   if (!room) return [n, 'full'];
   const ids = inc.map(sidOf), cursor = j.pages ? Math.max(cur, ...inc.map(r => r.start)) : cur; // read without error: the newest start read is the next "after"
   await writeJSON(sf, { cursor, seen: [...seen.filter(x => !ids.includes(x)), ...ids].slice(-SEEN), at: Date.now(), last: { at: Date.now(), read: inc.length, added: n, ...(j.error ? { error: String(j.error).slice(0, 120) } : {}) } });
   return [n, j.rateLimited ? 'limit' : ''];
+}
+
+/* ---- 08.12.: watch workouts on Strava ---- */
+const NOTE_DAYS = 7, NOTE_MAX = 3, NOTE_TRIES = 3, noWrite = new Set();
+/** a watch workout ride (wkName) that Garmin Connect brought to Strava: the import links it (the phone's import does the same) and
+ *  its Strava activity gets the RIDEFRAME title and description once (tools/strava-note.mjs); stravaNote in the ride = done */
+async function watchNotes(key, tok, dir, local, links) {
+  const { sidOf, startOf, mergeAct } = await AI(), file = id => join(dir, 'rides', id + '.json'), todo = [];
+  for (const l of links) { // link: only watch workouts (their name on Strava is ours to set), the rest stays the phone's
+    if (l.act.kraft || l.act.source !== 'watch' || !l.act.wkName) continue;
+    const r = await readJSON(file(l.act.id), null); if (!r || sidOf(r)) continue;
+    const m = l.rec ? mergeAct(r, l.rec) : { ...r }; m.stravaId = l.sid; m.strava ||= 'https://www.strava.com/activities/' + l.sid;
+    await writeJSON(file(r.id), m); todo.push(r.id);
+  }
+  for (const a of local) if (a.wkName && !a.stravaNote && (a.source === 'watch' || a.watch) && sidOf(a) && Date.now() - startOf(a) < NOTE_DAYS * 864e5 && !todo.includes(a.id)) todo.push(a.id);
+  if (!todo.length) return;
+  if (!(await stravaCanWrite(key))) { if (!noWrite.has(key)) { noWrite.add(key); console.log('Strava: a watch workout is not named on Strava: this connection may not change activities (reconnect Strava)'); } return; }
+  for (const id of todo.slice(0, NOTE_MAX)) {
+    if (rateBusy()) return;
+    const r = await readJSON(file(id), null), sid = r && sidOf(r); if (!sid || r.stravaNote || !r.wkName) continue;
+    const res = await noteActivity(r, sid, tok);
+    if (res.done) { r.stravaNote = { at: Date.now(), ...(res.set ? { name: !!res.set.name, desc: !!res.set.description } : { skip: res.why }) }; if (res.set?.name) r.workout = res.set.name; delete r.stravaNoteTry; }
+    else if (res.why === 'no write permission' || res.why === 'no permission') { if (!noWrite.has(key)) { noWrite.add(key); console.log('Strava: a watch workout is not named on Strava: ' + res.why + ' (reconnect Strava)'); } return; }
+    else if (res.why === 'limit') return;
+    else { r.stravaNoteTry = (r.stravaNoteTry || 0) + 1; console.log('Strava: naming a watch workout failed (' + res.why + ')' + (r.stravaNoteTry >= NOTE_TRIES ? ', given up' : ', next pass tries again'));
+      if (r.stravaNoteTry >= NOTE_TRIES) r.stravaNote = { at: Date.now(), skip: 'failed' }; }
+    await writeJSON(file(id), r); invalidateBoard();
+  }
 }
 
 let running = null;
