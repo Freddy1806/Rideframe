@@ -204,8 +204,16 @@ export class Highlands {
     this.w.scene.add(obj); this.w.props.push(obj); this.ctx.taken.push([cand.x, cand.z, 24]);
   }
   _castle() {
-    const c = this.sp.castle, e = this.find('zauberburg'); if (!c || !e) return;
-    const { obj } = this.A.make(e, null, this.r); obj.position.set(c.x, c.y ?? 0, c.z); obj.rotation.y = c.yaw || 0;
+    let c = this.sp.castle; const e = this.find('zauberburg'); if (!c || !e) return;
+    { // 1.5 km across Loch Shiel it was a speck from the road (Mac mini 08.12.): brought in to a level knoll on the shore, at most ~750 m out
+      const f = this.f, s0 = f.at(0), dx = s0.x - c.x, dz = s0.z - c.z, L0 = Math.hypot(dx, dz);
+      const b0 = Math.atan2(-dx, -dz), m = this.sp.monument; let best = null;
+      if (L0 > 800) for (let R = 420; R <= 800 && !best; R += 60) for (let k = 0; k <= 24; k++) { const b = b0 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.087, x = s0.x + Math.sin(b) * R, z = s0.z + Math.cos(b) * R, h = f.height(x, z); if (h < 4) continue;
+        if (m && Math.hypot(m.x - x, m.z - z) < 180) continue; if ((f.road(x, z)?.d ?? 999) < 110) continue;
+        let lo = h, hi = h; for (let q = 0; q < 8; q++) { const a = q / 8 * 6.283, hh = f.height(x + Math.cos(a) * 30, z + Math.sin(a) * 30); lo = Math.min(lo, hh); hi = Math.max(hi, hh); }
+        if (hi - lo < 14 && lo > 1.5) { best = { ...c, x, z, y: lo }; break; } }
+      if (best) { c = best; console.info(`RIDEFRAME Burg ${Math.round(Math.hypot(s0.x - c.x, s0.z - c.z))} m vom Start`); } }
+    this.sp.castle = c; const { obj } = this.A.make(e, null, this.r); obj.position.set(c.x, c.y ?? 0, c.z); obj.rotation.y = c.yaw || 0;
     const far = e.farScene ? e.farScene.clone(true) : null; if (far) { far.position.copy(obj.position); far.rotation.copy(obj.rotation); far.userData.castleFar = true; this.w.scene.add(far); }
     this.w.scene.add(obj); this.castle = { near: obj, far, x: c.x, z: c.z, lod: c.far_lod_m || 600 }; this.ctx.taken.push([c.x, c.z, 70]);
   }
