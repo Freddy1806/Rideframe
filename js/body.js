@@ -13,6 +13,7 @@ import { account } from './account.js';
 import { trend, changes, changeWords, fmtKg, byWeek, FIELDS, TIPS, RULE, bmiOf, parseCsv, kgOf } from './bodylib.js';
 import { api, loadBody, syncWeight, when, SCALE } from './bodycard.js';
 import { compOf, compSeries, asKg, ready as compReady, EXPLAIN, MODEL } from './bodycomp.js';
+import { sleepInfo, connectSleep, dismissHint, autoSync, fmtHM } from './sleepsync.js';
 
 const el = document.getElementById('body'), $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -152,11 +153,25 @@ function estLine() {
 }
 
 /** 27.11. (owner: "more data, much less text"): one tile per value: what the scale (or an import) reports, and the watch's sleep, resting HR,
- *  body battery and stress, each with its latest value and a small line; no paragraphs. Without a sleep source one small tile says so. */
+ *  body battery and stress, each with its latest value and a small line; no paragraphs.
+ *  8.12.: Sleep = last night's duration from the phone's health store (js/sleepsync.js) with deep / REM; without it, in the app one
+ *  button connects Apple Health / Health Connect, in a browser one small line says where sleep comes from; connected but the store
+ *  has had no sleep for 14 days: the path in Garmin Connect that turns the export on (dismissible). */
 let H = null; // the watch's last 14 days (GET /api/account/health)
 const tline = vs => { if (vs.length < 2) return ''; const w = 120, h = 30, lo = Math.min(...vs), hi = Math.max(...vs);
   return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><path d="${vs.map((v, i) => `${i ? 'L' : 'M'}${(i / (vs.length - 1) * w).toFixed(1)},${(3 + (hi - v) / ((hi - lo) || 1) * (h - 6)).toFixed(1)}`).join('')}" vector-effect="non-scaling-stroke"/></svg>`; };
-const tile = (label, v, u, sub, vs = [], cls = '') => `<div class="kcard bcc ${cls}"><span class="label">${label}</span><b>${v}${u ? `<small> ${u}</small>` : ''}</b>${sub ? `<small>${sub}</small>` : ''}${tline(vs)}</div>`;
+const tile = (label, v, u, sub, vs = [], cls = '', sub2 = '') => `<div class="kcard bcc ${cls}"><span class="label">${label}</span><b>${v}${u ? `<small> ${u}</small>` : ''}</b>${sub2 ? `<small class="bsl">${sub2}</small>` : ''}${sub ? `<small>${sub}</small>` : ''}${tline(vs)}</div>`;
+/** the Sleep tile: last night (h:mm, deep / REM), the connect button, the hint, or the browser line; '' when there is nothing to say */
+function sleepTile(H, L, ser, ago, I = sleepInfo(), sleepMsg = '') {
+  if (L.sl) { const d = (H?.days || []).find(x => x.day === L.sl.day) || {}, st = [d.sld != null ? `deep ${fmtHM(d.sld)}` : '', d.slr != null ? `REM ${fmtHM(d.slr)}` : ''].filter(Boolean).join(' · ');
+    return tile('Sleep', fmtHM(L.sl.v), 'h', ago('sl'), ser('sl'), 'brec bsleep', st); }
+  if (!H) return '';
+  if (I.can && !I.on) return `<button type="button" class="kcard bcc brec bnone bconn" id="bSleepGo"><span class="label">Sleep</span><b>Connect ${esc(I.store)}</b>${sleepMsg ? `<small role="status">${esc(sleepMsg)}</small>` : ''}</button>`;
+  if (I.hint) return `<div class="kcard bcc brec bnone bhint"><span class="label">Sleep</span><small>${esc(I.hint)}</small><button type="button" class="bx" id="bSleepX" aria-label="Dismiss">×</button></div>`;
+  if (!I.app && !L.ss) return '<div class="kcard bcc brec bnone"><span class="label">Sleep</span><small>Sleep: open the RIDEFRAME app</small></div>';
+  return '';
+}
+let sleepMsg = '';
 function comp() {
   const box = $('#bComp'); if (!box) return;
   const list = D?.list || [], P = D?.prefs || {}, out = [];
@@ -167,13 +182,16 @@ function comp() {
   if (!list.some(m => m.bmi != null) && list.length && P.heightCm) { const lm = list[list.length - 1], b = bmiOf(lm.kg, P.heightCm); if (b) out.push(tile('BMI', b.toFixed(1), '', 'from your height', list.slice(-60).map(m => bmiOf(m.kg, P.heightCm)), 'bscale')); }
   const days = (H?.days || []).slice().reverse(), L = H?.latest || {}, ser = k => days.map(d => d[k]).filter(v => v != null);
   const ago = k => L[k] ? (L[k].day === dayKey(Date.now()) ? 'today' : esc(new Date(L[k].day).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric' }))) : '';
-  if (L.ss) out.push(tile('Sleep score', L.ss.v, '', ago('ss'), ser('ss'), 'brec')); else if (H) out.push('<div class="kcard bcc brec bnone"><span class="label">Sleep</span><small>No sleep source yet</small></div>');
+  const sl = sleepTile(H, L, ser, ago, sleepInfo(), sleepMsg); if (sl) out.push(sl);
+  if (L.ss) out.push(tile('Sleep score', L.ss.v, '', ago('ss'), ser('ss'), 'brec'));
   if (L.rhr) out.push(tile('Resting HR', L.rhr.v, 'bpm', ago('rhr'), ser('rhr'), 'brec'));
   if (L.bb) out.push(tile('Body battery', L.bb.v, '', ago('bb'), ser('bb'), 'brec'));
   if (L.hrv) out.push(tile('HRV', L.hrv.v, 'ms', ago('hrv'), ser('hrv'), 'brec'));
   if (L.st) out.push(tile('Stress', L.st.v, '', ago('st'), ser('st'), 'brec'));
   if (L.rr) out.push(tile('Respiration', L.rr.v, '/min', ago('rr'), ser('rr'), 'brec'));
   box.innerHTML = out.length ? `<div class="bcomp" aria-label="Body values">${out.join('')}</div>` : '';
+  $('#bSleepGo', box)?.addEventListener('click', async e => { e.currentTarget.disabled = true; const r = await connectSleep(); sleepMsg = r.error || ''; if (r.error) comp(); });
+  $('#bSleepX', box)?.addEventListener('click', () => { dismissHint(); comp(); });
 }
 const dayKey = t => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 async function loadHealth() { const a = account(); if (!a) return; try { const r = await fetch('/api/account/health?days=14', { cache: 'no-store', headers: { 'X-RF-Token': a.token || '' } }); H = r.ok ? await r.json() : null; } catch { H = null; } comp(); }
@@ -234,6 +252,7 @@ function settingsSheet(toScale, toBody) {
 }
 
 await load(); render(); nav('body'); loadHealth();
+if (account() && sleepInfo().can) { addEventListener('rf-sleep', () => { sleepMsg = ''; loadHealth(); }); autoSync(); } // 8.12.: a new night from the phone's health store
 if (location.hash === '#scale') settingsSheet(true);
 let rw = 0; addEventListener('resize', () => { clearTimeout(rw); rw = setTimeout(() => { if (D?.list?.length) { drawChart(); estLine(); } }, 150); });
 document.addEventListener('visibilitychange', async () => { if (!document.hidden && account()) { await load(); render(); } }); // back in the morning: the new weigh-in
