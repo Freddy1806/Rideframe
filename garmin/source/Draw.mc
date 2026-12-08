@@ -187,6 +187,14 @@ module Draw {
             dc.drawCircle(ri(x), ri(y), rr(s * 0.32)); ln(dc, x, y, x, y - s * 0.2); ln(dc, x, y, x + s * 0.15, y);
         } else if (k.equals("menu")) { // 1.13.6: Menu: three bars
             for (var j = -1; j <= 1; j++) { ln(dc, x - s * 0.3, y + j * s * 0.2, x + s * 0.3, y + j * s * 0.2); }
+        } else if (k.equals("set")) { // 1.14.0: History & settings: a gear (a ring, eight teeth, the hole)
+            dc.drawCircle(ri(x), ri(y), rr(s * 0.24)); dc.drawCircle(ri(x), ri(y), rr(s * 0.07));
+            var gu = [1, 0, -1, 0] as Array<Number>, gv = [0, 1, 0, -1] as Array<Number>;
+            for (var q = 0; q < 4; q++) {
+                var u = gu[q], v = gv[q];
+                ln(dc, x + u * s * 0.24, y + v * s * 0.24, x + u * s * 0.4, y + v * s * 0.4);
+                ln(dc, x + (u - v) * s * 0.17, y + (u + v) * s * 0.17, x + (u - v) * s * 0.28, y + (u + v) * s * 0.28);
+            }
         } else {
             var r = rr(s * 0.09);
             dc.fillCircle(ri(x - s * 0.3), ri(y), r); dc.fillCircle(ri(x), ri(y), r); dc.fillCircle(ri(x + s * 0.3), ri(y), r);
@@ -366,7 +374,7 @@ module Draw {
         else if (s == S_PICK) { drawPick(dc, F, S, P); }
         else if (s == S_SMODE) { drawSmode(dc, F, S, P); }
         else if (s == S_MORE) { drawMore(dc, F, S, P); }
-        else if (s == S_MENU) { var mt = titleOf(F, now), ms = subOf(dc, F, S, F.sel, now); list(dc, F, S, P, F.menu, mt[0] as String, mt[1], true, null, null, ms != null ? [[ms, P.lbl, true]] : []); } // 1.14.0: the Connected row's account (subOf) // 1.13.1: the frame time (1.14.0: no list mode any more)
+        else if (s == S_MENU) { var mt = titleOf(F, now), ms = subOf(dc, F, S, F.sel, now); list(dc, F, S, P, F.menu, mt[0] as String, mt[1], true, null, null, ms != null ? [[ms, P.lbl, true]] : footOf(F, P, now, sum)); } // 1.14.0: the Connected row's account (subOf) // 1.13.1: the frame time (1.14.0: no list mode any more)
         else if (s == S_END) { drawEnd(dc, F, S, P, now); }
         else if (s == S_SAVEQ) { drawSaveq(dc, F, S, P); }
         else if (s == S_SET) { drawSet(dc, F, S, P, now); }
@@ -383,7 +391,7 @@ module Draw {
         else if (s == S_TPICK) { drawTPick(dc, F, S, P); }
         else if (s == S_THR) { drawTHr(dc, F, S, P, now); }
         else if (s == S_TSUM) { drawTSum(dc, F, S, P); }
-        else if (s == S_TODAY) { todayScr(dc, F, S, P); }
+        else if (s == S_TODAY) { var tt = titleOf(F, now); list(dc, F, S, P, F.listItems(), tt[0] as String, tt[1], true, null, null, [] as Array); } // 1.14.0: a list (native: Nav)
         else if (s == S_PSCAN) { pscanScr(dc, F, S, P, now); }
         else if (s == S_HIST) { drawHist(dc, F, S, P); } // 1.13.5
         else if (s == S_HDET) { drawHdet(dc, F, S, P); }
@@ -401,7 +409,6 @@ module Draw {
     // the others smaller and dimmer towards the edge; the week points below; the rows as drawn go to gRows ([offset to the selection,
     // y / S], FlowDelegate.onTap)
     function drawHome(dc as Dc, F as Flow, S as Number, P as Palette, sum) as Void {
-        if (F.homeItems()[0].equals("today")) { homeCard(dc, F, S, P, sum); return; } // 1.12.: the start menu with the TODAY card
         var items = F.homeItems(), n = items.size(), c = S / 2, G = gap(S), ph = S * 0.14, w = (S * 0.52).toNumber(), pos = F.sel.toFloat();
         logo(dc, S, S * 0.12, P.cKraft, P);
         var pts = false;
@@ -1968,99 +1975,6 @@ module Draw {
         dc.setColor(col, Graphics.COLOR_TRANSPARENT);
         dc.fillPolygon([[ri(x + s * 0.12), ri(y - s * 0.46)], [ri(x - s * 0.26), ri(y + s * 0.06)], [ri(x - s * 0.02), ri(y + s * 0.06)], [ri(x - s * 0.12), ri(y + s * 0.46)], [ri(x + s * 0.26), ri(y - s * 0.06)], [ri(x + s * 0.02), ri(y - s * 0.06)]]);
     }
-    // an entry's sport as a start menu icon
-    function spIcon(sp as String) as String { return sp.equals("kraft") ? "kraft" : (sp.equals("trainer") ? "trainer" : (sp.equals("run") ? "run" : "ride")); }
-    // js TODAY_SPN: an entry's sport in its line
-    function spName(sp as String) as String { return sp.equals("kraft") ? "Strength" : (sp.equals("trainer") ? "Trainer" : (sp.equals("run") ? "Run" : "Ride")); }
-    // an entry's line under its name: "58 min, Trainer" (a suggestion: its reason first where it fits)
-    function dayInfo(e as Dictionary, why as Boolean) as String {
-        var m = numOf(e["min"]).toString(), b = m + " min, " + spName(strOf(e["sp"])), y = strOf(e["why"]);
-        return why && y.length() > 0 ? y + ", " + b + "|" + b + "|" + m + " min" : b + "|" + m + " min";
-    }
-    // the start menu with the TODAY card on top: drawHome's wheel, the first row is the plan's workout (or the first suggestion): centred,
-    // TODAY (SUGGESTED) above the pill, the name in the pill, "58 min, Trainer" under it (the rows below move down for it); off the centre
-    // "Today" / "Suggested" like a sport
-    function homeCard(dc as Dc, F as Flow, S as Number, P as Palette, sum) as Void {
-        var items = F.homeItems(), n = items.size(), c = S / 2, G = gap(S), ph = S * 0.14, w = (S * 0.52).toNumber(), pos = F.sel.toFloat(), e = F.todayList()[0];
-        logo(dc, S, S * 0.12, P.cKraft, P);
-        var pts = false;
-        if (sum instanceof Dictionary) { pts = (sum as Dictionary)["pts"] != null; }
-        var tb = downTo(dc, XT, "RIDEFRAME", S * 0.12, R0) + dn(dc, XT, "R"), et = pts ? S * 0.86 - up(dc, SM) : S * (0.5 + R0);
-        var k0 = pos < 0 ? 1 + pos : 1 - pos, gb = k0 > 0 ? ((inkH(dc, XT) + G) * (k0 > 1 ? 1.0 : k0)).toFloat() : 0.0; // the card's line under it, near the centre
-        var en = strOf(e["n"]), rows = wheelRows(S, pos, n, HOME_DY, gb);
-        for (var r = 0; r < rows.size(); r++) {
-            var row = rows[r] as Array, i = row[0] as Number, d = row[1] as Float, y = row[2] as Float;
-            var k = items[i] as String, b = wheelBand(d), on = b == 0;
-            if (i == 0 && on) {
-                var nf = inPill(dc, en, [ME, SM, XT], S * 0.66, ph), lt = F.today != null ? "TODAY" : "SUGGESTED", ly = above(dc, y - ph / 2, XT, lt, S);
-                if (y - ph / 2 < tb + G || y + ph / 2 > et) { continue; }
-                pill(dc, c, y, S * 0.74, ph, P.acc); put(dc, c, y, nf, en, (S * 0.66).toNumber(), P.ink, true, R0);
-                if (ly - up(dc, XT) >= tb + G) { put(dc, c, ly, XT, lt, S, P.acc, false, R0); }
-                var sy = below(dc, y + ph / 2, XT, 0), st = dayInfo(e, F.today == null);
-                if (sy + dn(dc, XT, "g") <= et && k0 > 0.7) { put(dc, c, sy, XT, st, (S * 0.7).toNumber(), P.fg, false, R0); }
-                $.gRows.add([i - F.sel, y / S]);
-                continue;
-            }
-            var f = b > 1 ? XT : (b > 0 ? byInk(dc, [TI, XT], S * HOME_DY - 2 * G - S * 0.01) : inPill(dc, "Ag", [ME, SM, XT], S, ph)), lab = i == 0 ? (F.today != null ? "Today" : "Suggested") : homeLab(dc, F, k, f, w);
-            if (y - up(dc, f) < tb + G || y + dn(dc, f, lab) > et) { continue; }
-            if (on) { pill(dc, c, y, S * 0.74, ph, P.acc); }
-            icon(dc, i == 0 ? spIcon(strOf(e["sp"])) : k, S * 0.25, y, S * (b > 1 ? 0.06 : (b > 0 ? 0.075 : 0.085)), on ? P.ink : (b > 1 ? P.far : P.acc));
-            putL(dc, S * 0.33, y, f, lab, w, on ? P.ink : (b > 1 ? P.far : (b > 0 ? P.dim : P.fg)), false, R0);
-            $.gRows.add([i - F.sel, y / S]);
-        }
-        if (pts) { points(dc, S, P, sum as Dictionary, 0); }
-        if (n > HOME_FIT) { scrollArc(dc, S, P, pos, n); }
-        startHint(dc, S, P);
-    }
-    // a workout as blocks (the workout page's look, trWork): every step, its width its length, its height its watts, ramps as slopes, the
-    // step kinds' colours; in the box x0..x1, top..bot
-    function wkBlocks(dc as Dc, S as Number, P as Palette, st as Array, x0, x1, top, bot, ref) as Void {
-        var W = new TWork({ "id" => "x", "n" => "", "s" => st } as Dictionary), n = W.dur.size();
-        if (n == 0 || W.tot <= 0) { return; }
-        var mx = ref > 0 ? ref.toNumber() : 1; // the full height: at least ref watts (an easy ride stays low), more where a step is higher
-        for (var k = 0; k < n; k++) { var a = W.plat(k, 0), b = W.plat(k, W.dur[k]); if (a > mx) { mx = a; } if (b > mx) { mx = b; } }
-        var t = 0, g = n > 40 ? 0 : 1;
-        for (var k = 0; k < n; k++) {
-            var xa = x0 + (x1 - x0) * t / W.tot.toFloat(), xb = x0 + (x1 - x0) * (t + W.dur[k]) / W.tot.toFloat() - g; t += W.dur[k];
-            if (xb - xa < 0.5) { continue; }
-            dc.setColor(kindCol(P, W.kd[k]), Graphics.COLOR_TRANSPARENT);
-            dc.fillPolygon([[xa, bot], [xa, bot - trH(top, bot, W.plat(k, 0), mx)], [xb, bot - trH(top, bot, W.plat(k, W.dur[k]), mx)], [xb, bot]]);
-        }
-    }
-    // TODAY: the title (TODAY / SUGGESTED), the workout's name, "58 min, Trainer", the block chart (a ride workout), START; under it SUGGESTED
-    // and the suggestions as rows (the selected one orange, its reason with it where it fits). Where the room runs out (font size setting)
-    // the chart goes first, then the second row, then the first, then the line under the name. Rows as drawn go to gRows (0 = START).
-    function todayScr(dc as Dc, F as Flow, S as Number, P as Palette) as Void {
-        var l = F.todayList(), c = S / 2, G = gap(S);
-        if (l.size() == 0) { put(dc, c, c, byInk(dc, [SM, XT], S * 0.12), "Nothing planned", (S * 0.74).toNumber(), P.dim, false, R0); return; }
-        var e = l[0], en = strOf(e["n"]), nr = l.size() - 1, sel = F.sel, tt = F.today != null ? "TODAY" : "SUGGESTED", ty = downTo(dc, XT, tt, S * 0.12, R0);
-        put(dc, c, ty, XT, tt, S, P.acc, false, R0);
-        var nf = topFont(dc, en, [ME, SM, XT], (S * 0.8).toNumber(), S * 0.12, ty + dn(dc, XT, tt), 0), ny = below(dc, ty + dn(dc, XT, tt), nf, 0), lh = inkH(dc, XT) + G, ph = pillH(dc, S * 0.11), st = F.todaySteps(e);
-        for (var lvl = 0; lvl < 4; lvl++) {
-            var kk = lvl == 0 ? 2 : (lvl == 1 ? 1 : 0), k = nr < kk ? nr : kk, info = lvl < 3;
-            var iy = below(dc, ny + dn(dc, nf, en), XT, 0), ib = info ? iy + dn(dc, XT, "g") : ny + dn(dc, nf, en);
-            var y1 = S * 0.85, ly = y1 - k * lh, py = k > 0 ? ly - up(dc, XT) - G - ph / 2 : S * 0.8;
-            if (py - ph / 2 - G < ib && lvl < 3) { continue; }
-            if (k > 0 && ly + dn(dc, XT, "G") > S * (0.5 + R0)) { continue; }
-            put(dc, c, ny, nf, en, (S * 0.8).toNumber(), P.fg, true, R0);
-            if (info) { put(dc, c, iy, XT, dayInfo(e, F.today == null), (S * 0.8).toNumber(), P.lbl, false, R0); }
-            var ct = ib + 3 * G, cb = py - ph / 2 - 3 * G, hw = half(S, ct, cb, R0) - S * 0.04;
-            if (st == null) {
-                if (cb - ct >= S * 0.16) { var r = (cb - ct) * 0.4 < S * 0.09 ? (cb - ct) * 0.4 : S * 0.09; dc.setColor(P.acc, Graphics.COLOR_TRANSPARENT); dc.fillCircle(c, (ct + cb) / 2, r); icon(dc, spIcon(strOf(e["sp"])), c, (ct + cb) / 2, r * 1.2, P.ink); } // no chart: the sport
-            } else if (cb - ct >= S * 0.06 && hw > S * 0.15) {
-                wkBlocks(dc, S, P, st as Array, c - (hw < S * 0.34 ? hw : S * 0.34), c + (hw < S * 0.34 ? hw : S * 0.34), ct, cb, F.ftp > 0 ? F.ftp * 1.2 : 300);
-            }
-            pill(dc, c, py, S * 0.44, ph, sel == 0 ? P.acc : P.faint); put(dc, c, py, inPill(dc, "START", [SM, XT], S * 0.4, ph), "START", S, sel == 0 ? P.ink : P.fg, false, R0); $.gRows.add([0 - sel, py / S]);
-            if (sel == 0) { startHint(dc, S, P); }
-            if (k > 0) { put(dc, c, ly, XT, F.today != null ? "SUGGESTED" : "OR", S, P.dim, false, R0); }
-            for (var j = 0; j < k; j++) {
-                var y = y1 - (k - 1 - j) * lh, x = l[j + 1], on = sel == j + 1, m = roomC(dc, c, y, XT, "g", R0), xn = strOf(x["n"]), xw = strOf(x["why"]);
-                var mw = m < (S * 0.8).toNumber() ? m : (S * 0.8).toNumber(), rt = on && xw.length() > 0 ? alt(dc, xn + ", " + xw, xn, XT, mw) : xn; // the reason where it fits
-                put(dc, c, y, XT, rt, mw, on ? P.acc : P.fg, true, R0); $.gRows.add([j + 1 - sel, y / S]);
-            }
-            return;
-        }
-    }
     // 1.12.: the outdoor ride's power meter step (drawTScan's look): the meters found (wheel list, Skip last), nothing yet: Searching and
     // SKIP; the meter chosen: Connecting (SKIP), Connected with its watts and battery (NEXT); 1.12.1: the watch's own meter (Sensors menu,
     // spwOn): Connected, "Watch sensors", its watts, no battery (NEXT)
@@ -2366,7 +2280,7 @@ module Draw {
         if (s == S_END) { return F.endConf ? ["DISCARD?", "DISCARD?"] : ["END WORKOUT?", "END?"]; }
         if (s == S_SAVEQ) { return ["SAVE AS WORKOUT?", "SAVE?"]; }
         if (s == S_MORE) { return ["MORE SPORTS", "MORE"]; }
-        if (s == S_MENU) { var fm = F.frameMs.toString(); return [F.frameMs > 0 ? "v" + RF_VERSION + " " + fm + "ms|" + RF_VERSION + " " + fm + "ms|" + RF_VERSION + " " + fm : "MENU v" + RF_VERSION, "v" + RF_VERSION]; }
+        if (s == S_MENU) { return F.start != 0 ? ["MENU", "MENU"] : ["HISTORY & SETTINGS|SETTINGS", "SETTINGS"]; } // 1.14.0: the version is in the footer
         if (s == S_PAUSE) {
             var t = clock(F.pausedTime()), sp = (F.rec != null ? sportName(F) : (F.tr != null ? "Trainer" : "Strength")).toUpper();
             return F.pzOn && F.pzConf ? ["DISCARD " + sp + "?", "DISCARD?"] : [sp + " " + t, t];
@@ -2376,19 +2290,13 @@ module Draw {
         if (s == S_TSCAN) { return ["INDOOR TRAINER", "TRAINER"]; }
         if (s == S_PSCAN) { return ["POWER METER", "POWER"]; }
         if (s == S_TPICK) { if (F.tlev == 1) { return ["TRAINING", "TRAINING"]; } if (F.tlev == 2) { var cn = F.catName(F.tcat).toUpper(); return [cn, cn]; } return ["INDOOR TRAINER", "TRAINER"]; }
-        if (s == S_TODAY) { return F.today != null ? ["TODAY", "TODAY"] : ["SUGGESTED", "SUGGESTED"]; }
+        if (s == S_TODAY) { var st = F.homeLabel(F.dsp).toUpper(); return [st, st]; } // 1.14.0: the sport's choice
         return ["", ""];
     }
-    // row i's label (the start list: its sport's name, the TODAY row the workout's; the others: Flow.listItems / todayList)
+    // row i's label (Flow.listItems; the menu: Flow.menu)
     function labelOf(F as Flow, i as Number) as String {
         var s = F.scr;
-        if (s == S_HOME) {
-            var k = F.homeItems();
-            if (i < 0 || i >= k.size()) { return ""; }
-            if ("today".equals(k[i])) { var l = F.todayList(); return l.size() > 0 ? strOf(l[0]["n"]) : "Today"; }
-            return F.homeLabel(k[i] as String);
-        }
-        if (s == S_TODAY) { var t = F.todayList(); return i >= 0 && i < t.size() ? strOf(t[i]["n"]) : ""; }
+        if (s == S_HOME) { var k = F.homeItems(); return i >= 0 && i < k.size() ? F.homeLabel(k[i] as String) : ""; }
         var r = s == S_MENU ? F.menu : F.listItems();
         return i >= 0 && i < r.size() ? r[i] as String : "";
     }
@@ -2417,19 +2325,31 @@ module Draw {
         if (s == S_PSCAN) { return i >= F.pm.list.size() ? "Ride without power|No power" : "Power meter, START connects|Power meter"; }
         if (s == S_TPICK) { return F.tSub(i); }
         if (s == S_MENU) { return i >= 0 && i < F.menu.size() && M_CONN.equals(F.menu[i]) && F.acct.length() > 0 ? F.acct : null; } // 1.14.0: the account's name
-        if (s == S_TODAY) { var t = F.todayList(); return i >= 0 && i < t.size() ? dayInfo(t[i], i > 0 || F.today == null) : null; }
-        if (s == S_HOME) { var k = F.homeItems(); if (i >= 0 && i < k.size() && "today".equals(k[i])) { var d = F.todayList(); if (d.size() > 0) { return (F.today != null ? "Today, " : "Suggested, ") + first(dayInfo(d[0], false)); } } return null; }
+        if (s == S_TODAY) { var e = F.todayOf(F.dsp); return e != null && i == 0 ? F.daySub(e) : null; } // 1.14.0: a name
+        if (s == S_HOME) { var k = F.homeItems(); return i >= 0 && i < k.size() ? F.homeSub(k[i] as String) : null; } // 1.14.0: today's entry / Pair with phone
         return null;
     }
     // row i's sport icon (Draw.icon's keys) or null
     function iconOf(F as Flow, i as Number) as String or Null {
         var s = F.scr;
-        if (s == S_HOME) { var k = F.homeItems(); if (i < 0 || i >= k.size()) { return null; } if ("today".equals(k[i])) { var l = F.todayList(); return l.size() > 0 ? spIcon(strOf(l[0]["sp"])) : null; } return k[i] as String; }
-        if (s == S_TODAY) { var t = F.todayList(); return i >= 0 && i < t.size() ? spIcon(strOf(t[i]["sp"])) : null; }
+        if (s == S_HOME) { var k = F.homeItems(); return i >= 0 && i < k.size() ? k[i] as String : null; } // the settings row: "set", the gear
+        if (s == S_TODAY) { return F.dsp; }
+        if (s == S_MENU) { return i >= 0 && i < F.menu.size() && M_HIST.equals(F.menu[i]) ? "hist" : null; }
         if (s == S_HIST) { var h = F.hist; return i >= 0 && i < h.size() ? strOf((h[i] as Array)[H_K]) : null; }
         if (s == S_MORE) { return "more"; }
         if (s == S_TSCAN) { return i < F.link.list.size() ? "trainer" : null; }
         return null;
+    }
+    // 1.14.0 (js navSubU, navSet, navHot): the sub line is a name (cut at its end, no variants); the start list's settings row (set apart:
+    // grey, smaller, a line above); the highlighted row (today's workout on its sport's choice)
+    function subU(F as Flow, i as Number) as Boolean {
+        var s = F.scr;
+        if (s == S_HOME) { var k = F.homeItems(); return i >= 0 && i < k.size() && !SET_ROW.equals(k[i]); }
+        return (s == S_TODAY && i == 0) || s == S_MENU || hotOf(F, i);
+    }
+    function setRow(F as Flow, i as Number) as Boolean { if (F.scr != S_HOME) { return false; } var k = F.homeItems(); return i >= 0 && i < k.size() && SET_ROW.equals(k[i]); }
+    function hotOf(F as Flow, i as Number) as Boolean {
+        return i == 0 && ((F.scr == S_TODAY && F.todayOf(F.dsp) != null) || (F.scr == S_TPICK && F.tlev == 0 && F.todayOf("trainer") != null));
     }
     // row i's value on the right, or null: a history entry's state (SENT once it went to RIDEFRAME, else SAVED on the watch)
     function rightOf(F as Flow, i as Number) as String or Null {
@@ -2452,6 +2372,7 @@ module Draw {
             var ne = plural(it.size(), "exercise", "exercises");
             return [[strOf(q["n"]), P.fg, true], [ne + ", " + n.toString() + " sets|" + ne + "|" + n.toString() + " sets", P.lbl, false]] as Array;
         }
+        if (s == S_MENU) { var v = "v" + RF_VERSION, fm = F.frameMs; return [[fm > 0 ? v + " · " + fm.toString() + " ms|" + v : v, P.dim, false]] as Array; } // 1.14.0: the version at the bottom
         if (s == S_HOME && sum instanceof Dictionary) { var d = sum as Dictionary; if (d["pts"] != null) { return [[rnd(fltOf(d["pts"])).toString() + " pts", P.fg, false]] as Array; } }
         return [] as Array;
     }

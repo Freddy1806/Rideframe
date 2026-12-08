@@ -19,8 +19,8 @@
 // menu says "Back to ride" (it never paused). 27.11.: trainer workouts (js/watchflow.js tPick ... wkStep): S_TSCAN START -> S_TPICK (Free ride or a workout of rideList: the server's,
 // GET /api/watch/rides, else the built-in 30 / 15) -> S_TREC steps through it (Trainer.mc TWork) by the ride's clock; + / - = the offsets.
 // 1.12. (js 1.12 / 1.12.1): HOME's first row "Today" (today, the plan's workout, or sug, up to two suggestions; setToday, GET /api/watch/today)
-// -> S_TODAY (START = the workout, the rows = a suggestion) -> its sport's start; a trainer workout goes S_TSCAN -> S_THR -> the ride, past
-// the chooser (twd). The outdoor ride: HOME -> S_PSCAN (the power meter: the watch's own one first, E_SPW = Activity.Info.currentPower once
+// -> S_TODAY (START = the workout, the rows = a suggestion) -> its sport's start; 1.14.0: no "Today" row any more: the sport carries
+// it (homeSub), S_TODAY is that sport's choice (Today's workout / Start), the trainer's is the first row of S_TPICK. The outdoor ride: HOME -> S_PSCAN (the power meter: the watch's own one first, E_SPW = Activity.Info.currentPower once
 // a second; else pm, a second TLink with its own scan list and Skip) -> S_THR (hrTo "ready") -> S_READY -> S_REC with the new pages
 // (Fields.mc: lap fields, gradient, batteries, the fuel reminder with its banner fuel, the lap page for LAP_SECS after a lap). S_TSCAN
 // got a Skip too (a ride without a trainer, tnone). E_PBLE carries the power meter's radio, O_PM keeps its name (Storage "pm").
@@ -75,7 +75,7 @@ const S_THR = 24;          // 27.11.2: the heart rate step, 27.11.7: between the
 const HR_LIVE_S = 15;      // a heart rate older than this is not there any more
 const HR_SHOW_S = 2;       // the step shows a heart rate this long, then the choice opens by itself (27.11.7)
 const S_TPICK = 23;        // 27.11.: the trainer: Free ride (ERG) or a workout (rideList); 27.11.6: in three steps (tlev)
-const S_TODAY = 25;        // 1.12.: the training of today: the plan's workout (START) and the suggestions (rows)
+const S_TODAY = 25;        // 1.14.0: a sport's choice with today's entry: Today's workout / Start (a list; dsp the sport)
 const S_PSCAN = 26;        // 1.12.: the outdoor ride's power meter step (the watch's own one, else the app's own link pm)
 const S_HIST = 27;         // 1.13.5: the history (the start menu's MENU: History), a list of the last activities
 const S_HDET = 28;         // 1.13.5: one of them (UP / DOWN the one before / after)
@@ -148,6 +148,8 @@ const M_PAIR = "Pair with phone";
 const M_HIST = "History";             // 1.13.5
 const M_CONN = "Connected";           // 1.14.0 (js MENU.CONN): paired: the account's name as its sub line (Draw.subOf), nothing on select
 const M_REPAIR = "Pair again";        // 1.14.0 (js MENU.REPAIR): below Sync now, instead of "Pair with phone"
+const SET_ROW = "set";                // 1.14.0 (js SET_ROW, SET_LAB): the start list's last row, History & settings
+const SET_LAB = "History & settings";
 const ACCT_MAX = 40;                  // 1.14.0 (js ACCT_MAX)
 const FREE_ROW = "Free";
 const FREE_RIDE = "Free ride (ERG)";   // 27.11.: js FREE_RIDE
@@ -521,10 +523,10 @@ class Flow {
     var hrZ as Array<Number> or Null = null;                    // 27.11.4 (js F.hrZ): the profile's cycling heart rate zones (hrZones), null none
     var hrAt as Number = 0;                                     // 27.11.2: the second the last heart rate came (hrOn)
     var thr as Number = 0;                                      // S_THR: the second from which a heart rate was there (0 none)
-    // 1.12. (js F.today, F.sug, F.twd, F.tnone, F.hrTo, F.pm, F.fuel; 1.12.1 F.spw, F.spwAt)
+    // 1.12. (js F.today, F.sug, F.tnone, F.hrTo, F.pm, F.fuel; 1.12.1 F.spw, F.spwAt)
     var today as Dictionary or Null = null;                     // the plan's workout of today { "id", "n", "sp", "min", "s"?, "c"? }
     var sug as Array<Dictionary> = [] as Array<Dictionary>;     // up to SUG_MAX suggestions, with "why"
-    var twd as Number = -1;                                     // today's trainer workout waiting for the heart rate step (as tw), -1 none
+    var dsp as String = "";                                     // 1.14.0 (js F.dsp): the sport whose choice S_TODAY shows
     var tnone as Boolean = false;                               // a trainer ride without a trainer (Skip)
     var hrTo as String = "tpick";                               // what follows S_THR: "tpick" (the trainer's choice) or "ready" (the outdoor ride)
     var pm as TLink;                                            // the outdoor ride's power meter (the app's own link)
@@ -549,7 +551,7 @@ class Flow {
         paired = isPaired;
         queue = q instanceof Array ? q as Array<Dictionary> : [] as Array<Dictionary>;
         setSetup(setupIn);
-        scr = paired ? S_HOME : S_PAIR;
+        scr = S_HOME; // 1.14.0: not paired the start list too (recording needs no phone); History & settings says Pair with phone
     }
 
     function exList() as Array { return arrOf(setup["ex"]); }
@@ -645,17 +647,37 @@ class Flow {
         for (var j = 0; j < st.size(); j++) { if (nm.indexOf(strOf(st[j]["n"]).toLower()) < 0) { r.add(st[j]); } }
         return r;
     }
-    // js: HOME and homeItems(F): the sport used last on top
+    // js: HOME and homeItems(F)
     function homeKeys() as Array<String> { return ["run", "ride", "trainer", "kraft", "more"] as Array<String>; }
-    // 1.12.: above it "today" while the plan has a workout today or there are suggestions
+    // 1.14.0 (the owner 08.12., js homeItems): ONE kind of row: the sports (the one used last on top, then HOME's order; the sport of
+    // today's first entry on top for the day), More, and History & settings last (set apart, Nav.drawRow)
     function homeItems() as Array<String> {
-        var r = [] as Array<String>, k = homeKeys();
-        if (todayList().size() > 0) { r.add("today"); }
-        r.add(last);
+        var r = [] as Array<String>, k = ["run", "ride", "trainer", "kraft"] as Array<String>;
+        if (k.indexOf(last) >= 0) { r.add(last); }
         for (var i = 0; i < k.size(); i++) { if (!k[i].equals(last)) { r.add(k[i]); } }
-        r.add("hist"); r.add("menu"); // 1.13.6 (js HOME_END): History (its one home) and the menu, without a hold
-        return r;
+        var d = todayList();
+        var sp0 = d.size() > 0 ? strOf(d[0]["sp"]) : "", o = [] as Array<String>;
+        if (r.indexOf(sp0) > 0) { o.add(sp0); } // today's sport first, for the day
+        for (var j = 0; j < r.size(); j++) { if (o.indexOf(r[j]) < 0) { o.add(r[j]); } }
+        o.add("more"); o.add(SET_ROW);
+        return o;
     }
+    // js homeSub(F, k): a sport with an entry of today says which (a name, cut at its end); the settings row says Pair with phone unpaired
+    function homeSub(k as String) as String or Null {
+        if (SET_ROW.equals(k)) { return paired ? null : M_PAIR; }
+        var e = todayOf(k);
+        if (e == null) { return null; }
+        return (e == today ? "Today · " : "Suggested · ") + strOf(e["n"]);
+    }
+    // js todayOf(F, k): the first entry of today (the plan's, then the suggestions) for sport k, null none
+    function todayOf(k as String) as Dictionary or Null {
+        var l = todayList();
+        for (var i = 0; i < l.size(); i++) { if (k.equals(strOf(l[i]["sp"]))) { return l[i]; } }
+        return null;
+    }
+    // js dayLab(F, e), daySub(e): the row that starts entry e on its sport's choice, and its sub line (a name)
+    function dayLab(e as Dictionary) as String { return e == today ? "Today's workout" : "Suggested workout"; }
+    function daySub(e as Dictionary) as String { return numOf(e["min"]).toString() + " min · " + strOf(e["n"]); }
     /* ---- 1.12.: the training of today (js setToday, todayList, todaySteps). today = { "id", "n", "sp" ("trainer" | "ride" | "run" |
      *      "kraft"), "min", "s"? (a ride workout's steps), "c"? } or null (the account's plan), sug = up to SUG_MAX suggestions with "why"
      *      (2-3 words); without "s" a trainer workout is the trainer list's (rideList) by id, a strength one the workouts' ---- */
@@ -715,10 +737,8 @@ class Flow {
         if (k.equals("ride")) { return "Ride"; }
         if (k.equals("kraft")) { return "Strength"; }
         if (k.equals("trainer")) { return "Indoor trainer"; }
-        if (k.equals("today")) { return today != null ? "Today" : "Suggested"; } // 1.12.
-        if (k.equals("hist")) { return M_HIST; } // 1.13.6 (js HOME_X)
-        if (k.equals("menu")) { return "Menu"; }
-        return "More";
+        if (k.equals("more")) { return "More"; }
+        return k.equals(SET_ROW) ? SET_LAB : "";
     }
     function moreList() as Array { return arrOf(cfg["more"]); }
     // js: restLeft(F, now)
@@ -775,7 +795,7 @@ class Flow {
     }
     // js LISTS: the list screens (on the watch the firmware draws them when Nav.native says so; FlowView draws them otherwise)
     function isListScr(s as Number) as Boolean {
-        return s == S_PICK || s == S_MENU || s == S_HOME || s == S_MORE || s == S_SMODE || s == S_RPICK || s == S_END || s == S_SAVEQ || s == S_PAUSE || s == S_TPICK || s == S_HIST;
+        return s == S_PICK || s == S_MENU || s == S_HOME || s == S_MORE || s == S_SMODE || s == S_RPICK || s == S_END || s == S_SAVEQ || s == S_PAUSE || s == S_TPICK || s == S_HIST || s == S_TODAY;
     }
     // js dragRow(s): FlowView's fallback list (a finger is the firmware's on a native one); kept for Draw's row pitch
     function dragRow() as Float {
@@ -792,10 +812,12 @@ class Flow {
             m.add(M_PAUSE);
             return m;
         }
-        var r = [] as Array<String>;
-        if (err.length() > 0) { r.add(ERR_ROW + err); } // 1.13.4: the crash guard's last error first
-        if (paired) { r.add(M_CONN); r.add(M_SYNC); r.add(M_REPAIR); } // 1.13.6: History is a row of the start list; 1.14.0: Connected, Sync now, Pair again
+        // 1.14.0 (the owner 08.12.): History & settings: History, Sync now, Connected (the account), Pair again (not paired: Pair with
+        // phone), the crash guard's error last; the version under the list (Draw.footOf)
+        var r = [M_HIST] as Array<String>;
+        if (paired) { r.add(M_SYNC); r.add(M_CONN); r.add(M_REPAIR); }
         else { r.add(M_PAIR); }
+        if (err.length() > 0) { r.add(ERR_ROW + err); }
         return r;
     }
     // js: setErr(F, e) (1.13.4): the crash guard's last error ("<entry>: <message>"), at most ERR_MAX characters
@@ -809,7 +831,7 @@ class Flow {
         var t = n instanceof String ? n as String : "";
         acct = t.length() > ACCT_MAX ? t.substring(0, ACCT_MAX) as String : t;
     }
-    function openMenu() as Void { back = scr; bsel = sel; menu = menuFor(); sel = 0; scr = S_MENU; }
+    function openMenu() as Void { back = scr; bsel = scr == S_HOME ? homeItems().indexOf(SET_ROW) : sel; menu = menuFor(); sel = 0; scr = S_MENU; }
     // js menuBack(F) (1.13.6): BACK on the menu: the screen it came from, its row as it was
     function menuBack() as Void { scr = back; sel = bsel; }
     // to exercise i: weight first (bodyweight and timed: reps / seconds), prefilled
@@ -1541,7 +1563,6 @@ class Flow {
     }
     // the choice made before: its category's list with it selected; else the first step
     function tPick(now as Number) as Void {
-        if (twd >= 0) { var k0 = twd; twd = -1; tChoose(k0, now); return; } // 1.12.: today's workout: no chooser, it starts
         var l = rideList();
         if (tw > 0 && tw <= l.size()) { tcat = catOf(l[tw - 1]); tlev = 2; var k = idxOf(tRows(), tw - 1); sel = k < 0 ? 0 : k; }
         else { tlev = 0; sel = 0; }
@@ -1549,14 +1570,17 @@ class Flow {
     }
     // S_TPICK row i on its step: Free ride (chosen at once) or Training, a category, a workout (chosen)
     function tSel(i as Number, now as Number) as Void {
-        if (tlev == 0) { if (i == 0) { tChoose(0, now); } else { tlev = 1; sel = 0; } }
+        if (tlev == 0) { // 1.14.0: today's workout first (js tSel)
+            var e = todayOf("trainer"), j = e != null ? i - 1 : i;
+            if (j < 0) { todayGo(e as Dictionary, now); } else if (j == 0) { tChoose(0, now); } else { tlev = 1; sel = 0; }
+        }
         else if (tlev == 1) { var c = tCats(); tcat = i < c.size() ? c[i] : "o"; tlev = 2; sel = 0; }
         else { var r = tRows(); if (i < r.size()) { tChoose(r[i] + 1, now); } }
     }
     // BACK on S_TPICK: one step up (the category / Training selected), from the first step the trainer's state
     function tUp() as Void {
         if (tlev == 2) { tlev = 1; var k = idxOf(tCats(), tcat); sel = k < 0 ? 0 : k; }
-        else if (tlev == 1) { tlev = 0; sel = 1; }
+        else if (tlev == 1) { tlev = 0; sel = todayOf("trainer") != null ? 2 : 1; }
         else { sel = 0; scr = S_TSCAN; } // the trainer's state, still connected
     }
     // the choice: 0 = free ride, else that workout; connected: the ride starts, else back to the trainer's state until it is
@@ -1566,7 +1590,7 @@ class Flow {
     }
 
     /* ---- 23.11.: the indoor trainer (js/watchflow.js tOpen, tBegin, tTarget, tPause, tResume, tFinish, tDiscard, tSecs, onTScan, onTRec) ---- */
-    function tOpen(now as Number) as Void { sel = 0; tw = -1; twd = -1; tnone = false; scr = S_TSCAN; if (link.st == TL_OFF) { link.scan(now); } }
+    function tOpen(now as Number) as Void { sel = 0; tw = -1; tnone = false; scr = S_TSCAN; if (link.st == TL_OFF) { link.scan(now); } }
     // 1.12.: Skip on the trainer's list: a ride without a trainer (no ERG, no power; time and heart rate), the heart rate step next
     function tSkip(now as Number) as Void { link.stop(); tnone = true; tHr(now, "tpick"); }
     // the ride starts: free ERG at the last target, or the workout chosen on S_TPICK at its first target
@@ -1637,7 +1661,7 @@ class Flow {
         var v = link.shown(), n = link.list.size();
         if (v == TL_SCAN || v == TL_OFF) { // 1.12.: the last row Skip (a ride without a trainer); nothing found yet: the SKIP pill (START)
             if (ev == E_SCROLL) { var x = sel + numOf(arg); sel = x < 0 ? 0 : (x > n ? n : x); return; }
-            if (ev == E_BACK) { link.stop(); twd = -1; sel = 0; scr = S_HOME; return; }
+            if (ev == E_BACK) { link.stop(); homeTo("trainer"); return; }
             if (n == 0) { if (ev == E_START || ev == E_TAP) { tSkip(now); } return; }
             if (ev == E_UP) { sel = (sel + n) % (n + 1); }
             else if (ev == E_DOWN) { sel = (sel + 1) % (n + 1); }
@@ -1793,7 +1817,7 @@ class Flow {
         if (ev == E_SWIPE_LEFT) { ev = E_MENU; }
         if (ev == E_SWIPE_RIGHT) { ev = E_BACK; }
         var s = scr;
-        var isList = s == S_PICK || s == S_MENU || s == S_HOME || s == S_MORE || s == S_SMODE || s == S_RPICK || s == S_END || s == S_SAVEQ || s == S_PAUSE || s == S_TPICK || s == S_HIST;
+        var isList = isListScr(s);
         var paged = isList || s == S_REC || s == S_SUM || s == S_TSCAN;
         if (s == S_THR) { onTHr(ev, now); return; }
         if (s == S_TREC) { onTRec(ev, now, arg); return; } // before the swipe mapping: swipe up / down pages there like UP / DOWN
@@ -1801,11 +1825,10 @@ class Flow {
         // 23.11.7: a swipe on a list (only when no drag events came: FlowDelegate swallows the swipe that ends a drag) moves it SWIPE_ROWS
         // rows with the finger, no wrapping; the data pages and the summary a page; a number counts up
         if ((ev == E_SWIPE_UP || ev == E_SWIPE_DOWN) && (isList || s == S_TSCAN || s == S_PSCAN)) { arg = ev == E_SWIPE_UP ? SWIPE_ROWS : -SWIPE_ROWS; ev = E_SCROLL; }
-        if (ev == E_SWIPE_UP) { ev = paged || s == S_TODAY ? E_DOWN : E_UP; }
-        else if (ev == E_SWIPE_DOWN) { ev = paged || s == S_TODAY ? E_UP : E_DOWN; }
+        if (ev == E_SWIPE_UP) { ev = paged ? E_DOWN : E_UP; }
+        else if (ev == E_SWIPE_DOWN) { ev = paged ? E_UP : E_DOWN; }
         if (s == S_TSCAN) { onTScan(ev, now, arg); return; }
         if (s == S_PSCAN) { onPScan(ev, now, arg); return; }
-        if (s == S_TODAY) { onToday(ev, now, arg); return; }
         if (s == S_HDET) { onHdet(ev); return; } // 1.13.5
         if (ev == E_SCROLL) { // the finger dragged: the list follows it row by row (no wrapping)
             var d = numOf(arg), m = -1;
@@ -1843,6 +1866,7 @@ class Flow {
             if (n == 0) {
                 if (ev == E_BACK) {
                     if (s == S_HIST) { histBack(); }
+                    else if (s == S_TODAY) { homeTo(dsp); }
                     else if (s == S_MENU) { menuBack(); }
                     else if (s == S_MORE) { scr = S_HOME; }
                     else if (s == S_RPICK) { scr = S_READY; }
@@ -1866,7 +1890,8 @@ class Flow {
                 else if (s == S_END) { if (endConf) { endConf = false; sel = 2; } else { toPick(true); } } // BACK = keep training
                 else if (s == S_PAUSE) { pzBack(now); }                                                 // 1.13.2: BACK = Resume (the confirm step: Keep)
                 else if (s == S_TPICK) { tUp(); }                                                       // 27.11.6: one step up
-                else if (s == S_HIST) { histBack(); }                                                   // 1.13.6: the start list, History selected
+                else if (s == S_HIST) { histBack(); }                                                   // 1.14.0: History & settings
+                else if (s == S_TODAY) { homeTo(dsp); }                                                 // 1.14.0: the start list on this sport
                 else { reset(); } // SMODE: the strength screen; SAVEQ: = No
             }
             return;
@@ -1916,21 +1941,26 @@ class Flow {
                     out.add({ "k" => O_PAIR, "code" => code } as Dictionary);
                 }
             } else if (ev == E_BACK) {
-                if (pairI > 0) { pairI--; } else if (paired) { sel = 0; scr = S_HOME; } else { out.add({ "k" => O_EXIT } as Dictionary); }
+                if (pairI > 0) { pairI--; } else { scr = S_HOME; sel = 0; openMenu(); } // 1.14.0: back to History & settings (paired or not)
             }
         }
     }
-    // js: onToday(F, ev, now, arg) (1.12.): sel 0 = START (the planned workout, else the first suggestion), 1.. = the rows (suggestions);
-    // UP / DOWN (swipes) move, wrapping; START, a tap (the selection) or E_ITEM i (a tap on the pill / a row) starts that one; BACK = the start menu
-    function onToday(ev as Number, now as Number, arg) as Void {
-        var l = todayList(), n = l.size();
-        if (ev == E_BACK) { sel = 0; scr = S_HOME; return; }
-        if (n == 0) { return; }
-        if (ev == E_UP) { sel = (sel + n - 1) % n; } else if (ev == E_DOWN) { sel = (sel + 1) % n; }
-        else if (ev == E_START || ev == E_TAP || ev == E_ITEM) { var i = ev == E_ITEM ? numOf(arg) : sel; todayGo(l[i < 0 ? 0 : (i > n - 1 ? n - 1 : i)], now); }
+    // js homeTo(F, k) (1.14.0): the start list on sport k's row
+    function homeTo(k as String) as Void { scr = S_HOME; var j = homeItems().indexOf(k); sel = j < 0 ? 0 : j; }
+    // js sportGo(F, k, now) (1.14.0): with an entry of today run, ride and strength first show their choice (S_TODAY: Today's workout /
+    // Start); the trainer shows it on S_TPICK; else the sport starts as it always did (sportStart)
+    function sportGo(k as String, now as Number) as Void {
+        sel = 0;
+        if (!k.equals("trainer") && !k.equals("more") && todayOf(k) != null) { dsp = k; scr = S_TODAY; return; }
+        sportStart(k, now);
     }
-    // js: todayGo(F, e, now): entry e the way its sport starts: trainer = S_TSCAN -> S_THR -> the ride with this workout (no chooser: twd);
-    // ride = the power meter step; run = S_READY; strength = its saved / standard workout by id (else the strength choice)
+    function sportStart(k as String, now as Number) as Void {
+        sel = 0;
+        if (k.equals("kraft")) { strength(now); } else if (k.equals("more")) { scr = S_MORE; } else if (k.equals("trainer")) { tOpen(now); }
+        else if (k.equals("ride")) { pOpen(now); } else { ready(k, "", ""); }
+    }
+    // js: todayGo(F, e, now): entry e the way its sport starts: trainer = the ride with this workout (S_TPICK's first row; its steps join
+    // the list when the list lacks it); ride = the power meter step; run = S_READY (outdoors it records, no guidance); strength = its saved / standard workout by id (else the strength choice)
     function todayGo(e as Dictionary, now as Number) as Void {
         sel = 0;
         var k = strOf(e["sp"]), id = strOf(e["id"]);
@@ -1941,7 +1971,7 @@ class Flow {
                 if (e["c"] instanceof String) { w["c"] = e["c"]; }
                 rides.add(w); lInval(); j = rideIdx(id);
             }
-            tOpen(now); twd = j + 1; // no steps anywhere: 0 = a free ride
+            tChoose(j + 1, now); // no steps anywhere: 0 = a free ride
         }
         else if (k.equals("ride")) { pOpen(now); }
         else if (k.equals("run")) { ready("run", "", ""); }
@@ -1974,7 +2004,7 @@ class Flow {
     }
     function tSubs() as Array {
         var l = rideList(), r = [] as Array;
-        if (tlev == 0) { r.add(T_FREE_SUB); r.add(l.size().toString() + (l.size() == 1 ? " workout" : " workouts")); }
+        if (tlev == 0) { var td = todayOf("trainer"); if (td != null) { r.add(daySub(td)); } r.add(T_FREE_SUB); r.add(l.size().toString() + (l.size() == 1 ? " workout" : " workouts")); }
         else if (tlev == 1) {
             var cs = tCats();
             for (var i = 0; i < cs.size(); i++) {
@@ -1991,6 +2021,7 @@ class Flow {
         if (s == S_MENU) { return menu; }
         if (s == S_PICK) { var el = exList(), rows = pickRows(); for (var i = 0; i < rows.size(); i++) { var e = el[rows[i][0]]; r.add(e instanceof Dictionary ? strOf((e as Dictionary)["n"]) : ""); } }
         else if (s == S_HOME) { var h = homeItems(); for (var i = 0; i < h.size(); i++) { r.add(homeLabel(h[i])); } }
+        else if (s == S_TODAY) { var e = todayOf(dsp); if (e != null) { r.add(dayLab(e)); } r.add("Start"); } // 1.14.0: the sport's choice
         else if (s == S_MORE) { var m = moreList(); for (var i = 0; i < m.size(); i++) { var x = arrOf(m[i]); r.add(x.size() > 1 ? strOf(x[1]) : ""); } }
         else if (s == S_SMODE) { r.add(FREE_ROW); var w = workouts(); for (var i = 0; i < w.size(); i++) { r.add(strOf(w[i]["n"])); } }
         else if (s == S_RPICK) { r.add("None"); var l = routes; if (l != null) { for (var i = 0; i < l.size(); i++) { r.add(strOf(l[i]["name"])); } } }
@@ -2004,7 +2035,7 @@ class Flow {
         else if (s == S_PSCAN) { for (var i = 0; i < pm.list.size(); i++) { r.add(strOf(pm.list[i]["name"])); } if (r.size() > 0) { r.add(SKIP_ROW); } }
         else if (s == S_HIST) { for (var i = 0; i < hist.size(); i++) { r.add(histLab(hist[i] as Array)); } }
         else if (s == S_TPICK) {
-            if (tlev == 0) { r.add(FREE_RIDE); r.add(TRAINING); }
+            if (tlev == 0) { var td = todayOf("trainer"); if (td != null) { r.add(dayLab(td)); } r.add(FREE_RIDE); r.add(TRAINING); } // 1.14.0: today's first
             else if (tlev == 1) { var c = tCats(); for (var i = 0; i < c.size(); i++) { r.add(catName(c[i])); } }
             else { var l = rideList(), rw = tRows(); for (var j = 0; j < rw.size(); j++) { r.add(strOf(l[rw[j]]["n"])); } }
         }
@@ -2022,11 +2053,9 @@ class Flow {
         else if (s == S_MENU) { act(menu[i], now); }
         else if (s == S_HOME) {
             var k = homeItems()[i];
-            sel = 0;
-            if (k.equals("kraft")) { strength(now); } else if (k.equals("more")) { scr = S_MORE; } else if (k.equals("trainer")) { tOpen(now); }
-            else if (k.equals("today")) { scr = S_TODAY; } else if (k.equals("ride")) { pOpen(now); }
-            else if (k.equals("hist")) { hi = 0; scr = S_HIST; } else if (k.equals("menu")) { sel = i; openMenu(); } else { ready(k, "", ""); } // 1.13.6
+            if (k.equals(SET_ROW)) { sel = i; openMenu(); } else { sportGo(k, now); } // 1.14.0
         }
+        else if (s == S_TODAY) { var e = todayOf(dsp); if (e != null && i == 0) { todayGo(e, now); } else { sportStart(dsp, now); } }
         else if (s == S_MORE) { var x = arrOf(moreList()[i]); ready("other", x.size() > 0 ? strOf(x[0]) : "", x.size() > 1 ? strOf(x[1]) : ""); }
         else if (s == S_SMODE) { if (start == 0) { start = now; } if (i == 0) { toPick(false); } else { startPlan(i - 1, now); } }
         else if (s == S_RPICK) { chooseRoute(i); }
@@ -2121,8 +2150,8 @@ class Flow {
         else if (k.equals("kraft")) { key = numOf(e[H_SETS]).toString() + " sets"; }
         return key.length() > 0 ? day + ", " + t + ", " + key + "|" + day + ", " + key + "|" + day : day + ", " + t + "|" + day;
     }
-    // js: histBack(F): BACK on the list: the start list, History selected (1.13.6)
-    function histBack() as Void { scr = S_HOME; var k = homeItems().indexOf("hist"); sel = k < 0 ? 0 : k; }
+    // js: histBack(F): BACK on the list: History & settings, History selected (1.14.0; BACK there: the start list on its row)
+    function histBack() as Void { scr = S_HOME; sel = 0; openMenu(); }
     // js: onHdet(F, ev): UP / DOWN the entry before / after (no wrapping), BACK, START or a tap the list on this entry
     function onHdet(ev as Number) as Void {
         var n = hist.size();
@@ -2139,6 +2168,7 @@ class Flow {
         else if (M_UNDO.equals(item)) { undo(); }
         else if (M_FIN.equals(item)) { finish(now); }
         else if (M_PAUSE.equals(item)) { pause(now); }
+        else if (M_HIST.equals(item)) { hi = 0; sel = 0; scr = S_HIST; } // 1.14.0: History is in History & settings
         else if (M_SYNC.equals(item)) { out.add({ "k" => O_SETUP } as Dictionary); out.add({ "k" => O_SEND } as Dictionary); menuBack(); } // 1.14.0: back on its row
         else if (M_PAIR.equals(item) || M_REPAIR.equals(item)) { pairD = [0, 0, 0, 0, 0, 0] as Array<Number>; pairI = 0; pairSt = P_ENTER; scr = S_PAIR; }
         else if (item.find(ERR_ROW) == 0) { err = ""; out.add({ "k" => O_ERRCLR } as Dictionary); menuBack(); } // 1.13.4: read: gone

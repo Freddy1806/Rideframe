@@ -17,7 +17,7 @@
 //    at the point where it went down.
 //  - the system's own tap / swipe for the same gesture (whichever order they come in) is taken only when this gesture has done nothing
 //    yet: one action per gesture.
-import { SCR, dragRow, listItems, todayList, tPage, tsPages, spwOn, WQ_ITEM } from './watchflow.js';
+import { SCR, dragRow, listItems, tPage, tsPages, spwOn, WQ_ITEM } from './watchflow.js';
 import { shown } from './watchtrainer.js';
 
 /** TAP_SLOP: the finger may move this much (screen fraction: 13 px on 260, 21 px on 416) and it is still a tap, nothing moves yet;
@@ -38,19 +38,19 @@ export function newTouch() {
 const tList = F => ['scan', 'off'].includes(shown(F.link));
 const pList = (F, now) => !spwOn(F, now) && ['scan', 'off'].includes(shown(F.pm)) && F.pm.list.length > 0;
 /** the screens a dragged finger scrolls (FlowDelegate.scrollable) */
-export const scrollable = (F, now) => !F.flash && ([SCR.PICK, SCR.MENU, SCR.HOME, SCR.MORE, SCR.SMODE, SCR.RPICK, SCR.END, SCR.SAVEQ, SCR.SUM, SCR.PAUSE, SCR.TPICK, SCR.HIST].includes(F.scr)
+export const scrollable = (F, now) => !F.flash && ([SCR.PICK, SCR.MENU, SCR.HOME, SCR.MORE, SCR.SMODE, SCR.RPICK, SCR.END, SCR.SAVEQ, SCR.SUM, SCR.PAUSE, SCR.TPICK, SCR.HIST, SCR.TODAY].includes(F.scr)
   || F.scr === SCR.TSCAN && tList(F) || F.scr === SCR.PSCAN && pList(F, now));
 /** what a vertical drag does: 'list' on a list, else 'none' (1.14.0: no wheel over kg / reps or the trainer's target) */
 export const dragModeAt = (F, now) => scrollable(F, now) ? 'list' : 'none';
 /** the row drawn nearest to v (within 0.09 S): [offset, y] or null (the rows as the screen drew them, js/watchscreens.js LAY.rows) */
 export const rowAt = (rows, v) => { let b = null; for (const r of rows) if (Math.abs(r[1] - v) < .09 && (!b || Math.abs(r[1] - v) < Math.abs(b[1] - v))) b = r; return b; };
-const MENUS = [SCR.MENU, SCR.END, SCR.SAVEQ, SCR.PAUSE], PICKS = [SCR.PICK, SCR.MORE, SCR.SMODE, SCR.RPICK, SCR.TSCAN, SCR.TPICK, SCR.PSCAN, SCR.HIST];
+const MENUS = [SCR.MENU, SCR.END, SCR.SAVEQ, SCR.PAUSE], PICKS = [SCR.PICK, SCR.MORE, SCR.SMODE, SCR.RPICK, SCR.TSCAN, SCR.TPICK, SCR.PSCAN, SCR.HIST, SCR.TODAY];
 /** the list row (its index) a finger at v is on, -1 none: the start menu, the menus, the pick lists, TODAY (the rows as drawn) */
 export function rowHit(F, u, v, L, now) {
   const s = F.scr;
   if (F.flash || s === SCR.TSCAN && !tList(F) || s === SCR.PSCAN && !pList(F, now)) return -1;
-  if (s !== SCR.HOME && s !== SCR.TODAY && !MENUS.includes(s) && !PICKS.includes(s)) return -1;
-  const r = rowAt(L.rows, v), n = s === SCR.TODAY ? todayList(F).length : listItems(F).length, i = r ? F.sel + r[0] : -1;
+  if (s !== SCR.HOME && !MENUS.includes(s) && !PICKS.includes(s)) return -1;
+  const r = rowAt(L.rows, v), n = listItems(F).length, i = r ? F.sel + r[0] : -1;
   return i >= 0 && i < n ? i : -1;
 }
 /** 1.14.0: the watt page's button under a finger at (u, v): its quadrant (0 top left -5, 1 top right +5, 2 bottom left -1, 3 bottom
@@ -74,7 +74,6 @@ export function tapAt(F, u, v, ms, io) {
     return; // 1.13.6: another page (1.14.0: the target page too): no control, nothing
   }
   if (s === SCR.THR || s === SCR.TSCAN && !tList(F) || s === SCR.PSCAN && !pList(F, io.now)) return send('tap');
-  if (s === SCR.TODAY) { const i = rowHit(F, u, v, L, io.now); return i >= 0 ? row(i) : send('tap'); }
   if (s === SCR.TSUM) { const n = tsPages(F).length; return send(F.sel % n === n - 1 && v > .78 ? 'done' : 'tap'); } // the last page's DONE: done, else the next page
   if (s === SCR.HOME || MENUS.includes(s) || PICKS.includes(s)) { const i = rowHit(F, u, v, L, io.now); if (i >= 0) row(i); return; }
   if (s === SCR.PAIR) { if (v > .4 && v < .6 && u > .13 && u < .87) return send('focus', Math.min(5, Math.max(0, Math.floor((u - .146) / .118)))); return send('tap'); }

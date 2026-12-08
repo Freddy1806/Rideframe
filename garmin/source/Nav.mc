@@ -85,11 +85,10 @@ class Nav {
         app = a; flow = f; view = v; del = d; pal = new Palette();
         S = System.getDeviceSettings().screenWidth;
     }
-    // the rows of the list on screen (Flow.listItems; the menu: Flow.menu; TODAY: todayList; the start list: homeItems)
+    // the rows of the list on screen (Flow.listItems; the menu: Flow.menu; the start list: homeItems)
     function rows() as Number {
         var s = flow.scr;
         if (s == S_HOME) { return flow.homeItems().size(); }
-        if (s == S_TODAY) { return flow.todayList().size(); }
         if (s == S_MENU) { return flow.menu.size(); }
         return flow.listItems().size();
     }
@@ -100,7 +99,7 @@ class Nav {
         if (flow.flash != null) { return false; }
         if (s == S_TSCAN) { var v = flow.link.shown(); if (!(v == TL_SCAN || v == TL_OFF) || flow.link.list.size() == 0) { return false; } }
         else if (s == S_PSCAN) { var w = flow.pm.shown(); if (flow.spwOn(Time.now().value()) || !(w == TL_SCAN || w == TL_OFF) || flow.pm.list.size() == 0) { return false; } }
-        else if (s != S_TODAY && !flow.isListScr(s)) { return false; }
+        else if (!flow.isListScr(s)) { return false; }
         return rows() > 0;
     }
     function keyOf() as String {
@@ -129,7 +128,7 @@ class Nav {
     // a new menu for the screen now, focused on flow.sel
     function build() as Void {
         var n = rows(), f = flow.sel < 0 ? 0 : (flow.sel >= n ? n - 1 : flow.sel);
-        var lh = Graphics.getFontHeight(Graphics.FONT_SMALL) + Graphics.getFontHeight(Graphics.FONT_XTINY) + 10, lo = S * 16 / 100, hi = S * 26 / 100;
+        var lh = Graphics.getFontHeight(Graphics.FONT_SMALL) + Graphics.getFontHeight(Graphics.FONT_XTINY) + 16, lo = S * 16 / 100, hi = S * 26 / 100;
         var ih = lh < lo ? lo : (lh > hi ? hi : lh), th = S * 22 / 100, fh = S * 18 / 100;
         var m = new WatchUi.CustomMenu(ih, pal.ink, { :focus => f, :title => new MenuHead(self, false), :footer => new MenuHead(self, true), :titleItemHeight => th, :footerItemHeight => fh });
         for (var i = 0; i < n; i++) { m.addItem(new RowItem(self, i)); }
@@ -163,34 +162,40 @@ class Nav {
 
     // ---- drawing (VERIFY: the dc of an item, the title and the footer is that area alone, (0, 0) its top left; CustomMenuItem.html says
     //      only "the item's drawing context") ----
-    // ink background, paper text; the focused row on an orange bar (#ff5a1f; MIP: the nearest), the icons orange
+    // ink background, paper text; the focused row on an orange bar (#ff5a1f; MIP: the nearest), the icons orange. 1.14.0 (the owner 08.12.):
+    // the start list's last row, History & settings, is set apart: a line above it, smaller (XTINY), grey, a gear, a grey bar when focused;
+    // today's workout on its sport's choice is orange (Draw.hotOf); a sub line that does not fit under the label (a big font size) goes
+    // (js/watchscreens.js drawRow draws the same in the preview)
     function drawRow(dc as Dc, i as Number, foc as Boolean) as Void {
-        var w = dc.getWidth(), h = dc.getHeight(), P = pal, c = w / 2;
+        var w = dc.getWidth(), h = dc.getHeight(), P = pal, c = w / 2, oy = 0;
         if (foc) { seen(i); }
         dc.setColor(P.ink, P.ink); dc.clear();
-        var lab = Draw.labelOf(flow, i), sub = Draw.subOf(dc, flow, S, i, Time.now().value()), ic = Draw.iconOf(flow, i), rv = Draw.rightOf(flow, i);
-        if (foc) { Draw.pill(dc, c, h / 2.0, w * 0.86, h * 0.86, P.acc); }
-        var lf = Graphics.FONT_SMALL, sf = Graphics.FONT_XTINY, hs = sub != null;
-        var lhh = Graphics.getFontHeight(lf), shh = Graphics.getFontHeight(sf), top = (h - lhh - (hs ? shh : 0)) / 2.0;
-        var is = h * 0.42, iw = ic != null ? is + w * 0.03 : 0, rw = rv != null ? dc.getTextWidthInPixels(rv, sf) + w * 0.03 : 0;
-        var tw = (w * 0.72 - iw - rw).toNumber(), lt = Draw.pf(dc, lab, lf, tw, true), lw = dc.getTextWidthInPixels(lt, lf);
-        var x0 = c - (iw + lw + rw) / 2.0, ly = top + lhh / 2.0;
-        if (ic != null) { Draw.icon(dc, ic, x0 + is / 2.0, ly, is, foc ? P.ink : P.acc); }
-        Draw.txtL(dc, x0 + iw, ly, lf, lt, foc ? P.ink : P.fg);
-        if (rv != null) { Draw.txtL(dc, x0 + iw + lw + w * 0.03, ly, sf, rv, foc ? P.ink : P.lbl); }
-        if (hs) { Draw.txt(dc, c, top + lhh + shh / 2.0, sf, Draw.pf(dc, sub as String, sf, (w * 0.72).toNumber(), false), foc ? P.ink : P.lbl); }
+        var st = Draw.setRow(flow, i), hot = Draw.hotOf(flow, i);
+        var lab = Draw.labelOf(flow, i), sub = Draw.subOf(dc, flow, S, i, Time.now().value()), su = Draw.subU(flow, i), ic = Draw.iconOf(flow, i), rv = Draw.rightOf(flow, i);
+        if (st) { dc.setColor(P.line, P.line); dc.fillRectangle(w * 0.3, oy, w * 0.4, 1); }
+        if (foc) { Draw.pill(dc, c, oy + h / 2.0, w * 0.86, h * 0.9, st ? P.faint : P.acc); }
+        var lf = st ? Graphics.FONT_XTINY : Graphics.FONT_SMALL, sf = Graphics.FONT_XTINY, on = foc ? (st ? P.fg : P.ink) : -1;
+        var lhh = Graphics.getFontHeight(lf), shh = Graphics.getFontHeight(sf), hs = sub != null && lhh + shh <= h * 0.9, top = (h - lhh - (hs ? shh : 0)) / 2.0;
+        var is = h * (st ? 0.3 : 0.42), iw = ic != null ? is + w * 0.03 : 0, rw = rv != null ? Draw.twC(dc, rv as String, sf) + w * 0.03 : 0;
+        var tw = (w * 0.72 - iw - rw).toNumber(), lt = Draw.pf(dc, lab, lf, tw, true), lw = Draw.twC(dc, lt, lf);
+        var x0 = c - (iw + lw + rw) / 2.0, ly = oy + top + lhh / 2.0;
+        if (ic != null) { Draw.icon(dc, ic, x0 + is / 2.0, ly, is, on >= 0 ? on : (st ? P.dim : P.acc)); }
+        Draw.txtL(dc, x0 + iw, ly, lf, lt, on >= 0 ? on : (st ? P.dim : (hot ? P.acc : P.fg)));
+        if (rv != null) { Draw.txtL(dc, x0 + iw + lw + w * 0.03, ly, sf, rv, on >= 0 ? on : P.lbl); }
+        if (hs) { Draw.txt(dc, c, oy + top + lhh + shh / 2.0, sf, Draw.pf(dc, sub as String, sf, (w * 0.8).toNumber(), su), on >= 0 ? on : P.dim); }
     }
     // the title (the screen's, Draw.titleOf) or the lines under the list (Draw.footOf; S_PICK: MENU for touch, onFooter)
     function drawHead(dc as Dc, foot as Boolean) as Void {
         var w = dc.getWidth(), h = dc.getHeight(), P = pal, c = w / 2, now = Time.now().value();
         dc.setColor(P.ink, P.ink); dc.clear();
-        if (!foot) {
-            var t = Draw.titleOf(flow, now), tt = t[0] as String;
+        if (!foot) { // the short form as the last variant ("INDOOR TRAINER|TRAINER"), so a big font size never cuts a fixed title
+            var t = Draw.titleOf(flow, now), tt = t[0] as String, ts = t[1];
+            if (ts != null) { if (!Draw.lastV(tt).equals(ts as String)) { tt = tt + "|" + ts; } }
             Draw.txt(dc, c, h * 0.62, Graphics.FONT_XTINY, Draw.pf(dc, tt, Graphics.FONT_XTINY, (w * 0.6).toNumber(), t[1] == null), flow.scr == S_HOME ? P.acc : P.dim);
             return;
         }
         var ls = Draw.footOf(flow, P, now, app.summary);
-        if (flow.scr == S_PICK) { ls.add(["MENU", P.acc, false]); } // the start list has its own Menu row
+        if (flow.scr == S_PICK) { ls.add(["MENU", P.acc, false]); } // the start list has its own History & settings row
         var lh = Graphics.getFontHeight(Graphics.FONT_XTINY), y = h * 0.3;
         for (var k = 0; k < ls.size() && y + lh / 2.0 <= h; k++) {
             var l = ls[k] as Array;

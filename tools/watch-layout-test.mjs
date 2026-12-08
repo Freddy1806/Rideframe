@@ -38,6 +38,8 @@ test('layout: Draw.mc and Glance.mc have the numbers of js/watchscreens.js, func
   const js = chunks(readFileSync(new URL('../js/watchscreens.js', import.meta.url), 'utf8'), /^(?:export\s+)?(?:function\s+(\w+)\s*\(|const\s+(\w+)\s*=)/);
   const mcHead = /^\s*function\s+(\w+)\s*\(/, mc = chunks(readFileSync(new URL('../garmin/source/Draw.mc', import.meta.url), 'utf8'), mcHead);
   mc.set('glance', chunks(readFileSync(new URL('../garmin/source/Glance.mc', import.meta.url), 'utf8'), mcHead).get('glance'));
+  // 1.14.0: the native list's rows, title and footer (Nav.mc drawRow / drawHead; the preview: watchscreens.js drawRow / drawHead)
+  const nav = chunks(readFileSync(new URL('../garmin/source/Nav.mc', import.meta.url), 'utf8'), mcHead); for (const n of ['drawRow', 'drawHead']) mc.set(n, nav.get(n));
   const diff = [], both = [...js.keys()].filter(n => mc.has(n));
   assert.ok(both.length >= 50, `only ${both.length} functions in both files`);
   // trStats: the normalized power's fourth root (.25) is Trainer.mc TRide.sum()'s on the watch

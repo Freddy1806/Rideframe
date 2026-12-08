@@ -135,8 +135,8 @@ test('1.13.1 the list model is kept: the same rows object until the screen, its 
 test('1.14.0 the frame time: smoothed, only measured (no list mode any more), shown in the menu title; the timer never faster than 1.5 frames', () => {
   const F = pick(); frameDone(F, 20); assert.equal(F.frameMs, 20); frameDone(F, 300); assert.equal(F.frameMs, 90, 'a quarter of the new one'); assert.equal(F.stepL, undefined);
   assert.deepEqual([[50, 0], [50, 30], [50, 34], [200, 85], [200, 140], [1000, 900]].map(([p, f]) => tickMs(p, f)), [50, 50, 100, 200, 250, 1350]);
-  const M = go(mk(), ['menu']); M.frameMs = 85; const dc = new Dc({ dev: 'fenix8solar47mm' }); screen(dc, M, palette(false), 1700000000, null, { hasTouch: true });
-  assert.ok(dc.texts.some(t => /^v?1\.14\.0 85(ms)?/.test(t.t)), dc.texts.map(t => t.t).join(' / '));
+  const M = go(mk(), ['menu']); M.frameMs = 85; M.sel = M.menu.length - 1; const dc = new Dc({ dev: 'fenix8solar47mm' }); screen(dc, M, palette(false), 1700000000, null, { hasTouch: true });
+  assert.ok(dc.texts.some(t => /^v1\.14\.0 · 85 ms/.test(t.t)), dc.texts.map(t => t.t).join(' / ')); // 1.14.0: under the list (scrolled to its end)
 });
 test('1.13.1 watch-perf: the trainer chooser\'s frame costs no more than 3 x the menu\'s (text measurements, as on the watch); inputs keep the model', () => {
   const f = Object.fromEntries(CASES.map(([n, m]) => [n, frames(m, 2)]));
@@ -172,7 +172,7 @@ test('1.14.0 Monkey C Nav.mc: every list screen is a CustomMenu; one view deep (
     'try { nav.drawRow(dc, idx, isFocused()); } catch (ex) { nav.app.guard("row", ex); }', 'try { nav.back(); } catch (ex) { nav.app.guard("back", ex); }', 'const NAV_GUARD_MS = 350;']) assert.ok(nav.includes(s), 'Nav.mc ' + s);
   assert.ok(!/pushView|popView/.test(code(nav)), 'never pushView / popView: the stack stays one deep');
   assert.ok(!/Menu2InputDelegate\.onBack|super/.test(code(nav)), 'onBack never pops (the default would)');
-  for (const s of ['"home"', '"smode"', '"pick"', '"end"', '"menu"', '"pause"', '"pause confirm"', '"hist"', '"tscan"', '"tpick"', 'onSelect', 'onBack()', 'onFooter()', 'NU.patch();']) assert.ok(zt.includes(s), 'ZzNavTest.mc ' + s);
+  for (const s of ['"home"', '"smode"', '"pick"', '"end"', '"history & settings"', '"today"', '"pause"', '"pause confirm"', '"hist"', '"tscan"', '"tpick"', 'onSelect', 'onBack()', 'onFooter()', 'NU.patch();']) assert.ok(zt.includes(s), 'ZzNavTest.mc ' + s);
 });
 
 /* ---- 1.13.2 (the owner on the fenix 8: "I cannot stop. I pressed every button"): the keys (js/watchflow.js keyDown / keyTimer / keyUp,

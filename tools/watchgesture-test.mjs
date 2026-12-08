@@ -53,7 +53,7 @@ test('1.14.0 the system\'s onTap alone (no drag events): the row acts at once', 
 });
 test('1.13.6 one action per gesture: the system\'s onTap / onSwipe for a gesture the recogniser already took are dropped (either order)', () => {
   const R = rig(home()), y = rowY(R, 1); R.down(.5, y, 0); R.up(.5, y, 50); const s1 = R.F.scr; R.tap(.5, y, 60); assert.equal(R.F.scr, s1, 'STOP tapped, onTap dropped');
-  const G = rig(home()), y2 = rowY(G, 2); G.down(.5, y2, 0); G.tap(.5, y2, 40); const n = G.log.filter(e => e === 'item').length; G.up(.5, y2, 50); assert.equal(G.log.filter(e => e === 'item').length, n, 'onTap first, STOP adds nothing'); assert.equal(n, 1);
+  const G = rig(home()), y2 = rowY(G, 1); G.down(.5, y2, 0); G.tap(.5, y2, 40); const n = G.log.filter(e => e === 'item').length; G.up(.5, y2, 50); assert.equal(G.log.filter(e => e === 'item').length, n, 'onTap first, STOP adds nothing'); assert.equal(n, 1);
   const P = rig(run()), p0 = P.F.rec.pg; P.stroke(.8, .5, .5, .52, 0); assert.equal(P.F.rec.pg, 1, 'own swipe left: the next page'); P.swipe('swipeLeft', 100); assert.equal(P.F.rec.pg, 1, 'the system\'s swipe for it: dropped'); assert.equal(p0, 0);
   P.swipe('swipeLeft', 2000); assert.equal(P.F.rec.pg, 2 % recPages(P.F).length, 'a later system swipe alone (no drag events) counts');
 });
@@ -101,8 +101,9 @@ test('1.13.6 recording: a tap on a data page with nothing open does nothing (sle
 test('1.13.6 a long touch is no tap', () => {
   const R = rig(home()), y = rowY(R, 1); R.down(.5, y, 0); R.up(.5, y, TAP_MAX_MS + 50); assert.equal(R.F.scr, SCR.HOME); assert.deepEqual(R.log, []);
 });
-test('1.13.6 the start list ends with History and Menu: a tap opens them, BACK comes back to their row', () => {
-  const R = rig(home()), F = R.F, h = homeItems(F).indexOf('hist'), m = homeItems(F).indexOf('menu'); assert.deepEqual([h, m], [5, 6]);
-  handle(F, 'item', NOW, h); assert.equal(F.scr, SCR.HIST); handle(F, 'back', NOW); assert.equal(F.scr, SCR.HOME); assert.equal(F.sel, h);
-  handle(F, 'down', NOW); R.draw(); const y = rowY(R, 0); R.stroke(.5, y, .5, y, 0, 1); assert.equal(F.scr, SCR.MENU, 'tapped'); handle(F, 'back', NOW); assert.equal(F.sel, m);
+test('1.14.0 the start list ends with one row History & settings: a tap opens it (History first), BACK comes back to its row', () => {
+  const R = rig(home()), F = R.F, k = homeItems(F).indexOf('set'); assert.equal(k, homeItems(F).length - 1); assert.equal(k, 5, 'four sports, More, then the settings row');
+  F.sel = k; R.draw(); const y = rowY(R, 0); R.stroke(.5, y, .5, y, 0, 1); assert.equal(F.scr, SCR.MENU, 'tapped'); assert.equal(F.menu[0], 'History');
+  handle(F, 'item', NOW, 0); assert.equal(F.scr, SCR.HIST); handle(F, 'back', NOW); assert.equal(F.scr, SCR.MENU, 'BACK: History & settings'); assert.equal(F.sel, 0, 'History selected');
+  handle(F, 'back', NOW); assert.equal(F.scr, SCR.HOME); assert.equal(F.sel, k, 'back on the settings row');
 });

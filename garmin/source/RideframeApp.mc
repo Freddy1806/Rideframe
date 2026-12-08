@@ -583,8 +583,11 @@ class RideframeApp extends Application.AppBase {
     function unpair() as Void {
         Application.Storage.deleteValue("token");
         flow.paired = false;
-        if (flow.rec == null) { flow.scr = S_PAIR; } // a running recording goes on; pairing waits for its end
-        redraw(); // 1.14.0: flow.scr set directly: Nav switches to FlowView now
+        // 1.14.0 (the owner 08.12.): not paired is no screen of its own any more: whatever runs goes on (a recording, the trainer, a strength
+        // session: before, only the outdoor recording was spared); History & settings says Pair with phone (an open one: its rows again)
+        flow.lInval();
+        if (flow.scr == S_MENU && flow.start == 0) { flow.menu = flow.menuFor(); }
+        redraw();
     }
 
     // ---- optional: the strength workout as a native strength activity, so it also lands in Garmin Connect ----

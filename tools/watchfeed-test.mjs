@@ -68,7 +68,7 @@ test('flow: ready -> Route list (None + the phone\'s routes), choose loads it, r
   routeNav(F, 400, 87); ri = routeInfo(F); assert.equal(ri.off, 87); assert.equal(ri.turn, null, 'off route: no turn hint');
   const G = newFlow({ ex: [] }, { id: () => 'x' }); handle(G, 'start', 1); setRoutes(G, [{ id: 'r1', name: 'L route' }]); handle(G, 'down', 2); handle(G, 'down', 3); handle(G, 'start', 4); G.out = [];
   setRoute(G, routeFace({ id: 'r1', p, turns: [] })); handle(G, 'down', 5); handle(G, 'up', 6); handle(G, 'start', 7); assert.equal(G.route, null, 'None: no route'); assert.equal(G.routeId, null); assert.deepEqual(G.out, []);
-  const H = newFlow({ ex: [] }, { id: () => 'x', last: 'more', cfg: undefined }); H.out = []; handle(H, 'start', 1); handle(H, 'start', 2); assert.equal(H.scr, SCR.READY); assert.deepEqual(H.out, [], 'other sports: no routes'); handle(H, 'down', 3); assert.equal(H.scr, SCR.READY);
+  const H = newFlow({ ex: [] }, { id: () => 'x', last: 'more', cfg: undefined }); H.out = []; handle(H, 'item', 1, listItems(H).indexOf('More')); // 1.14.0: More stays last handle(H, 'start', 2); assert.equal(H.scr, SCR.READY); assert.deepEqual(H.out, [], 'other sports: no routes'); handle(H, 'down', 3); assert.equal(H.scr, SCR.READY);
   assert.equal(routeFace({ p: [[1, 2]] }), null);
 });
 test('flow: the tracker\'s none takes the warning or a lost segment away, a result stays its 5 s', () => {

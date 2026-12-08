@@ -560,14 +560,31 @@ becoming a second session.
 **Lists are Garmin's own** (`Nav.mc`; Connect IQ API, docs checked on developer.garmin.com: `WatchUi.CustomMenu` (`initialize(itemHeight,
 backgroundColor, {:title, :footer, :focus})`), `WatchUi.CustomMenuItem` (`draw(dc)`, `isFocused()`, a `:drawable` is required),
 `WatchUi.Menu2InputDelegate` (`onSelect`, `onBack`, `onFooter`), `Menu2.addItem` / `deleteItem`, `WatchUi.switchToView`). Every list
-screen (start list, More, strength mode / exercises / end, route choice, History, menu, pause list and its confirm step, trainer list /
-chooser, power meters, Today) is a `CustomMenu`; each row is a `RowItem` that draws itself from the flow with `Draw.mc`'s row builders
+screen (start list, More, strength mode / exercises / end, route choice, History, History & settings, the strength menu, pause list and its
+confirm step, trainer list / chooser, power meters, a sport's choice with today's workout) is a `CustomMenu`; each row is a `RowItem` that draws itself from the flow with `Draw.mc`'s row builders
 (`labelOf`, `subOf`, `iconOf`, `rightOf`): ink background, paper text, the focused row on an orange (#ff5a1f) pill. Scrolling, focus,
 inertia and the key / touch handling are the firmware's. A row chosen = `E_ITEM [index, ms]`, BACK = `E_BACK` (the start list: the app
 closes). `Nav.sync()` runs after every input, web answer and BLE event: same screen = rows added / removed in place (`patch`), another
 screen or step = a new menu, a screen that is no list = `FlowView`. A select within `NAV_GUARD_MS` (350) of a menu appearing is the key
 that opened it and is dropped. The pause list's 600 ms guard (`pzGuard`) still applies. MENU from the exercise list: its footer "MENU"
 (touch) or the set screen (Menu2InputDelegate has no `onMenu`).
+
+**The start list** (the owner 08.12.: "suggestions, then activities, then History and Menu at the very bottom: nobody else does it like
+this"): ONE kind of row, like Garmin's own activity list. Title RIDEFRAME; the sports (the one used last on top, then Run, Ride, Indoor
+trainer, Strength), **More** (the other sports; it stays the last sport row even when used last), and one last row set apart: **History &
+settings** (a thin line above it, smaller grey text, a gear; focused: a grey bar). Each sport row: its icon, its name, an optional grey sub
+line. **Today's training** has no row of its own: the sport it belongs to says it (`Today · 4 x 8 min Threshold`, a suggestion
+`Suggested · …`) and moves to the top for the day (the first entry of today: the plan's, else the first suggestion). Choosing that sport
+shows it as the first, highlighted (orange) row of its choice: the trainer's chooser after the heart rate step is `Today's workout` (sub
+line `58 min · <name>`) / `Free ride (ERG)` / `Training` (the trainer has no route choice, so no Routes row); run, ride, strength get a
+choice of their own (`S_TODAY`, title the sport): `Today's workout` / `Start`. Outdoors the watch records the run or ride, it does not
+guide the workout, so both rows start the same recording there; strength's starts the workout by its id. BACK on that choice: the start
+list on the sport. **History & settings** (a native menu; title `HISTORY & SETTINGS`): History, Sync now, Connected (the account's name
+as its sub line), Pair again; not paired: History, Pair with phone; the crash guard's `Error: …` row last (START clears it); the version
+(and the frame time) under the list. BACK from History: this menu, History selected; BACK here: the start list on its row. **Not paired**
+(first launch, glance, a token the server refused): the start list as always (recording needs no phone), the settings row's sub line
+says `Pair with phone`; BACK on the code screen: History & settings. A refused token no longer switches a running trainer ride or strength
+session to the code screen. During a strength session MENU is the strength menu as before (Change exercise, Skip, Undo, Finish, Pause).
 
 **No finger-following.** The drag recogniser, the kg / reps and trainer wheels, smooth / step list modes, `E_DRAG*`, `E_ANIM`, `E_PRESS`
 and the frame-time thresholds are gone. The self-drawn screens take: `onTap` at once (`FlowDelegate.tapAt`), one page per swipe (`onSwipe`,
@@ -578,6 +595,7 @@ laps, pauses, saves or exits.
 | Screen | tap | swipe up / down | swipe left | swipe right | keys |
 |---|---|---|---|---|---|
 | Lists (native menus) | the row | the firmware's scrolling | the firmware's | the firmware's (may be BACK: VERIFY) | UP / DOWN move, START the row, BACK back (start list: exit) |
+| Start list | the sport (today's: its choice) / History & settings | the firmware's scrolling | the firmware's | the firmware's | UP / DOWN move, START the row, MENU (UP held) History & settings, BACK exit |
 | Data pages (REC) | closes the banner / popup, else nothing | next / before | next page | page before (never a lap) | START pause list, BACK lap |
 | Trainer ride (TREC) | watt page: −5 / +5 / −1 / +1 by quadrant; SKIP page: the pill; other pages: nothing | next / before | next page | page before | START pause list, BACK nothing, UP / DOWN held ± 5 W |
 | Set (strength) | DONE logs, a value focuses | – | menu | exercise list | as before (no wheel) |
@@ -636,7 +654,7 @@ is pending), only the rows move: no list model rebuilt, no font metric, 1 to 8 t
 `1.13.6 18 S`) where it does not fit.
 
 **Start list.** Run, Ride, Indoor trainer, Strength, More (the last used on top), then **History** and **Menu** (Sync now, Pair with phone,
-an error row): no hold and no hidden gesture needed. BACK on History / the menu comes back to its row.
+an error row): no hold and no hidden gesture needed. BACK on History / the menu comes back to its row. (1.14.0: replaced by one History & settings row, see the 1.14.0 section.)
 
 | Screen | tap | drag up / down | flick | swipe up / down | swipe left | swipe right |
 |---|---|---|---|---|---|---|
@@ -687,7 +705,7 @@ good (`RideframeApp.mc:212`), and row taps waited `PRESS_MS` plus the timer (`Fl
 
 ## 1.13.5: History, Calibrate, flat banners
 
-**History.** 1.13.6: **History** is a row of the start list (after the sports, before **Menu**), no longer in the menu. It is a list of
+**History.** 1.14.0: the first row of **History & settings** (1.13.6 – 1.13.x: a row of the start list). It is a list of
 the last 10 activities, newest first. Each row shows the sport, and the centre row shows its day, time and distance (the trainer:
 avg W; strength: sets). START (or a tap) opens one entry in the run / ride summary's layout: the day and time on top, three
 numbers, the name, SENT / SAVED. UP / DOWN show the entry before / after. BACK or START returns to the list. BACK on the list

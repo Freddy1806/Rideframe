@@ -240,35 +240,40 @@ function smokeWalkRun(logger as Logger) as Boolean { // 3. a run
 (:test)
 function smokeWalkToday(logger as Logger) as Boolean { // 4. training of today
     var dc = SmokeKit.smokeDc(), P = new Palette(), setup = SmokeKit.smokeSetup(), seen = {} as Dictionary;
-    // 4. 1.12.: the training of today: the TODAY card on the start menu, its screen (UP / DOWN over the suggestions), START = the plan's
-    //    trainer workout (its steps came with it): the trainer, the heart rate step, then the ride with that workout (no chooser)
+    // 4. 1.14.0 (the owner 08.12.): the training of today has no row of its own: its sport (the trainer) is on top with "Today · <name>" as
+    //    its sub line; choosing it: the trainer, the heart rate step, the choice with Today's workout first and selected; START rides it
     var D = new Flow(setup, true, [], null, null, null, null, null), qn = 1700000000;
     D.setToday({ "id" => "plan_thr", "n" => "Threshold 2 x 20 with a long name for the card", "sp" => "trainer", "min" => 70,
         "s" => [[600, 120, 200, 0, "Warm-up"], [2, [[1200, 260, null, 1, "Threshold"], [300, 140, null, 0, "Recovery"]]], [600, 120, null, 0, "Cool-down"]], "c" => "t" },
         [{ "id" => "z2_60", "n" => "Endurance 60 min", "sp" => "trainer", "min" => 60, "why" => "Aerobic base" }, { "id" => "rec30", "n" => "Recovery 30 min", "sp" => "run", "min" => 30, "why" => "Easy option" }]);
-    Test.assertMessage(D.homeItems()[0].equals("today") && D.todayList().size() == 3, "TODAY on the start menu, the plan's workout and two suggestions");
-    SmokeKit.smokeEv(D, dc, P, seen, E_TICK, qn, System.getTimer());             // the start menu with the card
+    var hk = D.homeItems();
+    Test.assertMessage(hk[0].equals("trainer") && hk.indexOf("today") < 0 && hk[hk.size() - 1].equals(SET_ROW) && D.todayList().size() == 3, "the plan's sport on top, no Today row, History & settings last");
+    var hs = D.homeSub("trainer");
+    Test.assertMessage(hs != null && (hs as String).find("Today · ") == 0, "the trainer row carries today's workout");
+    Test.assertMessage(D.homeSub("run") != null && D.homeSub("ride") == null, "a suggestion's sport says so, the others nothing");
+    SmokeKit.smokeEv(D, dc, P, seen, E_TICK, qn, System.getTimer());             // the start list
     SmokeKit.smokeEv(D, dc, P, seen, E_ITEM, qn, 0);
-    Test.assertMessage(D.scr == S_TODAY, "the card opens TODAY");
-    SmokeKit.smokeEv(D, dc, P, seen, E_DOWN, qn, null);
-    SmokeKit.smokeEv(D, dc, P, seen, E_DOWN, qn, null);
-    SmokeKit.smokeEv(D, dc, P, seen, E_SWIPE_UP, qn, null);                      // wraps to START
-    Test.assertMessage(D.scr == S_TODAY && D.sel == 0, "UP / DOWN over the rows, wrapping");
-    SmokeKit.smokeEv(D, dc, P, seen, E_START, qn, null);
-    Test.assertMessage(D.scr == S_TSCAN && D.twd > 0, "the plan's trainer workout: the trainer step, the workout kept");
+    Test.assertMessage(D.scr == S_TSCAN, "Indoor trainer: the trainer step");
     SmokeKit.smokeTrainer(D, dc, P, seen, qn);
-    for (var k = 0; k < 4 && D.scr != S_TREC; k++) { SmokeKit.smokeEv(D, dc, P, seen, E_START, qn, null); }
-    Test.assertMessage(D.scr == S_TREC && D.wk != null, "today's workout rides without the chooser");
+    for (var k = 0; k < 4 && D.scr != S_TPICK; k++) { SmokeKit.smokeEv(D, dc, P, seen, E_START, qn, null); }
+    Test.assertMessage(D.scr == S_TPICK && D.tlev == 0 && D.sel == 0 && "Today's workout".equals(D.listItems()[0]) && D.listItems().size() == 3, "the choice: Today's workout first, selected");
+    Test.assertMessage(Draw.hotOf(D, 0) && !Draw.hotOf(D, 1), "today's row is the highlighted one");
+    SmokeKit.smokeEv(D, dc, P, seen, E_START, qn, null);
+    Test.assertMessage(D.scr == S_TREC && D.wk != null, "today's workout rides");
     for (var i = 0; i < 20; i++) { qn++; SmokeKit.smokeEv(D, dc, P, seen, E_TICK, qn, System.getTimer()); if (i % 5 == 0) { SmokeKit.smokeEv(D, dc, P, seen, E_DOWN, qn, null); } }
-    // the suggestions only (no plan): SUGGESTED, a run suggestion starts the run's READY
+    // the suggestions only (no plan): a run suggestion: Run (on top only when it is the first) opens its choice (S_TODAY), its first row starts the run
     var D2 = new Flow(setup, true, [], null, null, null, null, null);
     D2.setToday(null, [{ "id" => "z2_45", "n" => "Endurance 45 min", "sp" => "trainer", "min" => 45, "why" => "Easy aerobic", "s" => [[2700, 160, null, 0, ""]], "c" => "e" },
         { "id" => "rec30", "n" => "Easy run", "sp" => "run", "min" => 30, "why" => "Easy option" }]);
+    SmokeKit.smokeEv(D2, dc, P, seen, E_ITEM, qn, D2.homeItems().indexOf("run"));
+    Test.assertMessage(D2.scr == S_TODAY && D2.listItems().size() == 2 && "Suggested workout".equals(D2.listItems()[0]), "Run: Suggested workout / Start");
+    SmokeKit.smokeEv(D2, dc, P, seen, E_BACK, qn, null);
+    Test.assertMessage(D2.scr == S_HOME && D2.homeItems()[D2.sel].equals("run"), "BACK: the start list on Run");
+    SmokeKit.smokeEv(D2, dc, P, seen, E_ITEM, qn, D2.homeItems().indexOf("run"));
     SmokeKit.smokeEv(D2, dc, P, seen, E_ITEM, qn, 0);
-    SmokeKit.smokeEv(D2, dc, P, seen, E_ITEM, qn, 1);
     Test.assertMessage(D2.scr == S_READY && D2.sp.equals("run"), "a run suggestion: the run's READY");
     logger.debug("smokeWalkToday screens seen " + seen.keys().toString());
-    SmokeKit.mustSee(seen, [S_TODAY, S_TSCAN, S_THR, S_TREC, S_READY] as Array<Number>);
+    SmokeKit.mustSee(seen, [S_TODAY, S_TSCAN, S_THR, S_TPICK, S_TREC, S_READY] as Array<Number>);
     return true;
 }
 (:test)

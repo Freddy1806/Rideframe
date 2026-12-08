@@ -63,11 +63,11 @@ test('1.13.5 history: the trainer (its workout name, avg W, NP, kJ) and strength
   sent(S, S.sum.id, 'ok'); assert.equal(S.hist[0][H_UP], 1, 'the session went: SENT');
 });
 
-test('1.13.6 history: the start list\'s History row (the list), START the entry, UP / DOWN the next one, BACK the list, BACK the start list (History selected)', () => {
+test('1.14.0 history: History & settings -> History (the list), START the entry, UP / DOWN the next one, BACK the list, BACK History & settings, BACK the start list', () => {
   const F = mk(); setHist(F, [entry('ride', 2, { [H_D]: 42195, [H_PW]: 210 }), entry('other', 1, { [H_N]: 'Hike', [H_D]: 0 }), entry('run', 0)]);
-  const h = homeItems(F).indexOf('hist'); assert.equal(listItems(F)[h], 'History'); assert.equal(MENU.HIST, 'History');
-  go(F, ['menu']); assert.ok(!F.menu.includes(MENU.HIST), 'one home: not in the menu'); go(F, ['back']);
-  go(F, [['item', h]]); assert.equal(F.scr, SCR.HIST); assert.equal(F.sel, 0);
+  const h = homeItems(F).indexOf('set'); assert.equal(listItems(F)[h], 'History & settings'); assert.equal(MENU.HIST, 'History');
+  go(F, [['item', h]]); assert.equal(F.scr, SCR.MENU); assert.equal(F.menu[0], MENU.HIST, 'History first');
+  go(F, ['start']); assert.equal(F.scr, SCR.HIST); assert.equal(F.sel, 0);
   assert.deepEqual(listItems(F), ['Ride', 'Hike', 'Run']);
   assert.equal(histSub(F.hist[0]), '2 Dec, 10:00, 42.2 km|2 Dec, 42.2 km|2 Dec');
   assert.equal(histSub(F.hist[1]), '2 Dec, 10:00|2 Dec', 'no distance: the day and the time');
@@ -75,11 +75,11 @@ test('1.13.6 history: the start list\'s History row (the list), START the entry,
   go(F, ['down']); assert.equal(F.hi, 2); go(F, ['down']); assert.equal(F.hi, 2, 'no wrapping'); go(F, ['up', 'up', 'up']); assert.equal(F.hi, 0);
   go(F, ['down', 'back']); assert.equal(F.scr, SCR.HIST); assert.equal(F.sel, 1, 'back on the entry shown');
   go(F, ['start', 'start']); assert.equal(F.scr, SCR.HIST, 'START on the entry: the list too');
-  go(F, ['back']); assert.equal(F.scr, SCR.HOME); assert.equal(F.sel, h, 'the start list, History selected');
-  const T = mk(); go(T, [['item', homeItems(T).indexOf('hist')]]); assert.equal(T.scr, SCR.HIST);
+  go(F, ['back']); assert.equal(F.scr, SCR.MENU); assert.equal(F.sel, 0, 'History & settings, History selected'); go(F, ['back']); assert.equal(F.scr, SCR.HOME); assert.equal(F.sel, h, 'the start list on its row');
+  const T = mk(); go(T, [['item', homeItems(T).indexOf('set')], 'start']); assert.equal(T.scr, SCR.HIST);
   assert.deepEqual(listItems(T), [], 'empty: the list says Nothing yet');
   go(T, ['start', 'down', 'tap']); assert.equal(T.scr, SCR.HIST, 'nothing to open');
-  go(T, ['back']); assert.equal(T.scr, SCR.HOME);
+  go(T, ['back']); assert.equal(T.scr, SCR.MENU);
 });
 
 test('1.13.5 history: Storage "hist" is checked (only the exact shape, at most HIST_MAX); labels, days', () => {
@@ -98,7 +98,7 @@ test('1.13.5 history is mirrored in garmin/source (Flow.mc, Draw.mc, RideframeAp
   const fmc = rd('garmin/source/Flow.mc'), dmc = rd('garmin/source/Draw.mc'), app = rd('garmin/source/RideframeApp.mc'), del = rd('garmin/source/FlowDelegate.mc');
   for (const s of ['const S_HIST = 27;', 'const S_HDET = 28;', 'const O_HIST = 13;', 'const M_HIST = "History";', 'const HIST_MAX = 10;', 'const HN = 15;',
     'function setHist(', 'function histEntry(', 'function histAdd(', 'function histUp(', 'function histLab(', 'function histSub(', 'function histBack(', 'function onHdet(',
-    'r.add("hist"); r.add("menu");', 'if (k.equals("hist")) { return M_HIST; }', '"w" => HW_REC', '"w" => HW_TR', '"w" => HW_SUM', 'if (res == R_OK) { histUp(id); }', 'if (R.hr > R.hx) { R.hx = R.hr; }'])
+    'o.add("more"); o.add(SET_ROW);', 'var r = [M_HIST] as Array<String>;', 'else if (M_HIST.equals(item)) { hi = 0; sel = 0; scr = S_HIST; }', '"w" => HW_REC', '"w" => HW_TR', '"w" => HW_SUM', 'if (res == R_OK) { histUp(id); }', 'if (R.hr > R.hx) { R.hx = R.hr; }'])
     assert.ok(fmc.includes(s), 'Flow.mc ' + s);
   const H = { H_K, H_N, H_AT, H_LT, H_T, H_D, H_HR, H_HX, H_PW, H_NP, H_KC, H_LAPS, H_SETS, H_UP, H_ID };
   for (const [k, v] of Object.entries(H)) assert.ok(fmc.includes(`const ${k} = ${v};`), 'Flow.mc ' + k);

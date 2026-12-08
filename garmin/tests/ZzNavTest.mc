@@ -50,8 +50,14 @@ module NavKit {
 (:test)
 function navLists(logger as Logger) as Boolean {
     var now = 1700000000;
-    // the start list: every sport, History, Menu; a row chosen = its screen; BACK on it = the app left (O_EXIT)
-    var H = NavKit.flow("run"), N = NavKit.show(H, "home");
+    // the start list (1.14.0, the owner 08.12.): the sports, More, History & settings last (set apart); a row chosen = its screen; BACK
+    // on it = the app left (O_EXIT)
+    var H = NavKit.flow("run"), N = NavKit.show(H, "home"), hk = H.homeItems();
+    Test.assertMessage(hk.size() == 6 && hk[4].equals("more") && hk[5].equals(SET_ROW) && Draw.setRow(H, 5) && !Draw.setRow(H, 4), "home: four sports, More, History & settings");
+    Test.assertMessage("RIDEFRAME".equals(Draw.titleOf(H, now)[0]) && SET_LAB.equals(Draw.labelOf(H, 5)) && "set".equals(Draw.iconOf(H, 5)), "home: the title, the settings row's label and gear");
+    var Un = new Flow(SmokeKit.smokeSetup(), false, [], Fields.defaultCfg(), "run", null, null, null);
+    Test.assertMessage(Un.scr == S_HOME && M_PAIR.equals(Draw.subOf(SmokeKit.smokeDc(), Un, 260, 5, now)), "not paired: the start list, the settings row says Pair with phone");
+    NavKit.show(Un, "home (not paired)");
     NavKit.pick(N, H.homeItems().indexOf("kraft"));
     Test.assertMessage(H.scr == S_SMODE, "home: Strength chosen");
     var X = NavKit.flow("run"), NX = NavKit.show(X, "home");
@@ -82,10 +88,15 @@ function navLists(logger as Logger) as Boolean {
     Test.assertMessage(S.scr == S_MENU, "pick: the footer (touch) opens the menu");
     var NM = NavKit.show(S, "menu (training)");
     (NM.mdel as MenuDel).onBack();
-    // the menu (not training): Connected / Sync now / Pair again
-    var M = NavKit.flow("run"); M.setAcct("Garmin Gary"); M.handle(E_MENU, now, null);
-    var NMM = NavKit.show(M, "menu");
-    Test.assertMessage(M.menu.indexOf(M_CONN) >= 0 && M.menu.indexOf(M_REPAIR) >= 0, "paired: Connected, Pair again");
+    // History & settings (not training): History, Sync now, Connected, Pair again; the version under the list
+    var M = NavKit.flow("run"); M.setAcct("Garmin Gary"); M.handle(E_ITEM, now, M.homeItems().indexOf(SET_ROW));
+    var NMM = NavKit.show(M, "history & settings");
+    Test.assertMessage(M.menu.size() == 4 && M_HIST.equals(M.menu[0]) && M_SYNC.equals(M.menu[1]) && M_CONN.equals(M.menu[2]) && M_REPAIR.equals(M.menu[3]), "paired: History, Sync now, Connected, Pair again");
+    var mf = Draw.footOf(M, new Palette(), now, null);
+    Test.assertMessage(mf.size() == 1 && ((mf[0] as Array)[0] as String).find("v" + RF_VERSION) == 0, "the version under the list");
+    (NMM.mdel as MenuDel).onBack();
+    Test.assertMessage(M.scr == S_HOME && M.sel == M.homeItems().indexOf(SET_ROW), "BACK: the start list on its row");
+    M.handle(E_MENU, now, null);
     Test.assertMessage("Garmin Gary".equals(Draw.subOf(SmokeKit.smokeDc(), M, 260, M.menu.indexOf(M_CONN), now)), "Connected: the account's name under it");
     // the run: the route choice, the pause list (Discard asks: a new menu for the confirm step)
     var R = NavKit.flow("run"); R.handle(E_ITEM, now, R.homeItems().indexOf("run")); R.handle(E_DOWN, now, null);
@@ -104,15 +115,22 @@ function navLists(logger as Logger) as Boolean {
     if (O.scr == S_MORE && O.listItems().size() > 0) { NavKit.show(O, "more"); }
     var Y = NavKit.flow("run");
     Y.setHist([["run", "", 1700000000, 12081230, 1800, 5000, 150, 170, 0, 0, 400, 1, 0, 1, "a1"], ["trainer", "VO2 5x4", 1700090000, 12091800, 3600, 0, 140, 175, 220, 230, 800, 0, 0, 0, "a2"]]);
-    Y.handle(E_ITEM, now, Y.homeItems().indexOf("hist"));
+    Y.handle(E_ITEM, now, Y.homeItems().indexOf(SET_ROW));
+    var NYS = NavKit.show(Y, "history & settings (history)");
+    NavKit.pick(NYS, 0);
     var NY = NavKit.show(Y, "hist");
     NavKit.pick(NY, 1);
     Test.assertMessage(Y.scr == S_HDET, "hist: an entry's detail");
     var T = NavKit.flow("run");
     T.setToday({ "id" => "t1", "n" => "Tempo run", "sp" => "run", "min" => 40 }, [{ "id" => "s1", "n" => "Easy spin", "sp" => "ride", "min" => 30, "why" => "Fresh legs" }]);
-    T.handle(E_ITEM, now, 0);
-    if (T.scr == S_TODAY) { var NT = NavKit.show(T, "today"); NavKit.pick(NT, 0); Test.assertMessage(T.scr != S_TODAY, "today: the workout starts its sport"); }
-    else { NavKit.show(T, "home with today"); }
+    var NTH = NavKit.show(T, "home with today");
+    Test.assertMessage(T.homeItems()[0].equals("run") && "Today · Tempo run".equals(Draw.subOf(SmokeKit.smokeDc(), T, 260, 0, now)), "today: Run carries it as its sub line");
+    NavKit.pick(NTH, 0);
+    Test.assertMessage(T.scr == S_TODAY, "Run: its choice");
+    var NT = NavKit.show(T, "today");
+    Test.assertMessage(T.listItems().size() == 2 && "Today's workout".equals(Draw.labelOf(T, 0)) && Draw.hotOf(T, 0) && "RUN".equals(Draw.titleOf(T, now)[0]), "Today's workout / Start, the first highlighted");
+    NavKit.pick(NT, 0);
+    Test.assertMessage(T.scr == S_READY && T.sp.equals("run"), "today: the workout starts its sport");
     // the trainer: the trainers found (a row added while shown: patch), the chooser's three steps
     var U = NavKit.flow("run"); U.handle(E_ITEM, now, U.homeItems().indexOf("trainer"));
     U.handle(E_BLE, now, { "k" => "found", "list" => [{ "name" => "KICKR CORE 2", "ftms" => true, "rssi" => -50 }] });

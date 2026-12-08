@@ -225,8 +225,8 @@ class FlowDelegate extends WatchUi.BehaviorDelegate {
     function rowHit(v as Float) as Number {
         var s = flow.scr;
         if (flow.flash != null || (s == S_TSCAN && !tList()) || (s == S_PSCAN && !pList())) { return -1; }
-        if (s != S_TODAY && s != S_TSCAN && s != S_PSCAN && !flow.isListScr(s)) { return -1; }
-        var r = rowAt(v), n = s == S_TODAY ? flow.todayList().size() : flow.listItems().size(), i = r == null ? -1 : flow.sel + (r[0] as Number);
+        if (s != S_TSCAN && s != S_PSCAN && !flow.isListScr(s)) { return -1; }
+        var r = rowAt(v), n = flow.listItems().size(), i = r == null ? -1 : flow.sel + (r[0] as Number);
         return i >= 0 && i < n ? i : -1;
     }
     // js tapAt(F, u, v, ms, io): the tap table, acting at once. Recording: only controls take a tap
@@ -249,7 +249,6 @@ class FlowDelegate extends WatchUi.BehaviorDelegate {
             return; // 1.13.6: another page (1.14.0: the target page too): no control, nothing
         }
         if (s == S_THR || (s == S_TSCAN && !tList()) || (s == S_PSCAN && !pList())) { app.input(E_TAP, null); return; }
-        if (s == S_TODAY) { var it = rowHit(v); if (it >= 0) { app.input(E_ITEM, [it, ms]); } else { app.input(E_TAP, null); } return; }
         if (s == S_TSUM) { var n = flow.tsPages().size(); app.input(flow.sel % n == n - 1 && v > 0.78 ? E_DONE : E_TAP, null); return; } // the last page's DONE
         if (s == S_HOME || s == S_TSCAN || s == S_PSCAN || flow.isListScr(s)) { var i = rowHit(v); if (i >= 0) { app.input(E_ITEM, [i, ms]); } return; }
         if (s == S_PAIR) {

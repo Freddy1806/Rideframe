@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TRK_M, TRK_MAX } from '../js/watchflow.js';
-import { newFlow, handle, SCR, homeItems, listItems, setToday, todayList, recPages, lapPage, lapView, LAP_SECS, FUEL_S, SKIP, spwOn, SPW_S } from '../js/watchflow.js';
+import { newFlow, handle, SCR, homeItems, homeSub, tSub, FREE_RIDE, TRAINING, T_FREE_SUB, listItems, setToday, todayList, recPages, lapPage, lapView, LAP_SECS, FUEL_S, SKIP, spwOn, SPW_S } from '../js/watchflow.js';
 import { defaults, validate, compact, fieldText, fuelTxt, isWidget, RIDE_PAGES, MAX_PAGES, MAX_FIELDS, FIELDS, watchKnows } from '../js/watchfields.js';
 import { shown, OP_S } from '../js/watchtrainer.js';
 import { fakeKickr } from '../js/watchkickr.js';
@@ -29,30 +29,33 @@ const TODAY = { id: 'th48', n: '4 x 8 min Threshold', sp: 'trainer', min: 58, s:
 const SUG = [{ id: 'z2', n: 'Endurance 60 min', sp: 'ride', min: 60, why: 'Fresh legs' }, { id: 'rec', n: 'Recovery 30 min', sp: 'trainer', min: 30, why: 'Hard week' }, { id: 'x', n: 'Third', sp: 'run', min: 20, why: 'x' }];
 const pmK = () => fakeKickr({ name: 'Assioma DUO 1A2B', ftms: false, others: [{ name: 'Favero 4C', cps: true, rssi: -80 }, { name: 'KICKR CORE', ftms: true, rssi: -40 }] });
 
-test('today: the card is the first row only with a plan or suggestions; setToday keeps clean entries, two suggestions at most', () => {
-  const F = fl({ last: 'ride' }); assert.equal(homeItems(F)[0], 'ride', 'nothing today: the start menu as it was');
-  setToday(F, TODAY, SUG); assert.deepEqual(homeItems(F).slice(0, 2), ['today', 'ride']); assert.equal(listItems(F)[0], 'Today');
+test('1.14.0 today: no row of its own; its sport carries it (sub line) and goes to the top for the day; setToday keeps clean entries, two suggestions at most', () => {
+  const F = fl({ last: 'ride' }); assert.equal(homeItems(F)[0], 'ride', 'nothing today: the start list as it was'); assert.equal(homeSub(F, 'ride'), null);
+  setToday(F, TODAY, SUG); assert.deepEqual(homeItems(F), ['trainer', 'ride', 'run', 'kraft', 'more', 'set'], 'the plan\'s sport (trainer) on top, the rest as before');
+  assert.equal(homeSub(F, 'trainer'), 'Today · 4 x 8 min Threshold'); assert.equal(homeSub(F, 'ride'), 'Suggested · Endurance 60 min', 'a suggestion: its sport says so');
+  assert.ok(!listItems(F).includes('Today') && !listItems(F).includes('Suggested'), 'no Today / Suggested row');
   assert.equal(F.sug.length, 2, 'two suggestions at most'); assert.deepEqual(todayList(F).map(e => e.id), ['th48', 'z2', 'rec']); assert.equal(F.sug[0].why, 'Fresh legs');
-  setToday(F, null, SUG.slice(0, 1)); assert.equal(homeItems(F)[0], 'today'); assert.equal(listItems(F)[0], 'Suggested', 'no plan: SUGGESTED');
+  setToday(F, null, SUG.slice(0, 1)); assert.equal(homeItems(F)[0], 'ride', 'no plan: the first suggestion\'s sport on top'); assert.equal(homeSub(F, 'ride'), 'Suggested · Endurance 60 min');
   setToday(F, { id: 'a', n: 'Bad', sp: 'swim', min: 30 }, [{ id: 'b', n: '', sp: 'ride', min: 10 }, { id: 'c', n: 'C', sp: 'run', min: 0 }, 'x']);
-  assert.equal(F.today, null); assert.deepEqual(F.sug, [], 'unknown sport, no name, no minutes: left out'); assert.equal(homeItems(F)[0], 'ride');
-  setToday(F, TODAY, []); ev(F, null, null, 1000, 'start'); assert.equal(F.scr, SCR.TODAY, 'START on the card: TODAY'); ev(F, null, null, 1000, 'back'); assert.equal(F.scr, SCR.HOME);
+  assert.equal(F.today, null); assert.deepEqual(F.sug, [], 'unknown sport, no name, no minutes: left out'); assert.equal(homeSub(F, 'ride'), null);
+  const R = fl(); setToday(R, { id: 'r', n: 'Easy run', sp: 'run', min: 40 }, []); ev(R, null, null, 1000, 'start'); assert.equal(R.scr, SCR.TODAY, 'Run: its choice');
+  assert.deepEqual(listItems(R), ["Today's workout", 'Start']); assert.equal(R.sel, 0, 'today\'s workout selected'); ev(R, null, null, 1000, 'back'); assert.equal(R.scr, SCR.HOME); assert.equal(homeItems(R)[R.sel], 'run', 'BACK: on its row');
+  ev(R, null, null, 1000, 'start', 'down', 'start'); assert.equal(R.scr, SCR.READY, 'Start: the run as always'); assert.equal(R.sp, 'run');
 });
 
-test('today: a trainer workout goes trainer -> heart rate -> the ride with this workout, no chooser', () => {
-  const K = fakeKickr(), F = fl({ trainer: 'KICKR CORE 2 5A1F' }); setToday(F, TODAY, SUG); const seen = new Set();
-  ev(F, K, null, 1000, 'start'); assert.equal(F.scr, SCR.TODAY); ev(F, K, null, 1000, 'start'); assert.equal(F.scr, SCR.TSCAN); assert.ok(['conn', 'ready'].includes(shown(F.link)));
+test('1.14.0 today: the trainer\'s choice has today\'s workout as its first row; it goes trainer -> heart rate -> the ride with this workout', () => {
+  const K = fakeKickr(), F = fl({ trainer: 'KICKR CORE 2 5A1F' }); setToday(F, TODAY, SUG);
+  ev(F, K, null, 1000, 'start'); assert.equal(F.scr, SCR.TSCAN, 'Indoor trainer (on top today): the trainer step'); assert.ok(['conn', 'ready'].includes(shown(F.link)));
   handle(F, 'tick', 1000 + OP_S + .5); radio(F, K, null, 1000 + OP_S + .5); assert.equal(shown(F.link), 'ready', 'the trainer used last, connected');
-  for (const e of ['start', 'start']) { ev(F, K, null, 1005, e); seen.add(F.scr); }
-  assert.ok(seen.has(SCR.THR), 'the heart rate step'); assert.ok(!seen.has(SCR.TPICK), 'no Free ride / Training chooser'); assert.equal(F.scr, SCR.TREC);
-  assert.ok(F.wk, 'the workout runs'); assert.equal(F.tr.tgt, 120, 'its first target (the warm-up ramp from 120 W)'); assert.equal(F.twd, -1);
-  // a heart rate there: the step moves on by itself into the ride
-  const G = fl({ trainer: 'KICKR CORE 2 5A1F' }); setToday(G, TODAY, SUG); const K2 = fakeKickr(); handle(G, 'hr', 999, 140);
-  ev(G, K2, null, 1000, 'start', 'start'); handle(G, 'tick', 1000 + OP_S + .5); radio(G, K2, null, 1000 + OP_S + .5); handle(G, 'hr', 1004, 141);
-  ev(G, K2, null, 1004, 'start'); assert.equal(G.scr, SCR.THR); handle(G, 'tick', 1004); handle(G, 'tick', 1006); assert.equal(G.scr, SCR.TREC); assert.ok(G.wk);
-  // a suggestion row: the second (Recovery, trainer, not in the list, no steps) = a free ride after the steps
-  const H = fl({ trainer: 'KICKR CORE 2 5A1F' }); setToday(H, TODAY, SUG); const K3 = fakeKickr();
-  ev(H, K3, null, 1000, 'start', ['item', 2]); handle(H, 'tick', 1000 + OP_S + .5); radio(H, K3, null, 1000 + OP_S + .5); ev(H, K3, null, 1005, 'start', 'start');
+  ev(F, K, null, 1005, 'start'); assert.equal(F.scr, SCR.THR); ev(F, K, null, 1005, 'start'); assert.equal(F.scr, SCR.TPICK);
+  assert.deepEqual(listItems(F), ["Today's workout", FREE_RIDE, TRAINING]); assert.equal(F.sel, 0, 'selected'); assert.equal(tSub(F, 0), '58 min · 4 x 8 min Threshold'); assert.equal(tSub(F, 1), T_FREE_SUB);
+  ev(F, K, null, 1005, ['item', 2]); assert.equal(F.tlev, 1, 'Training'); ev(F, K, null, 1005, 'back'); assert.equal(F.tlev, 0); assert.equal(F.sel, 2, 'back on Training');
+  ev(F, K, null, 1005, ['item', 0]); assert.equal(F.scr, SCR.TREC);
+  assert.ok(F.wk, 'the workout runs'); assert.equal(F.tr.tgt, 120, 'its first target (the warm-up ramp from 120 W)');
+  // a suggestion for the trainer only (no plan): "Suggested workout"; not in the list and no steps = a free ride
+  const H = fl({ trainer: 'KICKR CORE 2 5A1F' }); setToday(H, null, [SUG[1]]); const K3 = fakeKickr();
+  ev(H, K3, null, 1000, 'start'); handle(H, 'tick', 1000 + OP_S + .5); radio(H, K3, null, 1000 + OP_S + .5); ev(H, K3, null, 1005, 'start', 'start');
+  assert.equal(H.scr, SCR.TPICK); assert.equal(listItems(H)[0], 'Suggested workout'); ev(H, K3, null, 1005, 'start');
   assert.equal(H.scr, SCR.TREC); assert.equal(H.wk, null, 'no steps: free ERG');
 });
 
@@ -60,7 +63,7 @@ test('today: a ride goes to the power meter step, a run to READY, strength to it
   const F = fl(); setToday(F, null, SUG); ev(F, null, null, 1000, 'start', 'start'); assert.equal(F.scr, SCR.PSCAN); assert.equal(F.sp, 'ride');
   const G = fl(); setToday(G, { id: 'r', n: 'Easy run', sp: 'run', min: 40 }, []); ev(G, null, null, 1000, 'start', 'start'); assert.equal(G.scr, SCR.READY); assert.equal(G.sp, 'run');
   const H = fl(); setToday(H, { id: 'w-push', n: 'Push', sp: 'kraft', min: 45 }, []); ev(H, null, null, 1000, 'start', 'start'); assert.equal(H.scr, SCR.SET); assert.ok(H.plan, 'the saved workout runs');
-  const D = fl(); setToday(D, TODAY, SUG); ev(D, null, null, 1000, 'start', 'down', 'down', 'down'); assert.equal(D.sel, 0, 'UP / DOWN wrap over START and the rows');
+  const D = fl(); setToday(D, { id: 'r', n: 'Easy run', sp: 'run', min: 40 }, []); ev(D, null, null, 1000, 'start', 'down', 'down'); assert.equal(D.sel, 0, 'UP / DOWN wrap over the two rows');
 });
 
 test('power meter step: the one used last connects (NEXT), the heart rate step, READY; its power and battery in the ride', () => {
