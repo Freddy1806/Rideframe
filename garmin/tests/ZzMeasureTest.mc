@@ -17,7 +17,7 @@ function measureFonts(logger as Logger) as Boolean {
     logger.debug("screen " + ds.screenWidth + "x" + ds.screenHeight);
     for (var i = 0; i < fonts.size(); i++) {
         var line = names[i] + " h=" + dc.getFontHeight(fonts[i]) + " asc=" + Graphics.getFontAscent(fonts[i]) + " desc=" + Graphics.getFontDescent(fonts[i]);
-        for (var j = 0; j < strs.size(); j++) { line = line + " [" + strs[j] + "]=" + dc.getTextWidthInPixels(strs[j], fonts[i]); }
+        for (var j = 0; j < strs.size(); j++) { line = line + " [" + strs[j] + "]" + "=" + dc.getTextWidthInPixels(strs[j], fonts[i]); }
         logger.debug(line);
     }
     return true;

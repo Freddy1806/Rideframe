@@ -51,7 +51,7 @@ function smokeTouch(logger as Logger) as Boolean {
     D.page(E_SWIPE_UP, t); D.page(E_SWIPE_UP, t + 100);
     Test.assertMessage(TouchKit.pg(F) == 1, "swipe up, reported twice within PAGE_DEDUP_MS: one page on");
     D.page(E_SWIPE_UP, t + PAGE_DEDUP_MS + 50);
-    Test.assertMessage(TouchKit.pg(F) == 2 % F.recPages().size(), "the next swipe: the next page");
+    Test.assertMessage(TouchKit.pg(F) == 2 % F.pageCount(), "the next swipe: the next page");
     D.page(E_SWIPE_DOWN, t + 1000); D.page(E_SWIPE_LEFT, t + 2000); D.page(E_SWIPE_RIGHT, t + 3000);
     Test.assertMessage(TouchKit.laps(F) == 0 && F.scr == S_REC && !TouchKit.hasExit(F), "all four directions: pages only, no lap, no stop, no exit");
     var p0 = TouchKit.pg(F);

@@ -1248,7 +1248,7 @@ module Draw {
         if (v == TL_CONN) { a = "Connecting"; b = "Taking control"; }
         else if (v == TL_READY) { a = "Connected"; col = P.good; b = L.ctl ? "ERG ready" : "Power only, no ERG|Power only"; }
         // 27.11.: the choice made while connecting (S_TPICK), START rides it; 1.12.: today's workout (twd)
-        var tw = F.tw >= 0 ? F.tw : F.twd, nm = tw >= 0 && (v == TL_CONN || v == TL_READY);
+        var tw = F.tw, nm = tw >= 0 && (v == TL_CONN || v == TL_READY);
         if (nm) { var rl = F.rideList(); d = tw > 0 && tw <= rl.size() ? strOf(rl[tw - 1]["n"]) : FREE_RIDE; }
         else if (v == TL_REFUSED) { a = "Refuses control"; col = P.bad; b = "Another app controls it.|Another app has it.|App in use"; d = "Close it, or ride without ERG|Or ride without ERG|Or ride, no ERG"; }
         else if (v == TL_LOST) { a = "Lost, reconnecting|Lost"; col = P.bad; b = "Keeps trying"; }
