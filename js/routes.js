@@ -222,14 +222,16 @@ export function makeRealTrack(j) {
   const R = 6371008.8, la0 = 68.2, lat = ys.map(y => la0 - y / R * 180 / Math.PI), lon = xs.map(x => 14.0 + x / (R * Math.cos(la0 * Math.PI / 180)) * 180 / Math.PI);
   // real GPS for Strava (Freddy 13.11.: the route on the Strava map): UTM 33N grid metres from the start -> WGS84. Kept apart from
   // lat/lon above, which only feed the 3D field's own flat projection and must not move.
-  const gps = j.start_utm ? utmInv(xs, ys, j.start_utm[0], j.start_utm[1], 15) : null;
+  const gps = j.start_utm ? utmInv(xs, ys, j.start_utm[0], j.start_utm[1], j.utm_lon0 ?? 15) : null; // central meridian: 15 (UTM 33N, Lofoten), -3 (UTM 30N, Highlands)
   // segments: villages from the places list, the stretches between them coast (sea beside the road) or valley
   const places = [...(j.places || [])].sort((a, b) => a.from_m - b.from_m), segs = [];
   const seaOn = (a, b) => { let s = 0, c = 0; for (let k = Math.floor(a / STEP); k < Math.min(n, b / STEP); k++) { s += side[k] !== 0; c++; } return c && s / c > 0.4; };
   const seaSide = (a, b) => { let s = 0; for (let k = Math.floor(a / STEP); k < Math.min(n, b / STEP); k++) s += side[k]; return s < 0 ? -1 : 1; };
-  const open = (a, b) => { if (b - a > 50) segs.push({ name: 'Coast road', from: a, to: b, land: seaOn(a, b) ? 'coast' : 'valley', seaSide: seaSide(a, b) }); };
+  // the open road between the villages: named after the stretch it runs through (json "stretches", Highlands), else coast / valley road
+  const stretchAt = (a, b) => { let best = null, bl = 0; for (const s of j.stretches || []) { const l = Math.min(b, s.to_m) - Math.max(a, s.from_m); if (l > bl) { bl = l; best = s.name; } } return best; };
+  const open = (a, b) => { if (b - a > 50) { const sea = seaOn(a, b); segs.push({ name: stretchAt(a, b) || (j.stretches ? (sea ? 'Loch shore' : 'Glen road') : 'Coast road'), from: a, to: b, land: sea ? 'coast' : 'valley', seaSide: seaSide(a, b) }); } };
   let at = 0;
-  if (j.roads?.length) { // the island (tools/island.mjs): each road of the tour keeps its own landscape (coast, cliff, valley, switchbacks)
+  if (j.roads?.some(rd => rd.edge)) { // the island (tools/island.mjs): each road of the tour keeps its own landscape (coast, cliff, valley, switchbacks)
     const cut = []; for (const rd of j.roads) { const [ea, eb] = rd.edge.split('-'), end = rd.dir === 1 ? eb : ea; // the junction this road leads to
       cut.push({ name: rd.name, from: rd.from_m, to: rd.to_m, land: rd.land, top: rd.edge === 'P1-G' && rd.dir === 1 ? 'castle' : /^P\d$/.test(end) ? 'pass' : undefined, hospiz: end === 'P1' || undefined, edge: rd.edge }); }
     for (const p of places) { // a village splits the road it lies on
@@ -247,7 +249,7 @@ export function makeRealTrack(j) {
   }
   for (const p of places) {
     const a = Math.max(at, p.from_m - 150), b = Math.min(L, p.to_m + 150); if (b <= a) continue;
-    open(at, a); segs.push({ name: p.name, from: a, to: b, land: seaOn(a, b) ? 'coast' : 'valley', seaSide: seaSide(a, b), village: [0.1, 0.9] }); at = b;
+    open(at, a); segs.push({ name: p.name, from: a, to: b, land: seaOn(a, b) ? 'coast' : 'valley', seaSide: seaSide(a, b), village: [0.1, 0.9], ...(p.type ? { place: p.type } : {}) }); at = b; // place: hamlet / village / town (Highlands: Fort William builds a town)
   }
   if (at < L) open(at, L); if (segs.length) segs[segs.length - 1].to = (n - 1) * STEP;
   const tmp = finishTrack({ length: (n - 1) * STEP, time: alt.map((_, i) => i), lat, lon, altRaw: alt, eleSource: 'dem' });
@@ -257,7 +259,10 @@ export function makeRealTrack(j) {
   const head = xs.map((_, i) => { const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1); return Math.atan2(xs[b] - xs[a], ys[b] - ys[a]); });
   const curve = head.map((h, i) => { if (!i) return 0; let d = h - head[i - 1]; d = Math.atan2(Math.sin(d), Math.cos(d)); return Math.max(-0.15, Math.min(0.15, -d)); }); // heading change per sample: the hairpin walls and signs find the bends
   return { ...track, curve, theme: 'coast', world: 'lofoten', segments: segs, intervals: [], name: j.name, gpsLat: gps?.lat, gpsLon: gps?.lon,
-    dem: { file: j.file, n: j.n, size_m: j.size_m, start_px: [j.start_px[0] - 0.5, j.start_px[1] - 0.5], sat: j.sat, bridges: (j.bridges || []).filter(([a, b]) => b - a >= 25), lakes: j.lakes || [], tunnels: j.tunnels || [], tunnelKinds: j.tunnel_kinds || [] } }; // start_px counts pixel edges, the grid samples sit at pixel centres
+    dem: { file: j.file, n: j.n, size_m: j.size_m, start_px: [j.start_px[0] - 0.5, j.start_px[1] - 0.5], sat: j.sat, bridges: (j.bridges || []).filter(([a, b]) => b - a >= (j.setpieces ? 15 : 25)), /* Highlands: the 20 m burn crossings get little stone bridges */ lakes: j.lakes || [], tunnels: j.tunnels || [], tunnelKinds: j.tunnel_kinds || [],
+      ...(j.bridge_names ? { bridgeNames: (j.bridges || []).map((br, k) => [br[0], br[1], j.bridge_names[k]]) } : {}), ...(j.stretches ? { stretches: j.stretches } : {}),
+      ...(j.utm_lon0 != null ? { utmLon0: j.utm_lon0 } : {}), ...(j.start_lonlat ? { lat0: j.start_lonlat[1] } : {}), // real latitude: the sun's path (Highlands 56.9° N in winter, Lofoten 68° N midnight sun)
+      ...(j.rail ? { rail: j.rail } : {}), ...(j.setpieces ? { setpieces: j.setpieces } : {}) } }; // start_px counts pixel edges, the grid samples sit at pixel centres · Highlands extras: tools/highlands/augment.py
 }
 
 /** inverse UTM (WGS84): easting e0 + x, northing n0 - y (y = metres south) -> { lat[], lon[] } in degrees; lon0 = central meridian */

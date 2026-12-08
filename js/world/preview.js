@@ -2,20 +2,24 @@
 // play runs fast-forward. Opened from the route detail page (preview.html?route=coast).
 import { makeCoastTrack, loadRealTrack, makeBuiltinTrack } from '../routes.js';
 import { timeAt } from '../track.js';
-import { WorldScene, prepareWorld } from './lofoten.js';
 import { MeshBasicMaterial as THREE_Basic } from 'three';
 
 const $ = s => document.getElementById(s);
 const rid = new URLSearchParams(location.search).get('route');
 const track = (rid && makeBuiltinTrack(rid)) || (rid && rid !== 'coast' && await loadRealTrack(rid)) || makeCoastTrack(), L = track.length;
 $('rname').textContent = track.name || 'Rocky Coast';
+globalThis.__rfWorld = /^highlands/.test(track.dem?.file || '') ? 'highlands' : 'lofoten'; // which world's models load (assets.js): before lofoten.js is imported
+const { WorldScene, prepareWorld } = await import('./lofoten.js');
 await prepareWorld(track);
-track.__sunset = new URLSearchParams(location.search).get('sunset') === '1';
+track.__sunset = new URLSearchParams(location.search).get('sunset') === '1'; track.__overcast = new URLSearchParams(location.search).has('overcast');
 const world = new WorldScene($('gl'), track);
 world.paused = true;
 
 const Q = new URLSearchParams(location.search), AT = +(Q.get('at') || 150);
 if (Q.has('top')) world.debugTop = +Q.get('top') || 120;
+if (Q.has('lookat')) { const [x, z, y] = Q.get('lookat').split(',').map(Number); world.debugLook = { x, z, y: y || 0 }; } // look at a world point (x east, z south, dy over the eye)
+if (Q.has('campos')) { const [x, y, z] = Q.get('campos').split(',').map(Number); world.debugCam = { x, y, z, isVector3: true }; }
+if (Q.has('yaw')) world.debugYaw = +Q.get('yaw') * Math.PI / 180; // look aside by this many degrees (left +)
 if (Q.has('hell')) { world.hell(true); world.hellK = 1; } // test view: the wizard's hell (tint only; its props live in the ride)
 if (Q.has('shot')) document.querySelectorAll('.pv-top,.pv-info,.pv-bar').forEach(e => e.style.display = 'none');
 world.currentTime = timeAt(track, AT);

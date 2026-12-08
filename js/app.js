@@ -75,8 +75,9 @@ async function boot() {
   // the open-world island (tools/island.mjs, Freddy 18.11., live 19.11.): fixed tours until the junction choice is in; ?noinsel hides them
   if (!params.has('noinsel')) Object.assign(REAL, { insel_koenig: 'island · North Pass, castle summit, lighthouse', insel_feierabend: 'island · East Saddle and the cliffs',
     insel_suedsattel: 'island · river valley, South Saddle, beach', insel_westpass: 'island · monastery and the West Pass', insel_bruecke: 'island · 5 km bridge over the sea to Seal Isle', insel_runde: 'island · the whole coast ring' });
+  REAL.highlands70 = 'real Highland road · viaduct, lochs, Glen Coe'; // Highland Crossing (tools/highlands/augment.py): its own world of models
   await Promise.all(Object.entries(REAL).map(async ([id, what], k) => { const real = await loadRealTrack(id); if (!real) return;
-    BUILTIN[id] = () => ({ id, name: ({ kueste60: 'Coast Road' })[id] || real.name || id, place: `${(real.length / 1000).toFixed(0)} km ${what} · ${real.gain} m climb`, source: 'demo', parts: [], track: real, createdAt: 2 + k, thumb: demoThumb(real, 1200) }); }));
+    BUILTIN[id] = () => ({ id, name: ({ kueste60: 'Coast Road', highlands70: 'Highland Crossing' })[id] || real.name || id, place: `${(real.length / 1000).toFixed(0)} km ${what} · ${real.gain} m climb`, source: 'demo', parts: [], track: real, createdAt: 2 + k, thumb: demoThumb(real, 1200) }); }));
   await reload();
   await loadShared();
   if (params.has('seed')) await seedDemoRides();
@@ -419,7 +420,7 @@ function detail(id) {
           </div>
           <div class="field" style="border:0;padding:10px 0 0;gap:10px;flex-wrap:wrap;justify-content:flex-start" title="The sun sets during the ride: on the horizon at halfway, dusk at the end">
             <span class="label" style="min-width:130px">Light</span>
-            <select id="lightSel" style="width:auto"><option value="sunset">Sunset during the ride</option><option value="fest">Evening sun (stays)</option></select>
+            <select id="lightSel" style="width:auto"><option value="sunset">Sunset during the ride</option><option value="fest">Evening sun (stays)</option><option value="overcast">Overcast, low grey light</option></select>
           </div>
           <div class="field" style="border:0;padding:10px 0 0;gap:10px;flex-wrap:wrap;justify-content:flex-start" title="At the finish you start again from the start until all laps are done (not in group rides)">
             <span class="label" style="min-width:130px">Laps</span>
@@ -454,7 +455,7 @@ function detail(id) {
   $('#lapSel').onchange = e => { state.settings.laps = +e.target.value; saveSettings(); };
   $('#wmSel').value = state.settings.worldMode || 'leer';
   $('#wmSel').onchange = e => { state.settings.worldMode = e.target.value; saveSettings(); };
-  $('#lightSel').value = state.settings.light === 'fest' ? 'fest' : 'sunset';
+  $('#lightSel').value = ['fest', 'overcast'].includes(state.settings.light) ? state.settings.light : 'sunset';
   $('#lightSel').onchange = e => { state.settings.light = e.target.value; saveSettings(); };
   $('#chSel').onchange = e => { state.settings.challenges = +e.target.value; saveSettings(); };
   wireDashboard(main, { state, saveSettings, toast, rerender: history,

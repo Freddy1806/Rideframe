@@ -15,19 +15,39 @@ const QSM = () => (typeof location !== 'undefined' && new URLSearchParams(locati
 const stub = e => ({ ...e, scene: new THREE.Group(), farScene: null, stub: true,
   clips: Array.from({ length: e.nclips ?? (isPerson(e) || isAnimal(e) ? 1 : 0) }, () => ({ name: '', duration: 1 })) });
 let loadOne = null;
-/** a later ride with a higher level: download what is still missing (in place, every list keeps its objects) */
-export async function upgradeAssets(A, mode = QSM()) {
-  if (!loadOne || !MODE || LEVEL[mode] <= LEVEL[MODE]) return;
-  const keep = loadKeep(mode), todo = A.list.filter(e => e.stub && keep(e)); MODE = mode;
+/** a later ride with a higher level or in another world: download what is still missing (in place, every list keeps its objects) */
+export async function upgradeAssets(A, mode = QSM(), world = WORLD) {
+  if (!loadOne || !MODE) return;
+  if (world && world !== WORLD) { // another world: its models join the list (as stand-ins until loaded below), the other world's leave it
+    const all = [...A.list, ...FOREIGN]; WORLD = world; FOREIGN = all.filter(e => !inWorld(e, world)); A.reset(all.filter(e => inWorld(e, world)).map(e => e.scene ? e : stub(e)));
+  } else if (LEVEL[mode] <= LEVEL[MODE]) return;
+  if (LEVEL[mode] > LEVEL[MODE]) MODE = mode;
+  const keep = loadKeep(MODE), todo = A.list.filter(e => e.stub && keep(e));
   const prog = globalThis.__rfLoad = { done: 0, total: todo.length };
   let i = 0; await Promise.all(Array.from({ length: 6 }, async () => { while (i < todo.length) { const e = todo[i++], got = await loadOne(e); prog.done++; if (got) Object.assign(e, got, { stub: false }); } }));
 }
 
-export async function loadAssets(mode = QSM()) {
+/* ---- worlds (Highlands 08.12.): models tagged "world": "highlands" in the manifest are loaded only for a Highland route, and
+   a Highland ride leaves out the Nordic houses, trees and harbour things. Everything untagged and generic (cockpit, figures of
+   the story, birds, rocks, waterfalls) serves every world. The world of a ride is set before lofoten.js loads (globalThis.__rfWorld)
+   or switched with upgradeAssets(A, mode, world). */
+export const worldOf = track => /^highlands/.test(track?.dem?.file || '') ? 'highlands' : 'lofoten';
+let WORLD = null, FOREIGN = []; // FOREIGN: manifest entries of the other worlds (never downloaded while they stay there)
+const NORDIC = /^(house|house_big|house_lane|church|mill|stall|boat|tree|laundry|festival)/, NORDIC_NAME = /rorbu|hjell|rentier|buckelwal|brygge|nordlandboot|stockfisch|wal_|orca/;
+let HL_NAMES = new Set();
+function inWorld(e, world) {
+  if (e.world) return e.world === world;
+  if (world !== 'highlands') return true;
+  const b = bname(e); return !NORDIC.test(cat(e)) && !NORDIC_NAME.test(b) && !HL_NAMES.has(b); // a Highland model of the same name wins (wegweiser)
+}
+
+export async function loadAssets(mode = QSM(), world = globalThis.__rfWorld || 'lofoten') {
   let list = [];
   try { list = await (await fetch(new URL('manifest.json', base))).json(); } catch { return new Assets([]); }
   if (typeof window === 'undefined') return new Assets([]);
-  if (new URLSearchParams(location.search).has('fakeassets')) { const w = loadKeep(LEVEL[mode] ? mode : 'voll'); return new Assets(list.map(e => w(e) ? fake(e) : stub(e))); } // layout test without the GLBs
+  for (const e of list) e.name ??= bname(e); // Highland entries carry a name; older ones always did
+  WORLD = world; HL_NAMES = new Set(list.filter(e => e.world === 'highlands').map(bname)); FOREIGN = list.filter(e => !inWorld(e, world)); list = list.filter(e => inWorld(e, world));
+  if (new URLSearchParams(location.search).has('fakeassets')) { MODE = LEVEL[mode] ? mode : 'voll'; const w = loadKeep(MODE); loadOne = async e => fake(e); return new Assets(list.map(e => w(e) ? fake(e) : stub(e))); } // layout test without the GLBs
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder); /* the Mac mini packs GLBs with meshopt + WebP (several times smaller over the home upload line) */
   list = list.filter(e => e.category !== 'rider'); // bike/hands for the riders: loaded by avatar.js
   // variants from the Mac mini (thicker, thinner, other colours: "variant_of": base name) would triple the download:
@@ -76,16 +96,19 @@ export function floatify(g) {
 function fake(e) { // box with the model's size, origin bottom centre, orange nose on the front (+Z)
   const g = new THREE.Group(), [w, h, d] = e.size;
   const col = { house: 0xb08060, house_big: 0xa07050, church: 0xcccccc, stall: 0xcc4444, cliff: 0x777777, boat: 0x6b4a2a, animal_land: 0xeeeeee, bird: 0x222222 }[e.category] ?? 0x4477aa;
-  const z0 = e.category === 'waterfall' ? -d / 2 : 0; // waterfall models: origin on the road-side edge
-  const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color: col })); b.position.set(0, h / 2, z0); b.castShadow = true; g.add(b);
-  const n = new THREE.Mesh(new THREE.BoxGeometry(w * 0.3, h * 0.3, 0.3), new THREE.MeshStandardMaterial({ color: 0xff5a1f })); n.position.set(0, h * 0.5, z0 + d / 2 + 0.15); g.add(n);
+  const z0 = e.category === 'waterfall' ? -d / 2 : 0, y0 = e.y0 || 0; // waterfall models: origin on the road-side edge; y0: lowest point (viaduct piers reach 15 m below the origin)
+  const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color: col })); b.position.set(0, y0 + h / 2, z0); b.castShadow = true; g.add(b);
+  const n = new THREE.Mesh(new THREE.BoxGeometry(w * 0.3, h * 0.3, 0.3), new THREE.MeshStandardMaterial({ color: 0xff5a1f })); n.position.set(0, y0 + h * 0.5, z0 + d / 2 + 0.15); g.add(n);
+  for (const k of ['wheel_0', 'smoke_emitter']) if (e.anim?.includes?.('Fahren')) { const o = new THREE.Object3D(); o.name = k; o.position.set(0, k === 'smoke_emitter' ? h : 0.5, k === 'smoke_emitter' ? d * 0.3 : 0); g.add(o); } // the train finds its wheels and chimney
   return { ...e, scene: g, farScene: e.far ? g.clone(true) : null, clips: [] };
 }
 
 export class Assets {
-  constructor(list) {
+  constructor(list) { this.reset(list); }
+  /** (re)build the lookup tables over a new list (another world, see upgradeAssets) */
+  reset(list) {
     for (const e of list) if (/mensch_mit_hund|ziege_am_strick|pferdewagen|eselkarren/.test(e.file || '') && e.category === 'figure_walk') e.category = 'figure_lane'; // person + animal / horse + wagon in one model: only where the code sets them on purpose (lanes), never as a random roadside figure (Mac mini: a wagon stood sideways in a meadow)
-    this.list = list; this.by = {}; this.used = new Set(); // which models a ride really places (?assetstats logs it: basis for loading only those)
+    this.list = list; this.by = {}; this.used ||= new Set(); // which models a ride really places (?assetstats logs it: basis for loading only those)
     for (const e of list) (this.by[e.category] ||= []).push(e);
     this.rocks = list.filter(e => e.name.startsWith('Fels:'));
   }
@@ -148,7 +171,7 @@ const share = e => { let h = 2166136261; for (const c of (e.variant_of || bname(
 export function loadKeep(mode) {
   if (!LEVEL[mode] || mode === 'voll') return () => true;
   const keepCat = e => /^(cockpit|rider|fx)/.test(cat(e));
-  if (mode === 'leer') return e => keepCat(e) || (!isPerson(e) && !isAnimal(e) && (/^(tree|cliff|waterfall)/.test(cat(e)) || /^Fels:/.test(e.name || '')));
+  if (mode === 'leer') return e => keepCat(e) || (!isPerson(e) && !isAnimal(e) && (/^(tree|cliff|waterfall)/.test(cat(e)) || /^Fels:/.test(e.name || '') || e.landscape === true)); // landscape: Highland ground cover, rock, the viaduct, bridges and the castle on the loch
   const [p, a] = SHARE[mode];
   return e => keepCat(e) || ALWAYS.test(bname(e)) || ALWAYS.test(e.variant_of || '') || (isPerson(e) ? share(e) < p : isAnimal(e) ? share(e) < a : true);
 }
