@@ -119,7 +119,7 @@ export class Highlands {
       const im = new THREE.InstancedMesh(pt.geo, pt.mat, list.length);
       list.forEach((it, k) => { _e.set(it.pitch || 0, it.yaw || 0, it.roll || 0); _q.setFromEuler(_e); if (Array.isArray(it.s)) _s.set(...it.s); else _s.setScalar(it.s || 1);
         _m.compose(_p.set(it.x, it.y, it.z), _q, _s).multiply(pt.m); im.setMatrixAt(k, _m); });
-      im.castShadow = shadow; im.receiveShadow = true; im.computeBoundingSphere(); im.layers.set(1); g.add(im);
+      im.castShadow = shadow; im.receiveShadow = true; im.computeBoundingSphere(); im.layers.set(1); im.name = 'hl:' + (e.name || ''); g.add(im);
     }
     return g;
   }
@@ -426,7 +426,7 @@ export class Highlands {
     this.CH = 150; this.nCh = Math.ceil(this.L / this.CH);
   }
   _buildChunk(k) {
-    const K = this.kinds; if (!K) return null; const f = this.f, r = rng(9000 + k * 7), CH = this.CH, d0 = k * CH, cover = [], rock = [], segs = this.w.track.segments || [];
+    const K = this.kinds; if (!K) return null; const f = this.f, r = rng(9000 + k * 7), CH = this.CH, d0 = k * CH, cover = [], detail = [], rock = [], walls = [], segs = this.w.track.segments || [];
     const pickW = list => { let s = 0; for (const [, w] of list) s += w; let x = r() * s; for (const [l, w] of list) { if ((x -= w) <= 0) return l; } return list[list.length - 1][0]; };
     const any = l => l[Math.floor(r() * l.length)];
     const spot = (d, off) => { const p = f.at(d), l = Math.hypot(p.tx, p.tz) || 1; return { x: p.x - p.tz / l * off, z: p.z + p.tx / l * off, tx: p.tx / l, tz: p.tz / l }; };
@@ -440,10 +440,10 @@ export class Highlands {
       const hx = f.height(q.x + 2, q.z), hz = f.height(q.x, q.z + 2), slope = Math.hypot(hx - h, hz - h) / 2, high = smooth(180, 320, h), moor = Math.max(high, moorZ);
       const wet = h < 4 || (f.lakes.length && f.inLake(q.x, q.z, 10) !== null);
       const opts = [[K.heather, 3 + 3 * moor], [K.grass, 2.5 + 2 * moor], [K.bracken, slope > 0.08 && h < 280 ? 3.2 * (1 - moor) : 0.2], [K.cotton, 2.2 * moor * (slope < 0.15 ? 1 : 0.2)],
-        [K.moss, 0.8 * moor * (slope < 0.1 ? 1 : 0)], [K.gorse, h < 140 && off < 50 ? 1.1 : 0], [K.flower, h < 200 ? 0.35 : 0.05], [K.reed, wet ? 5 : 0], [K.stone, 0.5 + 1.2 * glen + 0.5 * moor]].filter(([l, w]) => l.length && w > 0);
+        [K.moss, 0.8 * moor * (slope < 0.1 ? 1 : 0)], [K.gorse, h < 140 && off < 50 ? 1.1 : 0], [K.flower, h < 200 ? 0.15 : 0.03], [K.reed, wet ? 5 : 0], [K.stone, 0.5 + 1.2 * glen + 0.5 * moor]].filter(([l, w]) => l.length && w > 0);
       if (!opts.length) continue;
       const l = pickW(opts), e = any(l), big = l === K.stone;
-      (big ? rock : cover).push({ e, x: q.x, y: h - (big ? 0.15 : 0.04), z: q.z, yaw: r() * 6.28, s: (big ? 0.7 + r() * 0.9 : 0.75 + r() * 0.6) });
+      ((big || (e.tris || 0) > 600) ? detail : cover).push({ e, x: q.x, y: h - (big ? 0.15 : 0.04), z: q.z, yaw: r() * 6.28, s: (big ? 0.7 + r() * 0.9 : 0.75 + r() * 0.6) }); // heavier plants and small stones: only close by
     }
     // boulders, scree fans and broken crags on the glen sides; peat hags and cairns on the moor
     const nb = Math.round(3 + 10 * glen + 3 * moorZ);
@@ -460,13 +460,14 @@ export class Highlands {
       for (; d < end; d += len) { const q = spot(d, sd * off), h = f.height(q.x, q.z); if (!okGround(q.x, q.z, h)) continue;
         const q2 = spot(d + len, sd * off), h2 = f.height(q2.x, q2.z); if (Math.abs(h2 - h) > 2.2) continue;
         const yaw = Math.atan2(q2.x - q.x, q2.z - q.z) + (useWall ? 0 : Math.PI / 2);
-        rock.push({ e, x: (q.x + q2.x) / 2, y: (h + h2) / 2 - 0.12, z: (q.z + q2.z) / 2, yaw, pitch: useWall ? -Math.atan2(h2 - h, len) : 0, roll: useWall ? 0 : Math.atan2(h2 - h, len) * (sd > 0 ? 1 : 1) }); }
+        walls.push({ e, x: (q.x + q2.x) / 2, y: (h + h2) / 2 - 0.12, z: (q.z + q2.z) / 2, yaw, pitch: useWall ? -Math.atan2(h2 - h, len) : 0, roll: useWall ? 0 : Math.atan2(h2 - h, len) * (sd > 0 ? 1 : 1) }); }
     }
-    const p = f.at(d0 + CH / 2), c = { k, x: p.x, z: p.z, cover: cover.length ? this._instanced(cover, false) : null, rock: rock.length ? this._instanced(rock, true) : null };
-    for (const g of [c.cover, c.rock]) if (g) this.w.scene.add(g);
+    const p = f.at(d0 + CH / 2), c = { k, x: p.x, z: p.z }, mk = (l, sh) => l.length ? this._instanced(l, sh) : null;
+    c.cover = mk(cover, false); c.detail = mk(detail, false); c.rock = mk(rock, true); c.walls = mk(walls, true);
+    for (const g of [c.cover, c.detail, c.rock, c.walls]) if (g) this.w.scene.add(g);
     return c;
   }
-  _dropChunk(c) { for (const g of [c.cover, c.rock]) if (g) { this.w.scene.remove(g); g.traverse(o => o.isInstancedMesh && o.dispose()); } }
+  _dropChunk(c) { for (const g of [c.cover, c.detail, c.rock, c.walls]) if (g) { this.w.scene.remove(g); g.traverse(o => o.isInstancedMesh && o.dispose()); } }
 
   // ---------------- every frame (WorldScene._life) ----------------
   update(time, dt, cam, d) {
@@ -478,15 +479,15 @@ export class Highlands {
       for (const k of want) { if (!inst && performance.now() - t0 > 6) break; this.chunks.set(k, this._buildChunk(k)); if (!inst) break; }
       for (const [k, c] of this.chunks) { if (!c) continue; const dist = Math.hypot(c.x - cam.x, c.z - cam.z);
         if (Math.abs(k - kc) > 14) { this._dropChunk(c); this.chunks.delete(k); continue; }
-        if (c.cover) c.cover.visible = dist < 340; if (c.rock) c.rock.visible = dist < 1500; } }
+        if (c.cover) c.cover.visible = dist < 330; if (c.detail) c.detail.visible = dist < 210; if (c.rock) c.rock.visible = dist < 1200; if (c.walls) c.walls.visible = dist < 520; } } // chunk centre to camera (chunks are 150 m long)
     // track chunks
     if (this.railChunks.length && (!this._tT || time - this._tT > 0.4 || inst)) { this._tT = time; let built = 0;
       for (const c of this.railChunks) { const dist = Math.hypot(c.x - cam.x, c.z - cam.z);
         if (dist < 2600 && !c.mesh && (inst || built < 2)) { c.mesh = this._trackMesh(c) || new THREE.Group(); W.scene.add(c.mesh); built++; }
         if (this.gleis && dist < 170 && !c.glb && (inst || built < 3)) { c.glb = this._trackGlb(c) || new THREE.Group(); W.scene.add(c.glb); built++; }
-        if (this.pole && dist < 900 && !c.poles && (inst || built < 3)) { c.poles = this._poles(c); W.scene.add(c.poles); built++; }
+        if (this.pole && dist < 650 && !c.poles && (inst || built < 3)) { c.poles = this._poles(c); W.scene.add(c.poles); built++; }
         const g = !!(c.glb && dist < 170);
-        if (c.mesh) c.mesh.visible = dist < 2600 && !g; if (c.glb) c.glb.visible = g; if (c.poles) c.poles.visible = dist < 900;
+        if (c.mesh) c.mesh.visible = dist < 2600 && !g; if (c.glb) c.glb.visible = g; if (c.poles) c.poles.visible = dist < 650;
         if (c.glb && dist > 400) { W.scene.remove(c.glb); c.glb.traverse(o => o.isInstancedMesh && o.dispose()); c.glb = null; } } }
     // the castle: the detailed model near, its light far model beyond the LOD distance
     if (this.castle) { const c = this.castle, dist = Math.hypot(c.x - cam.x, c.z - cam.z); c.near.visible = !c.far || dist < c.lod; if (c.far) c.far.visible = dist >= c.lod && dist < 9000; }
