@@ -183,6 +183,15 @@ function smokeWalkWorkout(logger as Logger) as Boolean { // 2b. trainer workout 
     SmokeKit.smokeEv(U, dc, P, seen, E_DOWN, un, null);
     SmokeKit.smokeEv(U, dc, P, seen, E_START, un, null);                        // 1.13.2: the pause list's Save
     Test.assertMessage(U.scr == S_TSUM && U.tsPages().size() == 4 && U.tsPages()[1].equals("iv"), "a workout's summary: four pages with the intervals");
+    // 1.14.0: the upload carries the workout as ridden: its title, id, a row per planned step (all skipped through: every one ridden or
+    // skipped, the last one ridden in part); a lap per step boundary
+    var TB = U.tbody as Dictionary, ST = TB["st"] as Array;
+    Test.assertMessage("30/15, 3 x 13".equals(TB["wk"]) && WK_FB_ID.equals(TB["wid"]) && ST != null && ST.size() == UW.dur.size(), "the body: wk, wid, st (" + (ST != null ? ST.size() : -1) + ")");
+    var tsum = 0;
+    for (var q = 0; q < ST.size(); q++) { var row = ST[q] as Array; Test.assertMessage(row.size() >= 8 && (row[0] as Number) >= 0, "row " + q + " ridden or skipped"); tsum += row[1] as Number; }
+    Test.assertMessage(tsum == (TB["moving"] as Number), "the rows' seconds = the moving time (" + tsum + ")");
+    Test.assertMessage(UR.lapN == UW.dur.size() - 1, "a lap per step boundary (" + UR.lapN + ")");
+    Test.assertMessage(stLen(ST) <= ST_JSON, "st under ST_JSON");
     SmokeKit.smokeWalkSum(U, dc, P, seen, un);
     for (var k = 0; k < 4 && U.sel % 4 != 3; k++) { SmokeKit.smokeEv(U, dc, P, seen, E_DOWN, un, null); }
     SmokeKit.smokeEv(U, dc, P, seen, E_DONE, un, null);

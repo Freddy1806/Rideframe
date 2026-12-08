@@ -597,7 +597,7 @@ test('1.13.1 a 30 minute free ride, tick by tick: BLE power / cadence, heart rat
 });
 test('1.13.1 Monkey C: a trainer ride survives refused device calls; the system closing the app saves the ride first; no frame per BLE notification', () => {
   const rd = f => readFileSync(new URL('../garmin/' + f, import.meta.url), 'utf8'), rec = rd('source/Recorder.mc'), app = rd('source/RideframeApp.mc'), ble = rd('source/TrainerBle.mc'), sm = rd('tests/ZzSmokeTest.mc');
-  for (const s of ['catch (e) { System.println("rec: no trainer session"); s = null; }', 'catch (e) { System.println("rec: trainer start / stop"); }', 'catch (e) { System.println("fit: trainer values");',
+  for (const s of ['catch (e) { System.println("rec: no trainer session"); s = null; }', 'catch (e) { laps = T.lapN; System.println("rec: trainer start / stop / lap"); }', 'catch (e) { System.println("fit: trainer values");',
     'catch (e) { System.println("rec: session not closed"); }']) assert.ok(rec.includes(s), s);
   const st = app.slice(app.indexOf('function onStop('), app.indexOf('function now()')); assert.ok(st.indexOf('recorder.shutdown()') < st.indexOf('Storage.setValue("queue"'), 'onStop: the ride first');
   assert.ok(app.includes('if (!"ind".equals(d["k"])) { navSync(); pending = true; WatchUi.requestUpdate(); }')); assert.ok(ble.includes('if (us == null) { continue; }'));
@@ -632,4 +632,86 @@ test('1.14.0 counters: 3 x 13 x 30/15 (sets of reps), 5 x 5 min (reps), a ramp t
   const tmc = readFileSync(new URL('../garmin/source/Trainer.mc', import.meta.url), 'utf8'), dmc = readFileSync(new URL('../garmin/source/Draw.mc', import.meta.url), 'utf8');
   for (const f of ['js: wkPack(ctx)', 'js: wkPos(W, i)', 'js: wkCount(W)', 'js: wkLastRep(W)', 'ctx.add([r, nn, rc, st] as Array<Number>)', 'if (ctx.size() == 0 && dur.size() > d0) { topN++; }']) assert.ok(tmc.includes(f), 'Trainer.mc ' + f);
   for (const f of ['function trNow(', 'function arcR(', 'linkMarks(dc, F, S, P, now, wn ? S * 0.125 : S * 0.046)']) assert.ok(dmc.includes(f), 'Draw.mc ' + f);
+});
+
+/* ---- 1.14.0 (the coordinator, 08.12.): the workout as ridden in the upload (wk, wid, st) for Strava's title and intervals, a lap in the
+ *      FIT at every step boundary (TRide.lapN, Recorder.mc). The server's check is a COPY of validateAct / steps of tools/watch-feed.mjs on
+ *      the branch origin/strava-workout (5ae3867), only the Strava type list and the 60-day window left out: the branches must be combined ---- */
+import { wkSteps, stLen, wkBody, ST_JSON } from '../js/watchtrainer.js';
+const FEED = (() => {
+  const clean = (s, n) => String(s ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().replace(/\s+/g, ' ').slice(0, n);
+  const ACT = { id: 1, type: 1, start: 1, duration: 1, moving: 1, dist: 1, climb: 1, hr: 1, maxHr: 1, kcal: 1, power: 0, laps: 0, maxPower: 0, np: 0, kj: 0, cad: 0, s: 0, wk: 0, wid: 0, st: 0 };
+  const ST_MAX = 400, ST_HI = [86400, 86400, 86400, 3000, 3, 3000, 250, 250];
+  function steps(st) {
+    if (st == null) return null;
+    if (!Array.isArray(st) || !st.length || st.length > ST_MAX) throw new Error(`st: 1 to ${ST_MAX} steps.`);
+    return st.map(x => {
+      if (!Array.isArray(x) || x.length < 8 || x.length > 9) throw new Error('st: [at, t, d, w, k, aw, ahr, acad, label?] each.');
+      const v = x.slice(0, 8).map((n, i) => { if (typeof n !== 'number' || !Number.isFinite(n) || n < (i === 0 ? -1 : 0) || n > ST_HI[i]) throw new Error(`st: value ${i + 1} out of range.`); return Math.round(n); });
+      if (x.length === 9) { if (typeof x[8] !== 'string') throw new Error('st: the label is a string.'); const l = clean(x[8], 24); if (l) v.push(l); }
+      return v;
+    });
+  }
+  const SER = { pw: 3000, cad: 250, hr: 250, tgt: 2000 }, SER_MAX = 400;
+  function series(s) {
+    if (s == null) return null;
+    if (typeof s !== 'object' || Array.isArray(s)) throw new Error('s: { dt, pw, cad, hr, tgt }.');
+    for (const k of Object.keys(s)) if (k !== 'dt' && !Object.hasOwn(SER, k)) throw new Error(`s: unknown key "${clean(k, 20)}".`);
+    if (!Number.isInteger(s.dt) || s.dt < 1 || s.dt > 600) throw new Error('s.dt: 1 to 600 s.');
+    const n = Array.isArray(s.pw) ? s.pw.length : -1; if (n < 1 || n > SER_MAX) throw new Error(`s.pw: 1 to ${SER_MAX} values.`);
+    const out = { dt: s.dt };
+    for (const [k, hi] of Object.entries(SER)) { const a = s[k] ?? (k === 'pw' ? null : Array(n).fill(0)); if (!Array.isArray(a) || a.length !== n) throw new Error(`s.${k}: ${n} values like s.pw.`); if (a.some(v => typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > hi)) throw new Error(`s.${k}: 0 to ${hi}.`); out[k] = a.map(Math.round); }
+    return out;
+  }
+  return b => {
+    if (!b || typeof b !== 'object' || Array.isArray(b)) return { error: 'Body must be a JSON object.' };
+    for (const k of Object.keys(b)) if (!Object.hasOwn(ACT, k)) return { error: `unknown key "${clean(k, 20)}".` };
+    for (const [k, req] of Object.entries(ACT)) if (req && b[k] == null) return { error: k + ' missing.' };
+    if (typeof b.id !== 'string' || !/^[A-Za-z0-9_-]{6,40}$/.test(b.id)) return { error: 'id' }; if (b.type !== 'VirtualRide') return { error: 'type' };
+    const num = (k, lo, hi) => { const v = b[k]; if (v == null) return 0; if (typeof v !== 'number' || !Number.isFinite(v) || v < lo || v > hi) throw new Error(`${k}: ${lo} to ${hi}.`); return Math.round(v); };
+    try {
+      if (typeof b.start !== 'number' || !(b.start > 0)) return { error: 'start: Unix seconds.' };
+      const v = { duration: num('duration', 1, 86400), moving: num('moving', 0, 86400), dist: num('dist', 0, 1e6), climb: num('climb', 0, 20000), hr: num('hr', 0, 250), maxHr: num('maxHr', 0, 250), kcal: num('kcal', 0, 20000),
+        power: num('power', 0, 3000), laps: num('laps', 0, 1000), maxPower: num('maxPower', 0, 3000), np: num('np', 0, 3000), kj: num('kj', 0, 20000), cad: num('cad', 0, 250), s: series(b.s), st: steps(b.st),
+        wk: b.wk == null ? '' : typeof b.wk === 'string' ? clean(b.wk, 60) : null, wid: b.wid == null ? '' : typeof b.wid === 'string' && /^[\w-]{1,64}$/.test(b.wid) ? b.wid : null };
+      if (v.wk === null) return { error: 'wk: the workout title (text).' }; if (v.wid === null) return { error: 'wid: a workout id.' };
+      if (v.moving > v.duration + 60) return { error: 'moving: at most the duration.' };
+      return v;
+    } catch (e) { return { error: e.message }; }
+  };
+})();
+test('1.14.0 the upload of a workout ride: wk, wid, st per planned step (pause, +5 offset, skip, ended early) passes the server\'s check; a lap per step boundary', () => {
+  const [F, K] = wkRide(); const W = F.wk; handle(F, 'hr', 1005, 140);
+  secs(F, K, 100); assert.equal(F.tr.lapN, 0, 'no boundary yet');
+  ev(F, K, F.tr.ts, 'start'); assert.equal(F.scr, SCR.PAUSE); secs(F, K, 40); assert.equal(F.tr.t, 100, 'paused: the clock stands'); ev(F, K, F.tr.ts, 'start'); assert.equal(F.scr, SCR.TREC);
+  secs(F, K, 50); wp(F); ev(F, K, F.tr.ts, P5); secs(F, K, 30); // the warm-up ramp: 150 s, the last 30 at +5
+  skipPg(F); ev(F, K, F.tr.ts, ['item', 3]); assert.equal(W.i, 1, 'skipped the rest of the warm-up'); assert.equal(F.tr.lapN, 1, 'a lap at the skip');
+  secs(F, K, 180 + 10); assert.equal(W.i, 2, 'the build ridden through, 10 s of spin'); assert.equal(F.tr.lapN, 2, 'a lap at the step boundary');
+  ev(F, K, F.tr.ts, 'start', 'down', 'start'); assert.equal(F.scr, SCR.TSUM, 'Save: ended early');
+  const b = F.tbody; assert.equal(b.wk, '30/15, 3 x 13'); assert.equal(b.wid, 'c_30_15_3x13'); assert.equal(b.st.length, W.dur.length, 'one row per planned step');
+  const [w0, w1, w2, w3] = b.st;
+  assert.deepEqual(w0.slice(0, 3), [0, 180, 480], 'the warm-up from second 0, 180 s ridden (the pause not), 480 planned'); assert.equal(w0[4], 2, 'a warm-up'); assert.equal(w0[8], 'Warm-up');
+  assert.deepEqual(w1.slice(0, 3), [180, 180, 180], 'the build from the skip on, all of it'); assert.deepEqual(w2.slice(0, 3), [360, 10, 120], 'the spin: 10 s, then saved');
+  assert.equal(w3[0], -1, 'never ridden'); assert.equal(w3[1], 0); assert.ok(b.st.slice(3).every(x => x[0] === -1), 'everything after: -1');
+  assert.equal(b.st.reduce((a, x) => a + x[1], 0), b.moving, 'the seconds add up to the moving time');
+  assert.ok(w0[6] === 140 && w2[6] === 140, 'the heart rate in each'); assert.equal(w0[5], 0, 'no power from the pretend trainer: 0 = unknown');
+  // the warm-up's target held: time-weighted with the +5 of its last 30 s (the ramp 100 -> 188 W over 480 s at 250 W FTP)
+  let sum = 0; for (let t = 0; t < 180; t++) sum += wkTarget({ ...W, i: 0, s0: 0, ha: 0, ea: t >= 150 ? 5 : 0 }, t + 1); assert.ok(Math.abs(w0[3] - Math.round(sum / 180)) <= 1, `held ${w0[3]} ~ ${Math.round(sum / 180)}`);
+  const v = FEED({ ...b, id: 'w' + b.id.padStart(8, '0'), start: Math.round(Date.now() / 1000) }); assert.ok(!v.error, v.error); assert.equal(v.st.length, W.dur.length); assert.equal(v.wk, b.wk); assert.equal(v.wid, b.wid);
+  assert.ok(JSON.stringify(b.st).length === stLen(b.st) && stLen(b.st) <= ST_JSON, 'stLen = the JSON length, under the limit'); assert.ok(JSON.stringify(b).length < 16384, 'the body under 16 KB');
+  // a free ride: none of it
+  const [G, K2] = ride(); secs(G, K2, 30); ev(G, K2, G.tr.ts, 'start', 'down', 'start'); assert.ok(!('wk' in G.tbody) && !('st' in G.tbody) && G.tr === null); assert.ok(!FEED({ ...G.tbody, id: 'abcdef12', start: 1 }).error);
+});
+test('1.14.0 the steps\' size: labels go first above ST_JSON, then the steps (wk / wid stay); a workout ended before it started its second step', () => {
+  const big = { id: 'big', n: 'B'.repeat(80), s: [[66, [[30, 300, null, 1, 'A long label for the interval'], [15, 100, null, 0, 'Another long recovery label'], [5, 150, null, 0, 'Third long label of a step']], 0]] };
+  const W = newWk(big); assert.equal(W.dur.length, 198); const b = wkBody({}, W);
+  assert.equal(b.wk.length, 60, 'the title at most 60'); assert.equal(b.wid, 'big'); assert.ok(b.st && b.st.every(x => x.length === 8), 'labels left out'); assert.ok(stLen(b.st) <= ST_JSON);
+  const W4 = newWk({ id: 'huge', n: 'H', s: [[100, [[1, 300, null, 1, 'x'], [1, 100, null, 0, 'y'], [1, 300, null, 1, 'x'], [1, 100, null, 0, 'y']], 0]] }); assert.equal(W4.dur.length, 400); W4.sq = W4.dur.map((d, k) => [k * 100, 9999, 1, 300, 1, 299, 160, 95]); const b4 = wkBody({}, W4);
+  assert.ok(!('st' in b4) && b4.wk === 'H', 'too big even without labels: no steps, the title stays'); assert.ok(stLen(wkSteps(W4, false)) > ST_JSON);
+  const W2 = newWk({ id: 'odd id!', n: '', s: [[60, 100, null, 0, 'Say "hi"'], [60, 200, null, 1, 'B']] }); const b2 = wkBody({}, W2);
+  assert.equal(b2.wid, undefined, 'an id the server would refuse is left out'); assert.equal(b2.wk, 'Workout'); assert.deepEqual(b2.st[0], [-1, 0, 60, 100, 0, 0, 0, 0], 'a label with a quote is left out'); assert.equal(b2.st[1][8], 'B');
+  const mc = readFileSync(new URL('../garmin/source/Trainer.mc', import.meta.url), 'utf8'), fm = readFileSync(new URL('../garmin/source/Flow.mc', import.meta.url), 'utf8'), rm = readFileSync(new URL('../garmin/source/Recorder.mc', import.meta.url), 'utf8');
+  for (const f of ['js: wkStSec(', 'js: wkSteps(', 'js: stLen(', 'js: wkBody(', `const ST_JSON = ${ST_JSON};`, 'var lapN as Number = 0;']) assert.ok(mc.includes(f), 'Trainer.mc ' + f);
+  for (const f of ['W.stSec(', 'W.toBody(', 'R.lapN++']) assert.ok(fm.includes(f), 'Flow.mc ' + f);
+  assert.ok(rm.includes('T.lapN > laps') && rm.includes('ts.addLap()'), 'Recorder.mc: a lap in the FIT at every step boundary');
 });

@@ -1470,7 +1470,7 @@ class Flow {
     function wkEnd(now as Number) as Void {
         var W = wk, R = tr;
         if (W == null || R == null) { return; }
-        var x = W.easy(); wk = null; wkDone = now + WK_DONE_S; R.tgt = x; R.pg = 0; R.newBlock(); // the target page says "Workout done"
+        var x = W.easy(); wk = null; wkDone = now + WK_DONE_S; R.tgt = x; R.pg = 0; R.newBlock(); R.lapN++; // the target page says "Workout done"
         if (R.st == RS_RUN) { link.setTarget(x, now); }
         cues.add(C_DONE);
     }
@@ -1481,7 +1481,7 @@ class Flow {
         var i0 = W.i; W.at(R.t);
         var n = W.dur.size();
         if (W.i >= n) { wkEnd(now); return; }
-        if (W.i != i0) { R.newBlock(); if (W.hard[i0] && !W.hard[W.i]) { cues.add(C_STOP); } }
+        if (W.i != i0) { R.newBlock(); R.lapN++; if (W.hard[i0] && !W.hard[W.i]) { cues.add(C_STOP); } }
         var lf = W.left(R.t);
         if (W.i + 1 < n && lf >= 1 && lf <= 3) { if (W.hard[W.i + 1] && !W.hard[W.i]) { cues.add(C_SET); } }
         wkApply(now);
@@ -1494,7 +1494,7 @@ class Flow {
         var W = wk, R = tr;
         if (W == null || R == null) { return; }
         if (!W.skip(R.t, hr)) { return; }
-        R.newBlock(); cues.add(C_TAP); wkApply(now);
+        R.newBlock(); R.lapN++; cues.add(C_TAP); wkApply(now);
     }
     // 27.11.2 (js hrOn, tHr, onTHr): the heart rate step. A watch app cannot pair a strap (the watch's Sensors menu does), so the step only
     // waits for a heart rate; one is shown HR_SHOW_S seconds, then (27.11.7) the choice S_TPICK; START (a tap) opens it at once; BACK = the trainer's state
@@ -1611,6 +1611,7 @@ class Flow {
         wk = null; wkSum = null; wkDone = 0;
         var su = R.sum();
         tbody = R.body(su, newId(now), now);
+        if (W != null && tbody != null) { W.toBody(tbody as Dictionary); } // 1.14.0: wk, wid, st (Strava's title and intervals)
         su["name"] = link.name; tReport(su, R, W); tsum = su;
         out.add({ "k" => O_SAVEACT } as Dictionary); out.add({ "k" => O_TRAINER } as Dictionary); out.add({ "k" => O_HIST, "w" => HW_TR } as Dictionary);
         link.stop(); tr = null; sel = 0; scr = S_TSUM; cues.add(C_DONE);
@@ -1626,7 +1627,7 @@ class Flow {
             if (R.st == RS_RUN) {
                 var p = link.livePw(now), W = wkSum;
                 R.sec(p, link.liveCad(now), hr);
-                if (W != null) { W.rec(R.t, p, hr, R.tgt); }
+                if (W != null) { W.rec(R.t, p, hr, R.tgt); W.stSec(p, link.hasCad(now) ? link.liveCad(now) : -1, hr, R.tgt); } // 1.14.0: the step's row
                 wkSec(now);
             }
         }

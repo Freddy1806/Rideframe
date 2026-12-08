@@ -322,6 +322,7 @@ class TRide {
     var t as Number = 0;           // seconds ridden (not paused)
     var tgt as Number = TW_START;
     var step as Number = 5;
+    var lapN as Number = 0;        // 1.14.0: the laps so far (a workout: one at every step boundary; Recorder.mc adds them to the FIT)
     var pg as Number = 0;          // the page on screen, counted in Flow.tPages (28.11.: target, workout, body, stats; 1.14.0: the watt page 2nd)
     var wq as Number = -1;         // 1.14.0: the watt page's button pressed last (0 -5, 1 +5, 2 -1, 3 +1), orange in the second wqT
     var wqT as Number = 0;
@@ -420,6 +421,30 @@ class TRide {
     }
 }
 
+// 1.14.0 (js ST_JSON, ST_LAB, ST_HI): the steps as ridden ("st") stay under ST_JSON characters of JSON; a label at most ST_LAB; the server's ranges
+const ST_JSON = 6000;
+const ST_LAB = 24;
+const ST_HI = [86400, 86400, 86400, 3000, 3, 3000, 250, 250];
+// js: stLen(r): the rows' length as JSON (no spaces; the labels need no escape: TWork.steps leaves out those that would)
+function stLen(r as Array) as Number {
+    var n = 2 + (r.size() > 0 ? r.size() - 1 : 0);
+    for (var k = 0; k < r.size(); k++) {
+        var x = r[k] as Array;
+        n += 2 + x.size() - 1;
+        for (var j = 0; j < x.size(); j++) { var v = x[j]; n += v instanceof String ? (v as String).length() + 2 : v.toString().length(); }
+    }
+    return n;
+}
+// the workout's id as the server takes it (letters, digits, _ and -, 1 to 64; js /^[\w-]{1,64}$/)
+function idOk(s as String) as Boolean {
+    if (s.length() < 1 || s.length() > 64) { return false; }
+    var a = s.toCharArray();
+    for (var k = 0; k < a.size(); k++) {
+        var c = a[k].toNumber(); // a-z, A-Z, 0-9, _, -
+        if (!((c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 95 || c == 45)) { return false; }
+    }
+    return true;
+}
 // 27.11.: a structured workout in ERG (js/watchtrainer.js newWk ... wkNextW, one function per function). The server sends the ride
 // workouts (GET /api/watch/rides, Storage "rides") in watts: { "id", "n", "s" => [entry], "ri"?, "ro"? }; an entry is a step
 // [sec, watts, wattsEnd (ramp) or null, hard (1 / 0), label] or a repeat [n, [entry ...], trim] (trim 1: the last round leaves out its last
@@ -533,6 +558,17 @@ class TWork {
     var pos as Array<Number> = [] as Array<Number>;    // 1.14.0 (js W.pos, wkPack): the step's rep and set, packed
     var top as Array<Number> = [] as Array<Number>;    // 1.14.0: the workout entry it belongs to (a repeat is one)
     var topN as Number = 0;
+    // 1.14.0 (js W.sq, ca, c*): the steps as ridden for the upload ("st"): a row per step once it ends, the sums of the step under way
+    var sq as Array = [] as Array;
+    var ca as Number = -1;
+    var cAt as Number = 0;
+    var cT as Number = 0;
+    var cW as Number = 0;
+    var cP as Number = 0;
+    var cH as Number = 0;
+    var cHn as Number = 0;
+    var cC as Number = 0;
+    var cCn as Number = 0;
     var tot as Number = 0;
     var skp as Number = 0;        // 1.13.1 (js W.skp): the seconds left out by skipped steps (skip)
     var i as Number = 0;          // the step now (dur.size() = over)
@@ -758,7 +794,7 @@ class TWork {
         cPw = 0; cPn = 0; cTg = 0; cK = -1;
     }
     // js: wkClose(W): the ride ends: an interval under way counts in part, a recovery not yet HRR_S s old is none
-    function close() as Void { flush(); recU = -1; }
+    function close() as Void { flush(); recU = -1; stShut(); }
     // js: wkSkip(W, t, hr) (1.13.1, the SKIP pill): the step now ends at ride second t, the next one starts (s0 = t), its seconds left are
     // left out (skp). Ended early, not done: an interval under way counts in part (flush) but not in ivD / uDn; a recovery measurement
     // under way stops, a unit's last interval starts its own one. false (nothing) on the last step
@@ -767,7 +803,49 @@ class TWork {
         if (k + 1 >= dur.size()) { return false; }
         recU = -1;
         if (un[k] >= 0) { var u = un[k]; flush(); if (k == uEnd[u] && uGap[u] >= HRR_S) { recU = u; recH = hr; recT = t + HRR_S; } }
+        if (ca != k) { stShut(); stOpen(); } stShut(); // 1.14.0: its row as ridden (t may be 0)
         skp += s0 + dur[k] - t; s0 = t; i = k + 1;
         return true;
+    }
+    // 1.14.0 (js wkStOpen / wkStShut / wkStSec, the coordinator: Strava shows the workout's title and intervals): the steps as ridden for
+    // POST /api/watch/activity "st" (the server: tools/watch-feed.mjs validateAct, branch strava-workout). Integer sums of the step under
+    // way, a row per step once it ends: [at, t, d, w, k, aw, ahr, acad] = the ride second it started (TRide.t, the series' clock), seconds
+    // ridden, planned seconds, target W held (time-weighted, with the offsets), kd, average W / bpm / rpm (0 unknown). Pauses do not count
+    function stOpen() as Void { ca = i; cAt = s0; cT = 0; cW = 0; cP = 0; cH = 0; cHn = 0; cC = 0; cCn = 0; }
+    function stShut() as Void {
+        var k = ca, t = cT;
+        if (k < 0) { return; }
+        while (sq.size() <= k) { sq.add(null); }
+        sq[k] = [cAt, t, dur[k], t > 0 ? rnd(cW.toFloat() / t) : plat(k, 0), kd[k], t > 0 ? rnd(cP.toFloat() / t) : 0, cHn > 0 ? rnd(cH.toFloat() / cHn) : 0, cCn > 0 ? rnd(cC.toFloat() / cCn) : 0] as Array<Number>;
+        ca = -1;
+    }
+    // js: wkStSec(W, pw, cad, hr, tg): one second of the ride in the step now (before at() moves on); cad -1: none from the trainer
+    function stSec(pw as Number, cad as Number, hr as Number, tg as Number) as Void {
+        if (ca >= 0 && ca != i) { stShut(); }
+        if (i >= dur.size()) { return; }
+        if (ca < 0) { stOpen(); }
+        cT++; cW += tg; if (pw > 0) { cP += pw; } if (hr > 0) { cH += hr; cHn++; } if (cad >= 0) { cC += cad; cCn++; }
+    }
+    // js: wkSteps(W, lab): the rows of every planned step (lab: with the labels), the others [-1, 0, d, planned W, k, 0, 0, 0]
+    function steps(withLab as Boolean) as Array {
+        var r = [] as Array;
+        for (var k = 0; k < dur.size(); k++) {
+            var q0 = k < sq.size() ? sq[k] : null, q = [] as Array;
+            var src = q0 != null ? q0 as Array : [-1, 0, dur[k], w[k], kd[k], 0, 0, 0] as Array;
+            for (var j = 0; j < 8; j++) { var v = src[j] as Number, lo = j == 0 ? -1 : 0, hi = ST_HI[j]; q.add(v < lo ? lo : (v > hi ? hi : v)); }
+            var l = lab[k];
+            if (withLab && l.length() > 0 && l.find("\"") == null && l.find("\\") == null) { q.add(l.length() > ST_LAB ? l.substring(0, ST_LAB) as String : l); }
+            r.add(q);
+        }
+        return r;
+    }
+    // js: wkBody(b, W): wk (the title, 60), wid (the id where the server takes it), st (the labels left out above ST_JSON, none above it)
+    // VERIFY (Communications.makeWebRequest): no documented limit on the JSON body's size; the server takes 16 KB, st stays under ST_JSON
+    function toBody(b as Dictionary) as Void {
+        b["wk"] = n.length() > 0 ? (n.length() > 60 ? n.substring(0, 60) as String : n) : "Workout";
+        if (idOk(id)) { b["wid"] = id; }
+        var r = steps(true);
+        if (stLen(r) > ST_JSON) { r = steps(false); }
+        if (r.size() > 0 && stLen(r) <= ST_JSON) { b["st"] = r; }
     }
 }

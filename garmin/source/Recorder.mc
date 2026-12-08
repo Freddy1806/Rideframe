@@ -75,7 +75,10 @@ class Recorder {
             try { // 1.13.1: after every event: a refused start / stop never takes the app down
                 if (T.st == RS_RUN && !ts.isRecording()) { ts.start(); }
                 else if (T.st != RS_RUN && ts.isRecording()) { ts.stop(); }
-            } catch (e) { System.println("rec: trainer start / stop"); }
+                // 1.14.0: a lap at every step boundary of a workout (Flow wkSec / wkSkip / wkEnd: TRide.lapN), so the FIT and Strava show each
+                // interval as a lap; one due while paused is added when it records again. BACK takes no lap on the trainer (it does nothing)
+                if (T.lapN > laps && ts.isRecording()) { ts.addLap(); laps = T.lapN; }
+            } catch (e) { laps = T.lapN; System.println("rec: trainer start / stop / lap"); }
             return;
         }
         if (R == null) {
@@ -167,7 +170,11 @@ class Recorder {
         if (R != null) { keep = R.t >= 60; }
         if (T != null && trainer) { // 23.11.: a trainer ride closed by the system: kept from a minute on, with its upload
             keep = T.t >= 60;
-            if (keep) { var now = Time.now().value(); flow.tbody = T.body(T.sum(), flow.newId(now), now); }
+            if (keep) {
+                var now = Time.now().value(), b = T.body(T.sum(), flow.newId(now), now), W = flow.wkSum;
+                if (W != null) { W.close(); W.toBody(b); } // 1.14.0: the workout as ridden
+                flow.tbody = b;
+            }
         }
         if (session != null) { close(keep); }
         if (gpsOn) { setGps(false); }

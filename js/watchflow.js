@@ -24,7 +24,7 @@ import { compact, defaults, FIELDS, TOP, FUEL_DEF, LAY_VER, labelOf } from './wa
 /** 1.12.2: the twin draws what the next watch app draws (6 fields, the map screen, swim): the config in that version's form */
 export const NEXT_VER = LAY_VER.join('.');
 import { newLink, scan as tScan, connect as tConnect, stop as tStop, setTarget, bleEv, linkTick, live, hasCad, shown, newRide, nextTarget, newBlock, rideSec, rideSum, rideBody, W_START, W_MIN, W_MAX, W_PAUSE,
-  newWk, wkAt, wkTarget, wkTune, nextBy, wkLeft, wkEasy, wkFallback, WK_FB_ID, wkRec, wkClose, rideReport, hrZones, wkSkip, wkDur, calOn, calStart } from './watchtrainer.js';
+  newWk, wkAt, wkTarget, wkTune, nextBy, wkLeft, wkEasy, wkFallback, WK_FB_ID, wkRec, wkClose, rideReport, hrZones, wkSkip, wkDur, calOn, calStart, wkStSec, wkBody } from './watchtrainer.js';
 export const SCR = { HOME: 'home', START: 'start', SMODE: 'smode', PICK: 'pick', SET: 'set', REST: 'rest', MENU: 'menu', SUM: 'sum', PAIR: 'pair', GLANCE: 'glance',
   MORE: 'more', READY: 'ready', REC: 'rec', PAUSE: 'pause', RSUM: 'rsum', RPICK: 'rpick', END: 'end', SAVEQ: 'saveq', TSCAN: 'tscan', TREC: 'trec', TSUM: 'tsum', TPICK: 'tpick', THR: 'thr',
   TODAY: 'today', PSCAN: 'pscan', HIST: 'hist', HDET: 'hdet' };
@@ -715,13 +715,13 @@ function tBegin(F, now) {
  *      the place), each new target goes to the trainer at once (a ramp once a second), 3-2-1 before a hard step ('set'), one at its end
  *      ('stop'); + / - move the hard or the easy offset; at the end free ERG at an easy target and "Workout done". ---- */
 function wkApply(F, now) { const W = F.wk, R = F.tr; const w = clamp(wkTarget(W, R.t), W_MIN, W_MAX); if (w !== R.tgt) { R.tgt = w; if (R.st === 'run') setTarget(F.link, w, now); } }
-function wkEnd(F, now) { const W = F.wk, R = F.tr, w = wkEasy(W); F.wk = null; F.wkDone = now + WK_DONE_S; R.tgt = w; R.pg = 0; newBlock(R); if (R.st === 'run') setTarget(F.link, w, now); F.cues.push('done'); } // the target page says "Workout done" (the workout page is gone)
+function wkEnd(F, now) { const W = F.wk, R = F.tr, w = wkEasy(W); F.wk = null; F.wkDone = now + WK_DONE_S; R.tgt = w; R.pg = 0; newBlock(R); R.lapN++; if (R.st === 'run') setTarget(F.link, w, now); F.cues.push('done'); } // the target page says "Workout done" (the workout page is gone)
 /** one second of the workout (after the ride counted it) */
 function wkSec(F, now) {
   const W = F.wk, R = F.tr; if (!W || !R) return;
   const i0 = W.i; wkAt(W, R.t);
   if (W.i >= W.dur.length) { wkEnd(F, now); return; }
-  if (W.i !== i0) { newBlock(R); if (W.hard[i0] && !W.hard[W.i]) F.cues.push('stop'); }
+  if (W.i !== i0) { newBlock(R); R.lapN++; if (W.hard[i0] && !W.hard[W.i]) F.cues.push('stop'); }
   const left = wkLeft(W, R.t);
   if (W.i + 1 < W.dur.length && W.hard[W.i + 1] && !W.hard[W.i] && left >= 1 && left <= 3) F.cues.push('set');
   wkApply(F, now);
@@ -730,7 +730,7 @@ function wkSec(F, now) {
 function wkStep(F, d, now) { wkTune(F.wk, d); wkApply(F, now); }
 /** 1.13.1: the SKIP page's pill: the step now ends, the next one starts at once (its target to the trainer, a tap felt); the page stays,
  *  so more steps can be skipped; on the last step nothing (js/watchtrainer.js wkSkip: ended early, not done) */
-function wkSkipNow(F, now) { const W = F.wk, R = F.tr; if (!W || !R || !wkSkip(W, R.t, F.hr)) return; newBlock(R); F.cues.push('tap'); wkApply(F, now); }
+function wkSkipNow(F, now) { const W = F.wk, R = F.tr; if (!W || !R || !wkSkip(W, R.t, F.hr)) return; newBlock(R); R.lapN++; F.cues.push('tap'); wkApply(F, now); }
 /** + / - d W (the target page's + / -, UP / DOWN held): a workout the offset of the step now (27.11.), a free ride the target on
  *  the grid of |d| */
 function tPlus(F, d, now) { const R = F.tr; if (F.wk) wkStep(F, d, now); else tTarget(F, nextBy(R.tgt, d > 0 ? 1 : -1, d > 0 ? d : -d), now); }
@@ -744,14 +744,14 @@ function tResume(F, now) { F.tr.st = 'run'; setTarget(F.link, F.tr.tgt, now); F.
 function tFinish(F, now) {
   const R = F.tr; if (!R.t) { tDiscard(F); return; }
   const W = F.wkSum; if (W) wkClose(W); // 27.11.4: the workout's numbers stay for the summary (also once it is over: wkEnd)
-  F.wk = null; F.wkSum = null; F.wkDone = 0; const sum = rideSum(R); F.tbody = rideBody(R, sum, F.newId(), now); F.tsum = rideReport({ ...sum, name: F.link.name }, R, W);
+  F.wk = null; F.wkSum = null; F.wkDone = 0; const sum = rideSum(R); F.tbody = rideBody(R, sum, F.newId(), now); if (W) wkBody(F.tbody, W); F.tsum = rideReport({ ...sum, name: F.link.name }, R, W);
   F.out.push({ k: 'saveAct', sum: { sp: 'trainer', ...sum } }, { k: 'trainer' }, { k: 'hist', w: 'tr' }); tStop(F.link); F.tr = null; F.sel = 0; F.scr = SCR.TSUM; F.cues.push('done');
 }
 function tDiscard(F) { tStop(F.link); F.tr = null; F.wk = null; F.wkSum = null; F.wkDone = 0; F.tnone = false; F.sel = 0; F.scr = SCR.HOME; }
 /** the ride's seconds up to now (at most 5 at once, a longer gap is not made up) */
 function tSecs(F, now) {
   const R = F.tr; if (!R) return; if (now - R.ts > 5) R.ts = Math.floor(now) - 5;
-  while (R.ts + 1 <= now) { R.ts++; if (R.st === 'run') { const d = live(F.link, now); rideSec(R, d.pw, d.cad, F.hr); if (F.wkSum) wkRec(F.wkSum, R.t, d.pw, F.hr, R.tgt); wkSec(F, now); } }
+  while (R.ts + 1 <= now) { R.ts++; if (R.st === 'run') { const d = live(F.link, now); rideSec(R, d.pw, d.cad, F.hr); if (F.wkSum) { wkRec(F.wkSum, R.t, d.pw, F.hr, R.tgt); wkStSec(F.wkSum, d.pw, hasCad(F.link, now) ? d.cad : -1, F.hr, R.tgt); } wkSec(F, now); } }
 }
 /** TSCAN: the list while searching (UP / DOWN, drag, START or a tap connects), else the state with START to ride */
 function onTScan(F, ev, now, arg) {
