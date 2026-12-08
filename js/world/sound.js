@@ -1,15 +1,15 @@
 // World sound without asset files: every effect is synthesised with Web Audio, voices use the
 // browser's speech synthesis (British voices on the Mac). Recorded files from assets/audio/manifest.json
 // ("sfx": { name: [files] }, "voices": { text: file }) replace the synthesised version when present.
-//   one-shots: fireball, explosion, rumble, crash      loops (call every frame / tick): waterfall, battle, fire
+//   one-shots: fireball, explosion, rumble, crash, chuff, whistle      loops (call every frame / tick): waterfall, battle, fire, train
 // Distance: every positional sound runs through a lowpass that closes as it gets quieter, so far away sounds
 // muffled and dull and up close bright and clear. Moving sources (a villager you ride past, a gull overhead)
 // are re-aimed every frame. Ambience loops (wind, surf, birds, rain, market) only play from recordings,
 // except wind, which has a synthesised fallback.
 
-const LOOPS = new Set(['waterfall', 'battle', 'fire']);
-const SYNTH = new Set(['fireball', 'explosion', 'rumble', 'crash', 'thunder', 'quake']);
-const LEVEL = { waterfall: 0.55, fire: 0.6, battle: 0.7 };
+const LOOPS = new Set(['waterfall', 'battle', 'fire', 'train']);
+const SYNTH = new Set(['fireball', 'explosion', 'rumble', 'crash', 'thunder', 'quake', 'chuff', 'whistle']); // chuff / whistle / train: the Highland steam train
+const LEVEL = { waterfall: 0.55, fire: 0.6, battle: 0.7, train: 0.45 };
 const ALIAS = { waterfall: 'wasserfall' }; // German names of the recorded files
 const rnd = (a, b) => a + Math.random() * (b - a);
 const clampPan = p => Math.max(-0.9, Math.min(0.9, p || 0));
@@ -107,7 +107,7 @@ export class Sound {
     if (!this.on || this.paused || !(vol > 0.003)) { if (LOOPS.has(name)) this._loop(name, 0, pan); return; }
     if (!this._ctx()) return;
     if (LOOPS.has(name)) return this._loop(name, vol, pan);
-    const now = this.ctx.currentTime, gap = { explosion: 0.07, fireball: 0.12, rumble: 1.5, crash: 0.5, thunder: 0.8, quake: 3 }[name] ?? 0.1;
+    const now = this.ctx.currentTime, gap = { explosion: 0.07, fireball: 0.12, rumble: 1.5, crash: 0.5, thunder: 0.8, quake: 3, chuff: 0.06, whistle: 4 }[name] ?? 0.1;
     if (now - (this.last[name] || -9) < gap) return; this.last[name] = now;
     if (this._has(name)) { this._file(name).then(b => b ? this._playBuf(b, vol, pan) : SYNTH.has(name) && this._synth(name, vol, pan)); return; }
     if (SYNTH.has(name)) this._synth(name, vol, pan);
@@ -143,6 +143,18 @@ export class Sound {
       const db = this._src(this.buf.crackle, false, rnd(1, 1.4)), hp = this._filter('highpass', 1200), dg = c.createGain(); // falling stones
       dg.gain.setValueAtTime(0.0001, t); dg.gain.linearRampToValueAtTime(vol * (0.9 - far * 0.6), t + 0.15); dg.gain.linearRampToValueAtTime(0.0001, t + 1.4 * big);
       db.connect(hp).connect(dg).connect(out); db.start(t + 0.08, rnd(0, 1.5)); db.stop(t + 1.5 * big);
+    } else if (name === 'chuff') { // one exhaust beat of a steam engine: a short breathy burst of noise with a soft low thump
+      const s = this._src(this.buf.white, true, rnd(0.9, 1.1)), bp = this._filter('bandpass', rnd(550, 750) - far * 250, 0.9), g = c.createGain();
+      this._env(g, t, 0.012, vol * 0.55, rnd(0.16, 0.24)); s.connect(bp).connect(g).connect(out); s.start(t, rnd(0, 1.5)); s.stop(t + 0.35);
+      const b = this._src(this.buf.brown, true), lp = this._filter('lowpass', 180), g2 = c.createGain(); this._env(g2, t, 0.01, vol * 0.5, 0.2);
+      b.connect(lp).connect(g2).connect(out); b.start(t, rnd(0, 3)); b.stop(t + 0.3);
+    } else if (name === 'whistle') { // a steam whistle: two reedy tones a sixth apart over a hiss, rising into pitch, ~1.8 s
+      const dur = 1.8, g = c.createGain(), lp = this._filter('lowpass', 3200 - far * 2000, 0.6);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol * 0.35, t + 0.12); g.gain.setTargetAtTime(vol * 0.28, t + 0.3, 0.4); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      for (const [f0, k] of [[523, 1], [880, 0.7]]) { const o = c.createOscillator(), og = c.createGain(); o.type = 'triangle'; o.frequency.setValueAtTime(f0 * 0.93, t); o.frequency.exponentialRampToValueAtTime(f0, t + 0.15);
+        og.gain.value = k; o.connect(og).connect(g); o.start(t); o.stop(t + dur + 0.05); }
+      const h = this._src(this.buf.white, true), hb = this._filter('bandpass', 2600, 1.2), hg = c.createGain(); hg.gain.value = 0.12; h.connect(hb).connect(hg).connect(g); h.start(t, rnd(0, 1)); h.stop(t + dur);
+      g.connect(lp).connect(out);
     } else if (name === 'thunder') { this._thunder(t, vol * 1.25, out, far, true); /* Freddy: no lightning crack, only the rolling thunder */
     } else if (name === 'quake') { // the earth tears open: a deep crack, splitting rock, a long groan from below
       this._thunder(t, vol, out, 0.2);
@@ -181,6 +193,7 @@ export class Sound {
       L.g.gain.value = 0; L.g.connect(L.lp).connect(L.p).connect(this.master);
       const add = (buf, ...fx) => { const s = this._src(buf, true); let n = s; for (const f of fx) n = n.connect(f); n.connect(L.g); s.start(0, Math.random() * buf.duration); L.srcs.push(s); };
       if (name === 'waterfall') { add(this.buf.brown, this._filter('lowpass', 900)); const hg = c.createGain(); hg.gain.value = 0.18; add(this.buf.white, this._filter('bandpass', 2400, 0.6), hg); }
+      else if (name === 'train') { const rg = c.createGain(); rg.gain.value = 0.9; add(this.buf.brown, this._filter('lowpass', 260), rg); const lfo = c.createOscillator(), lg = c.createGain(); lfo.frequency.value = 2.3; lg.gain.value = 0.25; lfo.connect(lg).connect(L.g.gain); lfo.start(); L.srcs.push(lfo); } // wheels on the rail joints: a low rolling rumble
       else if (name === 'fire') { add(this.buf.crackle); const rg = c.createGain(); rg.gain.value = 0.5; add(this.buf.brown, this._filter('lowpass', 300), rg); }
       else if (name === 'wind' && !this._has('wind')) { const wg = c.createGain(); wg.gain.value = 0.5; add(this.buf.brown, this._filter('lowpass', 480), wg); const hg = c.createGain(); hg.gain.value = 0.05; add(this.buf.white, this._filter('bandpass', 900, 0.4), hg); }
       else if (name === 'battle') { const dg = c.createGain(); dg.gain.value = 0.8; add(this.buf.drums, this._filter('lowpass', 900), dg); const cg = c.createGain(); cg.gain.value = 0.55; add(this.buf.crowd, cg); }

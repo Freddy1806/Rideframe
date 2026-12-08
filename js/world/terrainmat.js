@@ -41,6 +41,7 @@ export function tex(name, kind, fallback, alt, onOk) {
 const SAT = { tex: null, file: 'lofoten_s2.jpg', on: { value: 0 } };
 function satTex() {
   if (SAT.tex) return SAT.tex;
+  if (!SAT.file) return (SAT.tex = new THREE.Texture()); // a world without a satellite image (Highlands): nothing to fetch, uSatOn stays 0
   let done; pending.push(new Promise(r => done = r));
   SAT.tex = loader.load(new URL('../../assets/dem/' + SAT.file, import.meta.url).href, () => { SAT.on.value = 1; done(); }, undefined, () => done());
   SAT.tex.colorSpace = THREE.SRGBColorSpace; SAT.tex.flipY = false; // image row 0 = north, like the DEM rows

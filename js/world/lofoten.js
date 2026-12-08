@@ -10,14 +10,15 @@ const DEMS = new Map(); let DEM = null;
 export async function prepareWorld(track) {
   const key = track?.dem?.file || 'lofoten';
   if (!DEMS.has(key)) DEMS.set(key, await loadDEM(track?.dem || null));
-  DEM = DEMS.get(key); useSatellite(DEM, track?.dem?.sat || 'lofoten_s2.jpg');
+  DEM = DEMS.get(key); useSatellite(DEM, track?.dem?.sat || (isHighlands(track) ? null : 'lofoten_s2.jpg')); // no satellite image of the Highlands: the Lofoten one must not be draped over them
   console.info('RIDEFRAME Gelände', key, DEM ? `${DEM.n}² ${(DEM.size / 1000).toFixed(1)} km${DEM.real ? ' echt' : ''}` : 'fehlt');
 }
 import { asphalt, cobble, grassTuft, planks, stone } from './tex.js';
 import { terrainMaterial, tex, texReady, TIME, HELL, useSatellite } from './terrainmat.js';
 import { Water } from '../../vendor/jsm/objects/Water.js';
 import { mergeGeometries } from '../../vendor/jsm/utils/BufferGeometryUtils.js';
-import { loadAssets, upgradeAssets, worldView } from './assets.js';
+import { loadAssets, upgradeAssets, worldView, worldOf } from './assets.js';
+import { Highlands, isHighlands, HL_FOG } from './highlands.js';
 import { buildVillage, tickVillage } from './village.js';
 import { Riders } from './riders.js';
 import { makeCockpit, gloveCockpit, gloveMaterial } from './avatar.js';
@@ -32,7 +33,8 @@ import { OutputPass } from '../../vendor/jsm/postprocessing/OutputPass.js';
 import { clumpGeometry, grassMaterial, grassColor, hellCollapse } from './grass.js';
 const ASSETS = await loadAssets();
 /** before a ride: make sure the models of this graphics level are there (a lower level loaded less) */
-export const upgradeWorld = mode => upgradeAssets(ASSETS, mode);
+export const upgradeWorld = (mode, world) => upgradeAssets(ASSETS, mode, world); // world: worldOf(track) (Highlands / Lofoten models)
+export { worldOf };
 // group templates from the Mac mini (herds, a band with its audience): [{ name, kind, radius_m, members: [{ file, x, z, rot, anim, phase }] }]
 const GROUPS = typeof fetch === 'undefined' ? [] : await fetch(new URL('../../assets/world/gruppen.json', import.meta.url)).then(r => r.ok ? r.json() : []).catch(() => []);
 
@@ -120,6 +122,7 @@ function paint(f, x, z, h, ny, col, spl, i) {
   const grass = Math.max(0, 1 - rock - sand - snow);
   spl[i * 4] = grass; spl[i * 4 + 1] = rock; spl[i * 4 + 2] = sand; spl[i * 4 + 3] = snow;
   _c.copy(TINT_A).lerp(TINT_B, smooth(-0.2, 0.7, n) * 0.7).lerp(TINT_C, smooth(0.1, 0.8, -n3) * 0.5);
+  if (f.tint) f.tint(_c, x, z, h, ny, n, n2, n3); // Highlands: heather, bracken and moor-grass browns instead of Nordic green
   if (h < 0.4) _c.lerp(WET, smooth(0.4, -0.4, h) * 0.8);
   if (h < -1) _c.copy(SHALLOW).lerp(DEEP, smooth(-2, -16, h));
   col[i * 3] = _c.r; col[i * 3 + 1] = _c.g; col[i * 3 + 2] = _c.b;
@@ -239,6 +242,7 @@ export class WorldScene {
     this.c = canvas; this.track = track;
     this.currentTime = 0; this.playbackRate = 1; this.paused = true; this.duration = track.time[track.time.length - 1];
     this.field = new Field(track, DEM);
+    if (isHighlands(track)) this.hl = new Highlands(this, ASSETS); // Highland Crossing: biome, set pieces, railway + steam train, glen mist (highlands.js)
     // island: same icy look as the Lofoten above ~520 m (Freddy 19.11.: "vereist, verschneit, übelst geil"); field.snowLine/rockLine can lift it per world
     const renderer = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: !!track.__shot });
     renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.25)); // Retina at 2x costs 4x the pixels; 1.25 is still sharp at riding distance
@@ -256,7 +260,7 @@ export class WorldScene {
     // clearer air than before (turbidity 10 made the whole sky milky white): blue overhead, warm only towards the sun
     su.turbidity.value = 4; su.rayleigh.value = 2.6; su.mieCoefficient.value = 0.006; su.mieDirectionalG.value = 0.86;
     su.sunPosition.value.copy(sun);
-    su.uTime = { value: 0 }; su.uCover = { value: 0.4 }; su.uVeil = { value: 0 }; su.uLow = { value: 0 }; su.uDusk = { value: 0 };
+    su.uTime = { value: 0 }; su.uGrey = { value: 0 }; su.uCover = { value: 0.4 }; su.uVeil = { value: 0 }; su.uLow = { value: 0 }; su.uDusk = { value: 0 };
     su.uHell = HELL; // hell: a smoke-red sky
     sky.material.fragmentShader = skyGrade(sky.material.fragmentShader).replace('void main() {', 'uniform float uHell;\nvoid main() {')
       .replace('gl_FragColor = vec4( retColor, 1.0 );', 'gl_FragColor = vec4( mix( retColor, vec3( .32, .07, .03 ) * ( .55 + .45 * dot( retColor, vec3( .3, .5, .2 ) ) ) + retColor * vec3( .25, .06, .02 ), uHell ), 1.0 );');
@@ -267,7 +271,7 @@ export class WorldScene {
     this.clouds = cloudLayer(sun); scene.add(this.clouds);
     this.rain = rainLayer(); scene.add(this.rain); this.rainPlan = planRain(track.length || 40000, QS.has('rain'));
     this.cumulus = cumulusLayer(sun); scene.add(this.cumulus); // thick cumulus heaps (impostors) under the thin fbm deck
-    this.mist = mistLayer(); scene.add(this.mist); // mist rags drifting between the hairpins above ~850 m (island region 1)
+    this.mist = mistLayer(!!this.hl); scene.add(this.mist); // mist rags drifting between the hairpins above ~850 m (island region 1)
     this.sunGlow = sunGlow(); scene.add(this.sunGlow); // fake bloom: soft halo around the low sun, cut by the terrain in front
 
     const light = this.light = new THREE.DirectionalLight(0xffd8bc, 3.0);
@@ -547,7 +551,7 @@ export class WorldScene {
     if (gl.length) {
       const im = new THREE.InstancedMesh(this.clumpGeo, this.clumpMat, gl.length);
       const dry = new THREE.Color(0.6, 0.56, 0.25);
-      gl.forEach(([x, y, z, sz, a, patch], k) => { im.setMatrixAt(k, m4.compose(p.set(x, y, z), q.setFromAxisAngle(up, a), s.set(sz * (0.8 + 0.4 * r()), sz, sz))); im.setColorAt(k, grassColor(r, col).lerp(dry, Math.max(0, 0.45 - patch) * 0.8)); });
+      gl.forEach(([x, y, z, sz, a, patch], k) => { im.setMatrixAt(k, m4.compose(p.set(x, y, z), q.setFromAxisAngle(up, a), s.set(sz * (0.8 + 0.4 * r()), sz, sz))); im.setColorAt(k, grassColor(r, col).lerp(dry, Math.min(1, Math.max(0, 0.45 - patch) * 0.8 + (f.grassDry || 0)))); }); // f.grassDry: winter straw (Highlands)
       im.receiveShadow = true; im.layers.set(1); grp.add(im); // layer 1: skipped by the sea reflection
     }
     // a few flower tufts for colour
@@ -591,6 +595,7 @@ export class WorldScene {
     this.props = []; this.mixers = []; this.birds = []; this.whales = []; this.wheels = []; this.villageAnim = [];
     this._bridges(); this._tunnels();
     if (ASSETS.count) return this._placeAssets();
+    if (this.hl) { this.hl.place(null); return; } // Highlands without any models: the railway bed and track only, no Nordic stand-in houses
     const f = this.field, t = this.track, r = rng(4242), segs = t.segments || [];
     const put = (kind, i, side, off, rot = 0, yOff = 0) => {
       i = Math.max(0, Math.min(f.n - 1, Math.round(i * SUB)));
@@ -804,7 +809,8 @@ export class WorldScene {
     if (t.__village && t.length > 1500 && t.__mode !== 'leer') try {
       this.village = buildVillage({ place, byName, make: e => A.make(e, null, r).obj, mirror: d => segAt(d).seaSide === 1, r, spot, f, scene: this.scene, props: this.props, anim: this.villageAnim, len: t.length }, t.__village);
     } catch (e) { console.warn('village', e); }
-    for (const s of segs) {
+    if (this.hl) try { this.hl.place({ A, place, byName, spot, r, segAt, taken, free }); } catch (e) { console.warn('Highlands', e); } // set pieces, villages, railway, train (highlands.js) instead of the Nordic villages below
+    for (const s of this.hl ? [] : segs) {
       const L = s.to - s.from; wine = t.dem?.file === 'insel.bin' && (s.edge === 'S-H' && !s.village || /^(Olive Bay|Vintners' Village)$/.test(s.name || '')); // the hamlets on that coast too
       // ---- villages: houses, harbour, market square, musicians, people ----
       const vb = s.village && (this.village ? Math.min(s.from + L * s.village[1], t.length - 650) : s.from + L * s.village[1]); /* the messenger's village owns the last ~600 m: a theme village there sat right on top of it (Mac mini 12.11.) */
@@ -1202,7 +1208,7 @@ export class WorldScene {
       }
       console.info('RIDEFRAME Bäume', n, 'Haine', groves, 'Hain-Bäume', n - n0, 'von', tried);
     }
-    this.falls = placeWaterfalls(this, A, taken); // before the rock walls, which then keep clear of them
+    this.falls = this.hl ? null : placeWaterfalls(this, A, taken); // before the rock walls (Highlands: its own cascades in Glen Coe), which then keep clear of them
     // big rock walls where the ground rises steeply beside the road (serpentines, cliffs)
     const cliffs = A.by.cliff || [];
     if (cliffs.length) for (let d = 300; d < t.length - 100; d += 140 + r() * 120) {
@@ -1339,7 +1345,7 @@ export class WorldScene {
   }
   // real routes: concrete bridges (deck slab, parapets, piers into the water) where the road crosses a sound
   _bridges() {
-    const f = this.field, list = this.track.dem?.bridges || []; if (!list.length) return;
+    const f = this.field, names = this.track.dem?.bridgeNames || [], list = (this.track.dem?.bridges || []).filter(([a, b]) => !this.hl?.ownBridge(a, b, (names.find(n => n[0] === a && n[1] === b) || [])[2])); if (!list.length) return; // Highlands: stone bridges and the Ballachulish bridge are models
     const mat = new THREE.MeshStandardMaterial({ color: 0x8a8781, roughness: 0.9 }), box = new THREE.BoxGeometry(1, 1, 1);
     const parts = { pier: [], rail: [] }, m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), P = new THREE.Vector3(), S = new THREE.Vector3();
     for (const [a, b] of list) {
@@ -1629,6 +1635,9 @@ export class WorldScene {
       this.camera.position.set(c.x, y, c.z); this.camera.rotation.set(0, 0, 0); this.camera.lookAt(t.x, t.y + 0.15, t.z);
       this.camera.fov = 52; this.camera.updateProjectionMatrix();
     }
+    if (this.debugCam) { this.camera.position.copy(this.debugCam); cam.copy(this.debugCam); } // preview ?campos=x,y,z: a free camera (with ?lookat)
+    if (this.debugLook) this.camera.lookAt(this.debugLook.x, this.camera.position.y + this.debugLook.y, this.debugLook.z); // preview ?lookat=x,z,dy: a set piece in view
+    if (this.debugYaw) this.camera.quaternion.premultiply(_lbQ.setFromAxisAngle(_lbY, this.debugYaw)); // preview ?yaw=deg: look aside (set pieces off the road)
     if (this.debugTop) { this.camera.position.set(cam.x, cam.y + this.debugTop, cam.z + 0.01); this.camera.lookAt(cam.x, cam.y, cam.z); } // test view from above
     return cam;
   }
@@ -1653,8 +1662,9 @@ export class WorldScene {
     const cover0 = Math.max(0.1, Math.min(0.8, 0.32 + 0.2 * Math.sin(d / 5200 + 1.3) + 0.1 * Math.sin(d / 1700 + 4) + 0.06 * Math.sin(time * 0.003)));
     // the shower announces itself: from ~3 km before, the sky ahead closes up and darkens, so you see it coming
     const pre = this.rainPlan.reduce((m, s) => Math.max(m, smooth(s.a - 3000, s.a - 700, d) * smooth(s.b + 500, s.b, d)), 0);
-    const cover = lerp(cover0, 0.95, Math.max(rain, pre * 0.85)), veil = Math.max(smooth(0.3, 0.95, 0.5 + 0.5 * Math.sin(d / 6100 + 2.6)) * (0.4 + 0.6 * cover0), rain * 0.95, pre * 0.55);
-    const s = this.track.__sunset === true && this.track.dem?.file === 'insel.bin' ? sunCycle(d + (this.track.__dOff || 0), this.sunDir) : sunAt(u, this.sunDir, this.track.__sunset === true); /* island: the sun sets and rises again on the other side */ this.sunY = s.y; const dusk = this.dusk = Math.max(0, Math.min(1, (0.035 - s.y) / 0.122)); const low = 1 - Math.max(0, Math.min(1, (s.y - 0.035) / (0.113 - 0.035)));
+    let cover = lerp(cover0, 0.95, Math.max(rain, pre * 0.85)), veil = Math.max(smooth(0.3, 0.95, 0.5 + 0.5 * Math.sin(d / 6100 + 2.6)) * (0.4 + 0.6 * cover0), rain * 0.95, pre * 0.55);
+    if (this.hl) ({ cover, veil } = this.hl.sky(d, cover, veil)); this.sky.material.uniforms.uGrey.value = this.hl ? this.hl.grey(d) : 0; // Highlands: a greyer sky, heavier over Glen Coe (route page: overcast)
+    const s = this.hl ? this.hl.sun(u, this.sunDir, this.track.__sunset === true) : this.track.__sunset === true && this.track.dem?.file === 'insel.bin' ? sunCycle(d + (this.track.__dOff || 0), this.sunDir) : sunAt(u, this.sunDir, this.track.__sunset === true); /* island: the sun sets and rises again on the other side */ this.sunY = s.y; const dusk = this.dusk = Math.max(0, Math.min(1, (0.035 - s.y) / 0.122)); const low = 1 - Math.max(0, Math.min(1, (s.y - 0.035) / (0.113 - 0.035)));
     const su = this.sky.material.uniforms;
     su.sunPosition.value.copy(s); su.uCover.value = cover; su.uVeil.value = veil; su.uLow.value = low; su.uDusk.value = dusk;
     // direct light: warm, a bit warmer as the sun sinks, dimmer behind the veil; never orange enough to rust the rock
@@ -1687,7 +1697,8 @@ export class WorldScene {
       const rt = this.pmrem.fromScene(this.envScene, 0, 0.1, 9000);
       this.envRT?.dispose(); this.envRT = rt; this.scene.environment = rt.texture;
     }
-    this.scene.fog.density = 0.00042 * (1 + 2.2 * rain);
+    this.scene.fog.density = 0.00042 * (1 + 2.2 * rain) * (this.hl ? this.hl.fogK(d) : 1);
+    if (this.hl) this.scene.fog.color.lerp(HL_FOG, 0.35 + 0.45 * this.hl.glen(d)); // grey-blue Highland haze
     this.rain.visible = rain > 0.02 && !(this.tunnelK > 0.5); this.rain.material.uniforms.uRain.value = rain;
     this.light.intensity *= 1 - 0.35 * rain; this.hemi.color.lerp(H_GREY, rain * 0.5);
     const wk = QS.has('week') ? WEEK_TINT[this.track.__village?.colour] : null; /* Freddy 12.11.: no week colours, the world stays in its own (orange) light; only ?week= for tests */ /* week colouring: the leader of the bet tints the light a little */
@@ -1822,6 +1833,7 @@ export class WorldScene {
     this.riders?.update(Math.min(dt, 0.1), this.d || 0, !this.view && !this._shot);
     if (!this.props) return;
     this.falls?.update(time, dt, cam);
+    this.hl?.update(time, dt, cam, this.d);
     this.events?.update(time, dt, cam, this.d);
     this.siege?.update(time, dt, cam, this.d);
     if (this.cockpit) { this.cockpit.visible = !this.view && !this._shot && !this._lb && !this._fly && this.showCockpit !== false && this.camera.fov >= 40; /* narrow lens: forearms would fill the frame */ if (this.cockpit.visible) this.cockpitMixer?.update(Math.min(dt, 0.1) * (0.4 + Math.min(this.speed || 0, 14) / 8)); /* legs capped at a real cadence: at preview speeds they strobe and seem to pedal backwards */ }
@@ -1954,7 +1966,7 @@ const WC_CLEAR = new THREE.Color(0x0b3448), WC_GREY = new THREE.Color(0x26323a);
 function skyGrade(fs) {
   return fs
     .replace('uniform vec3 up;', `uniform vec3 up;
-uniform float uTime, uCover, uVeil, uLow, uDusk;
+uniform float uTime, uCover, uVeil, uLow, uDusk, uGrey;
 float sh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float sn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(sh(i), sh(i + vec2(1, 0)), f.x), mix(sh(i + vec2(0, 1)), sh(i + vec2(1, 1)), f.x), f.y); }`)
     .replace('L0 += ( vSunE * 19000.0 * Fex ) * sundisk;', '')
@@ -1992,6 +2004,7 @@ float sn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); r
   float sg = clamp(uLow * .6 + uDusk, 0., 1.);
   retColor = mix(retColor, retColor * vec3(1.18, .62, .5) + vec3(.22, .05, .02) * hz * (.35 + .65 * toSun), sg * .55);
   retColor = mix(retColor, retColor * mix(vec3(.42, .36, .62), vec3(1.1, .55, .4), hz * (.5 + .5 * pow(cs, 2.))), uDusk * .8);
+  retColor = mix(retColor, vec3(dot(retColor, vec3(.3, .55, .15))) * vec3(.9, .95, 1.04) * (1.05 + .25 * hz) + vec3(.03, .035, .045), uGrey); // a grey Highland sky (overcast)
   gl_FragColor = vec4( retColor, 1.0 );`);
 }
 
@@ -2082,24 +2095,25 @@ void main() {
 // mist rags in the mountains (Freddy 18.11., island region 1: "Nebel ab 900 m"): soft grey-white cards hanging at 850-1250 m
 // around the rider, drifting slowly. They only appear once the road itself is high up, thin out near the camera (no grey wall
 // in the face) and leave the low coast untouched.
-function mistLayer() {
+function mistLayer(ground = false) { // ground: rags low over the land around the rider (Highland glens), strength uK, base height uBase
   // soft procedural wisps (Mac mini QA 18.11.: the cumulus sprite looked like cut-out bluish clouds with hard edges):
   // wide, flat cards whose alpha is a drifting fbm under a gaussian falloff, so no edge is ever visible
   const N = 150, rr = rng(1234), g = new THREE.InstancedBufferGeometry();
   g.index = new THREE.BufferAttribute(new Uint16Array([0, 1, 2, 0, 2, 3]), 1);
   g.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0], 3));
   const a = new Float32Array(N * 4), b = new Float32Array(N * 4);
-  for (let i = 0; i < N; i++) { a.set([(rr() - 0.5) * 2400, 840 + rr() * 420, (rr() - 0.5) * 2400, 220 + rr() * 380], i * 4); b.set([rr() * 50, rr(), rr() < 0.5 ? 1 : -1, 0.22 + rr() * 0.16], i * 4); }
+  for (let i = 0; i < N; i++) { a.set(ground ? [(rr() - 0.5) * 1400, 2 + rr() * rr() * 70, (rr() - 0.5) * 1400, 60 + rr() * 170] : [(rr() - 0.5) * 2400, 840 + rr() * 420, (rr() - 0.5) * 2400, 220 + rr() * 380], i * 4); b.set([rr() * 50, rr(), rr() < 0.5 ? 1 : -1, ground ? 0.16 + rr() * 0.12 : 0.22 + rr() * 0.16], i * 4); }
   g.setAttribute('iA', new THREE.InstancedBufferAttribute(a, 4)); g.setAttribute('iB', new THREE.InstancedBufferAttribute(b, 4)); g.instanceCount = N;
-  const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, fog: false, uniforms: { uTime: { value: 0 } },
-    vertexShader: `attribute vec4 iA, iB; uniform float uTime; varying vec2 vUv; varying float vFade, vSeed;
+  const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, fog: false, uniforms: { uTime: { value: 0 }, uK: { value: ground ? 0 : 1 }, uBase: { value: 0 } },
+    vertexShader: `attribute vec4 iA, iB; uniform float uTime, uK, uBase; varying vec2 vUv; varying float vFade, vSeed;
 void main() {
-  vec2 c = iA.xz + vec2(uTime * 1.6, uTime * .7); c = mod(c - cameraPosition.xz + 1200., 2400.) - 1200.;
-  vec3 C = vec3(cameraPosition.x + c.x, iA.y, cameraPosition.z + c.y);
+  float S = ${ground ? '1400.' : '2400.'};
+  vec2 c = iA.xz + vec2(uTime * 1.6, uTime * .7); c = mod(c - cameraPosition.xz + S * .5, S) - S * .5;
+  vec3 C = vec3(cameraPosition.x + c.x, ${ground ? 'uBase + iA.y' : 'iA.y'}, cameraPosition.z + c.y);
   vec3 V = normalize(cameraPosition - C); vec3 R = normalize(cross(vec3(0., 1., 0.), V)); vec3 U = vec3(0., 1., 0.);
   float w = iA.w, h = w * iB.w; vec3 P = C + R * position.x * w * iB.z + U * (position.y * h - h * .5);
   float d = length(cameraPosition - C);
-  vFade = smoothstep(720., 900., cameraPosition.y) * smoothstep(30., 180., d) * (1. - smoothstep(900., 1200., d)) * (.65 + .35 * sin(uTime * .05 + iB.y * 6.28));
+  vFade = ${ground ? 'uK * smoothstep(25., 120., d) * (1. - smoothstep(480., 680., d))' : 'smoothstep(720., 900., cameraPosition.y) * smoothstep(30., 180., d) * (1. - smoothstep(900., 1200., d))'} * (.65 + .35 * sin(uTime * .05 + iB.y * 6.28));
   vUv = position.xy; vSeed = iB.x;
   gl_Position = projectionMatrix * viewMatrix * vec4(P, 1.);
 }`,
