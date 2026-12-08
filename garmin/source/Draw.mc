@@ -58,6 +58,13 @@ var gT1 as Float = 0.0;
 var gK0 as Float = 0.0;
 var gK1 as Float = 0.0;
 var gKw as Float = 0.0;
+// 1.14.0: the watt page's four buttons (js WQ_X, WQ_Y, WQ_W, WQ_H, WQ_T): centres x / S (left, right column) and y / S (top, bottom row),
+// width and height / S, the labels (0 top left, 1 top right, 2 bottom left, 3 bottom right). FlowDelegate.wattQ: the touch areas
+const WQ_X = [0.29, 0.71];
+const WQ_Y = [0.255, 0.765];
+const WQ_W = 0.28;
+const WQ_H = 0.16;
+const WQ_T = ["-5", "+5", "-1", "+1"];
 // 1.13.1 (the owner: "everything is extremely jerky"): what Draw.list measured once and keeps per list (js/watchscreens.js LC): the title
 // (listTitle: [key, S, y, text, ink bottom]), the counter (listCount: [key, y, text]), the lines at the bottom (listFoot: [key, S, lines,
 // lift, top, texts]) and the rows' cut texts (fitC: text|font|width -> text, emptied with a new title)
@@ -1240,6 +1247,7 @@ module Draw {
         else if (id.equals("skip") && F.wk != null) { trSkip(dc, F, S, P); }
         else if (id.equals("body")) { trBody(dc, F, S, P, now); }
         else if (id.equals("stats")) { trStats(dc, S, P, R); }
+        else if (id.equals("watts")) { trWatts(dc, F, S, P, now); }
         else { trTarget(dc, F, S, P, now); }
     }
     // 28.11.: the step kinds' colours, the workout builder's (js/myworkouts.js STEP_TYPES): work = the accent (orange), warm-up yellow,
@@ -1280,20 +1288,30 @@ module Draw {
         }
         if (col >= 0) { arcP(dc, S, col, from, 360, ga); }
     }
-    // 28.11.: a small - / + button (the owner: "too big, write the step inside"): a faint pill w x h with the step in it ("-5", "+25") in the
-    // largest font that fits it; where none does (font size setting) the drawn sign (the fonts may have no minus sign, the hyphen they have)
-    function trBtn(dc as Dc, S as Number, P as Palette, x, y, t as String, plus as Boolean, on as Boolean) as Void {
-        var w = S * 0.16, h = S * 0.11, tp = "+" + (t.substring(1, t.length()) as String), key = "b#" + tp + "#" + w.toString(); // both buttons in the font the wider "+25" fits (1.13.3: kept, gMx)
-        var q = $.gMx[key];
-        if (q == null) { var f = inPill(dc, tp, [SM, XT], w - 6, h); q = [f, up(dc, f) <= h / 2 - 1 && dn(dc, f, tp) <= h / 2 - 1 && dc.getTextWidthInPixels(tp, f) <= w - 6] as Array; mxPut(key, q); }
-        pill(dc, x, y, w, h, on ? P.acc : P.faint); // 27.11.6: a tap flashes it orange
-        if ((q as Array)[1] == true) { txt(dc, x, y, (q as Array)[0], t, on ? P.ink : P.fg); return; }
-        var k = S * 0.025; dc.setColor(on ? P.ink : P.fg, Graphics.COLOR_TRANSPARENT); dc.setPenWidth(pw(S * 0.014)); dc.drawLine(x - k, y, x + k, y); if (plus) { dc.drawLine(x, y - k, x, y + k); } dc.setPenWidth(1);
+    // 1.14.0 (the owner, js trWatts): the watt page (page 2, Flow.tPages; the only place the watts change by touch): the watts ridden now
+    // big in the middle, TARGET with the target (a workout: its offset after it) under them, four big buttons in the quadrants: -5 top left,
+    // +5 top right, -1 bottom left, +1 bottom right (faint; orange for the second it was pressed: R.wq / R.wqT). FlowDelegate.wattQ: a tap
+    // anywhere in a quadrant outside the centre block is its button
+    function trWatts(dc as Dc, F as Flow, S as Number, P as Palette, now as Number) as Void {
+        var R = F.tr;
+        if (R == null) { return; }
+        var c = S / 2, G = gap(S), W = F.wk, w = S * WQ_W, h = S * WQ_H, bf = inPill(dc, "+5", [ME, SM, XT], w - S * 0.06, h);
+        for (var q = 0; q < 4; q++) {
+            var x = S * WQ_X[q % 2], y = S * WQ_Y[q / 2], on = R.wq == q && R.wqT == now;
+            pill(dc, x, y, w, h, on ? P.acc : P.faint);
+            txt(dc, x, y, bf, WQ_T[q], on ? P.ink : P.fg);
+        }
+        var aj = W != null ? W.adj() : 0, ajt = (aj > 0 ? "+" : "-") + (aj > 0 ? aj : -aj).toString() + " W", tg = R.tgt.toString() + " W";
+        var tl = "TARGET " + tg + (aj != 0 ? ", " + ajt + "|" + tg + ", " + ajt + "|" + tg : "|" + tg), ty = S * 0.63;
+        put(dc, c, ty, XT, tl, (S * 0.8).toNumber(), P.lbl, false, R0);
+        var top = S * (WQ_Y[0] + WQ_H / 2) + G, bot = ty - up(dc, XT) - 2 * G, pv = F.link.livePw(now).toString();
+        var gf = numIn(dc, [pv], [NTH, NHO, NME, NMI], [(S * 0.5).toNumber()], [c], top, bot, R0);
+        txt(dc, c, numY(dc, gf, top, bot), gf, pv, P.fg);
     }
     // the target page, the overview (the owner: "one sheet with everything"): the time left in the step (a free ride: the ride's time) with
-    // the ring, the step's label (a ramp: "WARM-UP 100 TO 180 W"), the target big with small - / + buttons that carry the step, the offset
-    // under it (only when there is one), the trainer's power, cadence and heart rate, the next step (a free ride: the average).
-    // gT0 .. gT1: the target's zone (the taps on - / + / the target, the wheel)
+    // the ring, the step's label (a ramp: "WARM-UP 100 TO 180 W"), the target big (1.14.0: no - / + here, the watt page has them), the
+    // offset under it (only when there is one), the trainer's power, cadence and heart rate, the next step (a free ride: the average).
+    // gT0 .. gT1: the target's zone (no taps since 1.14.0)
     function trTarget(dc as Dc, F as Flow, S as Number, P as Palette, now as Number) as Void {
         var R = F.tr;
         if (R == null) { return; }
@@ -1339,15 +1357,13 @@ module Draw {
             txt(dc, x + (i == 2 && hOn ? S * 0.015 : 0), vl, XT, labs[i], P.lbl);
         }
         dc.setColor(P.line, Graphics.COLOR_TRANSPARENT); dc.setPenWidth(pw(S * 0.006 > 2 ? S * 0.006 : 2)); dc.drawLine(S * 0.12, sep, S * 0.88, sep); dc.setPenWidth(1);
-        // the target between the label and the separator, the small - / + beside it, the offset under it when there is one
+        // the target between the label and the separator, the offset under it when there is one
         // 28.11.: a ramp says so under the target, plain: "WARM-UP" above it, "100 TO 180 W" (with the offset in it) under it, the offset after it
         var aj = W != null ? W.adj() : 0, t = R.tgt.toString(), top = ly + dn(dc, XT, "W") + G, sf = XT;
         var rp = W != null ? W.ramp() : null, ajt = (aj > 0 ? "+" : "-") + (aj > 0 ? aj : -aj).toString() + " W", ut = aj != 0 ? ajt : "";
         if (rp != null) { var ra = rp[0].toString() + " TO " + rp[1].toString() + " W"; ut = aj != 0 ? ra + ", " + ajt + "|" + ra : ra; }
         var room = sep - G - top - (ut.length() == 0 ? 0 : inkH(dc, sf) + G), gf = numIn(dc, [t], [NTH, NHO, NME, NMI], [(S * 0.44).toNumber()], [c], top, top + room, R0), gy = numY(dc, gf, top, top + room);
-        txt(dc, c, gy, gf, t, P.acc); $.gT0 = top / S; $.gT1 = sep / S;
-        var xs = [0.16, 0.84] as Array<Float>;
-        for (var i = 0; i < 2; i++) { trBtn(dc, S, P, S * xs[i], gy, (i == 0 ? "-" : "+") + R.step.toString(), i == 1, false); }
+        txt(dc, c, gy, gf, t, P.acc); $.gT0 = top / S; $.gT1 = sep / S; // 1.14.0: no - / + here any more (the watt page)
         if (ut.length() > 0) {
             put(dc, c, below(dc, gy + dn(dc, gf, "0"), sf, 0), sf, ut, (S * 0.8).toNumber(), P.fg, false, R0); // clear of the page dots
         }

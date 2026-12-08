@@ -192,7 +192,7 @@ export function cpm(L, v, now) {
 /** the series sent with the upload: one value per dt seconds (10 s), at most SER_MAX; when full, two become one and dt doubles */
 export const SER_DT = 10, SER_MAX = 240;
 export function newRide(now, tgt) {
-  return { st: 'run', start: Math.round(now), ts: Math.floor(now), t: 0, tgt: clamp(tgt || W_START, W_MIN, W_MAX), step: STEPS[0], pg: 0,
+  return { st: 'run', start: Math.round(now), ts: Math.floor(now), t: 0, tgt: clamp(tgt || W_START, W_MIN, W_MAX), step: STEPS[0], pg: 0, wq: -1, wqT: 0,
     pwSum: 0, pwMax: 0, cadSum: 0, cadN: 0, hrSum: 0, hrN: 0, hrMax: 0, kj: 0, p30: [], np4: 0, npN: 0, bT0: 0, bSum: 0, bN: 0,
     dt: SER_DT, s: { pw: [], cad: [], hr: [], tgt: [] }, a: { pw: 0, cad: 0, hr: 0, tgt: 0, n: 0 },
     bw: new Array(BEST_N).fill(0), bwI: 0, b30: 0, b60: 0, b300: 0, best30: 0, best60: 0, best300: 0, zb: null, zs: [0, 0, 0, 0, 0] };

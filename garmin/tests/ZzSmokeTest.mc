@@ -97,7 +97,7 @@ function smokeWalkRandom(logger as Logger) as Boolean { // 1. random walks
 (:test)
 function smokeWalkTrainer(logger as Logger) as Boolean { // 2. indoor trainer, free ride
     var dc = SmokeKit.smokeDc(), P = new Palette(), setup = SmokeKit.smokeSetup(), seen = {} as Dictionary;
-    // 2. the indoor trainer: ride, - / + on the target (taps), every page (28.11.: DOWN pages, held UP = + one step), the pause list, Save
+    // 2. the indoor trainer: ride, 1.14.0: the watt page's four buttons (E_ITEM WQ_ITEM + q; on another page nothing), every page (28.11.: DOWN pages, held UP = + one step), the pause list, Save
     var T = new Flow(setup, true, [], null, null, null, null, null), tn = 1700000000;
     T.setHrZones([100, 120, 140, 155, 170, 190]); // 27.11.4: the summary's zones (on the watch: the profile's, Health.mc bikeZones)
     SmokeKit.smokeEv(T, dc, P, seen, E_ITEM, tn, T.homeItems().indexOf("trainer"));
@@ -108,9 +108,9 @@ function smokeWalkTrainer(logger as Logger) as Boolean { // 2. indoor trainer, f
     for (var i = 0; i < 40; i++) {
         tn++;
         SmokeKit.smokeEv(T, dc, P, seen, E_TICK, tn, System.getTimer());
-        if (i % 5 == 0) { SmokeKit.smokeEv(T, dc, P, seen, E_ITEM, tn, i % 10 == 0 ? 1 : 0); }
-        if (i == 10 || i == 11) { SmokeKit.smokeEv(T, dc, P, seen, E_DOWN, tn, null); } // the body page, the stats page
-        if (i == 12) { SmokeKit.smokeEv(T, dc, P, seen, E_SWIPE_UP, tn, null); }   // wraps to the target page
+        if (i % 5 == 0) { SmokeKit.smokeEv(T, dc, P, seen, E_ITEM, tn, WQ_ITEM + (i / 5) % 4); }
+        if (i == 10 || i == 11) { SmokeKit.smokeEv(T, dc, P, seen, E_DOWN, tn, null); } // the watt page, the body page
+        if (i == 12) { SmokeKit.smokeEv(T, dc, P, seen, E_SWIPE_UP, tn, null); }   // the stats page
         if (i == 13) { SmokeKit.smokeEv(T, dc, P, seen, E_UP, tn, null); SmokeKit.smokeEv(T, dc, P, seen, E_UP_HOLD, tn, null); SmokeKit.smokeEv(T, dc, P, seen, E_DOWN_HOLD, tn, null); }
         if (i == 14) { SmokeKit.smokeEv(T, dc, P, seen, E_TAP, tn, null); }        // 1.13.6: a tap on another page does nothing
         if (i == 20) { SmokeKit.smokeEv(T, dc, P, seen, E_START, tn, null); }      // pause: the pause list
@@ -149,7 +149,7 @@ function smokeWalkWorkout(logger as Logger) as Boolean { // 2b. trainer workout 
         }
         SmokeKit.smokeEv(U, dc, P, seen, E_START, un, null);
     }
-    Test.assertMessage(backed && U.scr == S_TREC && U.tPages().size() == 5, "a workout ride with five pages (1.13.1: SKIP after the workout page)");
+    Test.assertMessage(backed && U.scr == S_TREC && U.tPages().size() == 6, "a workout ride with six pages (1.13.1: SKIP after the workout page; 1.14.0: the watt page second)");
     for (var i = 0; i < 1300; i++) {
         un++;
         SmokeKit.smokeEv(U, dc, P, seen, E_TICK, un, System.getTimer());

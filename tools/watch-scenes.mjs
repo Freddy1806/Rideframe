@@ -51,7 +51,7 @@ function trainer(st, o = {}) {
 }
 function ride(o = {}) {
   const F = trainer('ready', o); const R = F.tr = newRide(NOW - 5025, 1000);
-  Object.assign(R, { t: 5025, tgt: o.tgt || 1000, step: 25, pg: o.pg || 0, st: 'run', pwSum: 1250 * 5025, pwMax: 1888, kj: 6281, np4: 1250 ** 4 * 10, npN: 10, cadSum: 120 * 5025, cadN: 5025, hrSum: 188 * 5025, hrN: 5025, hrMax: 199, bT0: 25, bSum: 1250 * 5000, bN: 5000 });
+  Object.assign(R, { t: 5025, tgt: o.tgt || 1000, step: 25, pg: o.pg ? o.pg + 1 : 0, st: 'run', pwSum: 1250 * 5025, pwMax: 1888, kj: 6281, np4: 1250 ** 4 * 10, npN: 10, cadSum: 120 * 5025, cadN: 5025, hrSum: 188 * 5025, hrN: 5025, hrMax: 199, bT0: 25, bSum: 1250 * 5000, bN: 5000 });
   F.scr = SCR.TREC; return F;
 }
 /** 1.13.2: the trainer's ride paused (START: the pause list) */
@@ -96,7 +96,7 @@ const RSET = [WKDEF, { id: 'w2', n: '30 / 15, 3 x 13', c: 'v', s: [[30, 370, nul
   { id: 'rp', n: 'Ramp test (FTP)', c: 'f', s: [[1200, 100, 400, 1, 'Ramp']] }];
 function wkRide(o = {}) {
   const F = ride(o), W = F.wk = newWk(WKDEF); W.ha = o.ha ?? 25; W.ea = o.ea ?? 0;
-  const t = o.last ? W.tot - 300 : o.at ?? W.tot - 1200 + 1; wkAt(W, t); F.tr.t = t; F.tr.tgt = o.tgt || 1275; F.tr.pg = o.pg || 0;
+  const t = o.last ? W.tot - 300 : o.at ?? W.tot - 1200 + 1; wkAt(W, t); F.tr.t = t; F.tr.tgt = o.tgt || 1275; F.tr.pg = o.pg ? o.pg + 1 : 0; // 1.14.0: o.pg counts without the watt page (page 2)
   return F;
 }
 
@@ -198,7 +198,12 @@ export const SCENES = [
   ['tscan-lost', 'Trainer: lost', () => ({ F: trainer('lost', { ever: true }) })],
   ['trec', 'Trainer ride: 1000 W target', () => ({ F: ride() })],
   ['trec-noerg', 'Trainer ride: power only, no ERG', () => ({ F: ride({ ctl: false }) })],
-  ['trec-body', 'Trainer ride: body page (free ride: page 2 of 3)', () => ({ F: ride({ pg: 1 }) })],
+  // 1.14.0: the watt page (page 2): the watts ridden, TARGET, -5 / +5 / -1 / +1 (o.wq: that button pressed)
+  ['trec-watts', 'Watt page: free ride, 1250 W ridden, target 1000 W', () => { const F = ride(); F.tr.pg = 1; return { F }; }],
+  ['trec-watts-press', 'Watt page: +1 just pressed (orange)', () => { const F = ride({ tgt: 251 }); F.tr.pg = 1; F.link.pw = 248; F.tr.wq = 3; F.tr.wqT = NOW; return { F }; }],
+  ['trec-watts-wk', 'Watt page in a workout: TARGET 1275 W, +25 W', () => { const F = wkRide(); F.tr.pg = 1; return { F }; }],
+  ['trec-watts-wk-neg', 'Watt page in a workout: offset -150 W, 3-digit', () => { const F = wkRide({ at: 3000 + 600 + 1, ea: -150, tgt: 975 }); F.tr.pg = 1; F.link.pw = 968; return { F }; }],
+  ['trec-body', 'Trainer ride: body page (free ride: page 3 of 4)', () => ({ F: ride({ pg: 1 }) })],
   ['trec-stats', 'Trainer ride: stats page (the last)', () => ({ F: ride({ pg: 2 }) })],
   ['trec-nocad', 'Trainer ride: no cadence from the trainer (--)', () => ({ F: ride({ noCad: true }) })],
   ['trec-body-nocad', 'Body page: no cadence, no heart rate', () => { const F = ride({ pg: 1, noCad: true }); F.hr = 0; F.tr.hrN = 0; F.tr.hrMax = 0; return { F }; }],
@@ -237,7 +242,7 @@ export const SCENES = [
   ['trec-wk-skip-easy', 'SKIP page: in the recovery, next 30/15', () => ({ F: wkRide({ pg: 2, at: 3000 + 600 + 1, tgt: 1125 }) })],
   ['trec-wk-skip-press', 'SKIP page: the pill tapped (flashing)', () => { const F = wkRide({ pg: 2 }); F.pr = { k: 'skip', i: -1, scr: SCR.TREC, at: 0, ev: null, arg: 3 }; return { F }; }],
   ['trec-wk-skip-last', 'SKIP page: the last step (no pill, "Last step")', () => ({ F: wkRide({ pg: 2, last: true, tgt: 1000 }) })],
-  ['trec-fb-page', 'Built-in 30/15: workout page in the openers', () => { const F = ride(); const W = F.wk = newWk(wkFallback(250)); const t = 480 + 180 + 120 + 30 + 20; wkAt(W, t); F.tr.t = t; F.tr.tgt = 130; F.tr.pg = 1; return { F }; }],
+  ['trec-fb-page', 'Built-in 30/15: workout page in the openers', () => { const F = ride(); const W = F.wk = newWk(wkFallback(250)); const t = 480 + 180 + 120 + 30 + 20; wkAt(W, t); F.tr.t = t; F.tr.tgt = 130; F.tr.pg = 2; return { F }; }],
   ['trec-fb-build', 'Built-in 30/15: the build ramp on the target page', () => { const F = ride(); const W = F.wk = newWk(wkFallback(250)); const t = 480 + 90; wkAt(W, t); F.tr.t = t; F.tr.tgt = 213; F.tr.step = 5; return { F }; }],
   ['tsum', 'Trainer saved: free ride overview', () => tsPage(tsRide(), 'ov')],
   ['tsum-wk', 'Trainer saved: a workout, all 39 intervals, 3/3 sets', () => tsPage(tsRide({ def: TS_DEF, t: 3000, pw: TS_FADE }), 'ov')],
@@ -347,7 +352,7 @@ function stTrainer(st = 'ready') { const F = trainer(st); F.ftp = ST_FTP; const 
 /** the built-in 30/15 at 250 W FTP, second t (default: 7/13 of set 2, 12 s in), the + / - at 5 W */
 function stRide(pg = 0, t = 1170 + 750 + 6 * 45 + 12) {
   const F = stTrainer(), R = F.tr = newRide(NOW - t, 130), W = F.wk = newWk(wkFallback(ST_FTP)); wkAt(W, t);
-  Object.assign(R, { t, tgt: wkTarget(W, t), step: 5, pg, st: 'run', pwSum: 238 * t, pwMax: 512, kj: 238 * t / 1000, np4: 262 ** 4 * 10, npN: 10, cadSum: 91 * t, cadN: t, hrSum: 148 * t, hrN: t, hrMax: 171, bT0: 0, bSum: 0, bN: 0 });
+  Object.assign(R, { t, tgt: wkTarget(W, t), step: 5, pg: pg ? pg + 1 : 0, st: 'run', pwSum: 238 * t, pwMax: 512, kj: 238 * t / 1000, np4: 262 ** 4 * 10, npN: 10, cadSum: 91 * t, cadN: t, hrSum: 148 * t, hrN: t, hrMax: 171, bT0: 0, bSum: 0, bN: 0 });
   F.scr = SCR.TREC; return F;
 }
 /** the summary of the whole built-in 30/15, ridden: the hard ones a few watts around the target and fading a little, the heart behind */
@@ -363,7 +368,7 @@ export const STORE = [
   ['trainer', 'Indoor trainer connected, ERG ready', () => ({ F: stTrainer() })],
   ['categories', 'Training: the categories', () => { const F = stTrainer(); F.scr = SCR.TPICK; F.tlev = 1; F.sel = 2; return { F }; }],
   ['workouts', 'Training: the VO2max workouts with their length', () => { const F = stTrainer(); F.scr = SCR.TPICK; F.tlev = 2; F.tcat = 'v'; F.sel = 0; return { F }; }],
-  ['target', 'Ride: the target page in an interval, - 5 / + 5', () => ({ F: stRide(0) })],
+  ['target', 'Ride: the target page in an interval', () => ({ F: stRide(0) })],
   ['workout', 'Ride: the workout page, the steps around now', () => ({ F: stRide(1) })],
   ['summary', 'Summary: all intervals done', () => stSum('ov')],
   ['intervals', 'Summary: the intervals set by set', () => stSum('iv')],
@@ -398,7 +403,7 @@ function dLap() { const F = dRide(1); F.cues = []; lap(F, NOW); return F; }
 /** 1.13.2: the trainer riding today's 4 x 8 min, 25 min in (page pg: 0 target, 1 workout, 2 SKIP STEP) */
 function dTRide(pg = 0) {
   const F = ride({ tgt: 260 }); L_pl(F.link); F.link.pw = 258; F.rides = [D_RIDE]; const W = F.wk = newWk(D_RIDE); wkAt(W, 1500);
-  Object.assign(F.tr, { t: 1500, tgt: 260, step: 5, pg, pwSum: 205 * 1500, pwMax: 312, kj: 307, np4: 228 ** 4 * 10, npN: 10, cadSum: 90 * 1500, cadN: 1500, hrSum: 146 * 1500, hrN: 1500, hrMax: 171, bT0: 1380, bSum: 259 * 120, bN: 120 });
+  Object.assign(F.tr, { t: 1500, tgt: 260, step: 5, pg: pg ? pg + 1 : 0, pwSum: 205 * 1500, pwMax: 312, kj: 307, np4: 228 ** 4 * 10, npN: 10, cadSum: 90 * 1500, cadN: 1500, hrSum: 146 * 1500, hrN: 1500, hrMax: 171, bT0: 1380, bSum: 259 * 120, bN: 120 });
   F.hr = 158; return F;
 }
 /** 1.13.5: the history with plausible entries (newest first), the power meter's calibration (a Stages left crank) */

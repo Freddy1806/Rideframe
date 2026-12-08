@@ -93,6 +93,8 @@ const E_SWIPE_LEFT = 10;
 const E_SWIPE_RIGHT = 11;
 const E_TAP = 12;
 const E_ITEM = 13;
+// 1.14.0: the watt page's buttons (js WQ_ITEM, WQ_D): E_ITEM WQ_ITEM + q, q = 0 top left -5, 1 top right +5, 2 bottom left -1, 3 bottom right +1
+const WQ_ITEM = 4;
 const E_FOCUS = 14;
 const E_HR = 15;
 const E_TICK = 16;
@@ -1584,6 +1586,13 @@ class Flow {
         if (R == null) { return; }
         if (wk != null) { wkStep(d, now); } else { tTarget(nextBy(R.tgt, d > 0 ? 1 : -1, d > 0 ? d : -d), now); }
     }
+    // js: tAdd(F, d, now) (1.14.0): a watt page button: d W exactly (a free ride: the target + d inside TW_MIN..TW_MAX, no grid; a
+    // workout: the offset, TWork.tune)
+    function tAdd(d as Number, now as Number) as Void {
+        var R = tr;
+        if (R == null) { return; }
+        if (wk != null) { wkStep(d, now); } else { tTarget(clampW(R.tgt + d), now); }
+    }
     function tTarget(w as Number, now as Number) as Void {
         var R = tr;
         if (R == null || w == R.tgt) { return; }
@@ -1645,18 +1654,19 @@ class Flow {
         }
         else if (ev == E_BACK) { link.stop(); link.want = ""; tw = -1; link.scan(now); sel = 0; }   // cancel: the list, no automatic connect this time
     }
-    // js: tPages(F) (28.11.): the ride's pages: "target" (the overview) first, then the config's ("tp": "wk", "body", "stats" in the order
-    // the phone set; none there: all three), "wk" only while a workout runs
+    // js: tPages(F) (28.11.): the ride's pages: "target" (the overview) first, 1.14.0: "watts" (the watt page, the only place the watts
+    // change by touch) always second, the config cannot remove it; then the config's ("tp": "wk", "body", "stats" in the order the phone
+    // set; none there: all three), "wk" only while a workout runs
     function tPages() as Array<String> {
-        var r = ["target"] as Array<String>, all = ["wk", "body", "stats"] as Array<String>, c = cfg["tp"];
+        var r = ["target", "watts"] as Array<String>, all = ["wk", "body", "stats"] as Array<String>, c = cfg["tp"];
         var l = c instanceof Array ? c as Array : all;
         for (var k = 0; k < l.size(); k++) {
             var x = l[k];
             if (x instanceof String && all.indexOf(x) >= 0 && r.indexOf(x) < 0 && (!"wk".equals(x) || wk != null)) { r.add(x as String); }
         }
-        if (wk != null) { // 1.13.1: the SKIP page while a workout runs, after the workout page (none: after the target page)
+        if (wk != null) { // 1.13.1: the SKIP page while a workout runs, after the workout page (none: after the watt page)
             var j = r.indexOf("wk") + 1, o = [] as Array<String>;
-            if (j < 1) { j = 1; }
+            if (j < 1) { j = 2; }
             for (var k2 = 0; k2 < r.size(); k2++) { if (k2 == j) { o.add("skip"); } o.add(r[k2]); }
             if (j >= r.size()) { o.add("skip"); }
             r = o;
@@ -1686,26 +1696,27 @@ class Flow {
         var p = tPages(), R = tr;
         return R == null ? "target" : p[R.pg % p.size()];
     }
-    // S_TREC (28.11., js onTRec): UP / DOWN (swipe down / up) = the previous / next page, wrapping; UP / DOWN held = + / - one step of the
-    // current size (repeating while held, C_TICK each); the - / + zones of the target page (E_ITEM 0 / 1) = one step, a tap on its target
-    // (E_ITEM 2) = 5 / 10 / 25 W steps; a tap on another page = the target page; START = pause / resume; BACK (BACK held, swipe left /
-    // right) = the menu, which does not pause
+    // S_TREC (28.11., js onTRec): UP / DOWN (swipe down / up) = the previous / next page, wrapping; UP / DOWN held = + / - one step
+    // (R.step, 5 W; repeating while held, C_TICK each); 1.14.0 (the owner): the watts change by touch on the watt page only ("watts",
+    // page 2): its four buttons (E_ITEM WQ_ITEM .. WQ_ITEM + 3 = -5 / +5 / -1 / +1; R.wq / R.wqT: orange for that second); the target
+    // page has no buttons any more; the SKIP page's pill = E_ITEM 3; START = the pause list
     function onTRec(ev as Number, now as Number, arg) as Void {
         var R = tr;
         if (R == null) { scr = S_HOME; return; }
         var a = ev == E_ITEM ? numOf(arg) : -1, n = tPages().size();
-        var plus = ev == E_UP_HOLD || a == 1, minus = ev == E_DOWN_HOLD || a == 0;
-        if (plus || minus) {
+        if (ev == E_UP_HOLD || ev == E_DOWN_HOLD) {
             var t0 = R.tgt;
-            tPlus(plus ? R.step : -R.step, now);
-            if (ev != E_ITEM && R.tgt != t0) { cues.add(C_TICK); }    // held on any page: felt, not only seen
+            tPlus(ev == E_UP_HOLD ? R.step : -R.step, now);
+            if (R.tgt != t0) { cues.add(C_TICK); }    // held on any page: felt, not only seen
         }
         else if (ev == E_ITEM && a == 3) { if (tPage().equals("skip")) { wkSkip(now); } } // 1.13.1: the SKIP pill (touch only, no button skips)
-        else if (ev == E_ITEM) { R.nextStep(); }
+        else if (ev == E_ITEM && a >= WQ_ITEM && a < WQ_ITEM + 4) {
+            if (tPage().equals("watts")) { var q = a - WQ_ITEM; R.wq = q; R.wqT = now; tAdd(q == 0 ? -5 : (q == 1 ? 5 : (q == 2 ? -1 : 1)), now); cues.add(C_TICK); }
+        }
         else if (ev == E_UP || ev == E_SWIPE_DOWN) { R.pg = (R.pg % n + n - 1) % n; }
         else if (ev == E_DOWN || ev == E_SWIPE_UP) { R.pg = (R.pg % n + 1) % n; }
         else if (ev == E_START) { pause(now); } // 1.13.2: the pause list (Resume / Save / Discard)
-        // 1.13.6: a tap on another page does nothing (a sleeve or rain while riding; FlowDelegate Touch.tapAt sends none there)
+        // 1.13.6: a tap on another page does nothing (a sleeve or rain while riding; FlowDelegate.tapAt sends none there)
         // 1.13.2: BACK does nothing on the ride (no laps on the trainer; the ride menu is gone)
     }
 

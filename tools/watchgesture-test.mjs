@@ -93,7 +93,10 @@ test('1.13.6 recording: a tap on a data page with nothing open does nothing (sle
   F.fuel = { k: 'eat', until: NOW + 60 }; R.stroke(.5, .5, .51, .5, 100, 1); assert.equal(F.fuel, null, 'a tap closes the banner');
   const T = newFlow(null, { id: () => 'x' }); T.link = newLink(''); T.tr = newRide(NOW - 60, 100); T.scr = SCR.TREC; T.tr.pg = 1; const W = rig(T);
   W.stroke(.5, .5, .5, .5, 0, 1); assert.equal(T.tr.pg, 1, 'a tap on another trainer page: nothing'); const n = tPages(T).length; W.stroke(.8, .5, .55, .5, 100); assert.equal(T.tr.pg, 2 % n, 'a swipe left: the next page'); W.stroke(.3, .5, .55, .5, 300); assert.equal(T.tr.pg, 1, 'right: the one before');
-  T.tr.pg = 0; W.draw(); assert.ok(W.lay().t1 > W.lay().t0); const tg = T.tr.tgt; W.stroke(.85, (W.lay().t0 + W.lay().t1) / 2, .85, (W.lay().t0 + W.lay().t1) / 2, 500, 1); assert.ok(T.tr.tgt > tg, 'the target page\'s + is a control: it works');
+  T.tr.pg = 0; W.draw(); const tg = T.tr.tgt; W.stroke(.85, .5, .85, .5, 500, 1); W.stroke(.15, .5, .15, .5, 1000, 1); assert.equal(T.tr.tgt, tg, '1.14.0: the target page has no buttons');
+  T.tr.pg = tPages(T).indexOf('watts'); W.draw(); let ms = 1000;
+  for (const [u, v, d] of [[.25, .2, -5], [.75, .3, 5], [.3, .8, -1], [.7, .72, 1], [.12, .45, -5], [.88, .55, 1]]) { const a = T.tr.tgt; W.stroke(u, v, u, v, ms += 500, 1); assert.equal(T.tr.tgt, a + d, `1.14.0 the watt page: a tap at ${u}, ${v} = ${d}`); }
+  const a = T.tr.tgt; W.stroke(.5, .5, .5, .5, ms += 500, 1); W.stroke(.6, .6, .6, .6, ms += 500, 1); assert.equal(T.tr.tgt, a, 'the centre block (the watts, the target): no button');
 });
 test('1.13.6 a long touch is no tap', () => {
   const R = rig(home()), y = rowY(R, 1); R.down(.5, y, 0); R.up(.5, y, TAP_MAX_MS + 50); assert.equal(R.F.scr, SCR.HOME); assert.deepEqual(R.log, []);

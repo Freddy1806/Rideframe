@@ -961,6 +961,7 @@ function drawTRec(dc, F, S, P, now, ui) {
   else if (id === 'skip' && F.wk) trSkip(dc, F, S, P);
   else if (id === 'body') trBody(dc, F, S, P, now);
   else if (id === 'stats') trStats(dc, S, P, R);
+  else if (id === 'watts') trWatts(dc, F, S, P, now);
   else trTarget(dc, F, S, P, now, ui);
 }
 // 28.11.: the step kinds' colours, the workout builder's (js/myworkouts.js STEP_TYPES): work = the accent (orange), warm-up yellow,
@@ -999,18 +1000,27 @@ function trRing(dc, F, S, P, n, whole) {
   }
   if (col >= 0) arcP(dc, S, col, from, 360, ga);
 }
-// 28.11.: a small - / + button (the owner: "too big, write the step inside"): a faint pill w x h with the step in it ("-5", "+25") in the
-// largest font that fits it; where none does (font size setting) the drawn sign (the fonts may have no minus sign, the hyphen they have)
-function trBtn(dc, S, P, x, y, t, plus, on) {
-  const w = S * .16, h = S * .11, tp = '+' + t.substring(1), key = 'b#' + tp + '#' + w; // both buttons in the font the wider "+25" fits (1.13.3: kept, MX)
-  let q = MX.m.get(key);
-  if (!q) { const f = inPill(dc, tp, [SM, XT], w - 6, h); q = [f, up(dc, f) <= h / 2 - 1 && dn(dc, f, tp) <= h / 2 - 1 && dc.getTextWidthInPixels(tp, f) <= w - 6]; if (MX.m.size >= MX_MAX) MX.m = new Map(); MX.m.set(key, q); }
-  pill(dc, x, y, w, h, on ? P.acc : P.faint); // 27.11.6: a tap flashes it orange
-  if (q[1]) { txt(dc, x, y, q[0], t, on ? P.ink : P.fg); return; }
-  const k = S * .025; dc.setColor(on ? P.ink : P.fg); dc.setPenWidth(pw(S * .014)); dc.drawLine(x - k, y, x + k, y); if (plus) dc.drawLine(x, y - k, x, y + k); dc.setPenWidth(1);
+// 1.14.0 (the owner): the watt page (page 2, js/watchflow.js tPages; the only place the watts change by touch): the watts ridden now big in
+// the middle, TARGET with the target (a workout: its offset after it) under them, four big buttons in the quadrants: -5 top left, +5 top
+// right, -1 bottom left, +1 bottom right (faint; orange for the second it was pressed: R.wq / R.wqT). js/watchtouch.js wattQ: a tap
+// anywhere in a quadrant outside the centre block is its button (Draw.mc trWatts)
+export const WQ_X = [.29, .71], WQ_Y = [.255, .765], WQ_W = .28, WQ_H = .16, WQ_T = ['-5', '+5', '-1', '+1'];
+function trWatts(dc, F, S, P, now) {
+  const R = F.tr, c = S / 2, G = gap(S), W = F.wk, w = S * WQ_W, h = S * WQ_H, bf = inPill(dc, '+5', [ME, SM, XT], w - S * .06, h);
+  for (let q = 0; q < 4; q++) {
+    const x = S * WQ_X[q % 2], y = S * WQ_Y[q >> 1], on = R.wq === q && R.wqT === Math.floor(now);
+    pill(dc, x, y, w, h, on ? P.acc : P.faint);
+    txt(dc, x, y, bf, WQ_T[q], on ? P.ink : P.fg);
+  }
+  const aj = W ? wkAdj(W) : 0, ajt = (aj > 0 ? '+' : '-') + Math.abs(aj) + ' W', tg = R.tgt + ' W';
+  const tl = 'TARGET ' + tg + (aj !== 0 ? ', ' + ajt + '|' + tg + ', ' + ajt + '|' + tg : '|' + tg), ty = S * .63;
+  put(dc, c, ty, XT, tl, T(S * .8), P.lbl, false, R0);
+  const top = S * (WQ_Y[0] + WQ_H / 2) + G, bot = ty - up(dc, XT) - 2 * G, pv = String(tLive(F.link, now).pw);
+  const gf = numIn(dc, [pv], [NTH, NHO, NME, NMI], [T(S * .5)], [c], top, bot, R0);
+  txt(dc, c, numY(dc, gf, top, bot), gf, pv, P.fg);
 }
 // the target page, the overview (the owner: "one sheet with everything"): the time left in the step (a free ride: the ride's time) with the
-// ring, the step's label (a ramp: "WARM-UP 100 TO 180 W"), the target big with small - / + buttons that carry the step, the offset under it
+// ring, the step's label (a ramp: "WARM-UP 100 TO 180 W"), the target big (1.14.0: no - / + here, the watt page has them), the offset under it
 // (only when there is one), the trainer's power, cadence and heart rate, the next step (a free ride: the average). gT0 .. gT1: the target's
 // zone (the taps on - / + / the target, the wheel)
 function trTarget(dc, F, S, P, now, ui) {
@@ -1053,14 +1063,12 @@ function trTarget(dc, F, S, P, now, ui) {
     txt(dc, x + (i === 2 && hOn ? S * .015 : 0), vl, XT, labs[i], P.lbl);
   }
   dc.setColor(P.line); dc.setPenWidth(pw(S * .006 > 2 ? S * .006 : 2)); dc.drawLine(S * .12, sep, S * .88, sep); dc.setPenWidth(1);
-  // the target between the label and the separator, the small - / + beside it, the offset under it when there is one
+  // the target between the label and the separator, the offset under it when there is one
   // 28.11.: a ramp says so under the target, plain: "WARM-UP" above it, "100 TO 180 W" (with the offset in it) under it, the offset after it
   const aj = W ? wkAdj(W) : 0, t = String(R.tgt), top = ly + dn(dc, XT, 'W') + G, sf = XT, rp = W ? wkRamp(W) : null;
   const ajt = (aj > 0 ? '+' : '-') + Math.abs(aj) + ' W', ut = rp ? rp[0] + ' TO ' + rp[1] + ' W' + (aj !== 0 ? ', ' + ajt + '|' + rp[0] + ' TO ' + rp[1] + ' W' : '') : (aj !== 0 ? ajt : '');
   const room = sep - G - top - (ut.length === 0 ? 0 : inkH(dc, sf) + G), gf = numIn(dc, [t], [NTH, NHO, NME, NMI], [T(S * .44)], [c], top, top + room, R0), gy = numY(dc, gf, top, top + room);
-  txt(dc, c, gy, gf, t, P.acc); LAY.t0 = top / S; LAY.t1 = sep / S;
-  const xs = [.16, .84];
-  for (let i = 0; i < 2; i++) trBtn(dc, S, P, S * xs[i], gy, (i === 0 ? '-' : '+') + R.step, i === 1, false);
+  txt(dc, c, gy, gf, t, P.acc); LAY.t0 = top / S; LAY.t1 = sep / S; // 1.14.0: no - / + here any more (the watt page)
   if (ut.length > 0) put(dc, c, below(dc, gy + dn(dc, gf, '0'), sf, 0), sf, ut, T(S * .8), P.fg, false, R0); // clear of the page dots
 }
 // 28.11.: the workout page (where am I, what comes next, how long is left): the repeat's counter (else the step's label), the target and

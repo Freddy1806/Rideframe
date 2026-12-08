@@ -14,6 +14,9 @@ const fl = (o = {}) => newFlow(null, { id: () => 'tr' + (++n), ...o });
 /** the radio: every action of the link goes to the pretend trainer, its answers come back as 'ble' events, until nothing is left */
 const radio = (F, K, now) => { for (let i = 0; i < 100 && F.link.act.length; i++) for (const a of F.link.act.splice(0)) for (const e of K.handle(a)) handle(F, 'ble', now, e); };
 const ev = (F, K, now, ...evs) => { for (const e of evs) { if (Array.isArray(e)) handle(F, e[0], now, e[1]); else handle(F, e, now); radio(F, K, now); } };
+/** 1.14.0: the watt page's buttons (js/watchflow.js WQ_ITEM + quadrant) and the page itself */
+const M5 = ['item', 4], P5 = ['item', 5], M1 = ['item', 6], P1 = ['item', 7];
+const wp = F => { F.tr.pg = tPages(F).indexOf('watts'); assert.equal(tPage(F), 'watts'); };
 const tgtWrites = K => K.writes.filter(w => w[0] === 'fcp' && w[1] === 0x05).map(w => w[2] + (w[3] << 8));
 /** HOME -> Indoor trainer -> the list -> START: connected; then START, START (27.11.: the choice, Free ride on top): riding at the start target */
 function ride(o = {}, K = fakeKickr(o.k)) {
@@ -46,26 +49,27 @@ test('the trainer used last connects by itself; a cancel goes back to the list w
   assert.deepEqual(listItems(F), ['KICKR CORE 2 5A1F', 'Skip'], 'listed, not connected'); ev(F, K, 1002, 'start', 'start', 'start', 'start'); assert.equal(F.tr.tgt, 185, 'the last target');
   const G = fl(); ev(G, K, 1000, ['item', homeItems(G).indexOf('trainer'), 'back']); ev(G, K, 1000, 'back'); assert.equal(G.scr, SCR.HOME, 'BACK on the list: home, scan off'); assert.ok(!K.scanning);
 });
-test('+ / - steps, step size 5 / 10 / 25 on a tap, 27.11.3: held UP / DOWN = one step (felt), limits 30..1000', () => {
+test('1.14.0 the watt page: -5 / +5 / -1 / +1 exactly (no grid), the target page has no buttons; held UP / DOWN = one 5 W step (felt) on any page; limits 30..1000', () => {
   const [F, K] = ride(); const R = F.tr; F.cues = [];
-  ev(F, K, 1010, 'upHold'); assert.equal(R.tgt, 105); assert.deepEqual(F.cues, ['tick'], 'held: felt'); ev(F, K, 1010, ['item', 0]); assert.equal(R.tgt, 100, 'the - zone');
-  ev(F, K, 1010, ['item', 1]); assert.equal(R.tgt, 105, 'the + zone'); ev(F, K, 1010, ['item', 2]); assert.equal(R.step, 10, 'a tap on the target: 10 W steps');
-  ev(F, K, 1010, 'upHold'); assert.equal(R.tgt, 110, 'onto the 10 grid'); ev(F, K, 1010, ['item', 2]); ev(F, K, 1010, 'downHold'); assert.equal(R.tgt, 100); assert.equal(R.step, 25);
-  ev(F, K, 1010, ['item', 2]); assert.equal(R.step, 5); ev(F, K, 1010, 'upHold'); assert.equal(R.tgt, 105, 'held: one step, never 25 W'); ev(F, K, 1010, 'downHold', 'downHold'); assert.equal(R.tgt, 95);
-  for (let i = 0; i < 20; i++) ev(F, K, 1010, ['item', 0]); assert.equal(R.tgt, W_MIN); assert.equal(K.tgt, 30);
-  ev(F, K, 1010, ['item', 2], ['item', 2]); assert.equal(R.step, 25);
-  for (let i = 0; i < 50; i++) ev(F, K, 1010, 'upHold'); assert.equal(R.tgt, W_MAX); assert.equal(K.tgt, 1000);
-  ev(F, K, 1010, ['item', 2]); assert.equal(R.step, 5); assert.equal(nextTarget({ tgt: 103, step: 5 }, 1, false), 105); assert.equal(nextTarget({ tgt: 1000, step: 25 }, 1, true), 1000); assert.equal(nextStep(25), 5);
+  ev(F, K, 1010, 'upHold'); assert.equal(R.tgt, 105); assert.deepEqual(F.cues, ['tick'], 'held: felt');
+  ev(F, K, 1010, P5, M5, ['item', 0], ['item', 1], ['item', 2]); assert.equal(R.tgt, 105, 'the target page: no buttons, no zones'); assert.equal(R.step, 5, 'no step size by touch');
+  wp(F); F.cues = []; ev(F, K, 1010, M5); assert.equal(R.tgt, 100, 'top left: -5'); assert.deepEqual(F.cues, ['tick'], 'a press is felt');
+  ev(F, K, 1010, P1, P1); assert.equal(R.tgt, 102, 'bottom right: +1'); ev(F, K, 1010, P5); assert.equal(R.tgt, 107, 'top right: +5 exactly, off the 5 grid'); assert.equal(K.tgt, 107, 'sent');
+  ev(F, K, 1010, M1); assert.equal(R.tgt, 106, 'bottom left: -1'); assert.equal(R.wq, 2, 'the button pressed (orange this second)'); assert.equal(R.wqT, 1010);
+  ev(F, K, 1010, 'downHold'); assert.equal(R.tgt, 105, 'held DOWN: onto the 5 grid'); ev(F, K, 1010, ['item', 1], ['item', 2]); assert.equal(R.tgt, 105, 'the old zones are gone');
+  for (let i = 0; i < 30; i++) ev(F, K, 1010, M5); assert.equal(R.tgt, W_MIN); assert.equal(K.tgt, 30); ev(F, K, 1010, M1); assert.equal(R.tgt, W_MIN, '-1 at the floor: stays');
+  for (let i = 0; i < 200; i++) ev(F, K, 1010, P5); assert.equal(R.tgt, W_MAX); assert.equal(K.tgt, 1000); ev(F, K, 1010, P1); assert.equal(R.tgt, W_MAX, '+1 at the top: stays');
+  assert.equal(nextTarget({ tgt: 103, step: 5 }, 1, false), 105); assert.equal(nextTarget({ tgt: 1000, step: 25 }, 1, true), 1000); assert.equal(nextStep(25), 5);
   assert.equal(F.tTgt, 1000, 'kept as the next start target'); assert.equal(F.scr, SCR.TREC);
 });
 test('latest wins: a burst of presses = one write in flight, then only the newest value', () => {
-  const [F, K] = ride(); K.hold = true; const before = tgtWrites(K).length;
-  for (let i = 0; i < 12; i++) { ev(F, K, 1010, ['item', 1]); assert.ok(F.link.op && F.link.op.k === 'tgt'); }
+  const [F, K] = ride(); wp(F); K.hold = true; const before = tgtWrites(K).length;
+  for (let i = 0; i < 12; i++) { ev(F, K, 1010, P5); assert.ok(F.link.op && F.link.op.k === 'tgt'); }
   assert.equal(tgtWrites(K).length - before, 1, 'one write while the trainer has not answered'); assert.equal(tgtWrites(K).at(-1), 105);
   for (const e of K.release()) handle(F, 'ble', 1011, e); radio(F, K, 1011);
   assert.deepEqual(tgtWrites(K).slice(before), [105, 160], 'then the newest, nothing in between'); assert.equal(K.tgt, 160); assert.equal(F.link.sent, 160);
   // a write that never gets an answer: free again after the timeout, the newest goes out
-  K.hold = true; ev(F, K, 1020, ['item', 1]); K.pend = []; K.hold = false; ev(F, K, 1020, ['item', 1], ['item', 1]); assert.equal(tgtWrites(K).at(-1), 165);
+  K.hold = true; ev(F, K, 1020, P5); K.pend = []; K.hold = false; ev(F, K, 1020, P5, P5); assert.equal(tgtWrites(K).at(-1), 165);
   handle(F, 'tick', 1020 + OP_S + 1); assert.equal(shown(F.link), 'refused', 'no answer to a target = not taken'); assert.equal(F.link.sent, -1);
   handle(F, 'tick', 1020 + OP_S + 1 + CTL_S); radio(F, K, 1030); handle(F, 'tick', 1031); radio(F, K, 1031);
   assert.equal(shown(F.link), 'ready'); assert.equal(K.tgt, 175, 'control again, then the newest target');
@@ -78,13 +82,13 @@ test('refused control (another app controls it): the state, ride anyway, retried
   ev(F, K, 1006, 'start', 'start', 'start'); assert.equal(F.scr, SCR.TREC, 'riding anyway (the power is still recorded)'); assert.deepEqual(tgtWrites(K), [], 'no target without control');
   K.refuse = false; handle(F, 'tick', 1018); radio(F, K, 1018); assert.equal(shown(F.link), 'ready'); assert.equal(K.tgt, 100, 'the target once control is back');
   // refused mid-ride: the answer to a target is 0x05
-  K.refuse = true; ev(F, K, 1020, ['item', 1]); assert.equal(shown(F.link), 'refused'); K.refuse = false; handle(F, 'tick', 1020 + CTL_S); radio(F, K, 1026); handle(F, 'tick', 1027); radio(F, K, 1027);
+  wp(F); K.refuse = true; ev(F, K, 1020, P5); assert.equal(shown(F.link), 'refused'); K.refuse = false; handle(F, 'tick', 1020 + CTL_S); radio(F, K, 1026); handle(F, 'tick', 1027); radio(F, K, 1027);
   assert.equal(K.tgt, 105);
 });
 test('lost mid-ride: "lost, reconnecting", the system reconnects or the watch pairs again, the target is sent again', () => {
-  const [F, K] = ride(); ev(F, K, 1010, ['item', 1], ['item', 1]); assert.equal(K.tgt, 110);
+  const [F, K] = ride(); wp(F); ev(F, K, 1010, P5, P5); assert.equal(K.tgt, 110);
   K.tgt = 0; handle(F, 'ble', 1011, { k: 'drop' }); assert.equal(shown(F.link), 'lost'); assert.equal(F.scr, SCR.TREC, 'the ride goes on');
-  ev(F, K, 1012, ['item', 1]); assert.equal(F.tr.tgt, 115, 'the target can still change');
+  ev(F, K, 1012, P5); assert.equal(F.tr.tgt, 115, 'the target can still change');
   handle(F, 'ble', 1013, { k: 'conn', ftms: true }); radio(F, K, 1013); handle(F, 'tick', 1013 + OP_S + .5); radio(F, K, 1017);
   assert.equal(shown(F.link), 'ready'); assert.equal(K.tgt, 115, 'sent again after the reconnect');
   // gone for longer: every 15 s the pairing is dropped and the trainer searched again, for as long as the ride lasts
@@ -248,16 +252,16 @@ test('riding the 30 / 15: steps by the clock, ramps once a second, short efforts
   c = secs(F, K, W.tot - F.tr.t + 2); assert.equal(c.filter(x => x === 'set').length, 38 * 3, 'the other 38 30 s: 3-2-1 each'); assert.equal(c.filter(x => x === 'stop').length, 38);
   assert.equal(F.wk, null, 'over'); assert.ok(c.includes('done')); assert.equal(F.tr.tgt, wkEasy(W)); assert.equal(K.tgt, 88, 'free ERG at the cool-down\'s end (35 % of 250), at most 100 W');
   assert.ok(F.wkDone > F.tr.ts && F.wkDone <= F.tr.ts + WK_DONE_S, '"Workout done" for a while');
-  ev(F, K, F.tr.ts, ['item', 1]); assert.equal(F.tr.tgt, 90, 'then + / - as in a free ride (onto the 5 W grid)');
+  wp(F); ev(F, K, F.tr.ts, P5); assert.equal(F.tr.tgt, 93, 'then the watt page as in a free ride (+5 exactly)');
 });
 test('+ / - in a workout: hard offset in a hard step, easy offset in an easy one, both stay; held = one step; sent at once', () => {
-  const [F, K] = wkRide(); const W = F.wk; secs(F, K, 1170 + 5); assert.equal(K.tgt, WK_FB_HARD);
-  ev(F, K, F.tr.ts, ['item', 1], 'upHold'); assert.equal(W.ha, 10); assert.equal(F.tr.tgt, WK_FB_HARD + 10); assert.equal(K.tgt, WK_FB_HARD + 10, 'sent at once');
+  const [F, K] = wkRide(); const W = F.wk; secs(F, K, 1170 + 5); assert.equal(K.tgt, WK_FB_HARD); wp(F);
+  ev(F, K, F.tr.ts, P5, 'upHold'); assert.equal(W.ha, 10); assert.equal(F.tr.tgt, WK_FB_HARD + 10); assert.equal(K.tgt, WK_FB_HARD + 10, 'sent at once');
   secs(F, K, 30); assert.equal(K.tgt, 125, 'the float unchanged'); ev(F, K, F.tr.ts, 'downHold'); assert.equal(W.ea, -5); assert.equal(K.tgt, 120);
   secs(F, K, 15); assert.equal(K.tgt, WK_FB_HARD + 10, 'the next 30 s keeps +10'); secs(F, K, 30); assert.equal(K.tgt, 120, 'the next float keeps -5');
   secs(F, K, 15 + 45 * 11 + 30); assert.equal(K.tgt, 125, 'the rest between the sets: 130 - 5'); assert.equal(wkShown(W), 'REST');
-  ev(F, K, F.tr.ts, ['item', 1]); assert.equal(W.ea, 0, 'the + zone'); ev(F, K, F.tr.ts, 'upHold'); assert.equal(W.ea, 5, 'held: one step'); assert.equal(K.tgt, 135);
-  ev(F, K, F.tr.ts, ['item', 2], 'upHold'); assert.equal(F.tr.step, 10); assert.equal(W.ea, 15, 'the step size counts');
+  ev(F, K, F.tr.ts, P5); assert.equal(W.ea, 0, 'the +5 button'); ev(F, K, F.tr.ts, 'upHold'); assert.equal(W.ea, 5, 'held: one step'); assert.equal(K.tgt, 135);
+  ev(F, K, F.tr.ts, P1, M1, M1); assert.equal(W.ea, 4, 'the 1 W buttons'); assert.equal(K.tgt, 134); ev(F, K, F.tr.ts, P1); assert.equal(W.ea, 5);
   ev(F, K, F.tr.ts, 'downHold', 'downHold'); assert.equal(W.ea, -5, 'held DOWN twice: 2 steps down'); assert.equal(K.tgt, 125); assert.ok(F.cues.includes('tick'));
   for (let i = 0; i < 40; i++) ev(F, K, F.tr.ts, 'downHold'); assert.equal(W.ea, -150, 'at most -150 W'); assert.equal(K.tgt, 50, 'never below 50 W');
   assert.equal(W.ha, 10, 'the hard offset is its own');
@@ -309,22 +313,22 @@ import { tPages, tPage, TP_DEF } from '../js/watchflow.js';
 import { hasCad, wkRamp, DATA_S } from '../js/watchtrainer.js';
 import { validate, compact, defaults, TRAINER_DEF, TRAINER_PAGES } from '../js/watchfields.js';
 
-test('pages: target first, then the config\'s (workout only while a workout runs); UP / DOWN and swipes page and wrap; a tap elsewhere = nothing (1.13.6)', () => {
-  const [F, K] = ride(); assert.deepEqual(tPages(F), ['target', 'body', 'stats'], 'a free ride: no workout page'); assert.equal(tPage(F), 'target');
-  ev(F, K, 1010, 'down'); assert.equal(tPage(F), 'body'); ev(F, K, 1010, 'down'); assert.equal(tPage(F), 'stats'); ev(F, K, 1010, 'down'); assert.equal(tPage(F), 'target', 'wraps');
+test('pages: target first, 1.14.0: the watt page always second, then the config\'s (workout only while a workout runs); UP / DOWN and swipes page and wrap; a tap elsewhere = nothing (1.13.6)', () => {
+  const [F, K] = ride(); assert.deepEqual(tPages(F), ['target', 'watts', 'body', 'stats'], 'a free ride: no workout page'); assert.equal(tPage(F), 'target');
+  ev(F, K, 1010, 'down'); assert.equal(tPage(F), 'watts'); ev(F, K, 1010, 'down'); assert.equal(tPage(F), 'body'); ev(F, K, 1010, 'down'); assert.equal(tPage(F), 'stats'); ev(F, K, 1010, 'down'); assert.equal(tPage(F), 'target', 'wraps');
   ev(F, K, 1010, 'up'); assert.equal(tPage(F), 'stats', 'UP wraps back'); ev(F, K, 1010, 'swipeDown'); assert.equal(tPage(F), 'body'); ev(F, K, 1010, 'swipeUp'); assert.equal(tPage(F), 'stats');
   assert.equal(F.tr.tgt, 100, 'paging never changes the target'); ev(F, K, 1010, 'tap'); assert.equal(tPage(F), 'stats', '1.13.6: a tap on another page does nothing'); ev(F, K, 1010, 'swipeLeft'); assert.equal(tPage(F), 'target', 'a swipe left: the next page');
-  ev(F, K, 1010, 'down', 'upHold'); assert.equal(F.tr.tgt, 105, 'held UP: + on any page'); assert.equal(tPage(F), 'body');
-  const [G, K2] = wkRide(); assert.deepEqual(tPages(G), ['target', 'wk', 'skip', 'body', 'stats'], '1.13.1: the skip page after the workout page while a workout runs'); ev(G, K2, 1005, 'down'); assert.equal(tPage(G), 'wk');
-  G.cfg = { ...G.cfg, tp: ['stats', 'wk'] }; assert.deepEqual(tPages(G), ['target', 'stats', 'wk', 'skip'], 'the config\'s order, skip after the workout page');
-  G.cfg = { ...G.cfg, tp: ['body', 'nope', 'body'] }; assert.deepEqual(tPages(G), ['target', 'skip', 'body'], 'unknown and doubles left out; no workout page: skip right after the target');
-  G.cfg = { ...G.cfg, tp: [] }; assert.deepEqual(tPages(G), ['target', 'skip'], 'a workout always has its skip page'); G.tr.pg = 0; ev(G, K2, 1005, 'down'); assert.equal(tPage(G), 'skip');
-  const [F1, K1] = ride(); F1.cfg = { ...F1.cfg, tp: [] }; assert.deepEqual(tPages(F1), ['target']); ev(F1, K1, 1005, 'down'); assert.equal(tPage(F1), 'target', 'one page: stays');
-  const H = { ...G.cfg }; delete H.tp; G.cfg = H; assert.deepEqual(tPages(G), ['target', 'wk', 'skip', ...TP_DEF.filter(x => x !== 'wk')], 'an older config: all pages');
+  ev(F, K, 1010, 'down', 'down', 'upHold'); assert.equal(F.tr.tgt, 105, 'held UP: + on any page'); assert.equal(tPage(F), 'body');
+  const [G, K2] = wkRide(); assert.deepEqual(tPages(G), ['target', 'watts', 'wk', 'skip', 'body', 'stats'], '1.13.1: the skip page after the workout page while a workout runs'); ev(G, K2, 1005, 'down'); assert.equal(tPage(G), 'watts');
+  G.cfg = { ...G.cfg, tp: ['stats', 'wk'] }; assert.deepEqual(tPages(G), ['target', 'watts', 'stats', 'wk', 'skip'], 'the config\'s order, skip after the workout page');
+  G.cfg = { ...G.cfg, tp: ['body', 'nope', 'body', 'watts', 'target'] }; assert.deepEqual(tPages(G), ['target', 'watts', 'skip', 'body'], 'unknown and doubles left out; no workout page: skip right after the watt page');
+  G.cfg = { ...G.cfg, tp: [] }; assert.deepEqual(tPages(G), ['target', 'watts', 'skip'], 'a workout always has its skip page; the config cannot remove the watt page'); G.tr.pg = 0; ev(G, K2, 1005, 'down', 'down'); assert.equal(tPage(G), 'skip');
+  const [F1, K1] = ride(); F1.cfg = { ...F1.cfg, tp: [] }; assert.deepEqual(tPages(F1), ['target', 'watts']); ev(F1, K1, 1005, 'down'); assert.equal(tPage(F1), 'watts', 'the watt page stays');
+  const H = { ...G.cfg }; delete H.tp; G.cfg = H; assert.deepEqual(tPages(G), ['target', 'watts', 'wk', 'skip', ...TP_DEF.filter(x => x !== 'wk')], 'an older config: all pages');
   assert.deepEqual(TP_DEF, TRAINER_DEF);
 });
 test('1.13.2 START opens the pause list on every page; Resume goes back to the page it was on; BACK and MENU do nothing', () => {
-  const [F, K] = ride(); ev(F, K, 1010, 'down', 'start'); assert.equal(F.tr.st, 'pause'); assert.equal(F.scr, SCR.PAUSE); ev(F, K, 1011, 'start'); assert.equal(F.tr.st, 'run'); assert.equal(tPage(F), 'body', 'back on the body page');
+  const [F, K] = ride(); ev(F, K, 1010, 'down', 'start'); assert.equal(F.tr.st, 'pause'); assert.equal(F.scr, SCR.PAUSE); ev(F, K, 1011, 'start'); assert.equal(F.tr.st, 'run'); assert.equal(tPage(F), 'watts', 'back on the page it was on');
   ev(F, K, 1012, 'back', 'menu'); assert.equal(F.scr, SCR.TREC); assert.equal(F.tr.st, 'run'); assert.equal(K.tgt, 100);
 });
 test('cadence of an FTMS trainer: Indoor Bike Data without a cadence field (or always 0) takes the crank revolutions of Cycling Power; none = "--"', () => {
@@ -370,7 +374,8 @@ test('Monkey C mirrors: the pages, the buttons, the menu rows, the cadence merge
   const fmc = rd('Flow.mc'), tmc = rd('Trainer.mc'), dmc = rd('Draw.mc'), del = rd('FlowDelegate.mc'), fld = rd('Fields.mc'), ble = rd('TrainerBle.mc');
   for (const f of ['function tPages(', 'function tPage(', 'const PAUSE_ROWS = ["Resume", "Save", "Discard"]', 'cfg["tp"]']) assert.ok(fmc.includes(f), 'Flow.mc ' + f);
   for (const f of ['function hasCad(', 'cadAt', 'icAt', 'ccAt', 'function ramp(', 'function kindOf(', 'WK_WARM', '"cps"']) assert.ok(tmc.includes(f), 'Trainer.mc ' + f);
-  for (const f of ['function trRing(', 'function trTarget(', 'function trWork(', 'function trBody(', 'function trBtn(', 'hasCad(', '"DISCARD " + sp + "?"']) assert.ok(dmc.includes(f), 'Draw.mc ' + f);
+  for (const f of ['function trRing(', 'function trTarget(', 'function trWork(', 'function trBody(', 'function trWatts(', 'WQ_T = ["-5", "+5", "-1", "+1"]', 'hasCad(', '"DISCARD " + sp + "?"']) assert.ok(dmc.includes(f), 'Draw.mc ' + f);
+  assert.ok(!dmc.includes('function trBtn(') && del.includes('function wattQ(') && del.includes('app.input(E_ITEM, WQ_ITEM + q)') && fmc.includes('const WQ_ITEM = 4;') && fmc.includes('["target", "watts"]'), '1.14.0: the watt page');
   assert.ok(del.includes('keyAt'), 'FlowDelegate.mc: the menu behaviour is not taken while a key is held'); assert.ok(fld.includes('"tp" =>'), 'Fields.mc default tp'); assert.ok(ble.includes('"cps"'));
 });
 
@@ -511,17 +516,19 @@ test('27.11.5 heart rate page: AVG / MAX, zones Z5 on top .. Z1 with their time,
   screen(dc, F, palette(false), 0, null, { hasTouch: true }); assert.ok(has(dc.texts, '1:02') && has(dc.texts, '1:00'), 'an hour and more: h:mm');
 });
 
-test('1.13.2 the watts change on the target page only: its - / + zones and UP / DOWN held (a workout: its offset); the ride menu is gone', () => {
+test('1.14.0 the watts change on the watt page only (its four buttons) and by UP / DOWN held (a workout: its offset); the ride menu is gone', () => {
   const [F, K] = ride(); const w0 = F.tr.tgt; F.tr.step = 5;
-  ev(F, K, 1010, ['item', 1], ['item', 1]); assert.equal(F.scr, SCR.TREC); assert.equal(F.tr.tgt, w0 + 10); assert.equal(K.tgt, w0 + 10, 'sent');
-  ev(F, K, 1011, ['item', 0]); assert.equal(F.tr.tgt, w0 + 5, 'the - zone');
-  ev(F, K, 1011, 'down', 'upHold'); assert.equal(tPage(F), 'body', 'another page'); assert.equal(F.tr.tgt, w0 + 10, 'UP held: + one step on any page'); ev(F, K, 1011, 'downHold'); assert.equal(F.tr.tgt, w0 + 5);
-  const [G, K2] = wkRide(); secs(G, K2, 30); const a0 = G.tr.tgt; G.tr.step = 5;
-  ev(G, K2, G.tr.ts, ['item', 1], ['item', 1]); assert.equal(G.tr.tgt, a0 + 10); assert.equal(G.wk.ea + G.wk.ha, 10, 'a workout: the offset of the step now');
+  ev(F, K, 1010, P5, P5, ['item', 1]); assert.equal(F.tr.tgt, w0, 'the target page: nothing'); wp(F);
+  ev(F, K, 1010, P5, P5); assert.equal(F.scr, SCR.TREC); assert.equal(F.tr.tgt, w0 + 10); assert.equal(K.tgt, w0 + 10, 'sent');
+  ev(F, K, 1011, M5); assert.equal(F.tr.tgt, w0 + 5, '-5');
+  ev(F, K, 1011, 'down', 'upHold'); assert.equal(tPage(F), 'body', 'another page'); assert.equal(F.tr.tgt, w0 + 10, 'UP held: + one step on any page'); ev(F, K, 1011, P5); assert.equal(F.tr.tgt, w0 + 10, 'the buttons only on their page'); ev(F, K, 1011, 'downHold'); assert.equal(F.tr.tgt, w0 + 5);
+  const [G, K2] = wkRide(); secs(G, K2, 30); const a0 = G.tr.tgt; G.tr.step = 5; wp(G);
+  ev(G, K2, G.tr.ts, P5, P5, P1); assert.equal(G.tr.tgt, a0 + 11); assert.equal(G.wk.ea + G.wk.ha, 11, 'a workout: the offset of the step now');
+  for (let i = 0; i < 40; i++) ev(G, K2, G.tr.ts, P5); assert.equal(G.wk.ea, 150, 'the offset at most +150 W, as held');
   const fmc = readFileSync(new URL('../garmin/source/Flow.mc', import.meta.url), 'utf8'), tmc = readFileSync(new URL('../garmin/source/Trainer.mc', import.meta.url), 'utf8');
-  for (const f of ['function tPlus(', 'tPlus(plus ? R.step : -R.step, now)', 'PAUSE_ROWS']) assert.ok(fmc.includes(f), 'Flow.mc ' + f);
-  for (const f of [/S_TEND/, /TEND_W/, /\btConf\b/, /"\+5 W"/]) assert.ok(!f.test(fmc), 'Flow.mc without ' + f);
-  assert.ok(tmc.includes('function nextBy(') && tmc.includes('o["ivS"]') && tmc.includes('o["udn"]'), 'Trainer.mc');
+  for (const f of ['function tPlus(', 'function tAdd(', 'tPlus(ev == E_UP_HOLD ? R.step : -R.step, now)', 'PAUSE_ROWS']) assert.ok(fmc.includes(f), 'Flow.mc ' + f);
+  for (const f of [/S_TEND/, /TEND_W/, /\btConf\b/, /"\+5 W"/, /R\.nextStep\(\)/]) assert.ok(!f.test(fmc), 'Flow.mc without ' + f);
+  assert.ok(tmc.includes('function nextBy(') && tmc.includes('o["ivS"]') && tmc.includes('o["udn"]') && tmc.includes('var wq as Number = -1;'), 'Trainer.mc');
 });
 
 /* ---- 1.13.1: the SKIP page (the owner: "a screen where I can skip a lap by tapping, when I am warmed up already, not on a button") ---- */

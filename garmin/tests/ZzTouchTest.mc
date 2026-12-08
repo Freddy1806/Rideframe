@@ -73,6 +73,22 @@ function smokeTouch(logger as Logger) as Boolean {
     var y = TouchKit.rowY(1);
     G.tapAt(0.5, y, t + 1000);
     Test.assertMessage(H.scr != S_HOME, "a tap on its second row: chosen at once");
-    Test.assertMessage(A.errs + B.errs + C.errs == 0, "no input threw");
+    // 1.14.0 the trainer's watt page (page 2): a tap in each quadrant = -5 / +5 / -1 / +1 exactly; the centre block and the target page: nothing
+    var Tf = new Flow(SmokeKit.smokeSetup(), true, [], null, null, null, null, null), Ta = new TouchKit.App(Tf), Td = new FlowDelegate(Tf, Ta);
+    Tf.handle(E_ITEM, 1700000000, Tf.homeItems().indexOf("trainer"));
+    for (var k = 0; k < 6 && Tf.scr != S_TREC; k++) { Tf.handle(E_START, 1700000000, null); }
+    Test.assertMessage(Tf.scr == S_TREC && Tf.tr != null && Tf.tPages()[1].equals("watts"), "a trainer ride, the watt page second");
+    var TR = Tf.tr as TRide, w0 = TR.tgt;
+    Td.tapAt(0.85, 0.5, t); Td.tapAt(0.15, 0.5, t); Test.assertMessage(TR.tgt == w0, "the target page: no buttons");
+    TR.pg = 1; Ta.frame();
+    var qs = [[0.25, 0.2, -5], [0.75, 0.3, 5], [0.3, 0.8, -1], [0.7, 0.72, 1]] as Array<Array>;
+    for (var q = 0; q < qs.size(); q++) {
+        var a = TR.tgt, qq = qs[q] as Array; Td.tapAt(qq[0] as Float, qq[1] as Float, t);
+        Test.assertMessage(TR.tgt == a + (qq[2] as Number), "the watt page: quadrant " + q + " = " + qq[2]);
+    }
+    var a2 = TR.tgt; Td.tapAt(0.5, 0.5, t); Test.assertMessage(TR.tgt == a2, "the centre block: nothing");
+    for (var q2 = 0; q2 < 40; q2++) { Td.tapAt(0.25, 0.2, t); } Test.assertMessage(TR.tgt == TW_MIN, "-5 down to TW_MIN");
+    Test.assertMessage(wattQ(0.25, 0.2) == 0 && wattQ(0.75, 0.2) == 1 && wattQ(0.25, 0.8) == 2 && wattQ(0.75, 0.8) == 3 && wattQ(0.5, 0.5) == -1 && wattQ(0.02, 0.02) == -1, "wattQ");
+    Test.assertMessage(A.errs + B.errs + C.errs + Ta.errs == 0, "no input threw");
     return true;
 }

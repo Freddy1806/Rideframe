@@ -23,7 +23,7 @@
 import { compact, defaults, FIELDS, TOP, FUEL_DEF, LAY_VER, labelOf } from './watchfields.js';
 /** 1.12.2: the twin draws what the next watch app draws (6 fields, the map screen, swim): the config in that version's form */
 export const NEXT_VER = LAY_VER.join('.');
-import { newLink, scan as tScan, connect as tConnect, stop as tStop, setTarget, bleEv, linkTick, live, hasCad, shown, newRide, nextTarget, nextStep, newBlock, rideSec, rideSum, rideBody, W_START, W_MIN, W_MAX, W_PAUSE,
+import { newLink, scan as tScan, connect as tConnect, stop as tStop, setTarget, bleEv, linkTick, live, hasCad, shown, newRide, nextTarget, newBlock, rideSec, rideSum, rideBody, W_START, W_MIN, W_MAX, W_PAUSE,
   newWk, wkAt, wkTarget, wkTune, nextBy, wkLeft, wkEasy, wkFallback, WK_FB_ID, wkRec, wkClose, rideReport, hrZones, wkSkip, wkDur, calOn, calStart } from './watchtrainer.js';
 export const SCR = { HOME: 'home', START: 'start', SMODE: 'smode', PICK: 'pick', SET: 'set', REST: 'rest', MENU: 'menu', SUM: 'sum', PAIR: 'pair', GLANCE: 'glance',
   MORE: 'more', READY: 'ready', REC: 'rec', PAUSE: 'pause', RSUM: 'rsum', RPICK: 'rpick', END: 'end', SAVEQ: 'saveq', TSCAN: 'tscan', TREC: 'trec', TSUM: 'tsum', TPICK: 'tpick', THR: 'thr',
@@ -42,12 +42,16 @@ export const HOME = { run: 'Run', ride: 'Ride', trainer: 'Indoor trainer', kraft
 /** 28.11.: the ride's pages: the target page (the overview) always first, then the ones switched on in the phone's editor (watch config
  *  "tp", js/watchfields.js TRAINER_PAGES; a config without it: TP_DEF), the workout page only while a workout runs */
 export const TP_DEF = ['wk', 'body', 'stats'];
+/** 1.14.0 (the owner): the watt page ('watts': the watts ridden, the target, four buttons -5 / +5 / -1 / +1) is always page 2, the only
+ *  place the watts change by touch; the config ("tp") cannot remove it (not in TP_DEF) */
 export function tPages(F) {
-  const c = F.cfg && Array.isArray(F.cfg.tp) ? F.cfg.tp : TP_DEF, r = ['target'];
+  const c = F.cfg && Array.isArray(F.cfg.tp) ? F.cfg.tp : TP_DEF, r = ['target', 'watts'];
   for (const x of c) if (TP_DEF.includes(x) && !r.includes(x) && (x !== 'wk' || F.wk)) r.push(x);
-  if (F.wk) r.splice(r.indexOf('wk') + 1 || 1, 0, 'skip'); // 1.13.1: the SKIP page while a workout runs, after the workout page (none: after the target page)
+  if (F.wk) r.splice(r.indexOf('wk') + 1 || 2, 0, 'skip'); // 1.13.1: the SKIP page while a workout runs, after the workout page (none: after the watt page)
   return r;
 }
+/** 1.14.0: the watt page's buttons, item 4 + q (q: 0 top left, 1 top right, 2 bottom left, 3 bottom right) */
+export const WQ_D = [-5, 5, -1, 1], WQ_ITEM = 4;
 /** the page of the ride on screen (R.pg counts in tPages) */
 export function tPage(F) { const p = tPages(F); return F.tr ? p[F.tr.pg % p.length] : 'target'; }
 /** 27.11.4: the summary's pages after a trainer ride (F.sel counts in them): 'ov' what did I do, 'iv' the intervals (a workout with one
@@ -730,6 +734,8 @@ function wkSkipNow(F, now) { const W = F.wk, R = F.tr; if (!W || !R || !wkSkip(W
 /** + / - d W (the target page's + / -, UP / DOWN held): a workout the offset of the step now (27.11.), a free ride the target on
  *  the grid of |d| */
 function tPlus(F, d, now) { const R = F.tr; if (F.wk) wkStep(F, d, now); else tTarget(F, nextBy(R.tgt, d > 0 ? 1 : -1, d > 0 ? d : -d), now); }
+/** 1.14.0: a watt page button: d W exactly (a free ride: the target + d inside W_MIN..W_MAX, no grid; a workout: the offset, wkTune) */
+function tAdd(F, d, now) { const R = F.tr; if (F.wk) wkStep(F, d, now); else tTarget(F, clamp(R.tgt + d, W_MIN, W_MAX), now); }
 /** a new target: shown at once, sent when the line is free (latest wins); while paused it waits for the resume */
 function tTarget(F, w, now) { const R = F.tr; if (w === R.tgt) return; R.tgt = w; F.tTgt = w; newBlock(R); if (R.st === 'run') setTarget(F.link, w, now); }
 /** pause: the clock stops and the trainer goes down to W_PAUSE (easy to spin, no ERG spiral when the legs start again); resume: the target again */
@@ -800,20 +806,16 @@ function tUp(F) {
 /** TPICK row i: 0 = free ride, else that workout; connected: the ride starts, else back to the trainer's state until it is */
 function tChoose(F, i, now) { F.tw = i; const v = shown(F.link); if (v === 'ready' || v === 'refused' || F.tnone) tBegin(F, now); else { F.sel = 0; F.scr = SCR.TSCAN; } }
 /** TREC (28.11., the owner's first ride: "UP / DOWN must page like Garmin's own activity screens"): UP / DOWN = the previous / next page
- *  (wrapping; swipe down / up the same), UP / DOWN held = + / - one step of the current size (repeating while held, 'tick' each), the - / +
- *  touch zones of the target page (item 0 / 1) = one step, a tap on its target (item 2) = step size 5 / 10 / 25; a tap on another page =
- *  back to the target page; 1.13.2: START = the pause screen (Resume / Save / Discard); BACK, swipes left / right, MENU: nothing (the ride
- *  has no laps; the menu TEND is gone, a stray BACK changes nothing) */
+ *  (wrapping; swipe down / up the same), UP / DOWN held = + / - one step (R.step, 5 W; repeating while held, 'tick' each);
+ *  1.14.0 (the owner): the watts change by touch on the watt page only (page 2, 'watts'): its four buttons (item 4..7 = -5 / +5 / -1 / +1,
+ *  R.wq / R.wqT: the button pressed, orange for that second); the target page has no buttons any more; the SKIP page's pill = item 3;
+ *  1.13.2: START = the pause screen (Resume / Save / Discard); BACK, swipes left / right, MENU: nothing on a free ride */
 function onTRec(F, ev, now, arg) {
   const R = F.tr; if (!R) { F.scr = SCR.HOME; return; }
-  const n = tPages(F).length, plus = ev === 'upHold' || (ev === 'item' && arg === 1), minus = ev === 'downHold' || (ev === 'item' && arg === 0);
-  if (plus || minus) {
-    const t0 = R.tgt;
-    tPlus(F, plus ? R.step : -R.step, now);
-    if (ev !== 'item' && R.tgt !== t0) F.cues.push('tick'); // held on any page: felt, not only seen
-  }
+  const n = tPages(F).length;
+  if (ev === 'upHold' || ev === 'downHold') { const t0 = R.tgt; tPlus(F, ev === 'upHold' ? R.step : -R.step, now); if (R.tgt !== t0) F.cues.push('tick'); } // held on any page: felt, not only seen
   else if (ev === 'item' && arg === 3) { if (tPage(F) === 'skip') wkSkipNow(F, now); } // 1.13.1: the SKIP pill (touch only, no button skips)
-  else if (ev === 'item') R.step = nextStep(R.step);
+  else if (ev === 'item' && arg >= WQ_ITEM && arg < WQ_ITEM + 4) { if (tPage(F) === 'watts') { R.wq = arg - WQ_ITEM; R.wqT = Math.floor(now); tAdd(F, WQ_D[arg - WQ_ITEM], now); F.cues.push('tick'); } }
   else if (ev === 'up' || ev === 'swipeDown') R.pg = (R.pg % n + n - 1) % n;
   else if (ev === 'down' || ev === 'swipeUp') R.pg = (R.pg % n + 1) % n;
   else if (ev === 'start') pause(F, now); // 1.13.2: the pause screen (a paused ride is never on this screen)

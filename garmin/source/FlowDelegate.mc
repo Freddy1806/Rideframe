@@ -23,6 +23,16 @@ import Toybox.WatchUi;
 
 // a number's size as a Float (one helper for Number and Float; the coordinates come as Number)
 function absF(x) as Float { return x < 0 ? -x.toFloat() : x.toFloat(); }
+// 1.14.0 (js wattQ): the watt page's button under a finger at (u, v): its quadrant (0 top left -5, 1 top right +5, 2 bottom left -1,
+// 3 bottom right +1), -1 in the centre block (the watts and the target: no button) or off the round screen
+const WQ_CU = 0.2;
+const WQ_CV0 = 0.37;
+const WQ_CV1 = 0.65;
+function wattQ(u as Float, v as Float) as Number {
+    if (absF(u - 0.5) < WQ_CU && v > WQ_CV0 && v < WQ_CV1) { return -1; }
+    if ((u - 0.5) * (u - 0.5) + (v - 0.5) * (v - 0.5) > 0.25) { return -1; }
+    return (v >= 0.5 ? 2 : 0) + (u >= 0.5 ? 1 : 0);
+}
 // 23.11.8: the row Draw drew nearest to v (within 0.09 of the screen), from gRows ([offset, y / S]); null when none (js/watchtouch.js rowAt)
 function rowAt(v as Float) as Array? {
     var b = null, bd = 0.09;
@@ -235,9 +245,8 @@ class FlowDelegate extends WatchUi.BehaviorDelegate {
                 if (gKw > 0 && v > gK0 - 0.02 && v < gK1 + 0.02 && absF(u - 0.5) < gKw + 0.02) { app.input(E_ITEM, 3); }
                 return;
             }
-            if (!flow.tPage().equals("target")) { return; } // 1.13.6: another page: no control, nothing
-            if (v > gT0 && v < gT1) { app.input(E_ITEM, u < 0.31 ? 0 : (u > 0.69 ? 1 : 2)); } // - / + / the step size
-            return;
+            if (flow.tPage().equals("watts")) { var q = wattQ(u, v); if (q >= 0) { app.input(E_ITEM, WQ_ITEM + q); } } // 1.14.0: the four buttons
+            return; // 1.13.6: another page (1.14.0: the target page too): no control, nothing
         }
         if (s == S_THR || (s == S_TSCAN && !tList()) || (s == S_PSCAN && !pList())) { app.input(E_TAP, null); return; }
         if (s == S_TODAY) { var it = rowHit(v); if (it >= 0) { app.input(E_ITEM, [it, ms]); } else { app.input(E_TAP, null); } return; }

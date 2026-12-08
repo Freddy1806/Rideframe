@@ -322,7 +322,9 @@ class TRide {
     var t as Number = 0;           // seconds ridden (not paused)
     var tgt as Number = TW_START;
     var step as Number = 5;
-    var pg as Number = 0;          // the page on screen, counted in Flow.tPages (28.11.: target, workout, body, stats)
+    var pg as Number = 0;          // the page on screen, counted in Flow.tPages (28.11.: target, workout, body, stats; 1.14.0: the watt page 2nd)
+    var wq as Number = -1;         // 1.14.0: the watt page's button pressed last (0 -5, 1 +5, 2 -1, 3 +1), orange in the second wqT
+    var wqT as Number = 0;
     var pwSum as Number = 0;
     var pwMax as Number = 0;
     var cadSum as Number = 0;
