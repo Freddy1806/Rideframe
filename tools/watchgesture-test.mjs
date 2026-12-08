@@ -1,13 +1,13 @@
-// 1.13.6 (the owner on the fenix 8 with 1.13.5: "touch works now, but it does not FEEL fluid"; "switching between the menus", i.e. the data
-// pages while riding, "basically does not work"): every gesture through the one recogniser js/watchtouch.js (= garmin/source/FlowDelegate.mc
-// class Touch), on every screen type. The screens are drawn (js/watchscreens.js, the rows where the tap table finds them) and each frame is
-// reported (frameDone), as on the watch.
+// 1.13.6 / 1.14.0: every gesture in the preview through js/watchtouch.js. On the watch (1.14.0) the lists are the firmware's own menus
+// (garmin/source/Nav.mc) and FlowDelegate.mc takes only the system's onTap / onSwipe / onNextPage / onPreviousPage / onBack: one action
+// per gesture, nothing follows the finger. The preview's recogniser turns a pointer gesture into that one tap or swipe; over a list it
+// moves the rows one by one ('scroll'). The screens are drawn (js/watchscreens.js, the rows where the tap table finds them).
 // Usage: node --test tools/watchgesture-test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { newFlow, handle, SCR, frameDone, listPos, prRow, animating, homeItems, recPages, PRESS_MS, ANIM_MS, STEP_MS, SMOOTH_MS, FRAME_CAP, tPage, tPages } from '../js/watchflow.js';
-import { newTouch, tDown, tMove, tUp, sysTap, sysSwipe, TAP_SLOP, SWIPE_X, SWIPE_RATIO, TAP_MAX_MS, SYS_DEDUP_MS } from '../js/watchtouch.js';
+import { newFlow, handle, SCR, frameDone, homeItems, recPages, tPages } from '../js/watchflow.js';
+import { newTouch, tDown, tMove, tUp, sysTap, sysSwipe, dragModeAt, TAP_SLOP, SWIPE_X, SWIPE_RATIO, TAP_MAX_MS, SYS_DEDUP_MS } from '../js/watchtouch.js';
 import { Dc } from '../js/watchdc.js';
 import { screen, palette, LAY } from '../js/watchscreens.js';
 import { newLink, newRide } from '../js/watchtrainer.js';
@@ -22,14 +22,13 @@ function rig(F, frameMs = 10) {
   const io = () => ({ send: (e, a) => { log.push(e); handle(F, e, NOW, a); draw(); }, lay, now: NOW, pend: false });
   draw();
   const R = { F, T, log, draw,
-    down: (u, v, ms) => tDown(T, F, u, v, ms, io()),
+    down: (u, v, ms) => tDown(T, F, u, v, ms),
     move: (u, v, ms) => tMove(T, F, u, v, ms, io()),
     up: (u, v, ms) => tUp(T, F, u, v, ms, io()),
     tap: (u, v, ms) => sysTap(T, F, u, v, ms, io()),
     swipe: (d, ms) => sysSwipe(T, F, d, ms, io()),
     /** a whole gesture from (u0, v0) to (u1, v1) in k moves, dt ms apart */
     stroke: (u0, v0, u1, v1, ms, k = 4, dt = 16) => { R.down(u0, v0, ms); for (let i = 1; i <= k; i++) R.move(u0 + (u1 - u0) * i / k, v0 + (v1 - v0) * i / k, ms + i * dt); R.up(u1, v1, ms + k * dt); return ms + k * dt; },
-    anim: ms => { handle(F, 'anim', NOW, ms); draw(); },
     lay: () => lay };
   return R;
 }
@@ -38,29 +37,23 @@ const pick = () => { const F = newFlow(structuredClone(SETUP), { id: () => 'x', 
 const run = () => { const F = newFlow(null, { id: () => 'x' }); handle(F, 'start', NOW); handle(F, 'start', NOW); return F; };
 const rowY = (R, off) => R.lay().rows.find(r => r[0] === off)[1];
 
-test('1.13.6 the numbers: tap slop, swipe travel, angle, hold, dedup; smooth / step thresholds', () => {
+test('1.13.6 the numbers: tap slop, swipe travel, angle, hold, dedup', () => {
   assert.equal(TAP_SLOP, .05); assert.equal(SWIPE_X, .16); assert.equal(SWIPE_RATIO, 1.2); assert.equal(TAP_MAX_MS, 800); assert.equal(SYS_DEDUP_MS, 400);
-  assert.equal(STEP_MS, 60); assert.equal(SMOOTH_MS, 40); assert.equal(FRAME_CAP, 120);
   assert.ok(Math.round(260 * TAP_SLOP) === 13 && Math.round(260 * SWIPE_X) === 42, 'on the 260 px fenix 8: 13 px jitter, 42 px swipe');
 });
-test('1.13.6 tap on a row: lit on touch down (the next frame), chosen on release at once; jitter inside TAP_SLOP is still a tap', () => {
+test('1.14.0 a tap on a row acts at release, at once (no lit row, no flash, no timer); jitter inside TAP_SLOP is still a tap', () => {
   const R = rig(home()), F = R.F, y = rowY(R, 1);
-  R.down(.5, y, 0); assert.equal(prRow(F), 1, 'the row under the finger is lit'); assert.ok(F.hov.seen, 'a frame showed it');
-  R.move(.5 + TAP_SLOP * .6, y - TAP_SLOP * .6, 30); assert.equal(prRow(F), 1, 'jitter: still lit');
-  R.up(.5 + TAP_SLOP * .7, y + TAP_SLOP * .5, 60); assert.equal(F.scr, SCR.PSCAN, 'Ride (row 1, its power meter step) chosen at release, no flash wait'); assert.equal(F.sp, 'ride');
-  assert.ok(!animating(F), 'nothing waits');
-  const G = rig(home()), y2 = rowY(G, 1); G.down(.5, y2, 0); G.move(.5, y2 + TAP_SLOP * 1.2, 40); assert.equal(prRow(G.F), -1, 'past TAP_SLOP: the row goes dark'); G.up(.5, y2 + TAP_SLOP * 1.2, 80); assert.equal(G.F.scr, SCR.HOME, 'a move is no tap');
+  R.down(.5, y, 0); assert.equal(F.scr, SCR.HOME, 'nothing on touch down'); assert.equal(F.pr, undefined, 'no lit row model');
+  R.move(.5 + TAP_SLOP * .6, y - TAP_SLOP * .6, 30); R.up(.5 + TAP_SLOP * .7, y + TAP_SLOP * .5, 60); assert.equal(F.scr, SCR.PSCAN, 'Ride (row 1, its power meter step) chosen at release'); assert.equal(F.sp, 'ride');
+  assert.deepEqual(R.log, ['item']);
+  const G = rig(home()), y2 = rowY(G, 1); G.down(.5, y2, 0); G.move(.5, y2 + TAP_SLOP * 1.2, 40); G.up(.5, y2 + TAP_SLOP * 1.2, 80); assert.equal(G.F.scr, SCR.HOME, 'a move is no tap');
 });
-test('1.13.6 a tap without touch-down feedback (no drag events, onTap only): the row flashes one frame, then acts at the next timer tick', () => {
-  const R = rig(home()), F = R.F, y = rowY(R, 1);
-  R.tap(.5, y, 5000); assert.equal(F.scr, SCR.HOME, 'not yet'); assert.equal(prRow(F), 1, 'flashing'); assert.ok(F.pr.seen, 'the frame that shows it was drawn');
-  R.anim(5000 + ANIM_MS); assert.notEqual(F.scr, SCR.HOME, 'the next tick acts (no PRESS_MS wait)'); assert.ok(ANIM_MS < PRESS_MS);
-  const G = newFlow(structuredClone(SETUP), { scr: SCR.HOME }); handle(G, 'press', NOW, ['row', 1, 'item', 1, 5000, true]); handle(G, 'anim', NOW, 5050); assert.equal(G.scr, SCR.HOME, 'no frame drawn: waits');
-  handle(G, 'anim', NOW, 5000 + PRESS_MS); assert.notEqual(G.scr, SCR.HOME, 'at most PRESS_MS');
+test('1.14.0 the system\'s onTap alone (no drag events): the row acts at once', () => {
+  const R = rig(home()), F = R.F, y = rowY(R, 1); R.tap(.5, y, 5000); assert.equal(F.scr, SCR.PSCAN, 'acted, no waiting');
 });
 test('1.13.6 one action per gesture: the system\'s onTap / onSwipe for a gesture the recogniser already took are dropped (either order)', () => {
   const R = rig(home()), y = rowY(R, 1); R.down(.5, y, 0); R.up(.5, y, 50); const s1 = R.F.scr; R.tap(.5, y, 60); assert.equal(R.F.scr, s1, 'STOP tapped, onTap dropped');
-  const G = rig(home()), y2 = rowY(G, 2); G.down(.5, y2, 0); G.tap(.5, y2, 40); const n = G.log.filter(e => e === 'press').length; G.up(.5, y2, 50); assert.equal(G.log.filter(e => e === 'press').length, n, 'onTap first, STOP adds nothing'); assert.equal(n, 1);
+  const G = rig(home()), y2 = rowY(G, 2); G.down(.5, y2, 0); G.tap(.5, y2, 40); const n = G.log.filter(e => e === 'item').length; G.up(.5, y2, 50); assert.equal(G.log.filter(e => e === 'item').length, n, 'onTap first, STOP adds nothing'); assert.equal(n, 1);
   const P = rig(run()), p0 = P.F.rec.pg; P.stroke(.8, .5, .5, .52, 0); assert.equal(P.F.rec.pg, 1, 'own swipe left: the next page'); P.swipe('swipeLeft', 100); assert.equal(P.F.rec.pg, 1, 'the system\'s swipe for it: dropped'); assert.equal(p0, 0);
   P.swipe('swipeLeft', 2000); assert.equal(P.F.rec.pg, 2 % recPages(P.F).length, 'a later system swipe alone (no drag events) counts');
 });
@@ -73,24 +66,18 @@ test('1.13.6 short swipes left / right from anywhere, diagonal tolerant: start s
   const S = rig(home()); S.stroke(.5, .5, .5 - SWIPE_X * .8, .5, 0); assert.equal(S.F.scr, SCR.HOME, 'shorter than SWIPE_X: nothing');
   const D = rig(home()); D.stroke(.6, .3, .45, .5, 0); assert.equal(D.F.scr, SCR.HOME, 'steeper than SWIPE_RATIO: no swipe');
 });
-test('1.13.6 a diagonal swipe that first moved the list still switches; a drag, then a swipe (the next gesture) is never swallowed', () => {
-  const R = rig(pick()), F = R.F; assert.equal(F.scr, SCR.PICK);
-  R.down(.7, .5, 0); R.move(.7, .44, 16); R.move(.55, .42, 32); R.move(.45, .40, 48); R.up(.45, .40, 64); assert.equal(F.scr, SCR.MENU, 'the list moved a little, the swipe left still opens the menu');
-  const G = rig(pick()); G.stroke(.5, .7, .5, .3, 0, 6); assert.ok(G.F.lmode, 'a list drag'); G.stroke(.2, .5, .6, .5, 120); assert.equal(G.F.scr, SCR.SMODE, 'the next gesture, 20 ms later: a swipe right = back');
+test('1.14.0 a vertical drag over a list moves it row by row (no pixel position, no coast); the next gesture is never swallowed', () => {
+  const R = rig(pick()), F = R.F; assert.equal(F.scr, SCR.PICK); assert.equal(dragModeAt(F, NOW), 'list');
+  R.down(.5, .7, 0); R.move(.5, .67, 10); assert.equal(F.sel, 0, 'inside TAP_SLOP nothing moves'); R.move(.5, .55, 20); assert.equal(F.sel, 0, 'less than a row: nothing');
+  R.move(.5, .48, 30); assert.equal(F.sel, 1, 'a row distance: one row'); R.move(.5, .28, 40); assert.equal(F.sel, 2); R.up(.5, .28, 50);
+  assert.ok(R.log.every(e => e === 'scroll'), R.log.join()); assert.equal(F.lmode, undefined, 'no list motion state'); assert.equal(F.sel, 2, 'nothing coasts after the lift');
+  R.stroke(.2, .5, .6, .5, 120); assert.equal(F.scr, SCR.SMODE, 'the next gesture, 70 ms later: a swipe right = back');
+  const D = rig(pick()); D.down(.7, .5, 0); D.move(.7, .44, 16); D.move(.55, .42, 32); D.move(.45, .40, 48); D.up(.45, .40, 64); assert.equal(D.F.scr, SCR.MENU, 'diagonal: sideways first decided, a swipe left opens the menu');
 });
-test('1.13.6 smooth mode: the list follows the finger, a flick coasts and snaps onto a row; step mode: whole rows, the same gesture', () => {
-  const R = rig(pick()), F = R.F; assert.ok(!F.stepL);
-  R.down(.5, .7, 0); R.move(.5, .67, 10); assert.equal(listPos(F), 0, 'inside TAP_SLOP nothing moves'); R.move(.5, .64, 20); assert.ok(Math.abs(listPos(F) - .06 / .2) < 1e-9, 'past it the list moves with the finger, the whole way from the touch');
-  for (let i = 1; i <= 4; i++) R.move(.5, .66 - i * .06, 20 + i * 20); R.up(.5, .42, 100); assert.equal(F.lmode, 2, 'a flick: it coasts');
-  let ms = 100; for (let k = 0; k < 60 && animating(F); k++) { ms += ANIM_MS; R.anim(ms); }
-  assert.ok(Number.isInteger(listPos(F)) && F.sel >= 2, 'snapped onto a row further on: ' + listPos(F)); assert.equal(F.sel, listPos(F));
-  const S = rig(pick(), 90), G = S.F; S.draw(); S.draw(); assert.ok(G.stepL, 'slow frames: step mode'); S.stroke(.5, .7, .5, .28, 0, 6); assert.equal(G.sel, 2, '0.42 S = two whole rows'); assert.ok(!animating(G), 'nothing slides');
-  assert.ok(!S.log.includes('drag') && S.log.includes('scroll'));
-});
-test('1.13.6 mode by frame time both ways (hysteresis) and never mid-gesture; the menu title shows it', () => {
-  const R = rig(pick(), 100), F = R.F; R.draw(); assert.ok(F.stepL, 'slow: step'); assert.ok(F.listMs > STEP_MS);
-  const fast = () => frameDone(F, 15); for (let i = 0; i < 3; i++) fast(); assert.ok(F.stepL, 'still above SMOOTH_MS'); for (let i = 0; i < 6; i++) fast(); assert.ok(!F.stepL, 'fast again: smooth');
-  R.down(.5, .7, 0); R.move(.5, .6, 20); assert.equal(F.lmode, 1); frameDone(F, 300); frameDone(F, 300); frameDone(F, 300); assert.ok(!F.stepL, 'not while the finger drags'); R.up(.5, .6, 400);
+test('1.14.0 no wheel: a vertical drag over kg / reps or the trainer target moves nothing; a vertical swipe there is one step', () => {
+  const F = pick(); handle(F, 'start', NOW); assert.equal(F.scr, SCR.SET); assert.equal(dragModeAt(F, NOW), 'none');
+  const R = rig(F), r0 = F.reps, k0 = F.kg; R.down(.7, .6, 0); for (let i = 1; i < 8; i++) R.move(.7, .6 - i * .02, i * 30); assert.deepEqual([F.reps, F.kg], [r0, k0], 'nothing follows the finger');
+  R.up(.7, .4, 300); assert.equal(R.log.filter(e => e === 'swipeUp').length, 1, 'one swipe at the end'); assert.equal(F.kg, k0 + 2.5, 'one step of the focused column (kg)');
 });
 test('1.13.6 recording: page swipes in every direction (one page each, short travel, diagonal), never a lap, a stop or an exit', () => {
   const R = rig(run()), F = R.F, n = recPages(F).length; assert.equal(F.scr, SCR.REC); assert.ok(n >= 2);
@@ -108,24 +95,11 @@ test('1.13.6 recording: a tap on a data page with nothing open does nothing (sle
   W.stroke(.5, .5, .5, .5, 0, 1); assert.equal(T.tr.pg, 1, 'a tap on another trainer page: nothing'); const n = tPages(T).length; W.stroke(.8, .5, .55, .5, 100); assert.equal(T.tr.pg, 2 % n, 'a swipe left: the next page'); W.stroke(.3, .5, .55, .5, 300); assert.equal(T.tr.pg, 1, 'right: the one before');
   T.tr.pg = 0; W.draw(); assert.ok(W.lay().t1 > W.lay().t0); const tg = T.tr.tgt; W.stroke(.85, (W.lay().t0 + W.lay().t1) / 2, .85, (W.lay().t0 + W.lay().t1) / 2, 500, 1); assert.ok(T.tr.tgt > tg, 'the target page\'s + is a control: it works');
 });
-test('1.13.6 a long touch is no tap; a finger on a coasting list catches it and that tap chooses nothing', () => {
-  const R = rig(home()), y = rowY(R, 1); R.down(.5, y, 0); R.up(.5, y, TAP_MAX_MS + 50); assert.equal(R.F.scr, SCR.HOME); assert.equal(prRow(R.F), -1, 'the lit row goes dark');
-  const G = rig(pick()), F = G.F; G.stroke(.5, .75, .5, .3, 0, 5, 12); assert.equal(F.lmode, 2, 'coasting');
-  G.down(.5, .5, 80); assert.equal(F.lmode, 0, 'caught'); G.up(.5, .5, 120); assert.equal(F.scr, SCR.PICK, 'that tap chose nothing'); G.tap(.5, .5, 130); assert.equal(F.scr, SCR.PICK, 'nor the system\'s');
+test('1.13.6 a long touch is no tap', () => {
+  const R = rig(home()), y = rowY(R, 1); R.down(.5, y, 0); R.up(.5, y, TAP_MAX_MS + 50); assert.equal(R.F.scr, SCR.HOME); assert.deepEqual(R.log, []);
 });
 test('1.13.6 the start list ends with History and Menu: a tap opens them, BACK comes back to their row', () => {
   const R = rig(home()), F = R.F, h = homeItems(F).indexOf('hist'), m = homeItems(F).indexOf('menu'); assert.deepEqual([h, m], [5, 6]);
   handle(F, 'item', NOW, h); assert.equal(F.scr, SCR.HIST); handle(F, 'back', NOW); assert.equal(F.scr, SCR.HOME); assert.equal(F.sel, h);
   handle(F, 'down', NOW); R.draw(); const y = rowY(R, 0); R.stroke(.5, y, .5, y, 0, 1); assert.equal(F.scr, SCR.MENU, 'tapped'); handle(F, 'back', NOW); assert.equal(F.sel, m);
-});
-test('1.13.6 Monkey C: FlowDelegate.mc Touch has the numbers and the rules of js/watchtouch.js; Flow.mc the frame rule, the lit row, the swipe map', () => {
-  const rd = f => readFileSync(new URL('../garmin/source/' + f, import.meta.url), 'utf8'), dg = rd('FlowDelegate.mc'), fmc = rd('Flow.mc'), app = rd('RideframeApp.mc');
-  for (const [k, v] of Object.entries({ TAP_SLOP, SWIPE_X, SWIPE_RATIO, TAP_MAX_MS, SYS_DEDUP_MS })) assert.match(dg, new RegExp(`const ${k} = ${String(v).replace(/^\./, '0.')};`), k);
-  for (const f of ['function down(', 'function move(', 'function up(', 'function sysTap(', 'function sysSwipe(', 'function tapAt(', 'function rowHit(', 'function dragModeAt(', 'function scrollable(', 'function near(', 'function busy(']) assert.ok(dg.includes(f), 'Touch ' + f);
-  for (const s of ['if (ax >= SWIPE_X && ax >= SWIPE_RATIO * ay) { done = TD_SWIPE; app.input(dx < 0 ? E_SWIPE_LEFT : E_SWIPE_RIGHT, null); return; }', 'if (t - escAt > 1000) { touch.sysSwipe(E_SWIPE_RIGHT, t); }',
-    'if (!tPage().equals("target")) { return; }'.replace('tPage', 'flow.tPage'), 'if (ms - t0 > TAP_MAX_MS) { done = TD_HOLD; return; }', 'if (i >= 0 && !flow.prWait()) { lit = true; app.input(E_TOUCH, i); }']) assert.ok(dg.includes(s), s);
-  for (const s of ['const E_TOUCH = 32;', 'function touch(i as Number) as Void', 'if (later && hovSeen && hovScr == scr && hovI == i) { lStop(); prK = 0; prEv = -1; cues.add(C_TAP); return true; }', 'if (ev == E_SWIPE_RIGHT && out.size() > o0) { noExit(o0); }',
-    'if ((ev == E_SWIPE_LEFT || ev == E_SWIPE_RIGHT) && (scr == S_REC || scr == S_TREC)) { ev = ev == E_SWIPE_LEFT ? E_DOWN : E_UP; }', 'else if (ev == E_SWIPE_LEFT && (scr == S_SUM || scr == S_TSUM)) { ev = E_DOWN; }',
-    '!(pageEv(ev) && (scr == S_REC || scr == S_TREC))', 'r.add("hist"); r.add("menu");', 'function menuBack() as Void { scr = back; sel = bsel; }']) assert.ok(fmc.includes(s), s);
-  assert.ok(!/BACK_DEDUP_MS|function dragged\(/.test(dg), 'the old per-callback windows are gone'); assert.ok(app.includes('flow.frameDone(ms);'));
 });

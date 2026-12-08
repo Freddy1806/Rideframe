@@ -2,7 +2,7 @@
 // prefill, record detection, queue and retry. Usage: node --test tools/watchflow-test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newFlow, handle, SCR, MENU, setAcct, ACCT_MAX, END_ROWS, LIST_LAY, DRAG_ROW, curEx, setNo, doneOf, tplOf, saveOffer, pickRows, restLeft, sent, paired, setSetup, clock, homeItems, HOME_FIT, HOME_LAY, homeTop, listItems, recPages, routeInfo, setRoute, NEXT_VER, setRoutes, routeFace, routeNav, setConfig, order, planItem, LAP_SECS, RESUME_MS, RESUME_N, PAUSE_MS, autoPause, ERR_ROW, ERR_MAX, PAUSE_ROWS, PAUSE_CONF, CONF_MS, pausedTime, lastSet, lastParts, lastTxt, keepLast, loading, stepOf, dragRow, DRAG_MENU, SWIPE_ROWS, WHEEL_STEP, STD_W, workouts, savedW, VERSION, healthBody, HEALTH_KEYS, DEMO_HEALTH } from '../js/watchflow.js';
+import { newFlow, handle, SCR, MENU, setAcct, ACCT_MAX, END_ROWS, LIST_LAY, DRAG_ROW, curEx, setNo, doneOf, tplOf, saveOffer, pickRows, restLeft, sent, paired, setSetup, clock, homeItems, HOME_FIT, HOME_LAY, homeTop, listItems, recPages, routeInfo, setRoute, NEXT_VER, setRoutes, routeFace, routeNav, setConfig, order, planItem, LAP_SECS, RESUME_MS, RESUME_N, PAUSE_MS, autoPause, ERR_ROW, ERR_MAX, PAUSE_ROWS, PAUSE_CONF, CONF_MS, pausedTime, lastSet, lastParts, lastTxt, keepLast, loading, stepOf, dragRow, DRAG_MENU, SWIPE_ROWS, STD_W, workouts, savedW, VERSION, healthBody, HEALTH_KEYS, DEMO_HEALTH } from '../js/watchflow.js';
 import { readFileSync } from 'node:fs';
 import { FIELDS, defaults, validate, compact, fieldText, zoneOf, MORE, TOP } from '../js/watchfields.js';
 
@@ -237,11 +237,10 @@ test('1.13.2 BACK on a recording is a lap and never ends anything; START after a
 });
 test('1.13.2 the pause screen drops taps for CONF_MS after it opens or changes step; a tap on Discard always asks', () => {
   const F = fl(); go(F, ['start', 'start']); move(F, 30, 3); F.ms = 10000; go(F, ['start']); assert.equal(F.pz.ms, 10000);
-  handle(F, 'press', 1000, ['row', 2, 'item', 2, 10000 + CONF_MS - 1, true]); assert.equal(F.pr, null, 'a tap right after the pause: dropped'); assert.equal(F.scr, SCR.PAUSE);
-  handle(F, 'press', 1000, ['row', 2, 'item', 2, 10000 + CONF_MS, true]); assert.ok(F.pr, 'later: taken (the row flashes)');
-  F.ms = 10800; handle(F, 'anim', 1000, 10800); assert.ok(F.pz.conf, 'Discard asks (never discards at once)'); assert.equal(F.pz.ms, 10800); assert.ok(F.rec);
-  handle(F, 'press', 1000, ['row', 1, 'item', 1, 11000, true]); assert.equal(F.pr, null, 'a second tap on the confirm\'s Discard within CONF_MS: dropped'); assert.ok(F.rec);
-  handle(F, 'press', 1000, ['row', 1, 'item', 1, 11500, true]); F.ms = 11700; handle(F, 'anim', 1000, 11700); assert.equal(F.scr, SCR.HOME, 'then it discards'); assert.equal(F.rec, null);
+  handle(F, 'item', 1000, [2, 10000 + CONF_MS - 1]); assert.equal(F.pz.conf, false, 'a tap right after the pause: dropped'); assert.equal(F.scr, SCR.PAUSE);
+  handle(F, 'item', 1000, [2, 10000 + CONF_MS]); F.ms = 10800; assert.ok(F.pz.conf, 'later: taken; Discard asks (never discards at once)'); assert.ok(F.rec);
+  const t = F.pz.ms; handle(F, 'item', 1000, [1, t + CONF_MS - 1]); assert.ok(F.rec, 'a second tap on the confirm\'s Discard within CONF_MS: dropped'); assert.equal(F.scr, SCR.PAUSE);
+  handle(F, 'item', 1000, [1, t + CONF_MS]); assert.equal(F.scr, SCR.HOME, 'then it discards'); assert.equal(F.rec, null);
 });
 /** the four recording modes on the watch, each brought to its recording state; returns [flow, what resumes] */
 const MODES4 = {
@@ -443,36 +442,19 @@ test('a setup from the server that does not have a queued session yet: the queue
   assert.deepEqual(st.ex[0].s, [[0, 75]]); assert.equal(st.ex[0].b, 75); assert.deepEqual(st.recent, ['plank', 'nope']);
 });
 
-/* ---- 23.11.7: the wheel (a finger over kg / reps), lists 1:1 with the finger, the standard workouts ---- */
-test('wheel: reps from 9 step 10, 11, 12 one by one (finger up = more), down again, the column takes the focus, a tick per step', () => {
-  const F = go(mk(), ['start', 'start', 'start']); F.reps = 9; F.cues = []; assert.equal(F.focus, 0);
-  const seen = []; for (let i = 0; i < 3; i++) { handle(F, 'wheel', 1000, [1, 1]); seen.push(F.reps); }
-  assert.deepEqual(seen, [10, 11, 12]); assert.equal(F.focus, 1, 'the dragged column is focused'); assert.deepEqual(F.cues, ['tick', 'tick', 'tick']);
-  go(F, [['wheel', [1, -4]]]); assert.equal(F.reps, 8, 'a faster finger: several steps in one event'); assert.equal(F.kg, 80, 'kg untouched');
-  assert.equal(F.scr, SCR.SET); assert.equal(F.sets.length, 0, 'a wheel never logs a set');
-  go(F, [['wheel', [1, -50]]]); assert.equal(F.reps, 0, 'the buttons\' lower limit'); F.cues = []; go(F, [['wheel', [1, -1]]]); assert.deepEqual(F.cues, [], 'at a limit: no tick');
-  go(F, [['wheel', [1, 200]]]); assert.equal(F.reps, 100, 'REPS_MAX');
+/* ---- 1.14.0: no wheel (nothing follows a finger): kg / reps by the UP / DOWN keys, a swipe, or a tap on the column (focus) ---- */
+test('1.14.0 the set screen: a wheel event changes nothing; UP / DOWN and swipes step the focused column one step; a tap moves the focus', () => {
+  const F = go(mk(), ['start', 'start', 'start']); F.reps = 9; assert.equal(F.focus, 0); const kg = F.kg;
+  go(F, [['wheel', [1, 3]]]); assert.deepEqual([F.reps, F.kg, F.focus], [9, kg, 0], 'no wheel');
+  go(F, [['focus', 1], 'up', 'up', 'swipeUp']); assert.equal(F.reps, 12, 'two UP and a swipe up: one rep each'); go(F, ['down', 'swipeDown']); assert.equal(F.reps, 10);
+  go(F, [['focus', 0], 'up']); assert.equal(F.kg, kg + 2.5, 'kg by its step'); assert.equal(F.scr, SCR.SET); assert.equal(F.sets.length, 0, 'stepping never logs a set');
+  assert.equal(stepOf(F, 0, -1, false), kg, 'stepOf: the neighbour below');
 });
-test('wheel: kg by the kg step (2.5) with its limits, focus moves to kg; bodyweight +kg from BW; timed: the hold seconds', () => {
-  const F = go(mk(), ['start', 'start', 'start', ['focus', 1]]); go(F, [['wheel', [0, 1]]]); assert.equal(F.kg, 82.5); assert.equal(F.focus, 0);
-  go(F, [['wheel', [0, -3]]]); assert.equal(F.kg, 75); go(F, [['wheel', [0, -100]]]); assert.equal(F.kg, 0); go(F, [['wheel', [0, 400]]]); assert.equal(F.kg, 500, 'KG_MAX');
-  assert.equal(stepOf(F, 0, 1, false), 500, 'the neighbour above the limit is the value itself (not drawn)'); assert.equal(stepOf(F, 0, -1, false), 497.5); assert.equal(F.kg, 500, 'stepOf changes nothing');
-  const B = go(mk(), ['start', 'start', ['item', 2]]); assert.equal(curEx(B).id, 'pull'); assert.equal(B.kg, 0);
-  go(B, [['wheel', [0, 2]]]); assert.deepEqual([B.kg, B.focus], [5, 0], 'bodyweight: +5 kg'); go(B, [['wheel', [0, -9]]]); assert.equal(B.kg, 0, 'back to BW');
-  go(B, [['wheel', [1, 1]]]); assert.deepEqual([B.reps, B.focus], [11, 1]);
-  const T = newFlow({ ex: [{ id: 'plank', n: 'Plank', t: 'time', s: [[0, 60]] }] }, { scr: SCR.HOME, last: 'kraft' }); go(T, ['start', 'start', 'start']); assert.equal(T.reps, 60);
-  go(T, [['wheel', [0, 2]]]); assert.deepEqual([T.reps, T.kg, T.focus], [70, 0, 1], 'timed: any column turns the seconds by 5'); go(T, [['wheel', [1, -20]]]); assert.equal(T.reps, 0);
-});
-test('wheel: only on the set screen (lists, rest, summary ignore it); a flash only clears', () => {
-  const F = go(mk(), ['start', 'start']); assert.equal(F.scr, SCR.PICK); go(F, [['wheel', [1, 3]]]); assert.equal(F.sel, 0); assert.equal(F.scr, SCR.PICK);
-  go(F, ['start', 'done']); assert.equal(F.scr, SCR.REST); const r = F.restEnd; go(F, [['wheel', [1, 3]]]); assert.equal(F.restEnd, r); assert.equal(F.scr, SCR.REST);
-});
-test('lists: one row per row distance as drawn (1:1 with the finger), a swipe without drag events moves 3 rows', () => {
+test('lists in the twin: a row step = the row distance as drawn (the preview\'s mouse moves rows one by one), a swipe moves 3 rows', () => {
   assert.equal(dragRow(SCR.PICK), .2); assert.equal(dragRow(SCR.SUM), .2); assert.equal(dragRow(SCR.MENU), DRAG_MENU); assert.equal(dragRow(SCR.END), DRAG_MENU); assert.equal(dragRow(SCR.HOME), HOME_LAY.dy);
   const rows = LIST_LAY.rows.map(r => r[1]), menu = LIST_LAY.menu.map(r => r[1]);
   assert.ok(Math.abs(dragRow(SCR.PICK) - (rows[2] - rows[0]) / 2) < .02, 'a list row step = the mean distance of the rows around the selected one');
-  assert.ok(Math.abs(DRAG_MENU - (menu[1] - menu[0])) < .001, 'a menu row step = the menu row distance');
-  assert.ok(WHEEL_STEP * 260 >= 18 && WHEEL_STEP * 260 <= 21, `wheel step ${WHEEL_STEP * 260} px on the fenix 8`); assert.equal(SWIPE_ROWS, 3);
+  assert.ok(Math.abs(DRAG_MENU - (menu[1] - menu[0])) < .001, 'a menu row step = the menu row distance'); assert.equal(SWIPE_ROWS, 3);
   const F = fl({ last: 'kraft' }); go(F, ['start', 'swipeUp']); assert.equal(F.sel, 3, 'strength list: a swipe 3 rows'); go(F, ['swipeUp', 'swipeUp', 'swipeUp']); assert.equal(F.sel, 8, 'clamped at the end, no wrap');
   go(F, ['swipeDown', 'swipeDown', 'swipeDown']); assert.equal(F.sel, 0);
 });

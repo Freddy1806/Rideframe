@@ -4,10 +4,10 @@
 // tools/watch-layout-test.mjs compares the numbers of both files function by function.
 import { G } from './watchdc.js';
 import { SCR, HOME, MENU, curEx, setNo, restLeft, clock, homeItems, homeTop, listItems, workouts, planItem, pickRows, doneOf, prefillOf, lastSet, lastTxt, recPages, routeInfo,
-  pausedTime, stepOf, HOME_FIT, HOME_X, modeTag, VERSION, loading, rides, hrOn, tPages, tsPages, listPos, prRow, prOn, dragRow, tCats, catOf, catName, tRows,
+  pausedTime, HOME_FIT, HOME_X, VERSION, loading, rides, hrOn, tPages, tsPages, dragRow, tCats, catOf, catName, tRows,
   todayList, todaySteps, TODAY_SPN, lapView, spwOn, tSub, pcalShown, histSub, histLab, histWhen, H_K, H_N, H_LT, H_T, H_D, H_HR, H_HX, H_PW, H_NP, H_KC, H_LAPS, H_SETS, H_UP } from './watchflow.js';
 import { FIELDS, fieldText, labelOf, isWidget } from './watchfields.js';
-import { shown, live as tLive, hasCad, nextTarget, wkLeft, wkTotLeft, wkShown, wkNextW, wkAdj, wkRamp, wkPlat, newWk, REC_NONE, calOn } from './watchtrainer.js';
+import { shown, live as tLive, hasCad, wkLeft, wkTotLeft, wkShown, wkNextW, wkAdj, wkRamp, wkPlat, newWk, REC_NONE, calOn } from './watchtrainer.js';
 import { groupOf } from './sports.js';
 
 const VC = G.TEXT_JUSTIFY_CENTER | G.TEXT_JUSTIFY_VCENTER, VL = G.TEXT_JUSTIFY_LEFT | G.TEXT_JUSTIFY_VCENTER;
@@ -192,7 +192,7 @@ const dcKey = dc => '@' + dc.dev + '@' + dc.k;
 const remark = (dc, t, k) => { if (k) dc[k].add(t); };
 const markOf = (dc, t) => dc.cut.has(t) ? 'cut' : (dc.user.has(t) ? 'user' : null);
 
-/** one screen: Draw.mc screen(dc, F, P, now, sum); ui = { touch (the menu's diagnostics line), wheel { c, scr, until }, hasTouch } */
+/** one screen: Draw.mc screen(dc, F, P, now, sum); ui = { hasTouch } */
 export function screen(dc, F, P, now, sum, ui = {}) {
   const S = dc.getWidth(), s = F.scr; dc.clear(); cacheFor(dc);
   P.acc = P.cKraft; ui.now = now; LAY.rows = []; LAY.route = 0; LAY.t0 = 0; LAY.t1 = 0; LAY.k0 = 0; LAY.k1 = 0; LAY.kw = 0;
@@ -203,7 +203,7 @@ export function screen(dc, F, P, now, sum, ui = {}) {
   else if (s === SCR.PICK) drawPick(dc, F, S, P);
   else if (s === SCR.SMODE) drawSmode(dc, F, S, P);
   else if (s === SCR.MORE) drawMore(dc, F, S, P);
-  else if (s === SCR.MENU) { const fm = F.frameMs || 0; list(dc, F, S, P, F.menu, fm > 0 ? 'v' + VERSION + ' ' + fm + 'ms ' + modeTag(F) + '|' + VERSION + ' ' + fm + 'ms ' + modeTag(F) + '|' + VERSION + ' ' + fm + ' ' + modeTag(F) : 'MENU v' + VERSION, 'v' + VERSION, true, null, null, F.menu[F.sel] === MENU.CONN && F.acct ? [[F.acct, P.lbl, true]] : []); } // 1.14.0: the Connected row's account (Draw.subOf on the watch) // 1.13.1: the frame time; 1.13.6: and the list mode, S smooth / ST step (without them where they do not fit)
+  else if (s === SCR.MENU) { const fm = F.frameMs || 0; list(dc, F, S, P, F.menu, fm > 0 ? 'v' + VERSION + ' ' + fm + 'ms|' + VERSION + ' ' + fm + 'ms|' + VERSION + ' ' + fm : 'MENU v' + VERSION, 'v' + VERSION, true, null, null, F.menu[F.sel] === MENU.CONN && F.acct ? [[F.acct, P.lbl, true]] : []); } // 1.14.0: the Connected row's account (Draw.subOf on the watch) // 1.13.1: the frame time (1.14.0: no list mode any more)
   else if (s === SCR.END) drawEnd(dc, F, S, P, now);
   else if (s === SCR.SAVEQ) drawSaveq(dc, F, S, P);
   else if (s === SCR.SET) drawSet(dc, F, S, P, now, ui);
@@ -238,16 +238,16 @@ function homeLab(dc, k, f, w) { return k === 'trainer' ? alt(dc, HOME[k], 'Train
 // below; the rows as drawn go to the tap table ([offset to the selection, y / S], FlowDelegate.onTap)
 function drawHome(dc, F, S, P, sum) {
   if (homeItems(F)[0] === 'today') { homeCard(dc, F, S, P, sum); return; } // 1.12.: the start menu with the TODAY card (homeCard)
-  const items = homeItems(F), n = items.length, c = S / 2, G = gap(S), ph = S * .14, w = T(S * .52), pos = listPos(F), pr = prRow(F);
+  const items = homeItems(F), n = items.length, c = S / 2, G = gap(S), ph = S * .14, w = T(S * .52), pos = F.sel;
   logo(dc, S, S * .12, P.cKraft, P);
   const tb = downTo(dc, XT, 'RIDEFRAME', S * .12, R0) + dn(dc, XT, 'R'), pts = !!sum && sum.pts != null, et = pts ? S * .86 - up(dc, SM) : S * (.5 + R0);
   for (const [i, d, y] of wheelRows(S, pos, n, HOME_DY, 0)) {
     const k = items[i], b = wheelBand(d), on = b === 0;
     const f = b > 1 ? XT : (b > 0 ? byInk(dc, [TI, XT], S * HOME_DY - 2 * G - S * .01) : inPill(dc, 'Ag', [ME, SM, XT], S, ph)), lab = homeLab(dc, k, f, w);
     if (y - up(dc, f) < tb + G || y + dn(dc, f, lab) > et) continue;
-    if (on) pill(dc, c, y, S * .74, ph, pr === i ? P.fg : P.acc); // the pill goes with the centre row
+    if (on) pill(dc, c, y, S * .74, ph, P.acc); // the pill goes with the centre row
     icon(dc, k, S * .25, y, S * (b > 1 ? .06 : (b > 0 ? .075 : .085)), on ? P.ink : (b > 1 ? P.far : P.acc));
-    putL(dc, S * .33, y, f, lab, w, on ? P.ink : (pr === i ? P.acc : (b > 1 ? P.far : (b > 0 ? P.dim : P.fg))), false, R0);
+    putL(dc, S * .33, y, f, lab, w, on ? P.ink : (b > 1 ? P.far : (b > 0 ? P.dim : P.fg)), false, R0);
     LAY.rows.push([i - F.sel, y / S]);
   }
   if (pts) points(dc, S, P, sum, 0);
@@ -381,7 +381,7 @@ function footY(S, k, ne, lf, lh) { return S * .845 - lf - (ne - 1 - k) * lh; }
 // tshort, or a name (tshort null); count: the counter ("long|short", null: n/N); extra = lines at the bottom ([text ("long|short"),
 // colour, a name]), as many as fit from the first. The rows drawn go to LAY.rows ([offset to the selection, y / S], the tap table)
 function list(dc, F, S, P, items, title, tshort, isMenu, sub, count, extra) {
-  const n = items.length, c = S / 2, sel = F.sel, G = gap(S), pos = listPos(F), pr = prRow(F);
+  const n = items.length, c = S / 2, sel = F.sel, G = gap(S), pos = F.sel;
   // the title: a fixed one moves down until its short form fits the circle, a name is cut (1.13.1: measured once per title, LC.t)
   const tv = tshort != null ? title + '|' + tshort : title, tk = tv + dcKey(dc);
   let lt = LC.t;
@@ -398,9 +398,9 @@ function list(dc, F, S, P, items, title, tshort, isMenu, sub, count, extra) {
     const b = wheelBand(d), t = items[i], on = isMenu && b === 0;
     const f = b > 1 ? XT : (b > 0 ? side : (isMenu ? inPill(dc, 'Ag', [ME, SM, XT], S, ph) : fontIn(dc, t, [ME, SM], T(S * .74), S * .15)));
     if (y - up(dc, f) < tb + G || y + dn(dc, f, t) > et || (b > 0 && roomC(dc, c, y, f, t, R0) < S * .3)) continue;
-    if (on) pill(dc, c, y, S * .78, ph, pr === i ? P.fg : P.acc); // the pill (a menu) or the marker goes with the centre row
+    if (on) pill(dc, c, y, S * .78, ph, P.acc); // the pill (a menu) or the marker goes with the centre row
     else if (b === 0) { dc.setColor(P.acc); dc.fillRectangle(S * .1, y - S * .055, S * .012 + 1, S * .11); }
-    putC(dc, c, y, f, t, T(S * (b > 1 ? .55 : (on ? .7 : (b > 0 ? .66 : .74)))), on ? P.ink : (pr === i ? P.acc : (b > 1 ? P.far : (b > 0 ? P.dim : P.fg))));
+    putC(dc, c, y, f, t, T(S * (b > 1 ? .55 : (on ? .7 : (b > 0 ? .66 : .74)))), on ? P.ink : (b > 1 ? P.far : (b > 0 ? P.dim : P.fg)));
     LAY.rows.push([i - sel, y / S]);
     if (on && y - ph / 2 < st) st = y - ph / 2; else if (y - up(dc, f) < st) st = y - up(dc, f);
     if (b === 0) { k0 = i; ky = y; kf = f; } else if (k0 >= 0 && i === k0 + 1) nt = y - up(dc, f);
@@ -498,17 +498,14 @@ function drawSet(dc, F, S, P, now, ui) {
   yb = sy + dn(dc, XT, no);
   // DONE at the bottom, the units (timed: hold / of 10:00) and the focus bar above it
   const py = S * .815, ph = S * .12, lab = timed && !(F.holdAt > 0) ? 'GO' : 'DONE', pf = inPill(dc, lab, [SM, XT], S * .36, ph);
-  pill(dc, c, py, S * .4, ph, prOn(F, 'done') ? P.fg : P.acc); put(dc, c, py, pf, lab, T(S * .36), P.ink, false, R0);
+  pill(dc, c, py, S * .4, ph, P.acc); put(dc, c, py, pf, lab, T(S * .36), P.ink, false, R0);
   const uy = above(dc, py - ph / 2, XT, 'reps', S * .665), bh = S * .016 + 1, by = uy - up(dc, XT) - G - bh;
-  // the wheel (a finger on a number): the numbers make room for its neighbours above and below
-  const wh = wheelOn(F, 0, ui) || wheelOn(F, 1, ui), nb = inkH(dc, XT) + G, nbot = py - ph / 2 - G - nb;
-  const top = yb + G + (wh ? nb : 0), bot = wh ? (by - G < nbot ? by - G : nbot) : by - G;
+  const top = yb + G, bot = by - G; // 1.14.0: no wheel (its neighbours took room here)
   if (timed) {
     const held = F.holdAt > 0, v = held ? clock(now - F.holdAt) : clock(F.reps), bf = numIn(dc, [v], [NHO, NME, NMI, ME], [T(S * .6)], [c], top, bot, R0);
     const y = numY(dc, bf, top, bot);
     txt(dc, c, y, bf, v, P.acc);
-    if (wheelOn(F, 1, ui)) wheelNb(dc, F, S, P, 1, c, y, bf, yb + G, py - ph / 2 - G, true, false);
-    else { dc.setColor(P.acc); dc.fillRectangle(S * .36, by, S * .28, bh); put(dc, c, uy, XT, held ? 'of ' + clock(F.reps) : 'hold', T(S * .5), P.fg, false, R0); }
+    dc.setColor(P.acc); dc.fillRectangle(S * .36, by, S * .28, bh); put(dc, c, uy, XT, held ? 'of ' + clock(F.reps) : 'hold', T(S * .5), P.fg, false, R0);
   } else {
     const val = [bw && F.kg === 0 ? 'BW' : kgTxt(F.kg), String(F.reps)], unit = [bw ? '+kg' : 'kg', 'reps'], mx = [T(S * .34), T(S * .28)];
     // one number font for both (BW: a text font, the number fonts have digits only)
@@ -518,7 +515,6 @@ function drawSet(dc, F, S, P, now, ui) {
     for (let i = 0; i < 2; i++) {
       const on = F.focus === i, f = val[i] === 'BW' ? bwf : nfn;
       txt(dc, xs[i], y, f, val[i], on ? P.acc : P.fg);
-      if (wheelOn(F, i, ui)) { wheelNb(dc, F, S, P, i, xs[i], y, f, yb + G, py - ph / 2 - G, false, bw); continue; }
       if (on) { dc.setColor(P.acc); dc.fillRectangle(xs[i] - S * .12, by, S * .24, bh); }
       put(dc, xs[i], uy, XT, unit[i], T(S * .3), on ? P.fg : P.lbl, false, R0);
     }
@@ -541,19 +537,6 @@ function numPick(dc, v, fonts, w, x, top, bot, r) {
 }
 /** the y that centres the digits of font f in the rows top..bot */
 function numY(dc, f, top, bot) { return (top + bot) / 2 + (up(dc, f) - dn(dc, f, '0')) / 2; }
-function wheelOn(F, c, ui) { const w = ui.wheel; return !!w && w.c === c && w.scr === F.scr && (ui.now ?? 0) < w.until; }
-// 23.11.7: the wheel's neighbours, one step below / above the number turned (at y in font f), small and dim above / below it (the next
-// higher one below: it comes up with the finger); one without room between top and bot is left out
-function wheelNb(dc, F, S, P, c, x, y, f, top, bot, timed, bw) {
-  for (let d = -1; d <= 1; d += 2) {
-    let t = '';
-    if (c === 0) { const k = stepOf(F, 0, d, false); if (k === F.kg) continue; t = bw && k === 0 ? 'BW' : kgTxt(k); }
-    else { const r = stepOf(F, 1, d, false); if (r === F.reps) continue; t = timed ? clock(r) : String(r); }
-    const yy = d < 0 ? above(dc, y - up(dc, f), XT, t, S) : below(dc, y + dn(dc, f, '0'), XT, 0);
-    if (yy - up(dc, XT) < top || yy + dn(dc, XT, t) > bot) continue;
-    txt(dc, x, yy, XT, t, P.dim);
-  }
-}
 // the rest: the ring, heart rate, the clock, the exercise, its last sets (as many as fit, at most 3), what comes next, SKIP; all inside the ring
 function drawRest(dc, F, S, P, now) {
   const left = restLeft(F, now), c = S / 2, r = c - T(S * .04), e = curEx(F), t = exT(e), G = gap(S), ri = .5 - .04 - .025 - .015;
@@ -1038,8 +1021,8 @@ function trTarget(dc, F, S, P, now, ui) {
   const warn = v === 'lost' ? 'LOST, RECONNECTING|LOST' : (v === 'refused' ? 'NO CONTROL, OTHER APP|NO CONTROL' : (v === 'off' ? 'NO TRAINER, NO ERG|NO TRAINER' : (!L.ctl ? 'POWER ONLY, NO ERG|NO ERG' : '')));
   const done = !W && F.wkDone > now, lab = W ? wkShown(W) : (done ? 'WORKOUT DONE' : 'TARGET W');
   const wc = warn.length === 0 ? (done ? P.good : (W ? P.fg : P.lbl)) : P.bad;
-  const wh = wheelOn(F, 0, ui), ly = below(dc, ty + dn(dc, tf, '0'), XT, S * .205), lp = (warn.length > 0 ? warn : lab).split('|'), lm = roomC(dc, c, ly, XT, 'W', R0);
-  if (!wh) put(dc, c, ly, XT, lp.length > 1 ? alt(dc, lp[0], lp[1], XT, lm) : lp[0], S, wc, warn.length === 0 && W != null, R0);
+  const ly = below(dc, ty + dn(dc, tf, '0'), XT, S * .205), lp = (warn.length > 0 ? warn : lab).split('|'), lm = roomC(dc, c, ly, XT, 'W', R0);
+  put(dc, c, ly, XT, lp.length > 1 ? alt(dc, lp[0], lp[1], XT, lm) : lp[0], S, wc, warn.length === 0 && W != null, R0);
   // the bottom: AVG (a workout: the time left, the next step above it), the three numbers with labels, the separator
   const by = S * .85; let bt = 0;
   if (W) {
@@ -1070,18 +1053,15 @@ function trTarget(dc, F, S, P, now, ui) {
     txt(dc, x + (i === 2 && hOn ? S * .015 : 0), vl, XT, labs[i], P.lbl);
   }
   dc.setColor(P.line); dc.setPenWidth(pw(S * .006 > 2 ? S * .006 : 2)); dc.drawLine(S * .12, sep, S * .88, sep); dc.setPenWidth(1);
-  // the target between the label and the separator, the small - / + beside it, the offset under it when there is one (the wheel: the
-  // neighbours instead)
+  // the target between the label and the separator, the small - / + beside it, the offset under it when there is one
   // 28.11.: a ramp says so under the target, plain: "WARM-UP" above it, "100 TO 180 W" (with the offset in it) under it, the offset after it
-  const aj = W ? wkAdj(W) : 0, t = String(R.tgt), top = (wh ? ty + dn(dc, tf, '0') : ly + dn(dc, XT, 'W')) + G, sf = XT, rp = W ? wkRamp(W) : null;
+  const aj = W ? wkAdj(W) : 0, t = String(R.tgt), top = ly + dn(dc, XT, 'W') + G, sf = XT, rp = W ? wkRamp(W) : null;
   const ajt = (aj > 0 ? '+' : '-') + Math.abs(aj) + ' W', ut = rp ? rp[0] + ' TO ' + rp[1] + ' W' + (aj !== 0 ? ', ' + ajt + '|' + rp[0] + ' TO ' + rp[1] + ' W' : '') : (aj !== 0 ? ajt : '');
-  const room = sep - G - top - (wh || ut.length === 0 ? 0 : inkH(dc, sf) + G), gf = numIn(dc, [t], [NTH, NHO, NME, NMI], [T(S * .44)], [c], top, top + room, R0), gy = numY(dc, gf, top, top + room);
-  txt(dc, c, gy, gf, t, prOn(F, 'tgt') ? P.fg : P.acc); LAY.t0 = top / S; LAY.t1 = sep / S;
+  const room = sep - G - top - (ut.length === 0 ? 0 : inkH(dc, sf) + G), gf = numIn(dc, [t], [NTH, NHO, NME, NMI], [T(S * .44)], [c], top, top + room, R0), gy = numY(dc, gf, top, top + room);
+  txt(dc, c, gy, gf, t, P.acc); LAY.t0 = top / S; LAY.t1 = sep / S;
   const xs = [.16, .84];
-  for (let i = 0; i < 2; i++) trBtn(dc, S, P, S * xs[i], gy, (i === 0 ? '-' : '+') + R.step, i === 1, prOn(F, i === 0 ? 'minus' : 'plus'));
-  if (wh) { for (let dd = -1; dd <= 1; dd += 2) { const w = W ? R.tgt + dd * R.step : nextTarget(R, dd, false); if (w === R.tgt) continue; const yy = dd < 0 ? above(dc, gy - up(dc, gf), XT, '0', S) : below(dc, gy + dn(dc, gf, '0'), XT, 0);
-    if (yy - up(dc, XT) >= ty + dn(dc, tf, '0') + G && yy + dn(dc, XT, '0') <= sep - G) txt(dc, c, yy, XT, String(w), P.dim); } }
-  else if (ut.length > 0) put(dc, c, below(dc, gy + dn(dc, gf, '0'), sf, 0), sf, ut, T(S * .8), P.fg, false, R0); // clear of the page dots
+  for (let i = 0; i < 2; i++) trBtn(dc, S, P, S * xs[i], gy, (i === 0 ? '-' : '+') + R.step, i === 1, false);
+  if (ut.length > 0) put(dc, c, below(dc, gy + dn(dc, gf, '0'), sf, 0), sf, ut, T(S * .8), P.fg, false, R0); // clear of the page dots
 }
 // 28.11.: the workout page (where am I, what comes next, how long is left): the repeat's counter (else the step's label), the target and
 // the time left in the step, the workout as blocks under a magnifying glass (the step now wide in the middle with its progress and a
@@ -1147,7 +1127,7 @@ function trSkip(dc, F, S, P) {
   if (i + 1 >= n) { const lf = byInk(dc, [ME, SM, XT], S * .12); put(dc, c, cy, lf, 'Last step', T(S * .8), P.fg, false, R0); return; }
   // the pill: a big touch target in the middle
   const ph = S * .17, pwd = S * .56;
-  pill(dc, c, cy, pwd, ph, prOn(F, 'skip') ? P.fg : P.acc);
+  pill(dc, c, cy, pwd, ph, P.acc);
   put(dc, c, cy, inPill(dc, 'SKIP', [ME, SM, XT], pwd - S * .04, ph), 'SKIP', S, P.ink, false, R0);
   LAY.k0 = (cy - ph / 2.0) / S; LAY.k1 = (cy + ph / 2.0) / S; LAY.kw = pwd / 2.0 / S;
   // the next step: its name and watts
@@ -1556,7 +1536,7 @@ function dayInfo(e, why) { const b = e.min + ' min, ' + TODAY_SPN[e.sp]; return 
 // TODAY (SUGGESTED) above the pill, the name in the pill, "58 min, Trainer" under it (the rows below move down for it); off the centre
 // "Today" / "Suggested" like a sport
 function homeCard(dc, F, S, P, sum) {
-  const items = homeItems(F), n = items.length, c = S / 2, G = gap(S), ph = S * .14, w = T(S * .52), pos = listPos(F), pr = prRow(F), e = todayList(F)[0];
+  const items = homeItems(F), n = items.length, c = S / 2, G = gap(S), ph = S * .14, w = T(S * .52), pos = F.sel, e = todayList(F)[0];
   logo(dc, S, S * .12, P.cKraft, P);
   const tb = downTo(dc, XT, 'RIDEFRAME', S * .12, R0) + dn(dc, XT, 'R'), pts = !!sum && sum.pts != null, et = pts ? S * .86 - up(dc, SM) : S * (.5 + R0);
   const k0 = pos < 0 ? 1 + pos : 1 - pos, gb = k0 > 0 ? (inkH(dc, XT) + G) * (k0 > 1 ? 1 : k0) : 0; // the card's line under it, while it is near the centre
@@ -1565,7 +1545,7 @@ function homeCard(dc, F, S, P, sum) {
     if (i === 0 && on) {
       const nf = inPill(dc, e.n, [ME, SM, XT], S * .66, ph), lt = F.today ? 'TODAY' : 'SUGGESTED', ly = above(dc, y - ph / 2, XT, lt, S);
       if (y - ph / 2 < tb + G || y + ph / 2 > et) continue;
-      pill(dc, c, y, S * .74, ph, pr === i ? P.fg : P.acc); put(dc, c, y, nf, e.n, T(S * .66), P.ink, true, R0);
+      pill(dc, c, y, S * .74, ph, P.acc); put(dc, c, y, nf, e.n, T(S * .66), P.ink, true, R0);
       if (ly - up(dc, XT) >= tb + G) put(dc, c, ly, XT, lt, S, P.acc, false, R0);
       const sy = below(dc, y + ph / 2, XT, 0), st = dayInfo(e, !F.today);
       if (sy + dn(dc, XT, 'g') <= et && k0 > .7) put(dc, c, sy, XT, st, T(S * .7), P.fg, false, R0);
@@ -1573,9 +1553,9 @@ function homeCard(dc, F, S, P, sum) {
     }
     const f = b > 1 ? XT : (b > 0 ? byInk(dc, [TI, XT], S * HOME_DY - 2 * G - S * .01) : inPill(dc, 'Ag', [ME, SM, XT], S, ph)), lab = i === 0 ? (F.today ? 'Today' : 'Suggested') : homeLab(dc, k, f, w);
     if (y - up(dc, f) < tb + G || y + dn(dc, f, lab) > et) continue;
-    if (on) pill(dc, c, y, S * .74, ph, pr === i ? P.fg : P.acc);
+    if (on) pill(dc, c, y, S * .74, ph, P.acc);
     icon(dc, i === 0 ? spIcon(e.sp) : k, S * .25, y, S * (b > 1 ? .06 : (b > 0 ? .075 : .085)), on ? P.ink : (b > 1 ? P.far : P.acc));
-    putL(dc, S * .33, y, f, lab, w, on ? P.ink : (pr === i ? P.acc : (b > 1 ? P.far : (b > 0 ? P.dim : P.fg))), false, R0);
+    putL(dc, S * .33, y, f, lab, w, on ? P.ink : (b > 1 ? P.far : (b > 0 ? P.dim : P.fg)), false, R0);
     LAY.rows.push([i - F.sel, y / S]);
   }
   if (pts) points(dc, S, P, sum, 0);

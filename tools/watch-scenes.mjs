@@ -54,7 +54,6 @@ function ride(o = {}) {
   Object.assign(R, { t: 5025, tgt: o.tgt || 1000, step: 25, pg: o.pg || 0, st: 'run', pwSum: 1250 * 5025, pwMax: 1888, kj: 6281, np4: 1250 ** 4 * 10, npN: 10, cadSum: 120 * 5025, cadN: 5025, hrSum: 188 * 5025, hrN: 5025, hrMax: 199, bT0: 25, bSum: 1250 * 5000, bN: 5000 });
   F.scr = SCR.TREC; return F;
 }
-const W = (c, scr) => ({ wheel: { c, scr, until: Infinity } });
 /** 1.13.2: the trainer's ride paused (START: the pause list) */
 const tPaused = F => go(F, ['start']);
 /** 1.13.2: a strength session paused from its rest (worst case: the 102.5 kg x 100 incline, 1:23:45) */
@@ -128,10 +127,8 @@ const HIST_W = () => [['ride', '', NOW, 12312359, 5025, 123456, 199, 199, 1250, 
   ['kraft', '', NOW, 12312359, 5025, 0, 199, 199, 0, 0, 0, 88, 188, 1, 'e']];
 function hist(scr, sel, l = HIST_W()) { const F = mk({ last: 'run' }); setHist(F, l); F.menu = ['History', 'Sync now', 'Pair with phone']; F.back = SCR.HOME; F.scr = scr; F.sel = sel; F.hi = sel; return { F }; }
 /** [id, label, () => { F, now?, sum?, ui? }] */
-/** 27.11.6: the list of F mid-drag: drawn at listPos = sel + x (the selection follows the finger: the row nearest the centre) */
-function drag(F, x, o = {}) { const n = F.scr === SCR.HOME ? 5 : 99; F.lpos = F.sel + x; F.sel = Math.max(0, Math.min(n - 1, Math.round(F.lpos))); F.lmode = 1; F.lscr = F.scr; return { F, ...o }; }
 /** 27.11.6 DESIGN ONLY: a trainer chooser list on the wheel (items, selection, its sub line, mid-drag x, title) */
-function design(items, sel, sub, x = 0, title = 'INDOOR TRAINER') { const F = trainer('ready'); F.scr = SCR.TPICK; F.sel = sel; if (x) { F.lpos = sel + x; F.sel = Math.round(F.lpos); F.lmode = 1; F.lscr = F.scr; }
+function design(items, sel, sub, x = 0, title = 'INDOOR TRAINER') { const F = trainer('ready'); F.scr = SCR.TPICK; F.sel = sel;
   return { F, ui: { design: { items, title, tshort: title === 'INDOOR TRAINER' ? 'TRAINER' : title, sub } } }; }
 export const SCENES = [
   ['home', 'Start menu (Strength on top), week points', () => ({ F: mk(), sum: SUM })],
@@ -147,14 +144,10 @@ export const SCENES = [
   ['pick-plan', 'Exercise list in a workout', () => { const F = onSet('incline', { kg: 102.5, reps: 100, logged: 3, plan: true }); F.scr = SCR.PICK; F.sel = 1; return { F }; }],
   ['set-kg', 'SET: 102.5 kg x 100, last time, SET 10 OF 10', () => ({ F: onSet('incline', { kg: 102.5, reps: 100, logged: 9, plan: true }), now: NOW })],
   ['set-reps', 'SET: reps focused, free', () => ({ F: onSet('incline', { kg: 102.5, reps: 100, logged: 1, focus: 1 }) })],
-  ['set-wheel-kg', 'SET: wheel on kg mid-drag', () => { const F = onSet('incline', { kg: 102.5, reps: 100, logged: 1 }); return { F, ui: W(0, SCR.SET) }; }],
-  ['set-wheel-reps', 'SET: wheel on reps mid-drag', () => { const F = onSet('incline', { kg: 102.5, reps: 99, logged: 1, focus: 1 }); return { F, ui: W(1, SCR.SET) }; }],
   ['set-bw', 'SET: bodyweight BW x 100', () => ({ F: onSet('pull', { kg: 0, reps: 100, logged: 1 }) })],
   ['set-bw-plus', 'SET: bodyweight +22.5 kg', () => ({ F: onSet('pull', { kg: 22.5, reps: 100, logged: 0, focus: 0 }) })],
-  ['set-bw-wheel', 'SET: bodyweight wheel on kg', () => { const F = onSet('pull', { kg: 2.5, reps: 100, logged: 1, focus: 0 }); return { F, ui: W(0, SCR.SET) }; }],
   ['set-time', 'SET: timed 10:00 (GO)', () => ({ F: onSet('plank', { kg: 0, reps: 595, logged: 0 }) })],
   ['set-time-held', 'SET: timed, hold clock running', () => { const F = onSet('plank', { kg: 0, reps: 600, logged: 1 }); F.holdAt = NOW - 599; return { F }; }],
-  ['set-time-wheel', 'SET: timed wheel', () => { const F = onSet('plank', { kg: 0, reps: 595, logged: 1 }); return { F, ui: W(1, SCR.SET) }; }],
   ['rest', 'REST: 3 sets, NEXT', () => { const F = onSet('incline', { kg: 102.5, reps: 100, logged: 5 }); F.scr = SCR.REST; F.restLen = 600; F.restEnd = NOW + 595; return { F }; }],
   ['rest-plan', 'REST: next exercise of a workout', () => { const F = onSet('incline', { kg: 102.5, reps: 100, logged: 10, plan: true }); F.plan.i = 3; F.scr = SCR.REST; F.restLen = 120; F.restEnd = NOW + 4; return { F }; }],
   ['sum', 'Summary page 1', () => { const F = mk(); F.scr = SCR.SUM; F.sel = 0; F.sum = { dur: 5025, sets: 188, vol: 123456, exs: 12, prs: 12, st: 'saved', hr: { avg: 188, max: 199 }, ex: [] }; return { F }; }],
@@ -205,7 +198,6 @@ export const SCENES = [
   ['tscan-lost', 'Trainer: lost', () => ({ F: trainer('lost', { ever: true }) })],
   ['trec', 'Trainer ride: 1000 W target', () => ({ F: ride() })],
   ['trec-noerg', 'Trainer ride: power only, no ERG', () => ({ F: ride({ ctl: false }) })],
-  ['trec-wheel', 'Trainer ride: wheel on the target', () => { const F = ride({ tgt: 975 }); return { F, ui: W(0, SCR.TREC) }; }],
   ['trec-body', 'Trainer ride: body page (free ride: page 2 of 3)', () => ({ F: ride({ pg: 1 }) })],
   ['trec-stats', 'Trainer ride: stats page (the last)', () => ({ F: ride({ pg: 2 }) })],
   ['trec-nocad', 'Trainer ride: no cadence from the trainer (--)', () => ({ F: ride({ noCad: true }) })],
@@ -216,37 +208,19 @@ export const SCENES = [
   ['trec-nohr', 'Trainer ride: lost, no heart rate', () => { const F = ride(); F.link.st = 'lost'; F.hr = 0; return { F }; }],
   ['tpick', 'Trainer chooser: Free ride / Training (7 workouts with the built-in 30 / 15)', () => { const F = trainer('ready'); F.rides = RSET; F.scr = SCR.TPICK; F.tlev = 0; F.sel = 1; return { F }; }],
   ['tpick-cat', 'Trainer chooser: the categories', () => { const F = trainer('ready'); F.rides = RSET; F.scr = SCR.TPICK; F.tlev = 1; F.sel = 2; return { F }; }],
-  ['tpick-cat-drag', 'Trainer chooser: the categories mid-drag', () => { const F = trainer('ready'); F.rides = RSET; F.scr = SCR.TPICK; F.tlev = 1; F.sel = 2; return drag(F, .45); }],
   ['tpick-wk', 'Trainer chooser: VO2max workouts (long name), the length', () => { const F = trainer('ready'); F.rides = RSET; F.scr = SCR.TPICK; F.tlev = 2; F.tcat = 'v'; F.sel = 0; return { F }; }],
   ['tpick-wk-other', 'Trainer chooser: Other (no category), one workout', () => { const F = trainer('ready'); F.rides = [...RSET, { id: 'o1', n: 'Old cached ride', s: [[1200, 150]] }]; F.scr = SCR.TPICK; F.tlev = 2; F.tcat = 'o'; F.sel = 0; return { F }; }],
   ['tpick-free', 'Trainer: Free ride, still connecting', () => { const F = trainer('conn'); F.scr = SCR.TPICK; F.sel = 0; return { F }; }],
-  /* ---- 27.11.6: the wheel, mid-drag (the list between two rows: listPos, Flow.lpos) and one scroll step as a filmstrip ---- */
-  ['home-drag', 'Start menu mid-drag (half a row on)', () => drag(mk(), .45, { sum: SUM })],
-  ['home-drag-up', 'Start menu mid-drag (half a row back)', () => { const F = mk(); F.sel = 2; return drag(F, -.45, { sum: SUM }); }],
-  ['pick-drag', 'Exercise list mid-drag (half a row on)', () => { const F = go(mk(), ['start', 'start']); F.sel = 1; return drag(F, .45); }],
-  ['pick-drag-up', 'Exercise list mid-drag (half a row back)', () => { const F = onSet('incline', { kg: 102.5, reps: 100, logged: 3, plan: true }); F.scr = SCR.PICK; F.sel = 2; return drag(F, -.45); }],
-  ['pick-over', 'Exercise list pulled past the top', () => { const F = go(mk(), ['start', 'start']); F.sel = 0; return drag(F, -.3); }],
-  ['pause-drag', 'Pause list mid-drag (half a row on)', () => { const F = tPaused(ride()); F.sel = 1; return drag(F, .45); }],
-  ['pause-drag-up', 'Pause list mid-drag (half a row back)', () => { const F = rec('ride'); go(F, ['start']); F.sel = 2; return drag(F, -.45); }],
   ['menu-ms', 'Menu: the frame time in the title (1.13.1, worst case 999 ms)', () => { const F = onSet('incline', { kg: 102.5, reps: 100, logged: 3, plan: true }); go(F, ['menu']); F.sel = 1; F.frameMs = 999; return { F }; }],
-  ['menu-drag', 'Menu mid-drag', () => { const F = onSet('incline', { kg: 102.5, reps: 100, logged: 3, plan: true }); go(F, ['menu']); F.sel = 1; return drag(F, .3); }],
-  ['tpick-drag', 'Trainer workouts mid-drag', () => { const F = trainer('ready'); F.rides = RSET; F.scr = SCR.TPICK; F.tlev = 2; F.tcat = 'v'; F.sel = 1; return drag(F, -.45); }],
-  ...[0, .2, .4, .6, .8].map((x, k) => ['film-pick-' + (k + 1), 'Filmstrip ' + (k + 1) + '/5: exercise list, one row on (' + x + ')', () => { const F = go(mk(), ['start', 'start']); F.sel = 1; return drag(F, x); }]),
-  ...[0, .2, .4, .6, .8].map((x, k) => ['film-pause-' + (k + 1), 'Filmstrip ' + (k + 1) + '/5: pause list, one row on (' + x + ')', () => { const F = rec('ride'); go(F, ['start']); F.sel = 0; return drag(F, x); }]),
-  ...[0, .2, .4, .6, .8].map((x, k) => ['film-home-' + (k + 1), 'Filmstrip ' + (k + 1) + '/5: start menu, one row on (' + x + ')', () => drag(mk(), 1 + x, { sum: SUM })]),
   /* ---- 27.11.6 DESIGN ONLY (no flow yet): the indoor trainer's chooser after the trainer and the heart rate are connected ---- */
   ['design-tchoose', 'DESIGN: chooser Free ride / Training / Routes', () => design(['Free ride', 'Training', 'Routes'], 1, 'Workouts by type|By type')],
-  ['design-tchoose-drag', 'DESIGN: chooser mid-drag', () => design(['Free ride', 'Training', 'Routes'], 0, 'One target, + / - change it|One target', .45)],
   ['design-tcat', 'DESIGN: Training categories', () => design(['Endurance', 'Threshold', 'VO2max', 'Anaerobic', 'FTP test'], 2, '4 workouts', 0, 'TRAINING')],
-  ['design-tcat-drag', 'DESIGN: Training categories mid-drag', () => design(['Endurance', 'Threshold', 'VO2max', 'Anaerobic', 'FTP test'], 2, '4 workouts', -.45, 'TRAINING')],
   ['design-twk', 'DESIGN: a category\'s workouts (name + duration)', () => design(['VO2max 5 x 5', 'VO2max 30 / 15, 3 x 13', 'VO2max 4 x 4 min', 'Over-unders 3 x 9'], 1, '58 min, 5 x 5 min at 120 %|58 min', 0, 'VO2MAX')],
-  ['design-twk-drag', 'DESIGN: a category\'s workouts mid-drag', () => design(['VO2max 5 x 5', 'VO2max 30 / 15, 3 x 13', 'VO2max 4 x 4 min', 'Over-unders 3 x 9'], 1, '58 min|58 min', .45, 'VO2MAX')],
   ['tscan-chosen', 'Trainer: connected, a workout chosen', () => { const F = trainer('ready'); F.rides = [WKDEF]; F.tw = 1; return { F }; }],
   ['tscan-conn-chosen', 'Trainer: connecting, a workout chosen', () => { const F = trainer('conn'); F.rides = [WKDEF]; F.tw = 1; return { F }; }],
   ['trec-wk-hard', 'Workout: 13/13, SET 3, 1275 W, +25 W, next 1125 W', () => ({ F: wkRide() })],
   ['trec-wk-easy', 'Workout: recovery, -150 W, 1:23:45 left', () => { const F = wkRide({ at: 3000 + 600 + 1, ea: -150, tgt: 975 }); F.wk.tot = 5025 + 3601; return { F }; }],
   ['trec-wk-last', 'Workout: the last step', () => ({ F: wkRide({ last: true, tgt: 1000 }) })],
-  ['trec-wk-wheel', 'Workout: wheel on the target', () => { const F = wkRide(); return { F, ui: W(0, SCR.TREC) }; }],
   ['trec-wk-done', 'Workout done, free ERG', () => { const F = ride({ tgt: 100 }); F.wkDone = NOW + 20; return { F }; }],
   ['trec-wk-ramp', 'Workout: the warm-up ramp, a long label above, "100 TO 250 W" under the target', () => { const F = wkRide({ at: 1500, tgt: 1175 }); F.wk.lab[0] = 'Long warm-up ramp'; return { F }; }],
   ['trec-wk-ramp-adj', 'Workout: a ramp with an offset: "110 TO 260 W, +10 W"', () => { const F = wkRide({ at: 1500, tgt: 1185 }); F.wk.ea = 10; return { F }; }],
@@ -288,7 +262,6 @@ export const SCENES = [
   ['glance', 'Glance', () => { const F = mk(); F.scr = SCR.GLANCE; return { F, sum: SUM }; }],
   /* ---- 1.12. DESIGN STEP: today, the outdoor ride's power meter step, its new pages (worst case; DESIGN below: plausible numbers) ---- */
   ['home-today', 'Start menu: TODAY card (long name)', () => { const F = mk({ last: 'ride' }); setToday(F, W_TODAY, W_SUG); return { F, sum: SUM }; }],
-  ['home-today-drag', 'Start menu: TODAY card mid-drag', () => { const F = mk({ last: 'ride' }); setToday(F, W_TODAY, W_SUG); return drag(F, .45, { sum: SUM }); }],
   ['home-today-off', 'Start menu: TODAY card off the centre', () => { const F = mk({ last: 'ride' }); setToday(F, W_TODAY, W_SUG); F.sel = 1; return { F, sum: SUM }; }],
   ['home-sug', 'Start menu: SUGGESTED card', () => { const F = mk({ last: 'run' }); setToday(F, null, W_SUG); return { F, sum: SUM }; }],
   ['today', 'TODAY: planned + 2 suggestions, START', () => { const F = mk(); setToday(F, W_TODAY, W_SUG); F.rides = [W_TODAY_RIDE]; F.scr = SCR.TODAY; return { F }; }],
@@ -311,8 +284,8 @@ export const SCENES = [
   ['pscan-cal-none', 'Calibrate: Failed, Not supported, NEXT', () => ({ F: pmCal('cal', 'none') })],
   ['menu-home', 'Start menu\'s MENU: Sync now, Pair (1.13.6: History is on the start list)', () => ({ F: go(mk({ last: 'run' }), ['menu']) })],
   ['home-end', 'Start list, its last rows: History, Menu (1.13.6)', () => { const F = mk({ last: 'run' }); F.sel = homeItems(F).indexOf('menu'); return { F }; }],
-  ['home-hov', 'Start list, the finger down on a row: lit (1.13.6)', () => { const F = mk({ last: 'run' }); F.hov = { i: 1, scr: SCR.HOME, seen: true }; return { F }; }],
-  ['menu-fps', 'MENU title: version, frame time, mode (1.13.6, worst case)', () => { const F = go(mk({ last: 'run' }), ['menu']); F.frameMs = 188; F.stepL = true; return { F }; }],
+  ['menu-fps', 'MENU title: version, frame time (worst case)', () => { const F = go(mk({ last: 'run' }), ['menu']); F.frameMs = 188; return { F }; }],
+  ['menu-conn', 'MENU: Connected, the account\'s name under the rows (1.14.0, long name)', () => { const F = go(mk({ last: 'run', acct: 'Maximilian Mustermann-Langname' }), ['menu']); F.sel = 0; return { F }; }],
   ['hist-list', 'History: the ride selected, its day, time and km', () => hist(SCR.HIST, 0)],
   ['hist-list-other', 'History: a more sport with a long name', () => hist(SCR.HIST, 2)],
   ['hist-list-kraft', 'History: strength, its sets', () => hist(SCR.HIST, 4)],

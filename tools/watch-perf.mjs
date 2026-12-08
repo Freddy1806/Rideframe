@@ -126,9 +126,7 @@ export function frames(make, runs = RUNS) {
 /** one input on the trainer's workout list (tlev 2) RUNS x 50 times: ms per handle() */
 export function events(o) {
   const out = {}, K = 50;
-  const evs = [['drag', (F, i) => handle(F, 'drag', NOW, [(i % 2 ? -1 : 1) * .02, 1000 + i * 40])],
-    ['anim', (F, i) => { F.lmode = 3; F.lscr = F.scr; F.ltgt = F.sel; F.lpos = F.sel - .5; F.lt = 1000 + i * 50; handle(F, 'anim', NOW, 1000 + i * 50 + 50); }],
-    ['down', F => handle(F, 'down', NOW)],
+  const evs = [['down', F => handle(F, 'down', NOW)],
     ['scroll', (F, i) => handle(F, 'scroll', NOW, i % 2 ? -1 : 1)]];
   for (const [name, fn] of evs) {
     const F = tpick(2, o); let sum = 0, mx = 0;
@@ -138,18 +136,18 @@ export function events(o) {
   return out;
 }
 
-/** 1.13.6: the cost of one frame while a finger drags a list (smooth mode): per frame one merged 'drag' sample, then the frame; the list
- *  model must stay the same object (no rebuild), no font metric once warm, few text measurements. [name, () => F] of the lists */
-export const DRAG_CASES = [['home', CASES[0][1]], ['pick', CASES[1][1]], ['menu', CASES[2][1]], ['tpick2', CASES[5][1]]];
-export function dragFrames(make, runs = RUNS) {
+/** 1.14.0: the preview's list moved row by row ('scroll' one row, then the frame; on the watch the firmware's own list scrolls): the
+ *  list model must stay the same object (no rebuild), no font metric once warm, few text measurements. [name, () => F] of the lists */
+export const SCROLL_CASES = [['home', CASES[0][1]], ['pick', CASES[1][1]], ['menu', CASES[2][1]], ['tpick2', CASES[5][1]]];
+export function scrollFrames(make, runs = RUNS) {
   const F = make(), P = palette(false), model = listItems(F); let sum = 0, mx = 0, last = null, nW = 0, nM = 0, rebuilt = 0;
   screen(new CountDc({ dev: DEV }), F, P, NOW, { pts: 245, delta: 12 }, { hasTouch: true }); // warm
   for (let i = 0; i < runs; i++) {
-    const t1 = ms(); handle(F, 'drag', NOW, [(i % 10 < 5 ? 1 : -1) * .013, 1000 + i * 33]);
+    const t1 = ms(); handle(F, 'scroll', NOW, i % 10 < 5 ? 1 : -1);
     const dc = new CountDc({ dev: DEV }); screen(dc, F, P, NOW, { pts: 245, delta: 12 }, { hasTouch: true });
     const d = ms() - t1; sum += d; if (d > mx) mx = d; last = dc; nW = Math.max(nW, dc.nW); nM = Math.max(nM, dc.nM); if (listItems(F) !== model) rebuilt++;
   }
-  return { avg: sum / runs, max: mx, nW, nM, n: last.n, rebuilt, scr: F.scr, lmode: F.lmode };
+  return { avg: sum / runs, max: mx, nW, nM, n: last.n, rebuilt, scr: F.scr };
 }
 
 if (typeof process !== 'undefined' && import.meta.url === `file://${process.argv[1]}`) {
@@ -157,13 +155,13 @@ if (typeof process !== 'undefined' && import.meta.url === `file://${process.argv
   const res = { frames: {}, events: {} };
   for (const [name, mkF] of CASES) res.frames[name] = frames(mkF);
   res.events = events();
-  res.drag = Object.fromEntries(DRAG_CASES.map(([n, m]) => [n, dragFrames(m)]));
+  res.scroll = Object.fromEntries(SCROLL_CASES.map(([n, m]) => [n, scrollFrames(m)]));
   if (process.argv.includes('--json')) { console.log(JSON.stringify(res, null, 1)); process.exit(0); }
   const f3 = x => x.toFixed(3).padStart(7), p = (x, k = 5) => String(x).padStart(k);
   console.log(`frames on ${DEV} (${RUNS} runs, a second apart): avg ms, max ms; per frame: getTextWidthInPixels, font metric calls, drawText, shapes, all dc calls; the first frame's dc calls`);
   for (const [n, r] of Object.entries(res.frames)) console.log(`PERF frame ${n.padEnd(12)} ${f3(r.avg)} ${f3(r.max)} ${p(r.nW)} ${p(r.nM)} ${p(r.nT, 4)} ${p(r.nS, 4)} ${p(r.n)} ${p(r.cold.n)}`);
   console.log(`inputs on the trainer's workout list (tlev 2, ${res.events.down.items} rows): avg ms, max ms per handle()`);
   for (const [n, r] of Object.entries(res.events)) console.log(`PERF event ${n.padEnd(12)} ${f3(r.avg)} ${f3(r.max)}`);
-  console.log('1.13.6: a finger dragging a list, one sample + one frame each: avg ms, max ms; per frame at most: getTextWidthInPixels, font metric calls; dc calls; list model rebuilds');
-  for (const [n, r] of Object.entries(res.drag)) console.log(`PERF drag ${n.padEnd(13)} ${f3(r.avg)} ${f3(r.max)} ${p(r.nW)} ${p(r.nM)} ${p(r.n)} ${p(r.rebuilt)}`);
+  console.log('1.14.0: the preview\'s list one row on, then a frame: avg ms, max ms; per frame at most: getTextWidthInPixels, font metric calls; dc calls; list model rebuilds');
+  for (const [n, r] of Object.entries(res.scroll)) console.log(`PERF scroll ${n.padEnd(11)} ${f3(r.avg)} ${f3(r.max)} ${p(r.nW)} ${p(r.nM)} ${p(r.n)} ${p(r.rebuilt)}`);
 }

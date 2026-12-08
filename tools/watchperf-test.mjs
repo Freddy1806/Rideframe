@@ -109,11 +109,12 @@ test('1.13.3 garmin/tests/ZzPerfTest.mc has a PERF line for every screen of tool
   for (const [n] of CASES) assert.ok(z.includes('"' + n + '")'), 'ZzPerfTest.mc: ' + n);
 });
 
-/* ---- 1.13.6: a frame while the finger drags a list (smooth mode): the model is never rebuilt, no font metric, few measurements ---- */
-import { DRAG_CASES, dragFrames } from './watch-perf.mjs';
-test('1.13.6 dragging a list: one sample per frame moves only the rows: no list model rebuilt, no font metric, at most a frame\'s measurements', () => {
-  for (const [n, m] of DRAG_CASES) {
-    const r = dragFrames(m, 12); assert.equal(r.lmode, 1, n + ': the list follows the finger'); assert.equal(r.rebuilt, 0, n + ': the list model kept');
-    assert.equal(r.nM, 0, n + ': no font metric call'); assert.ok(r.nW <= 16, `${n}: ${r.nW} text measurements a frame`);
+/* ---- 1.14.0: the preview's list one row on (nothing follows a finger any more): the model is never rebuilt, no font metric, few measurements ---- */
+import { SCROLL_CASES, scrollFrames } from './watch-perf.mjs';
+test('1.14.0 a list in the preview moved row by row: no list model rebuilt, no font metric, at most a frame\'s measurements', () => {
+  for (const [n, m] of SCROLL_CASES) {
+    const c = scrollFrames(m, 12), r = scrollFrames(m, 12); // the first pass fills the fit cache with the rows newly in view (tpick2: 24 once)
+    assert.equal(c.rebuilt + r.rebuilt, 0, n + ': the list model kept'); assert.ok(c.nW <= 32, `${n}: ${c.nW} measurements, cold`);
+    assert.equal(c.nM + r.nM, 0, n + ': no font metric call'); assert.ok(r.nW <= 16, `${n}: ${r.nW} text measurements a frame`);
   }
 });

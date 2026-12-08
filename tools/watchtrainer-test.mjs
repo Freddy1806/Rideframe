@@ -151,14 +151,10 @@ test('the link alone: one GATT operation at a time, a failed subscription does n
   setTarget(L, 150, 5); setTarget(L, 160, 5); assert.equal(L.act.filter(a => a.k === 'write' && a.v[0] === 5).length, 1);
 });
 
-test('23.11.7 wheel on the ERG target: one step of the current size per finger step, latest wins, limits, not on the stats page', () => {
+test('1.14.0 no wheel any more: a finger never changes the ERG target by dragging; held DOWN = one step', () => {
   const [F, K] = ride(); assert.equal(F.tr.tgt, 100); F.cues = [];
-  ev(F, K, 1006, ['wheel', [0, 1]]); assert.equal(F.tr.tgt, 105); ev(F, K, 1006, ['wheel', [0, 2]]); assert.equal(F.tr.tgt, 115); assert.equal(K.tgt, 115, 'sent');
-  assert.deepEqual(F.cues, ['tick', 'tick']); ev(F, K, 1006, ['item', 2]); assert.equal(F.tr.step, 10); ev(F, K, 1006, ['wheel', [0, -1]]); assert.equal(F.tr.tgt, 110, 'onto the 10 grid');
-  K.hold = true; const w0 = tgtWrites(K).length; ev(F, K, 1007, ['wheel', [0, 1]], ['wheel', [0, 1]], ['wheel', [0, 1]]); assert.equal(F.tr.tgt, 140);
-  for (const e of K.release()) handle(F, 'ble', 1007, e); radio(F, K, 1007); assert.equal(K.tgt, 140, 'the newest target reached the trainer'); assert.ok(tgtWrites(K).length <= w0 + 2, 'latest wins: no write per step');
-  ev(F, K, 1008, ['wheel', [0, -500]]); assert.equal(F.tr.tgt, W_MIN); ev(F, K, 1008, ['wheel', [0, 500]]); assert.equal(F.tr.tgt, W_MAX);
-  F.tr.pg = 1; ev(F, K, 1009, ['wheel', [0, -3]]); assert.equal(F.tr.tgt, W_MAX, 'another page: no wheel'); assert.equal(F.scr, SCR.TREC);
+  ev(F, K, 1006, ['wheel', [0, 3]]); assert.equal(F.tr.tgt, 100, 'no wheel event'); assert.equal(F.scr, SCR.TREC);
+  ev(F, K, 1006, 'downHold'); assert.equal(F.tr.tgt, 95); assert.equal(K.tgt, 95, 'sent');
 });
 
 /* ---- 27.11.: workouts on the watch (js/watchtrainer.js newWk ... = Trainer.mc TWork; js/watchflow.js tPick ... = Flow.mc) ---- */
@@ -254,7 +250,7 @@ test('riding the 30 / 15: steps by the clock, ramps once a second, short efforts
   assert.ok(F.wkDone > F.tr.ts && F.wkDone <= F.tr.ts + WK_DONE_S, '"Workout done" for a while');
   ev(F, K, F.tr.ts, ['item', 1]); assert.equal(F.tr.tgt, 90, 'then + / - as in a free ride (onto the 5 W grid)');
 });
-test('+ / - in a workout: hard offset in a hard step, easy offset in an easy one, both stay; held = one step; the wheel; sent at once', () => {
+test('+ / - in a workout: hard offset in a hard step, easy offset in an easy one, both stay; held = one step; sent at once', () => {
   const [F, K] = wkRide(); const W = F.wk; secs(F, K, 1170 + 5); assert.equal(K.tgt, WK_FB_HARD);
   ev(F, K, F.tr.ts, ['item', 1], 'upHold'); assert.equal(W.ha, 10); assert.equal(F.tr.tgt, WK_FB_HARD + 10); assert.equal(K.tgt, WK_FB_HARD + 10, 'sent at once');
   secs(F, K, 30); assert.equal(K.tgt, 125, 'the float unchanged'); ev(F, K, F.tr.ts, 'downHold'); assert.equal(W.ea, -5); assert.equal(K.tgt, 120);
@@ -262,7 +258,7 @@ test('+ / - in a workout: hard offset in a hard step, easy offset in an easy one
   secs(F, K, 15 + 45 * 11 + 30); assert.equal(K.tgt, 125, 'the rest between the sets: 130 - 5'); assert.equal(wkShown(W), 'REST');
   ev(F, K, F.tr.ts, ['item', 1]); assert.equal(W.ea, 0, 'the + zone'); ev(F, K, F.tr.ts, 'upHold'); assert.equal(W.ea, 5, 'held: one step'); assert.equal(K.tgt, 135);
   ev(F, K, F.tr.ts, ['item', 2], 'upHold'); assert.equal(F.tr.step, 10); assert.equal(W.ea, 15, 'the step size counts');
-  handle(F, 'wheel', F.tr.ts, [0, -2]); radio(F, K, F.tr.ts); assert.equal(W.ea, -5, 'the wheel: 2 steps down'); assert.equal(K.tgt, 125); assert.ok(F.cues.includes('tick'));
+  ev(F, K, F.tr.ts, 'downHold', 'downHold'); assert.equal(W.ea, -5, 'held DOWN twice: 2 steps down'); assert.equal(K.tgt, 125); assert.ok(F.cues.includes('tick'));
   for (let i = 0; i < 40; i++) ev(F, K, F.tr.ts, 'downHold'); assert.equal(W.ea, -150, 'at most -150 W'); assert.equal(K.tgt, 50, 'never below 50 W');
   assert.equal(W.ha, 10, 'the hard offset is its own');
 });
@@ -570,7 +566,7 @@ test('1.13.1 SKIP in Monkey C: TWork.skip, Flow.wkSkip, the page, the pill (Draw
 /* ---- 1.13.1 (the owner on the fenix 8: a trainer free ride ended by itself after some minutes, the ride lost): garmin/tests/ZzSmokeTest.mc
  *      smokeTrainerLong, the same 30 minutes in the twin: second by second, the trainer's data several times a second, no GPS ---- */
 test('1.13.1 a 30 minute free ride, tick by tick: BLE power / cadence, heart rate, pages, a pause, a lost link; every frame drawn, nothing grows', () => {
-  const [F, K] = ride(); assert.equal(F.scr, SCR.TREC); assert.equal(F.wk, null); F.stepL = true;
+  const [F, K] = ride(); assert.equal(F.scr, SCR.TREC); assert.equal(F.wk, null);
   const P = palette(false); let revs = 0, ct = 0, paused = 0, t = F.tr.ts;
   for (let s = 0; s < 1800; s++) {
     t++; const pw = 150 + (s * 37) % 250, cad = 80 + s % 20; revs = (revs + 1) % 65536; ct = (ct + 700) % 65536;
