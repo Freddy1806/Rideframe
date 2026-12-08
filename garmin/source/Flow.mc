@@ -1839,7 +1839,7 @@ class Flow {
         }
         if (ev == E_MENU) { if (s == S_HOME || s == S_PICK || s == S_SET || s == S_REST) { openMenu(); } return; }
         if (s == S_PAUSE && !pzOn) { scr = rec != null ? S_REC : (tr != null ? S_TREC : S_HOME); return; }
-        if (s == S_GLANCE) { if (ev == E_START || ev == E_TAP) { sel = 0; scr = paired ? S_HOME : S_PAIR; } return; }
+        if (s == S_GLANCE) { if (ev == E_START || ev == E_TAP) { sel = 0; scr = S_HOME; } return; } // 1.14.0: the start list, paired or not (js)
         if (s == S_READY) {
             if (ev == E_START || ev == E_TAP) { begin(now); }
             else if ((ev == E_UP || ev == E_DOWN) && !"other".equals(sp)) { openRoutes(); }
