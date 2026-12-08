@@ -76,8 +76,10 @@ async function boot() {
   if (!params.has('noinsel')) Object.assign(REAL, { insel_koenig: 'island · North Pass, castle summit, lighthouse', insel_feierabend: 'island · East Saddle and the cliffs',
     insel_suedsattel: 'island · river valley, South Saddle, beach', insel_westpass: 'island · monastery and the West Pass', insel_bruecke: 'island · 5 km bridge over the sea to Seal Isle', insel_runde: 'island · the whole coast ring' });
   REAL.highlands70 = 'real Highland road · viaduct, lochs, Glen Coe'; // Highland Crossing (tools/highlands/augment.py): its own world of models
+  REAL.highlands_leven = 'loop round Loch Leven · Glencoe, Kinlochleven, Ballachulish Bridge'; // the same Highland world, json "hl" settings
+  REAL.alnwick_loop = 'Northumberland loop · Alnwick castle, Alnmouth coast, Warkworth'; // lowland look of the Highland world (json "hl".look)
   await Promise.all(Object.entries(REAL).map(async ([id, what], k) => { const real = await loadRealTrack(id); if (!real) return;
-    BUILTIN[id] = () => ({ id, name: ({ kueste60: 'Coast Road', highlands70: 'Highland Crossing' })[id] || real.name || id, place: `${(real.length / 1000).toFixed(0)} km ${what} · ${real.gain} m climb`, source: 'demo', parts: [], track: real, createdAt: 2 + k, thumb: demoThumb(real, 1200) }); }));
+    BUILTIN[id] = () => ({ id, name: ({ kueste60: 'Coast Road', highlands70: 'Highland Crossing', highlands_leven: 'Loch Leven Loop', alnwick_loop: 'Castle Loop Northumberland' })[id] || real.name || id, place: `${(real.length / 1000).toFixed(0)} km ${what} · ${real.gain} m climb`, source: 'demo', parts: [], track: real, createdAt: 2 + k, thumb: demoThumb(real, 1200) }); }));
   await reload();
   await loadShared();
   if (params.has('seed')) await seedDemoRides();
