@@ -8,7 +8,7 @@ const $ = s => document.getElementById(s);
 const rid = new URLSearchParams(location.search).get('route');
 const track = (rid && makeBuiltinTrack(rid)) || (rid && rid !== 'coast' && await loadRealTrack(rid)) || makeCoastTrack(), L = track.length;
 $('rname').textContent = track.name || 'Rocky Coast';
-globalThis.__rfWorld = /^highlands/.test(track.dem?.file || '') ? 'highlands' : 'lofoten'; // which world's models load (assets.js): before lofoten.js is imported
+globalThis.__rfWorld = track.dem?.world || (/^highlands/.test(track.dem?.file || '') ? 'highlands' : 'lofoten'); // which world's models load (assets.js): before lofoten.js is imported
 const { WorldScene, prepareWorld } = await import('./lofoten.js');
 await prepareWorld(track);
 track.__sunset = new URLSearchParams(location.search).get('sunset') === '1'; track.__overcast = new URLSearchParams(location.search).has('overcast');

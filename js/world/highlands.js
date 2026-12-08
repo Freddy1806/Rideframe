@@ -13,18 +13,45 @@
 import * as THREE from 'three';
 import { ROAD_W, DS, smooth, lerp, rng } from './field.js';
 
-export const isHighlands = t => /^highlands/.test(t?.dem?.file || '');
+export const isHighlands = t => (t?.dem?.world || (/^highlands/.test(t?.dem?.file || '') ? 'highlands' : '')) === 'highlands'; // json "world": the Loch Leven and Northumberland loops use the same world of models
 const QS = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
-const GLEN0 = 53500, GLEN1 = 56500;              // Glen Coe begins: heavier mist, darker light from here to Rannoch Moor
+/** What differs between the Highland tracks (json "hl", tools/highlands/augment.py route cfg), with route A (Highland Crossing,
+ *  highlands70: no "hl" in its json) as the default. Road distances in metres.
+ *  look      'highland' (moor browns, heather, bracken) or 'lowland' (green pasture fields, hedgerows, deciduous trees: Northumberland)
+ *  glen      ramps of the dark glen light and heavy mist: [a, b] rises from a to b and stays, [a, b, c, e] falls again from c to e
+ *  moor      ramps of the open moor (cotton grass, peat hags)
+ *  cascades  [from, to, max count]; mist { from: banks every 260-560 m from here to the end, at: [single banks] }
+ *  wraiths   [d | { d, shore: true (between the road and the loch) }]; ravens [d]; owls [{ sp } | { d, off }] (circling a set piece or a spot)
+ *  owlery    { sp, at: [[dd, off], ...] }: the owl tower near a set piece; ruins [d]: bothies and cottage ruins; keeps [[model, d, [offs]]]
+ *  market    set piece of the cauldron market, witch's cottage, rune ring and stone circle; stones [d]: rows of standing stones (default after the market)
+ *  landmarks [{ sp, models: [names], scale, clear (m from the road edge), yaw (added), far_lod_m, extra: [[model, dx, dz, yaw, scale]] }]
+ *  terraces  village names that get stone terraces among the cottages; finishInn: the inn at the finish; stoneMax: longest span (m) for the stone bridges
+ *  townRun   length (m) of the street of stone terraces in a town (default 520)
+ *  grey, fog light and haze at the clear end of the scale; magic: lanterns and a wizard at the landmarks (lowland, sparingly) */
+const ROUTE_A = { look: 'highland', glen: [[53500, 56500]], moor: [[63000, 66000]], cascades: [55600, 64800, 5], mist: { from: 54200, at: [800, 1500, 5200, 9800, 14500] },
+  wraiths: [60900, 63500, 67100], ravens: [57800, 61500, 65200], owls: [], owlery: { sp: 'kinlocheil', at: [[120, 38], [160, 52], [-90, 44], [260, 40]] },
+  ruins: [9600, 16800, 34200, 58600, 62100, 66300, 68900], keeps: [['highland_burg', 30600, [-48, -60, -38, 55]], ['burgruine', 43900, [-55, -70, 60, 80]], ['torhaus_ruine', 57300, [70, 95, -80]]],
+  market: 'glencoe_village', stones: null, landmarks: [], terraces: [], finishInn: true, stoneMax: 42, grey: 0.55, fog: 1.15, magic: false };
+const ramp = (list, d) => { let v = 0; for (const r of list || []) v = Math.max(v, r.length > 2 ? Math.min(smooth(r[0], r[1], d), 1 - smooth(r[2], r[3], d)) : smooth(r[0], r[1], d)); return v; };
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ'), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _v = new THREE.Vector3();
+const PASTURE = new THREE.Color(0.84, 0.96, 0.74), LEY = new THREE.Color(0.74, 1.0, 0.62), PLOUGH = new THREE.Color(1.55, 0.72, 0.62), STUBBLE = new THREE.Color(1.75, 1.02, 0.55), ROUGH = new THREE.Color(1.3, 0.9, 0.85); // lowland fields over the green grass map: pasture, a fresh ley, winter ploughland, stubble, rough grazing
 const MOOR = new THREE.Color(2.0, 0.74, 1.9), HEATHER = new THREE.Color(1.9, 0.66, 2.5), BRACKEN = new THREE.Color(2.6, 0.72, 0.95), WINTER = new THREE.Color(1.15, 0.92, 1.05); // the grass map is green with almost no blue: browns need a strong red and blue lift // multiply the (green) grass map: tawny winter moor
 export const HL_FOG = new THREE.Color(0x98a4b2);
 
 export class Highlands {
   constructor(w, A) {
     this.w = w; this.A0 = A; const f = this.f = w.field, dem = w.track.dem || {};
-    this.L = w.track.length; this.sp = dem.setpieces || {};
-    f.snowLine = 880; f.rockLine = 470; f.grassDry = 0.55; // only the tops of the Glen Coe peaks carry snow; bare rock from ~470 m
+    this.L = w.track.length; this.sp = dem.setpieces || {}; const C = this.cfg = { ...ROUTE_A, ...(dem.hl || {}) }; this.low = C.look === 'lowland';
+    if (this.low) { // Northumberland: green pasture in a patchwork of fields (one tint per field of ~120 x 170 m, turned 0.5 rad), no snow, rock only on crags
+      f.snowLine = 3000; f.rockLine = 900; f.grassDry = 0.32;
+      const cs = Math.cos(0.5), sn = Math.sin(0.5), FIELDS = [PASTURE, PASTURE, LEY, PASTURE, STUBBLE, PLOUGH, PASTURE, LEY, ROUGH];
+      f.tint = (c, x, z, h, ny, n, n2) => {
+        const u = x * cs + z * sn, v = -x * sn + z * cs, i = Math.floor(u / 170 + n2 * 0.08), j = Math.floor(v / 120 + n2 * 0.08), k = ((i * 73856093) ^ (j * 19349663)) >>> 0;
+        const t = smooth(0.96, 0.85, ny) > 0.5 ? ROUGH : FIELDS[k % FIELDS.length], a = 0.85 - 0.15 * n, b = 0.92 + 0.12 * ((k >> 8) % 7) / 6; // fields on the gentle ground, rough grass on the banks
+        c.setRGB(c.r * (1 + (t.r - 1) * a) * b, c.g * (1 + (t.g - 1) * a) * b, c.b * (1 + (t.b - 1) * a) * b);
+      };
+    } else
+    f.snowLine = 880, f.rockLine = 470, f.grassDry = 0.55, // only the tops of the Glen Coe peaks carry snow; bare rock from ~470 m
     f.tint = (c, x, z, h, ny, n, n2, n3) => { // winter Highland ground: straw moor grass, purple-brown heather, rust bracken
       c.multiply(WINTER);
       const moor = smooth(40, 260, h + n * 90);
@@ -87,17 +114,18 @@ export class Highlands {
   sAtRoad(d) { const k = Math.max(0, Math.min(this.dRail.length - 1, Math.round(d / 50))); return this.dRailDist[k] < 600 ? this.dRail[k] : -1; }
 
   // ---------------- light and weather ----------------
-  glen(d) { return smooth(GLEN0, GLEN1, d); }
+  glen(d) { return ramp(this.cfg.glen, d); }
+  moorAt(d) { return ramp(this.cfg.moor, d); }
   /** the winter sun at 56.9° N: low in the south (azimuth counted west of north like the Lofoten sun), lower over the ride */
   sun(u, out, sunset) {
     const k = u * u * (3 - 2 * u), el = THREE.MathUtils.degToRad(sunset ? (u <= 0.6 ? 9 - 13 * u : 1.2 - 15 * (u - 0.6)) : 10 - 3.5 * k), az = THREE.MathUtils.degToRad(sunset ? 170 - 40 * u : 192 - 36 * u);
     return out.set(-Math.cos(el) * Math.sin(az), Math.sin(el), -Math.cos(el) * Math.cos(az));
   }
   sky(d, cover, veil) { const g = this.glen(d), oc = this.w.track.__overcast ? 1 : 0;
-    return { cover: Math.max(cover, 0.5 + 0.35 * g, 0.9 * oc), veil: Math.max(veil, 0.25 + 0.5 * g, 0.72 * oc) }; }
-  grey(d) { return Math.min(0.92, 0.55 + 0.33 * this.glen(d) + (this.w.track.__overcast ? 0.35 : 0)); }
-  fogK(d) { return 1.15 + 1.5 * this.glen(d) + (this.w.track.__overcast ? 0.6 : 0); }
-  mistK(d) { return Math.min(1, 0.25 + 0.75 * this.glen(d) + (this.w.track.__overcast ? 0.25 : 0)); }
+    return { cover: Math.max(cover, (this.low ? 0.35 : 0.5) + 0.35 * g, 0.9 * oc), veil: Math.max(veil, (this.low ? 0.12 : 0.25) + 0.5 * g, 0.72 * oc) }; }
+  grey(d) { return Math.min(0.92, this.cfg.grey + 0.33 * this.glen(d) + (this.w.track.__overcast ? 0.35 : 0)); }
+  fogK(d) { return this.cfg.fog + 1.5 * this.glen(d) + (this.w.track.__overcast ? 0.6 : 0); }
+  mistK(d) { return Math.min(1, (this.low ? 0.08 : 0.25) + 0.75 * this.glen(d) + (this.w.track.__overcast ? 0.25 : 0)); }
 
   // ---------------- models ----------------
   ok(e) { // loaded and shown at this graphics level
@@ -134,7 +162,7 @@ export class Highlands {
     const tries = (fn, list) => { for (const a of list) { const o = fn(...a); if (o) return o; } return null; };
     this.tries = tries;
     this._viaduct(); this._station(); this._castle(); this._monument(); this._bridges(); this._crossing();
-    this._villages(); this._glencoe(); this._ruins(); this._cascades(); this._mist(); this._wraiths(); this._birds(); this._train();
+    this._landmarks(); this._villages(); this._glencoe(); this._ruins(); this._cascades(); this._mist(); this._wraiths(); this._birds(); this._train(); this._livestock();
     this._groundPlan();
     console.info(`RIDEFRAME Highlands: ${this.props.length} eigene Objekte, Bahn ${(this.rLen / 1000 || 0).toFixed(1)} km, ${(performance.now() - t0).toFixed(0)} ms`);
   }
@@ -142,7 +170,7 @@ export class Highlands {
   ownBridge(a, b, name) {
     const has = n => { const e = this.A0.list.find(x => x.file.endsWith('/' + n + '.glb') || x.file === n + '.glb'); return e && !e.stub && e.scene; };
     if (name === 'Ballachulish Bridge') return !!(has('ballachulish_bruecke_mitte') && has('ballachulish_bruecke_rampe'));
-    return b - a <= 42 && !!(has('steinbruecke_klein_a') || has('steinbruecke_klein_b'));
+    return b - a <= this.cfg.stoneMax && !!(has('steinbruecke_klein_a') || has('steinbruecke_klein_b'));
   }
 
   _viaduct() {
@@ -192,7 +220,7 @@ export class Highlands {
       obj.userData.big = true; this.w.scene.add(obj); this.w.props.push(obj); return obj; };
     for (const [a, b, name] of list) {
       if (name === 'Ballachulish Bridge' && mitte && rampe) { const c = (a + b) / 2; put(mitte, c); put(rampe, c + 75); put(rampe, c - 75, true); continue; }
-      if (b - a <= 42 && stones.length) { const e = stones[Math.round(a / 10) % stones.length], len = e.size[2] * 0.96, n = Math.max(1, Math.ceil((b - a + 6) / len));
+      if (b - a <= this.cfg.stoneMax && stones.length) { const e = stones[Math.round(a / 10) % stones.length], len = e.size[2] * 0.96, n = Math.max(1, Math.ceil((b - a + 6) / len));
         for (let k = 0; k < n; k++) put(e, (a + b) / 2 + (k - (n - 1) / 2) * len, false, -0.08); }
     }
   }
@@ -208,14 +236,14 @@ export class Highlands {
   // ---------------- villages, the town, Glencoe, ruins ----------------
   _villages() {
     const { place } = this.ctx, r = this.r, segs = this.w.track.segments || [], F = n => this.find(n);
-    const cottages = ['cottage_weiss', 'cottage_grau', 'cottage_weiss', 'bauernhof', 'schuppen'].map(F).filter(Boolean), inns = ['gasthaus_highland_a', 'gasthaus_highland_b'].map(F).filter(Boolean);
+    const cottages = (this.low ? ['cottage_grau', 'cottage_grau', 'bauernhof', 'cottage_grau', 'schuppen', 'cottage_weiss'] : ['cottage_weiss', 'cottage_grau', 'cottage_weiss', 'bauernhof', 'schuppen']).map(F).filter(Boolean), inns = ['gasthaus_highland_a', 'gasthaus_highland_b'].map(F).filter(Boolean);
     const terraces = ['reihenhaus_stein_a', 'reihenhaus_stein_b', 'reihenhaus_stein_c'].map(F).filter(Boolean), kirk = F('kirche'), lamp = F('strassenlaterne'), hotel = F('hotel_viktorianisch');
     const furn = ['bushaltestelle', 'holzbank', 'briefkasten'].map(F).filter(Boolean);
     const house = (e, d, off, o = {}) => this.tries((dd, oo) => place(e, dd, oo, { face: 'road', ground: 'centre', ...o }), [[d, off], [d + 14, off], [d - 14, off], [d, off + 9], [d + 22, off + 6], [d - 22, off + 6]]);
     for (const s of segs) { if (!s.village) continue;
       const L = s.to - s.from, a = s.from + L * 0.1, b = s.from + L * 0.9, mid = (a + b) / 2, kind = s.place || 'village';
       if (kind === 'town' && terraces.length) { // Fort William: stone terraces wall to wall along the street, a Victorian hotel, the kirk, street lamps
-        const run = Math.min(520, b - a - 120); let n = 0;
+        const run = Math.min(this.cfg.townRun || 520, b - a - 120); let n = 0; // hl.townRun: Alnwick's streets run longer than Fort William's 520 m
         for (const sd of [1, -1]) for (let d = mid - run / 2; d < mid + run / 2; d += 18.4) { const e = terraces[Math.floor(r() * terraces.length)];
           if (place(e, d, sd * (ROAD_W + 2.6 + e.size[2] / 2), { face: 'road', ground: 'centre', gap: 0.2, radK: 0.62 })) n++; }
         if (hotel) house(hotel, mid + run / 2 + 40, ROAD_W + 6 + hotel.size[2] / 2, { gap: 1 });
@@ -224,18 +252,22 @@ export class Highlands {
         if (lamp) for (let d = a; d < b; d += 28) place(lamp, d, (Math.round(d / 28) % 2 ? 1 : -1) * (ROAD_W + 1.2), { face: 'road', gap: 0.1, radK: 0.2, overlap: true });
         console.info(`RIDEFRAME Stadt ${s.name}: ${n} Reihenhäuser`); continue;
       }
-      const want = kind === 'hamlet' ? 5 : 11; let n = 0;
-      for (let k = 0; k < want * 4 && n < want && cottages.length; k++) { const d = a + r() * (b - a), sd = r() < 0.72 ? 1 : -1, e = cottages[Math.floor(r() * cottages.length)];
+      const want = kind === 'hamlet' ? 5 : 11, terr = terraces.length && this.cfg.terraces.includes(s.name); let n = 0; // terraces: Kinlochleven's rows of workers' houses
+      for (let k = 0; k < want * 4 && n < want && cottages.length; k++) { const d = a + r() * (b - a), sd = r() < 0.72 ? 1 : -1, e = terr && r() < 0.45 ? terraces[Math.floor(r() * terraces.length)] : cottages[Math.floor(r() * cottages.length)];
         if (place(e, d, sd * (ROAD_W + 6 + e.size[2] / 2 + r() * 26), { face: 'road', ground: 'centre', rot: (r() - 0.5) * 0.25 })) n++; }
       if (kind !== 'hamlet') { if (kirk) house(kirk, mid + 60, ROAD_W + 10 + kirk.size[2] / 2); if (inns.length) house(inns[Math.floor(r() * inns.length)], mid - 40, -(ROAD_W + 6 + 6));
         if (lamp) for (let d = a + 20; d < b; d += 40) place(lamp, d, (Math.round(d / 40) % 2 ? 1 : -1) * (ROAD_W + 1.2), { face: 'road', gap: 0.1, radK: 0.2, overlap: true }); }
       for (const e of furn) place(e, a + r() * (b - a), (r() < 0.5 ? 1 : -1) * (ROAD_W + 1.8), { face: 'road', gap: 0.3, radK: 0.3 });
     }
     // Kingshouse: the old inn at the edge of Rannoch Moor, at the finish
-    const kh = inns[1] || inns[0]; if (kh) house(kh, this.L - 160, ROAD_W + 10 + kh.size[2] / 2);
+    const kh = inns[1] || inns[0]; if (kh && this.cfg.finishInn) house(kh, this.L - 160, ROAD_W + 10 + kh.size[2] / 2);
   }
   _glencoe() {
-    const { place, spot } = this.ctx, r = this.r, F = n => this.find(n), g = this.sp.glencoe_village; if (!g) return;
+    const { place, spot } = this.ctx, r = this.r, F = n => this.find(n), C = this.cfg;
+    const ow = F('eulenturm'), kn = C.owlery && this.sp[C.owlery.sp]; if (ow && kn) this.owlery = this.tries((d, o) => place(ow, d, o, { face: 'road', ground: 'centre', gap: 3 }), C.owlery.at.map(([dd, o]) => [kn.d + dd, o])); // the owlery: a tall stone tower above the village
+    const ss = ['stehender_stein_a', 'stehender_stein_b', 'stehender_stein_c'].map(F).filter(Boolean), rows = (d, off) => { for (let j = 0; j < 3 + Math.floor(r() * 3); j++) place(ss[Math.floor(r() * ss.length)], d + j * 4.5, off + (r() - 0.5) * 2, { face: 'along', rot: (r() - 0.5) * 0.4, gap: 1, radK: 0.5 }); };
+    if (ss.length && C.stones) for (const d of C.stones) rows(d + r() * 200, (r() < 0.5 ? -1 : 1) * (30 + r() * 60)); // lines of standing stones on the open ground
+    const g = C.market && this.sp[C.market]; if (!g) return;
     const d0 = g.d, stall = F('marktstand_zauber'), kessel = F('kessel'), lat = F('laterne_magisch');
     // a cauldron market: stalls along the land side, cauldrons between them, glowing lanterns on both sides
     if (stall) for (let k = 0; k < 6; k++) { const d = d0 - 33 + k * 11; place(stall, d, ROAD_W + 4.2, { face: 'road', gap: 0.5, radK: 0.5 });
@@ -252,18 +284,14 @@ export class Highlands {
         const { obj } = this.A.make(rune, null, r); obj.position.set(x, h - 0.15, z); obj.rotation.y = Math.atan2(c.x - x, c.z - z); this.w.scene.add(obj); this.w.props.push(obj); this.glow ||= []; this.glow.push(obj); }
       this.ctx.taken.push([c.x, c.z, R + 3]); }
     const circ = F('steinkreis'); if (circ) this.tries((d, o) => place(circ, d, o, { face: 0, flat: true, gap: 4 }), [[d0 + 330, 48], [d0 + 380, 60], [d0 + 300, -55]]);
-    const ss = ['stehender_stein_a', 'stehender_stein_b', 'stehender_stein_c'].map(F).filter(Boolean);
-    if (ss.length) for (let k = 0; k < 4; k++) { const d = d0 + 600 + k * 900 + r() * 300, off = (r() < 0.5 ? -1 : 1) * (30 + r() * 60);
-      for (let j = 0; j < 3 + Math.floor(r() * 3); j++) place(ss[Math.floor(r() * ss.length)], d + j * 4.5, off + (r() - 0.5) * 2, { face: 'along', rot: (r() - 0.5) * 0.4, gap: 1, radK: 0.5 }); }
-    // the owlery: a tall stone tower above Kinlocheil
-    const ow = F('eulenturm'), kn = this.sp.kinlocheil; if (ow && kn) this.owlery = this.tries((d, o) => place(ow, d, o, { face: 'road', ground: 'centre', gap: 3 }), [[kn.d + 120, 38], [kn.d + 160, 52], [kn.d - 90, 44], [kn.d + 260, 40]]);
+    if (ss.length && !C.stones) for (let k = 0; k < 4; k++) { const d = d0 + 600 + k * 900 + r() * 300; if (d < this.L - 200) rows(d, (r() < 0.5 ? -1 : 1) * (30 + r() * 60)); } // route A: rows on the moor beyond the village
   }
   _ruins() {
     const { place } = this.ctx, r = this.r, F = n => this.find(n);
     const bothy = F('bothy'), ruin = F('cottage_ruine');
-    for (const d of [9600, 16800, 34200, 58600, 62100, 66300, 68900]) { const e = (d % 2 ? ruin : bothy) || bothy || ruin; if (!e) break;
+    for (const d of this.cfg.ruins) { const e = (d % 2 ? ruin : bothy) || bothy || ruin; if (!e) break;
       this.tries((dd, o) => place(e, dd, o, { face: r() * 6.28, ground: 'centre', gap: 4 }), [[d, 75], [d + 60, 95], [d - 80, 120], [d, -80], [d + 120, 140]]); }
-    for (const [n, d, offs] of [['highland_burg', 30600, [-48, -60, -38, 55]], ['burgruine', 43900, [-55, -70, 60, 80]], ['torhaus_ruine', 57300, [70, 95, -80]]]) { const e = F(n); if (!e) continue;
+    for (const [n, d, offs] of this.cfg.keeps) { const e = F(n); if (!e) continue;
       this.tries((dd, o) => place(e, dd, o, { face: 'road', ground: 'centre', gap: 6 }), offs.flatMap(o => [[d, o], [d + 90, o], [d - 90, o]])); }
   }
   /** +1 / -1: the side of the road (in place() terms: + = land) with the higher ground at d */
@@ -273,8 +301,8 @@ export class Highlands {
   // ---------------- Glen Coe: cascades, mist banks, wraiths, ravens ----------------
   _cascades() {
     const e = this.find('wasserfall_kaskade'); if (!e) return; const f = this.f, { spot } = this.ctx;
-    let n = 0;
-    for (let d = 55600; d < 64800 && n < 5; d += 700) for (const sd of [1, -1]) {
+    let n = 0; const [c0, c1, cmax] = this.cfg.cascades || [0, 0, 0];
+    for (let d = c0; d < c1 && n < cmax; d += 700) for (const sd of [1, -1]) {
       let got = null; for (let off = 45; off < 230 && !got; off += 12) { const q = spot(d, sd * off), qb = spot(d, sd * (off + 14)), h = f.height(q.x, q.z), hb = f.height(qb.x, qb.z);
         if (h > f.at(d).e - 6 && hb - h > 9 && f.inLake(q.x, q.z, 4) === null) got = { q, h, off }; }
       if (!got || this.ctx.taken.some(c => Math.hypot(c[0] - got.q.x, c[1] - got.q.z) < c[2] + 12)) continue;
@@ -287,8 +315,8 @@ export class Highlands {
   }
   _mist() {
     const banks = ['nebelbank_a', 'nebelbank_b'].map(n => this.find(n)).filter(Boolean); if (!banks.length) return; const f = this.f, r = this.r, { spot } = this.ctx;
-    const at = []; for (let d = 54200; d < this.L - 100; d += 260 + r() * 300) at.push(d);
-    for (const d of [800, 1500, 5200, 9800, 14500]) at.push(d); // morning mist on the lochs too
+    const at = [], M = this.cfg.mist || {}; if (M.from != null) for (let d = M.from; d < this.L - 100; d += 260 + r() * 300) at.push(d);
+    for (const d of M.at || []) at.push(d); // morning mist on the lochs too
     for (const d of at) for (let k = 0; k < 2; k++) { const e = banks[Math.floor(r() * banks.length)], off = (r() < 0.5 ? -1 : 1) * (ROAD_W + 14 + r() * 110), q = spot(d + (r() - 0.5) * 80, off);
       const h = Math.max(f.height(q.x, q.z), 0.2); const { obj } = this.A.make(e, null, r); obj.position.set(q.x, h + 0.3 + r() * 3, q.z); obj.rotation.y = r() * 6.28; obj.scale.setScalar(1 + r() * 1.8);
       obj.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; o.renderOrder = 2; } }); this._noMirror(obj);
@@ -296,9 +324,11 @@ export class Highlands {
   }
   _wraiths() {
     const e = this.find('schattengeist'); if (!e) return; const f = this.f, r = this.r, { spot } = this.ctx;
-    for (const d0 of [60900, 63500, 67100]) { const sd = r() < 0.5 ? -1 : 1, off = sd * (30 + r() * 25), n = 3 + Math.floor(r() * 3);
+    for (const w0 of this.cfg.wraiths) { const d0 = w0.d ?? w0, shore = !!w0.shore, sea = this.ctx.segAt(d0).seaSide === 1 ? -1 : 1; // place(): + = land side, so the loch is at -sea
+      let sd = r() < 0.5 ? -1 : 1, off = sd * (30 + r() * 25); const n = 3 + Math.floor(r() * 3);
+      if (shore) { sd = -sea; off = sd * 24; for (let o = 14; o < 70; o += 4) { const q = spot(d0, -sea * o); if (f.height(q.x, q.z) < 0.6) { off = -sea * Math.max(14, o - 6); break; } } } // on the shore: just before the water
       console.info(`RIDEFRAME Schattengeister d=${d0} ${sd > 0 ? 'rechts' : 'links'} ${Math.round(off)} m`);
-      for (let k = 0; k < n; k++) { const q = spot(d0 + (r() - 0.5) * 24, off + (r() - 0.5) * 14), h = f.height(q.x, q.z); if (h < 1) continue;
+      for (let k = 0; k < n; k++) { const q = spot(d0 + (r() - 0.5) * 24, off + (r() - 0.5) * (shore ? 6 : 14)), h = shore ? Math.max(0.3, f.height(q.x, q.z)) : f.height(q.x, q.z); if (h < 0.3 || (!shore && h < 1)) continue;
         const { obj, mixer } = this.A.make(e, 'Schweben', r); obj.scale.setScalar(1.15 + r() * 0.3); obj.position.set(q.x, h + 1.2, q.z); this._noMirror(obj);
         obj.userData.hover = { y: h + 1.1 + r() * 0.8, ph: r() * 6.28 }; this._add(obj, q.x, q.z, 300); this.wraiths.push(obj); if (mixer) { mixer.obj = obj; this.mixers.push(mixer); } }
       const nb = this.find('nebelbank_a'); if (nb) { const q = spot(d0, off), h = f.height(q.x, q.z), { obj } = this.A.make(nb, null, r); obj.position.set(q.x, h + 0.4, q.z); obj.scale.setScalar(1.6); this._noMirror(obj);
@@ -307,13 +337,14 @@ export class Highlands {
   }
   _birds() { // owls round the owlery, ravens over Glen Coe; real models when the figure set brings them, else simple flapping stand-ins
     const r = this.r, f = this.f, model = n => this.A.list.find(x => new RegExp(n).test(x.file) && this.ok(x));
-    const make = (kind) => { const e = model(kind === 'owl' ? 'eule' : 'rabe|krähe|kraehe');
+    const make = (kind) => { const e = model(kind === 'owl' ? 'eule(?!nturm)' : 'rabe|krähe|kraehe');
       if (e) { const { obj, mixer } = this.A.make(e, e.clips?.find(c => /flieg|gleit|flug/i.test(c.name))?.name, r); if (mixer) { mixer.obj = obj; this.mixers.push(mixer); } return obj; }
       return standInBird(kind); };
     const flock = (x, z, y0, kind, n, R) => { for (let k = 0; k < n; k++) { const o = make(kind); o.userData.circle = { x: x + (r() - 0.5) * 20, z: z + (r() - 0.5) * 20, y: y0 + r() * 10, R: R * (0.6 + r() * 0.6), w: (kind === 'owl' ? 0.35 : 0.22) * (0.8 + r() * 0.4) * (r() < 0.5 ? -1 : 1), ph: r() * 6.28 };
       this._noMirror(o); this._add(o, x, z, 700); this.flyers.push(o); } };
     if (this.owlery) { const p = this.owlery.position; flock(p.x, p.z, p.y + 16, 'owl', 4, 22); }
-    const { spot } = this.ctx; for (const d of [57800, 61500, 65200]) { const q = spot(d, (r() < 0.5 ? -1 : 1) * 70); flock(q.x, q.z, Math.max(f.height(q.x, q.z), 0) + 45, 'raven', 5, 45); }
+    for (const o of this.cfg.owls) { const p = o.sp ? this.sp[o.sp] : this.ctx.spot(o.d, o.off || 60); if (!p) continue; const y = Math.max(f.height(p.x, p.z), 0) + (o.y || 22); flock(p.x, p.z, y, 'owl', o.n || 3, o.R || 26); }
+    const { spot } = this.ctx; for (const d of this.cfg.ravens) { const q = spot(d, (r() < 0.5 ? -1 : 1) * 70); flock(q.x, q.z, Math.max(f.height(q.x, q.z), 0) + 45, 'raven', 5, 45); }
   }
   _noMirror(o) { o.traverse(c => c.layers.set(1)); }
 
@@ -422,7 +453,8 @@ export class Highlands {
     this.kinds = { heather: sp('heidekraut_a', 'heidekraut_b', 'heidekraut_c', 'heidekraut_d', 'heidekraut'), bracken: sp('farn_a', 'farn_b', 'farn_c'), grass: sp('moorgras_a', 'moorgras_b', 'moorgras_c'),
       cotton: sp('wollgras_a', 'wollgras_b'), reed: sp('schilf_a', 'schilf_b'), gorse: sp('ginster_a', 'ginster_b'), flower: sp('fingerhut', 'distel'), moss: sp('torfmoos'), peat: sp('torfloch'),
       stone: sp('findling_a', 'findling_b', 'findling_c', 'findling_d'), boulder: sp('findling_e', 'findling_f'), scree: sp('geroell_feld_a', 'geroell_feld_b', 'geroell_feld_c'),
-      crag: sp('felswand_stueck_a', 'felswand_stueck_b', 'felswand_stueck_c'), cairn: sp('steinmann'), burn: sp('bach_steine'), wall: sp('trockenmauer_segment'), fence: sp('zaun_draht'), gate: sp('tor_feld') };
+      crag: sp('felswand_stueck_a', 'felswand_stueck_b', 'felswand_stueck_c'), cairn: sp('steinmann'), burn: sp('bach_steine'), wall: sp('trockenmauer_segment'), fence: sp('zaun_draht'), gate: sp('tor_feld'),
+      hedge: sp('hecke_weissdorn_a', 'hecke_weissdorn_b'), oak: sp('verwunschener_baum', 'erle_a', 'eberesche_a') };
     this.CH = 150; this.nCh = Math.ceil(this.L / this.CH);
   }
   _buildChunk(k) {
@@ -432,21 +464,22 @@ export class Highlands {
     const spot = (d, off) => { const p = f.at(d), l = Math.hypot(p.tx, p.tz) || 1; return { x: p.x - p.tz / l * off, z: p.z + p.tx / l * off, tx: p.tx / l, tz: p.tz / l }; };
     const okGround = (x, z, h) => h > 1.3 && (f.road(x, z)?.d ?? 99) > ROAD_W + 1.2 && (!f.lakes.length || f.inLake(x, z, 1.5) === null) && !(this.railAt(x, z, 5)) && !this.ctx.taken.some(c => (c[0] - x) ** 2 + (c[1] - z) ** 2 < (c[2] + 1) ** 2);
     const seg = segs.find(s => d0 + CH / 2 >= s.from && d0 + CH / 2 < s.to) || {}, village = !!seg.village;
-    const glen = this.glen(d0), moorZ = smooth(63000, 66000, d0);
-    const N = village ? 260 : 820;
+    const glen = this.glen(d0), moorZ = this.moorAt(d0), low = this.low;
+    const N = village ? 260 : low ? 520 : 820;
     for (let i = 0; i < N; i++) {
       const d = d0 + r() * CH, sd = r() < 0.5 ? -1 : 1, off = ROAD_W + 2.2 + Math.pow(r(), 2.1) * 150, q = spot(d, sd * off), h = f.height(q.x, q.z);
       if (!okGround(q.x, q.z, h)) continue;
       const hx = f.height(q.x + 2, q.z), hz = f.height(q.x, q.z + 2), slope = Math.hypot(hx - h, hz - h) / 2, high = smooth(180, 320, h), moor = Math.max(high, moorZ);
       const wet = h < 4 || (f.lakes.length && f.inLake(q.x, q.z, 10) !== null);
-      const opts = [[K.heather, 3 + 3 * moor], [K.grass, 2.5 + 2 * moor], [K.bracken, slope > 0.08 && h < 280 ? 3.2 * (1 - moor) : 0.2], [K.cotton, 2.2 * moor * (slope < 0.15 ? 1 : 0.2)],
+      const opts = low ? [[K.grass, 1.2], [K.bracken, slope > 0.12 ? 1.5 : 0.08], [K.gorse, slope > 0.08 || off < 12 ? 1.0 : 0.15], [K.flower, 0.5], [K.reed, wet ? 4 : 0], [K.stone, 0.12]].filter(([l, w]) => l.length && w > 0) // lowland verges: grass tussocks, thistles and foxgloves, gorse on the banks
+        : [[K.heather, 3 + 3 * moor], [K.grass, 2.5 + 2 * moor], [K.bracken, slope > 0.08 && h < 280 ? 3.2 * (1 - moor) : 0.2], [K.cotton, 2.2 * moor * (slope < 0.15 ? 1 : 0.2)],
         [K.moss, 0.8 * moor * (slope < 0.1 ? 1 : 0)], [K.gorse, h < 140 && off < 50 ? 1.1 : 0], [K.flower, h < 200 ? 0.15 : 0.03], [K.reed, wet ? 5 : 0], [K.stone, 0.5 + 1.2 * glen + 0.5 * moor]].filter(([l, w]) => l.length && w > 0);
       if (!opts.length) continue;
       const l = pickW(opts), e = any(l), big = l === K.stone;
       ((big || (e.tris || 0) > 600) ? detail : cover).push({ e, x: q.x, y: h - (big ? 0.15 : 0.04), z: q.z, yaw: r() * 6.28, s: (big ? 0.7 + r() * 0.9 : 0.75 + r() * 0.6) }); // heavier plants and small stones: only close by
     }
     // boulders, scree fans and broken crags on the glen sides; peat hags and cairns on the moor
-    const nb = Math.round(3 + 10 * glen + 3 * moorZ);
+    const nb = low ? 1 : Math.round(3 + 10 * glen + 3 * moorZ);
     for (let i = 0; i < nb; i++) { const d = d0 + r() * CH, sd = r() < 0.5 ? -1 : 1, off = ROAD_W + 8 + Math.pow(r(), 1.3) * 260, q = spot(d, sd * off), h = f.height(q.x, q.z);
       if (!okGround(q.x, q.z, h)) continue; const slope = Math.hypot(f.height(q.x + 4, q.z) - h, f.height(q.x, q.z + 4) - h) / 4;
       let l = K.boulder; if (glen > 0.3 && slope > 0.35 && slope < 1.1 && K.scree.length && r() < 0.6) l = K.scree; else if (glen > 0.3 && slope > 0.55 && off > 40 && K.crag.length && r() < 0.35) l = K.crag;
@@ -454,7 +487,8 @@ export class Highlands {
       if (!l.length) continue; const e = any(l), down = Math.atan2(-(f.height(q.x + 4, q.z) - h), -(f.height(q.x, q.z + 4) - h));
       rock.push({ e, x: q.x, y: h - (l === K.crag ? 3 : l === K.scree ? 0.2 : 0.3), z: q.z, yaw: l === K.scree ? down : r() * 6.28, s: l === K.crag ? 0.5 + r() * 0.4 : 0.8 + r() * 0.6 }); }
     // drystone walls and wire fences along the road in the low, farmed stretches
-    if ((K.wall.length || K.fence.length) && glen < 0.8 && r() < (village ? 0.75 : 0.5)) {
+    if (low) this._fieldEdges(d0, r, spot, okGround, walls, village);
+    else if ((K.wall.length || K.fence.length) && glen < 0.8 && r() < (village ? 0.75 : 0.5)) {
       const useWall = K.wall.length && (r() < 0.65 || !K.fence.length), e = useWall ? K.wall[0] : K.fence[0], len = useWall ? 4.0 : e.size[0] * 0.98, sd = r() < 0.5 ? -1 : 1, off = ROAD_W + 5 + r() * 9;
       let d = d0 + r() * 40; const end = Math.min(d0 + CH, d + 40 + r() * 110);
       for (; d < end; d += len) { const q = spot(d, sd * off), h = f.height(q.x, q.z); if (!okGround(q.x, q.z, h)) continue;
@@ -466,6 +500,70 @@ export class Highlands {
     c.cover = mk(cover, false); c.detail = mk(detail, false); c.rock = mk(rock, true); c.walls = mk(walls, true);
     for (const g of [c.cover, c.detail, c.rock, c.walls]) if (g) this.w.scene.add(g);
     return c;
+  }
+  /** lowland road edges (Northumberland): hawthorn hedgerows on most of both verges, drystone walls on the higher ground, a field
+   *  gate now and then, wire fences where neither model is there; an oak or alder standing in the hedge line */
+  _fieldEdges(d0, r, spot, okGround, out, village) {
+    const K = this.kinds, f = this.f, CH = this.CH;
+    for (const sd of [1, -1]) { if (village && r() < 0.7) continue;
+      const hgt = f.at(d0 + CH / 2).e, wallish = K.wall.length && (hgt > 110 || !K.hedge.length) && r() < 0.8, fence = !wallish && !K.hedge.length;
+      const e0 = wallish ? K.wall[0] : fence ? K.fence[0] : null; if (!e0 && !K.hedge.length) continue;
+      const off = ROAD_W + 2.6 + r() * 1.6, gateAt = K.gate.length && r() < 0.35 ? d0 + 20 + r() * (CH - 40) : -1;
+      let d = d0 + r() * 6; const end = d0 + CH;
+      while (d < end) { const e = e0 || K.hedge[Math.floor(r() * K.hedge.length)], len = wallish ? 4.0 : fence ? e.size[0] * 0.98 : 4.4; // hedge bodies are 4.6 m (the sprays overhang): chained with a little overlap
+        if (gateAt > 0 && d < gateAt && d + len >= gateAt) { const q = spot(d + 2, sd * off), h = f.height(q.x, q.z); const q2 = spot(d + 4.2, sd * off);
+          if (okGround(q.x, q.z, h)) out.push({ e: K.gate[0], x: (q.x + q2.x) / 2, y: h - 0.05, z: (q.z + q2.z) / 2, yaw: Math.atan2(q2.x - q.x, q2.z - q.z) + Math.PI / 2 }); d += 5.2; continue; }
+        const q = spot(d, sd * off), h = f.height(q.x, q.z), q2 = spot(d + len, sd * off), h2 = f.height(q2.x, q2.z);
+        if (okGround(q.x, q.z, h) && okGround(q2.x, q2.z, h2) && Math.abs(h2 - h) < 2.4) {
+          const yaw = Math.atan2(q2.x - q.x, q2.z - q.z) + (wallish || !fence ? 0 : Math.PI / 2), pitch = -Math.atan2(h2 - h, len);
+          out.push({ e, x: (q.x + q2.x) / 2, y: (h + h2) / 2 - 0.12, z: (q.z + q2.z) / 2, yaw, pitch: fence ? 0 : pitch, roll: fence ? Math.atan2(h2 - h, len) : 0, s: wallish || fence ? 1 : [0.9 + r() * 0.25, 0.85 + r() * 0.35, 1] });
+          if (!wallish && !fence && K.oak.length && r() < 0.06) { const q3 = spot(d + len / 2, sd * (off + 1.5)), h3 = f.height(q3.x, q3.z); // a hedgerow tree
+            if (okGround(q3.x, q3.z, h3)) out.push({ e: K.oak[Math.floor(r() * K.oak.length)], x: q3.x, y: h3 - 0.2, z: q3.z, yaw: r() * 6.28, s: 0.8 + r() * 0.35 }); }
+        }
+        d += len;
+      }
+    }
+  }
+  /** lowland: deciduous trees only (birch, alder, rowan, the old oak); the Highlands keep every tree of the set */
+  treeOk(e) { return !this.low || /birke|erle|eberesche|verwunschener_baum/.test(e.file || e.name || ''); }
+  /** big set pieces at their real places (json "hl".landmarks): Alnwick's castle, the Warkworth ruin. Kept clear of the road. */
+  _landmarks() {
+    for (const L of this.cfg.landmarks || []) { const p = this.sp[L.sp]; if (!p) continue; const e = (L.models || []).map(n => this.find(n)).find(Boolean); if (!e) continue;
+      const f = this.f, k = L.scale || 1, R = Math.hypot(e.size[0], e.size[2]) / 2 * k * 0.8, yaw = (p.yaw || 0) + (L.yaw || 0); let x = p.x, z = p.z;
+      for (let i = 0; i < 40; i++) { const rd = f.road(x, z); if (!rd || rd.d > R + (L.clear ?? 6) + ROAD_W) break; const q = f.at(rd.i * DS), l = Math.hypot(q.tx, q.tz) || 1, sg = Math.sign((x - q.x) * -q.tz / l + (z - q.z) * q.tx / l) || 1;
+        x += -q.tz / l * sg * 3; z += q.tx / l * sg * 3; } // pushed away from the road until the footprint is clear
+      let y = 1e9; for (const [a, b] of [[0, 0], [R * 0.6, 0], [-R * 0.6, 0], [0, R * 0.6], [0, -R * 0.6]]) y = Math.min(y, f.height(x + a, z + b)); // on its lowest corner: the walls reach below ground
+      const { obj } = this.A.make(e, null, this.r); obj.position.set(x, y - (L.sink ?? 0.3), z); obj.rotation.y = yaw; obj.scale.setScalar(k); obj.userData.big = true;
+      const far = e.farScene && L.far_lod_m ? e.farScene.clone(true) : null; if (far) { far.position.copy(obj.position); far.rotation.copy(obj.rotation); far.scale.copy(obj.scale); this.w.scene.add(far); }
+      this.w.scene.add(obj); this.w.props.push(obj); this.ctx.taken.push([x, z, R + 4]); if (far) (this.lods ||= []).push({ near: obj, far, x, z, lod: L.far_lod_m });
+      for (const [n, dx, dz, dy = 0, s = 1] of L.extra || []) { const e2 = this.find(n); if (!e2) continue; const c = Math.cos(yaw), sn = Math.sin(yaw), ex = x + dx * c + dz * sn, ez = z - dx * sn + dz * c;
+        if ((f.road(ex, ez)?.d ?? 99) < Math.hypot(e2.size[0], e2.size[2]) / 2 * s + ROAD_W + 3) continue; // never on or across the road
+        const { obj: o2 } = this.A.make(e2, null, this.r); o2.position.set(ex, f.height(ex, ez) - 0.2, ez); o2.rotation.y = yaw + dy; o2.scale.setScalar(s); this.w.scene.add(o2); this.w.props.push(o2); this.ctx.taken.push([ex, ez, Math.hypot(e2.size[0], e2.size[2]) / 2 * s]); }
+      if (L.magic) this._magicAt(x, z, yaw, R);
+      console.info(`RIDEFRAME Wahrzeichen ${e.name || L.sp} bei d=${p.d}, ${Math.round(Math.hypot(x - p.x, z - p.z))} m verschoben`);
+    }
+  }
+  /** a little magic at a landmark (sparingly, lowland): glowing lanterns along the way to its gate, a robed wizard if the set has one */
+  _magicAt(x, z, yaw, R) {
+    const lat = this.find('laterne_magisch'), f = this.f, gx = x + Math.sin(yaw) * (R + 3), gz = z + Math.cos(yaw) * (R + 3);
+    if (lat) for (const sd of [-1, 1]) for (let k = 0; k < 3; k++) { const px = gx + Math.cos(yaw) * sd * 3 + Math.sin(yaw) * k * 6, pz = gz - Math.sin(yaw) * sd * 3 + Math.cos(yaw) * k * 6; if (f.road(px, pz)?.d < ROAD_W + 1) continue;
+      const { obj } = this.A.make(lat, null, this.r); obj.position.set(px, f.height(px, pz) - 0.05, pz); obj.rotation.y = yaw; this.w.scene.add(obj); this.w.props.push(obj); }
+    const wz = ['zauberer', 'zauberer_gruen', 'magier'].map(n => this.A.list.find(e => e.name === n && this.ok(e))).find(Boolean);
+    if (wz) { const px = gx + Math.sin(yaw) * 8, pz = gz + Math.cos(yaw) * 8; const { obj, mixer } = this.A.make(wz, wz.clips?.find(c => /stehen|zaubern/i.test(c.name))?.name, this.r);
+      obj.position.set(px, f.height(px, pz), pz); obj.rotation.y = yaw; this.w.scene.add(obj); this.w.props.push(obj); if (mixer) { mixer.obj = obj; this.mixers.push(mixer); } }
+  }
+  /** sheep and cattle grazing in the fields (lowland, and sheep on the Highland verges), when the set brings the models */
+  _livestock() {
+    const pick = re => this.A.list.filter(e => re.test(e.name || '') && this.ok(e)), sheep = pick(/^schaf/), cows = pick(/^(kuh|rind)/), r = this.r, f = this.f, { spot } = this.ctx;
+    if (!sheep.length && !cows.length) return; let n = 0;
+    for (let d = 400; d < this.L - 400; d += (this.low ? 700 : 2600) + r() * 900) {
+      const herd = cows.length && (!sheep.length || r() < 0.35) ? cows : sheep, sd = r() < 0.5 ? -1 : 1, off = sd * (22 + r() * 60), cnt = herd === cows ? 3 + Math.floor(r() * 5) : 5 + Math.floor(r() * 9);
+      const c = spot(d, off), h0 = f.height(c.x, c.z); if (h0 < 2 || f.road(c.x, c.z)?.d < ROAD_W + 8 || (f.lakes.length && f.inLake(c.x, c.z, 4) !== null)) continue;
+      for (let k = 0; k < cnt; k++) { const x = c.x + (r() - 0.5) * 34, z = c.z + (r() - 0.5) * 34, h = f.height(x, z); if (h < 1.5 || f.road(x, z)?.d < ROAD_W + 5) continue;
+        const e = herd[Math.floor(r() * herd.length)], { obj, mixer } = this.A.make(e, e.clips?.find(cl => /grasen|fressen|stehen/i.test(cl.name))?.name, r);
+        obj.position.set(x, h, z); obj.rotation.y = r() * 6.28; this._noMirror(obj); this._add(obj, x, z, 380); if (mixer) { mixer.obj = obj; this.mixers.push(mixer); } n++; }
+    }
+    console.info('RIDEFRAME Weidetiere', n);
   }
   _dropChunk(c) { for (const g of [c.cover, c.detail, c.rock, c.walls]) if (g) { this.w.scene.remove(g); g.traverse(o => o.isInstancedMesh && o.dispose()); } }
 
@@ -491,6 +589,7 @@ export class Highlands {
         if (c.glb && dist > 400) { W.scene.remove(c.glb); c.glb.traverse(o => o.isInstancedMesh && o.dispose()); c.glb = null; } } }
     // the castle: the detailed model near, its light far model beyond the LOD distance
     if (this.castle) { const c = this.castle, dist = Math.hypot(c.x - cam.x, c.z - cam.z); c.near.visible = !c.far || dist < c.lod; if (c.far) c.far.visible = dist >= c.lod && dist < 9000; }
+    if (this.lods) for (const c of this.lods) { const dist = Math.hypot(c.x - cam.x, c.z - cam.z); c.near.visible = dist < c.lod; c.far.visible = dist >= c.lod && dist < 9000; }
     for (const o of this.props) { const u = o.userData.hl; o.visible = Math.hypot(u.x - cam.x, u.z - cam.z) < u.range; }
     for (const o of this.drift) if (o.visible) { const q = o.userData.drift; o.position.set(q.x + Math.sin(time * 0.03 + q.ph) * q.a, q.y + Math.sin(time * 0.11 + q.ph) * 0.4, q.z + Math.cos(time * 0.025 + q.ph) * q.a); }
     for (const o of this.wraiths) if (o.visible) { const h = o.userData.hover; o.position.y = h.y + Math.sin(time * 0.7 + h.ph) * 0.35; o.rotation.y = Math.atan2(cam.x - o.position.x, cam.z - o.position.z) + Math.sin(time * 0.3 + h.ph) * 0.3; }

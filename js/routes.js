@@ -262,7 +262,7 @@ export function makeRealTrack(j) {
     dem: { file: j.file, n: j.n, size_m: j.size_m, start_px: [j.start_px[0] - 0.5, j.start_px[1] - 0.5], sat: j.sat, bridges: (j.bridges || []).filter(([a, b]) => b - a >= (j.setpieces ? 15 : 25)), /* Highlands: the 20 m burn crossings get little stone bridges */ lakes: j.lakes || [], tunnels: j.tunnels || [], tunnelKinds: j.tunnel_kinds || [],
       ...(j.bridge_names ? { bridgeNames: (j.bridges || []).map((br, k) => [br[0], br[1], j.bridge_names[k]]) } : {}), ...(j.stretches ? { stretches: j.stretches } : {}),
       ...(j.utm_lon0 != null ? { utmLon0: j.utm_lon0 } : {}), ...(j.start_lonlat ? { lat0: j.start_lonlat[1] } : {}), // real latitude: the sun's path (Highlands 56.9° N in winter, Lofoten 68° N midnight sun)
-      ...(j.rail ? { rail: j.rail } : {}), ...(j.setpieces ? { setpieces: j.setpieces } : {}) } }; // start_px counts pixel edges, the grid samples sit at pixel centres · Highlands extras: tools/highlands/augment.py
+      ...(j.rail ? { rail: j.rail } : {}), ...(j.setpieces ? { setpieces: j.setpieces } : {}), ...(j.world ? { world: j.world } : {}), ...(j.hl ? { hl: j.hl } : {}), ...(j.loop ? { loop: true } : {}) } }; // start_px counts pixel edges, the grid samples sit at pixel centres · Highlands extras: tools/highlands/augment.py
 }
 
 /** inverse UTM (WGS84): easting e0 + x, northing n0 - y (y = metres south) -> { lat[], lon[] } in degrees; lon0 = central meridian */

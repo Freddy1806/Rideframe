@@ -31,7 +31,7 @@ export async function upgradeAssets(A, mode = QSM(), world = WORLD) {
    a Highland ride leaves out the Nordic houses, trees and harbour things. Everything untagged and generic (cockpit, figures of
    the story, birds, rocks, waterfalls) serves every world. The world of a ride is set before lofoten.js loads (globalThis.__rfWorld)
    or switched with upgradeAssets(A, mode, world). */
-export const worldOf = track => /^highlands/.test(track?.dem?.file || '') ? 'highlands' : 'lofoten';
+export const worldOf = track => track?.dem?.world || (/^highlands/.test(track?.dem?.file || '') ? 'highlands' : 'lofoten'); // json "world" (the Loch Leven and Northumberland loops), else by file name
 let WORLD = null, FOREIGN = []; // FOREIGN: manifest entries of the other worlds (never downloaded while they stay there)
 const NORDIC = /^(house|house_big|house_lane|church|mill|stall|boat|tree|laundry|festival)/, NORDIC_NAME = /rorbu|hjell|rentier|buckelwal|brygge|nordlandboot|stockfisch|wal_|orca/;
 let HL_NAMES = new Set();
