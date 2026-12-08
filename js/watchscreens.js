@@ -3,7 +3,7 @@
 // device, and tools/watch-layout.mjs checks every screen on all five watches with it. A change of the layout is made here AND in Draw.mc;
 // tools/watch-layout-test.mjs compares the numbers of both files function by function.
 import { G } from './watchdc.js';
-import { SCR, HOME, curEx, setNo, restLeft, clock, homeItems, homeTop, listItems, workouts, planItem, pickRows, doneOf, prefillOf, lastSet, lastTxt, recPages, routeInfo,
+import { SCR, HOME, MENU, curEx, setNo, restLeft, clock, homeItems, homeTop, listItems, workouts, planItem, pickRows, doneOf, prefillOf, lastSet, lastTxt, recPages, routeInfo,
   pausedTime, stepOf, HOME_FIT, HOME_X, modeTag, VERSION, loading, rides, hrOn, tPages, tsPages, listPos, prRow, prOn, dragRow, tCats, catOf, catName, tRows,
   todayList, todaySteps, TODAY_SPN, lapView, spwOn, tSub, pcalShown, histSub, histLab, histWhen, H_K, H_N, H_LT, H_T, H_D, H_HR, H_HX, H_PW, H_NP, H_KC, H_LAPS, H_SETS, H_UP } from './watchflow.js';
 import { FIELDS, fieldText, labelOf, isWidget } from './watchfields.js';
@@ -203,7 +203,7 @@ export function screen(dc, F, P, now, sum, ui = {}) {
   else if (s === SCR.PICK) drawPick(dc, F, S, P);
   else if (s === SCR.SMODE) drawSmode(dc, F, S, P);
   else if (s === SCR.MORE) drawMore(dc, F, S, P);
-  else if (s === SCR.MENU) { const fm = F.frameMs || 0; list(dc, F, S, P, F.menu, fm > 0 ? 'v' + VERSION + ' ' + fm + 'ms ' + modeTag(F) + '|' + VERSION + ' ' + fm + 'ms ' + modeTag(F) + '|' + VERSION + ' ' + fm + ' ' + modeTag(F) : 'MENU v' + VERSION, 'v' + VERSION, true, null, null, []); } // 1.13.1: the frame time; 1.13.6: and the list mode, S smooth / ST step (without them where they do not fit)
+  else if (s === SCR.MENU) { const fm = F.frameMs || 0; list(dc, F, S, P, F.menu, fm > 0 ? 'v' + VERSION + ' ' + fm + 'ms ' + modeTag(F) + '|' + VERSION + ' ' + fm + 'ms ' + modeTag(F) + '|' + VERSION + ' ' + fm + ' ' + modeTag(F) : 'MENU v' + VERSION, 'v' + VERSION, true, null, null, F.menu[F.sel] === MENU.CONN && F.acct ? [[F.acct, P.lbl, true]] : []); } // 1.14.0: the Connected row's account (Draw.subOf on the watch) // 1.13.1: the frame time; 1.13.6: and the list mode, S smooth / ST step (without them where they do not fit)
   else if (s === SCR.END) drawEnd(dc, F, S, P, now);
   else if (s === SCR.SAVEQ) drawSaveq(dc, F, S, P);
   else if (s === SCR.SET) drawSet(dc, F, S, P, now, ui);

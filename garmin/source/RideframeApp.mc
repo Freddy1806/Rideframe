@@ -83,6 +83,7 @@ class RideframeApp extends Application.AppBase {
         flow = f; lastKey = f.last;
         try { loadErr(f); } catch (ex) { System.println("err: not loaded"); } // 1.13.4
         try { f.setHist(Application.Storage.getValue("hist")); } catch (ex) { System.println("hist: not loaded"); } // 1.13.5
+        f.setAcct(Application.Storage.getValue("name")); // 1.14.0: the paired account's name (the menu's Connected row)
         var rd = Application.Storage.getValue("rides"); // 27.11.: the trainer's workouts (GET /api/watch/rides), kept for the next start
         if (rd instanceof Dictionary) { f.setRides((rd as Dictionary)["rides"], (rd as Dictionary)["ftp"]); }
         f.setHrZones(bikeZones()); // 27.11.4: the trainer summary's heart rate zones (only the profile's)
@@ -393,6 +394,7 @@ class RideframeApp extends Application.AppBase {
         api.summary(method(:onSummary));
         api.rides(method(:onRides));
         api.today(method(:onToday)); // 1.12.1
+        api.account(method(:onMe)); // 1.14.0: the account's name
         // the watch config: after pairing and at every start while the phone is reachable (else the cached one or the defaults)
         if (System.getDeviceSettings().phoneConnected) { api.config(method(:onConfig)); }
     }
@@ -413,6 +415,14 @@ class RideframeApp extends Application.AppBase {
             WatchUi.requestUpdate();
         }
     }
+    // 1.14.0: { name, label }: the account's name, kept in Storage "name" (a String: Storage.setValue directly)
+    function onMe(code as Number, data) as Void {
+        if (code == 401) { unpair(); return; }
+        if (code == 200 && data instanceof Dictionary) { var n = (data as Dictionary)["name"]; if (n instanceof String) { flow.setAcct(n); keepName(); } }
+    }
+    function keepName() as Void {
+        try { Application.Storage.setValue("name", flow.acct); } catch (ex) { System.println("storage: name not kept"); }
+    }
     function onSummary(code as Number, data) as Void {
         if (code == 200 && data instanceof Dictionary) { summary = data; store("summary", data as Dictionary); WatchUi.requestUpdate(); }
     }
@@ -428,6 +438,7 @@ class RideframeApp extends Application.AppBase {
     function onPair(code as Number, data) as Void {
         if (code == 200 && data instanceof Dictionary && (data as Dictionary)["token"] != null) {
             Application.Storage.setValue("token", strOf((data as Dictionary)["token"]));
+            flow.setAcct((data as Dictionary)["name"]); keepName(); // 1.14.0: the pairing's answer carries the account's name
             flow.pairedResult(true, null);
         } else {
             flow.pairedResult(false, null);

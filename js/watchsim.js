@@ -13,7 +13,7 @@
 // no strength ready screen: Strength on the start menu opens the choice / the exercise list at once.
 // 23.11.7: the wheel (a finger dragged over kg / reps / the trainer's target steps it, the neighbours show small above and below), lists
 // track the finger 1:1 (dragRow), a drag is never also a tap or a swipe; the six standard workouts (watchflow STD_W) instead of demo ones.
-import { newFlow, handle, SCR, tPage, tsPages, curEx, setNo, restLeft, clock, sent, paired, setSetup, setConfig, setRoute, setRoutes, routeFace, routeInfo, recPages, homeItems, listItems, workouts, planItem, HOME, HOME_FIT, HOME_LAY, homeTop, pausedTime,
+import { newFlow, handle, SCR, setAcct, tPage, tsPages, curEx, setNo, restLeft, clock, sent, paired, setSetup, setConfig, setRoute, setRoutes, routeFace, routeInfo, recPages, homeItems, listItems, workouts, planItem, HOME, HOME_FIT, HOME_LAY, homeTop, pausedTime,
   LIST_LAY, healthBody, DEMO_HEALTH, dragRow, pickRows, doneOf, prefillOf, lastSet, lastTxt, loading, VERSION, stepOf, WHEEL_STEP, WHEEL_SHOW, DRAG_MIN, setRides,
   pxList, animating, stepDue, prWait, ANIM_MS, PRESS_MS, spwOn, todayList, NEXT_VER, frameDone, keyNow, newKeys, keyDown, keyTimer, keyUp, K_UP, K_DOWN, K_START, K_BACK, histAdd, localStamp } from './watchflow.js';
 import { nextTarget } from './watchtrainer.js';
@@ -67,7 +67,7 @@ function boot() {
   if (live()) { cfg = token ? store.get('cfg', null) : null; cfgFrom = cfg ? 'watch' : 'defaults'; }
   const o = { queue: q, cfg: cfg || compact(defaults(), null, NEXT_VER), last: store.get('last', 'run'), trainer: store.get('trainer', ''), tgt: store.get('tgt', 100), pm: store.get('pm', '') };
   K.paired = false; K.sub = {}; K.scanning = false; M.paired = false; M.sub = {}; M.scanning = false;
-  F = live() ? newFlow(token ? store.get('setup', null) : null, { ...o, paired: !!token }) : newFlow(demoSetup(), o);
+  F = live() ? newFlow(token ? store.get('setup', null) : null, { ...o, paired: !!token, acct: who }) : newFlow(demoSetup(), o);
   if (live() && token) { const rd = store.get('rides', null); if (rd) setRides(F, rd.rides, rd.ftp); } // 27.11.: the trainer's workouts (Storage "rides" on the watch)
   sum = live() ? store.get('summary', null) : DEMO_SUM; net = ''; rsrc = 'demo'; demoAuto = demoNone = false;
   if (live() && token) { refresh(); push(); }
@@ -119,7 +119,8 @@ async function refresh() { // setup + summary, kept for the next start (the watc
   try { const s = await api('GET', 'strength/setup'); if (s.status === 401) return unpair('This watch was removed on the phone.'); if (s.ok) { setSetup(F, s.j); store.set('setup', s.j); }
     const g = await api('GET', 'summary'); if (g.ok) { sum = g.j; store.set('summary', sum); }
     const c = await api('GET', 'config?v=' + NEXT_VER); if (c.ok) { cfg = c.j; cfgFrom = 'watch'; store.set('cfg', cfg); setConfig(F, cfg); }
-    const w = await api('GET', 'rides'); if (w.ok) { setRides(F, w.j.rides, w.j.ftp); store.set('rides', w.j); } } catch {}
+    const w = await api('GET', 'rides'); if (w.ok) { setRides(F, w.j.rides, w.j.ftp); store.set('rides', w.j); }
+    const me = await api('GET', 'me'); if (me.ok && typeof me.j.name === 'string') { who = me.j.name; store.set('name', who); setAcct(F, who); } } catch {} // 1.14.0: the account's name (the menu's Connected row)
   paint();
 }
 let pushing = false;
@@ -171,7 +172,7 @@ async function pairNow(code) {
   if (!live()) { mode = 'live'; store.set('mode', mode); }
   if (!near) { net = 'No phone nearby.'; paired(F, false); return paint(); }
   try { const r = await api('POST', 'pair', { code, label: 'Preview (browser)' });
-    if (r.ok) { token = r.j.token; who = r.j.name; store.set('token', token); store.set('name', who); net = ''; paired(F, true, null); drain(); refresh(); }
+    if (r.ok) { token = r.j.token; who = r.j.name; store.set('token', token); store.set('name', who); net = ''; paired(F, true, null, who); drain(); refresh(); }
     else { net = r.j.error || 'Pairing failed.'; paired(F, false); }
   } catch { net = 'Server not reachable.'; paired(F, false); }
   panel(); paint();

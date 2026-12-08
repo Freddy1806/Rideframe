@@ -68,9 +68,9 @@ test('27.11.6 the wheel: the next row one finger pitch away, closer towards the 
   assert.deepEqual([0, .49, -.49, .5, 1.49, -1.5, 2.4].map(wheelBand), [0, 0, 0, 1, 1, 2, 2]);
   const m = wheelRows(S, 2.4, 8, .2, 0); assert.ok(m.every((x, i) => i === 0 || x[2] > m[i - 1][2]), 'mid-drag: in order'); assert.ok(Math.abs(m.find(x => x[0] === 2)[2] - S / 2 + .42 * S * Math.sin(Math.asin(.2 / .42) * .4)) < 1e-9);
 });
-test('1.13.6 version 1.13.6 on the watch and in the preview (block 2: the configurator\'s screens; the config asked for with ?v=)', () => {
-  assert.equal(VERSION, '1.13.6');
-  assert.match(readFileSync(new URL('../garmin/source/Flow.mc', import.meta.url), 'utf8'), /RF_VERSION = "1\.13\.6"/);
+test('1.14.0 version 1.14.0 on the watch and in the preview (block 2: the configurator\'s screens; the config asked for with ?v=)', () => {
+  assert.equal(VERSION, '1.14.0');
+  assert.match(readFileSync(new URL('../garmin/source/Flow.mc', import.meta.url), 'utf8'), /RF_VERSION = "1\.14\.0"/);
 });
 test('27.11.6 the trainer chooser: Free ride / Training, the categories with workouts, a category\'s workouts; BACK one step up; the category from the data', async () => {
   const { setRides, rides, catOf, tCats, tRows, catName, FREE_RIDE, TRAINING } = await import('../js/watchflow.js');
@@ -198,8 +198,8 @@ test('1.13.6 the frame time: smoothed, shown in the menu title with the mode; th
   const G = pick(); frameDone(G, 500, false); frameDone(G, 500, false); assert.ok(!G.stepL, 'auto false: only measured');
   assert.deepEqual([[50, 0], [50, 30], [50, 34], [200, 85], [200, 140], [1000, 900]].map(([p, f]) => tickMs(p, f)), [50, 50, 100, 200, 250, 1350], 'the timer never faster than about 1.5 frames');
   const M = go(mk(), ['menu']); M.frameMs = 85; const dc = new Dc({ dev: 'fenix8solar47mm' }); screen(dc, M, palette(false), 1700000000, null, { hasTouch: true });
-  assert.ok(dc.texts.some(t => /^v?1\.13\.6 85(ms)? S$/.test(t.t)), dc.texts.map(t => t.t).join(' / ')); M.stepL = true; M.frameMs = 185;
-  const d2 = new Dc({ dev: 'fenix8solar47mm' }); screen(d2, M, palette(false), 1700000000, null, { hasTouch: true }); assert.ok(d2.texts.some(t => /^v?1\.13\.6 185(ms)? ST$/.test(t.t)), 'the worst case still shows the mode (shorter forms where the long one does not fit)');
+  assert.ok(dc.texts.some(t => /^v?1\.14\.0 85(ms)? S$/.test(t.t)), dc.texts.map(t => t.t).join(' / ')); M.stepL = true; M.frameMs = 185;
+  const d2 = new Dc({ dev: 'fenix8solar47mm' }); screen(d2, M, palette(false), 1700000000, null, { hasTouch: true }); assert.ok(d2.texts.some(t => /^v?1\.14\.0 185(ms)? ST$/.test(t.t)), 'the worst case still shows the mode (shorter forms where the long one does not fit)');
 });
 test('1.13.1 watch-perf: the trainer chooser\'s frame costs no more than 3 x the menu\'s (text measurements, as on the watch); inputs keep the model', () => {
   const f = Object.fromEntries(CASES.map(([n, m]) => [n, frames(m, 2)]));

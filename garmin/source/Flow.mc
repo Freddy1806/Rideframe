@@ -177,6 +177,9 @@ const M_PAUSE = "Pause";
 const M_SYNC = "Sync now";
 const M_PAIR = "Pair with phone";
 const M_HIST = "History";             // 1.13.5
+const M_CONN = "Connected";           // 1.14.0 (js MENU.CONN): paired: the account's name as its sub line (Draw.subOf), nothing on select
+const M_REPAIR = "Pair again";        // 1.14.0 (js MENU.REPAIR): below Sync now, instead of "Pair with phone"
+const ACCT_MAX = 40;                  // 1.14.0 (js ACCT_MAX)
 const FREE_ROW = "Free";
 const FREE_RIDE = "Free ride (ERG)";   // 27.11.: js FREE_RIDE
 const T_FREE_SUB = "One target, + / - change it|One target"; // 1.13.1: js T_FREE_SUB (Free ride's sub line)
@@ -191,7 +194,7 @@ const PAUSE_ROWS = ["Resume", "Save", "Discard"];
 const PAUSE_CONF = ["Keep", "Discard"];
 const CONF_MS = 600;
 // js/watchflow.js VERSION: the menu title shows it
-const RF_VERSION = "1.13.6";
+const RF_VERSION = "1.14.0";
 // pairing states / sum states
 const P_ENTER = 0;
 const P_SENDING = 1;
@@ -588,6 +591,7 @@ class Flow {
     var hi as Number = 0;                                       // 1.13.5: the entry on S_HDET
     var pcs as Number = 0;                                      // 1.13.5 (js F.pcs): PSCAN connected: the pill 0 NEXT, 1 CALIBRATE
     var pcal as Number = PC_OFF;                                // 1.13.5 (js F.pcal): the calibration's step: PC_OFF, PC_ASK (crank down), PC_CAL (under way / its result)
+    var acct as String = "";                                    // 1.14.0 (js F.acct): the paired account's name (Storage "name"), "" none
 
     // js: newFlow(setup, { paired, queue, cfg, last })
     function initialize(setupIn, isPaired as Boolean, q, cfgIn, lastIn, trainerIn, tgtIn, pmIn) {
@@ -960,14 +964,20 @@ class Flow {
         }
         var r = [] as Array<String>;
         if (err.length() > 0) { r.add(ERR_ROW + err); } // 1.13.4: the crash guard's last error first
-        if (paired) { r.add(M_SYNC); } // 1.13.6: History is a row of the start list
-        r.add(M_PAIR);
+        if (paired) { r.add(M_CONN); r.add(M_SYNC); r.add(M_REPAIR); } // 1.13.6: History is a row of the start list; 1.14.0: Connected, Sync now, Pair again
+        else { r.add(M_PAIR); }
         return r;
     }
     // js: setErr(F, e) (1.13.4): the crash guard's last error ("<entry>: <message>"), at most ERR_MAX characters
     function setErr(e) as Void {
         var t = e instanceof String ? e as String : "";
         err = t.length() > ERR_MAX ? t.substring(0, ERR_MAX) as String : t;
+    }
+    // js: setAcct(F, n) (1.14.0): the account's name (POST /api/watch/pair, GET /api/watch/me), at most ACCT_MAX characters
+    function setAcct(n) as Void {
+        lInval();
+        var t = n instanceof String ? n as String : "";
+        acct = t.length() > ACCT_MAX ? t.substring(0, ACCT_MAX) as String : t;
     }
     function openMenu() as Void { back = scr; bsel = sel; menu = menuFor(); sel = 0; scr = S_MENU; }
     // js menuBack(F) (1.13.6): BACK on the menu: the screen it came from, its row as it was
@@ -2315,8 +2325,9 @@ class Flow {
         else if (M_UNDO.equals(item)) { undo(); }
         else if (M_FIN.equals(item)) { finish(now); }
         else if (M_PAUSE.equals(item)) { pause(now); }
-        else if (M_SYNC.equals(item)) { out.add({ "k" => O_SETUP } as Dictionary); out.add({ "k" => O_SEND } as Dictionary); scr = back; }
-        else if (M_PAIR.equals(item)) { pairD = [0, 0, 0, 0, 0, 0] as Array<Number>; pairI = 0; pairSt = P_ENTER; scr = S_PAIR; }
-        else if (item.find(ERR_ROW) == 0) { err = ""; out.add({ "k" => O_ERRCLR } as Dictionary); scr = back; } // 1.13.4: read: gone
+        else if (M_SYNC.equals(item)) { out.add({ "k" => O_SETUP } as Dictionary); out.add({ "k" => O_SEND } as Dictionary); menuBack(); } // 1.14.0: back on its row
+        else if (M_PAIR.equals(item) || M_REPAIR.equals(item)) { pairD = [0, 0, 0, 0, 0, 0] as Array<Number>; pairI = 0; pairSt = P_ENTER; scr = S_PAIR; }
+        else if (item.find(ERR_ROW) == 0) { err = ""; out.add({ "k" => O_ERRCLR } as Dictionary); menuBack(); } // 1.13.4: read: gone
+        // M_CONN: only says so (nothing happens)
     }
 }

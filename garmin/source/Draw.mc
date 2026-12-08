@@ -359,7 +359,7 @@ module Draw {
         else if (s == S_PICK) { drawPick(dc, F, S, P); }
         else if (s == S_SMODE) { drawSmode(dc, F, S, P); }
         else if (s == S_MORE) { drawMore(dc, F, S, P); }
-        else if (s == S_MENU) { var fm = F.frameMs; list(dc, F, S, P, F.menu, fm > 0 ? "v" + RF_VERSION + " " + fm.toString() + "ms " + F.modeTag() + "|" + RF_VERSION + " " + fm.toString() + "ms " + F.modeTag() + "|" + RF_VERSION + " " + fm.toString() + " " + F.modeTag() : "MENU v" + RF_VERSION, "v" + RF_VERSION, true, null, null, []); } // 1.13.1: the frame time; 1.13.6: and the list mode, S smooth / ST step (without them where they do not fit)
+        else if (s == S_MENU) { var fm = F.frameMs; list(dc, F, S, P, F.menu, fm > 0 ? "v" + RF_VERSION + " " + fm.toString() + "ms " + F.modeTag() + "|" + RF_VERSION + " " + fm.toString() + "ms " + F.modeTag() + "|" + RF_VERSION + " " + fm.toString() + " " + F.modeTag() : "MENU v" + RF_VERSION, "v" + RF_VERSION, true, null, null, F.sel < F.menu.size() && M_CONN.equals(F.menu[F.sel]) && F.acct.length() > 0 ? [[F.acct, P.lbl, true]] : []); } // 1.14.0: the Connected row's account // 1.13.1: the frame time; 1.13.6: and the list mode, S smooth / ST step (without them where they do not fit)
         else if (s == S_END) { drawEnd(dc, F, S, P, now); }
         else if (s == S_SAVEQ) { drawSaveq(dc, F, S, P); }
         else if (s == S_SET) { drawSet(dc, F, S, P, now); }

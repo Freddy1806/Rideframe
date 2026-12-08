@@ -34,7 +34,8 @@ export const LAP_SECS = 5, SEG_SECS = 5, PAUSE_MS = .7; // the lap banner and th
  *  in a row at RESUME_MS or more (hysteresis: a 1-2 s blip of the speed while standing does not resume; riding resumes within RESUME_N s).
  *  1.13.4: no auto lap any more (the owner: "die automatische Lap-Funktion soll raus"), laps only by BACK */
 export const RESUME_MS = 1.5, RESUME_N = 3;
-export const MENU = { EX: 'Change exercise', SKIP: 'Skip exercise', UNDO: 'Undo last set', FIN: 'Finish', PAUSE: 'Pause', SYNC: 'Sync now', PAIR: 'Pair with phone', HIST: 'History' };
+export const MENU = { EX: 'Change exercise', SKIP: 'Skip exercise', UNDO: 'Undo last set', FIN: 'Finish', PAUSE: 'Pause', SYNC: 'Sync now', PAIR: 'Pair with phone', HIST: 'History',
+  CONN: 'Connected', REPAIR: 'Pair again' }; // 1.14.0: paired, the menu says so (CONN, the account's name as its sub line), Pair again below Sync now
 export const HOME = { run: 'Run', ride: 'Ride', trainer: 'Indoor trainer', kraft: 'Strength', more: 'More' };
 /** 1.13.2: the ride menu (TEND: Back to ride, +5 W, -5 W, Finish & save, Discard) is gone: START opens the pause screen (PAUSE_ROWS) like
  *  every other recording, the watts change on the target page only (its - / + zones, UP / DOWN held) */
@@ -57,7 +58,7 @@ export function setHrZones(F, z) { F.hrZ = hrZones(z); }
 /** 23.11.: the strength list: the exercises (free), then the saved workouts (the phone's and those saved on the watch) */
 export const FREE = 'Free';
 /** shown in the menu title on the watch and in the preview, so the user can tell which file is on the watch; raise it with every watch file (garmin/source/Flow.mc VERSION) */
-export const VERSION = '1.13.6';
+export const VERSION = '1.14.0';
 /** BACK from the exercise list once sets are logged: nothing is lost without a second step */
 export const END_ROWS = ['Keep training', 'Finish & save', 'Discard'];
 /** 23.11.: every list in screen fractions (watchsim list / tapAt, garmin Draw.list / FlowDelegate.onTap): title, counter, rows [offset, y]
@@ -89,8 +90,8 @@ export function newFlow(setup, o = {}) {
     rides: [], ftp: 0, wk: null, tw: -1, wkDone: 0, wkSum: null, hrZ: null,
     lpos: 0, lvel: 0, lmode: 0, lscr: '', ltgt: 0, lt: 0, lat: 0, l0: 0, lbtn: false, pr: null, tlev: 0, tcat: '',
     today: null, sug: [], twd: -1, tnone: false, hrTo: 'tpick', pm: newLink(o.pm || '', true), fuel: null, spw: -1, spwAt: -1e9,
-    stepL: !!o.step, frameMs: 0, listMs: 0, hov: null, lc: null, err: '', hist: [], hi: 0, pcs: 0, pcal: '' }; // 1.13.1: step mode (o.step: a MIP watch, or slow frames), the frame time (the menu title), the list model's cache // 1.12.: today, the power meter, the fuel banner; 1.12.1: the watch's own power (spw)
-  setSetup(F, setup); setErr(F, o.err); setHist(F, o.hist); // 1.13.4: the crash guard's last error (Storage "err")
+    stepL: !!o.step, frameMs: 0, listMs: 0, hov: null, lc: null, err: '', hist: [], hi: 0, pcs: 0, pcal: '', acct: '' }; // 1.13.1: step mode (o.step: a MIP watch, or slow frames), the frame time (the menu title), the list model's cache // 1.12.: today, the power meter, the fuel banner; 1.12.1: the watch's own power (spw)
+  setSetup(F, setup); setErr(F, o.err); setHist(F, o.hist); setAcct(F, o.acct); // 1.13.4: the crash guard's last error (Storage "err")
   if (!F.paired) F.scr = SCR.PAIR;
   return F;
 }
@@ -334,7 +335,7 @@ export const stepDue = (F, ms) => animating(F) || (F.lmode === 1 && ms - F.lat >
 export const prWait = F => !!F.pr && F.pr.ev != null;
 function menuFor(F) {
   if (F.start) return [MENU.EX, ...(planItem(F) ? [MENU.SKIP] : []), ...(F.sets.length ? [MENU.UNDO] : []), MENU.FIN, MENU.PAUSE];
-  return [...(F.err ? [ERR_ROW + F.err] : []), ...(F.paired ? [MENU.SYNC, MENU.PAIR] : [MENU.PAIR])]; // 1.13.6: History is a row of the start list
+  return [...(F.err ? [ERR_ROW + F.err] : []), ...(F.paired ? [MENU.CONN, MENU.SYNC, MENU.REPAIR] : [MENU.PAIR])]; // 1.13.6: History is a row of the start list; 1.14.0: paired = Connected, Sync now, Pair again
 }
 /** 1.13.4: the crash guard's last error (garmin/source/RideframeApp.mc guard: "<entry>: <message>", set by setErr) as the start menu's
  *  first menu row; START on it clears it (out 'errClr': the app deletes it from Storage) */
@@ -507,11 +508,16 @@ export function sent(F, id, res) {
   if (F.sum && F.sum.id === id) F.sum.st = res === 'ok' ? 'saved' : res === 'drop' ? 'failed' : 'queued';
   if (res === 'ok') histUp(F, id); // 1.13.5: the history's entry is uploaded
 }
-export function paired(F, ok, setup) {
+export function paired(F, ok, setup, name) {
   F.lc = null; if (!ok) { F.pair.st = 'fail'; return; }
+  if (typeof name === 'string') setAcct(F, name);
   F.paired = true; F.pair = { d: [0, 0, 0, 0, 0, 0], i: 0, st: 'enter' }; if (setup) setSetup(F, setup);
   F.sel = 0; F.scr = SCR.HOME; F.cues.push('done'); F.out.push({ k: 'setup' }, { k: 'send' });
 }
+/** 1.14.0: the paired account's name (POST /api/watch/pair and GET /api/watch/me answer { name }; the watch keeps it in Storage "name"),
+ *  the menu's Connected row shows it; at most ACCT_MAX characters, '' none */
+export const ACCT_MAX = 40;
+export function setAcct(F, n) { F.lc = null; F.acct = typeof n === 'string' ? n.slice(0, ACCT_MAX) : ''; }
 /** a setup from the server (or the cache); sessions still in the queue (not on the server yet) go over it, so last time stays the newest */
 export function setSetup(F, setup) { F.lc = null; if (setup && Array.isArray(setup.ex)) { const id = curEx(F).id; for (const q of F.queue) if (!q.tpl) keepLast(setup, q);
   F.setup = setup; F.list = order(setup); const i = setup.ex.findIndex(e => e.id === id); F.cur = i < 0 ? 0 : i; } }
@@ -1174,9 +1180,10 @@ function act(F, item, now) {
   else if (item === MENU.UNDO) undo(F);
   else if (item === MENU.FIN) finish(F, now);
   else if (item === MENU.PAUSE) pause(F, now);
-  else if (item === MENU.SYNC) { F.out.push({ k: 'setup' }, { k: 'send' }); F.scr = F.back; }
-  else if (item === MENU.PAIR) { F.pair = { d: [0, 0, 0, 0, 0, 0], i: 0, st: 'enter' }; F.scr = SCR.PAIR; }
-  else if (item.startsWith(ERR_ROW)) { F.err = ''; F.out.push({ k: 'errClr' }); F.scr = F.back; } // 1.13.4: read: gone
+  else if (item === MENU.SYNC) { F.out.push({ k: 'setup' }, { k: 'send' }); menuBack(F); } // 1.14.0: back on the row it came from (menuBack)
+  else if (item === MENU.PAIR || item === MENU.REPAIR) { F.pair = { d: [0, 0, 0, 0, 0, 0], i: 0, st: 'enter' }; F.scr = SCR.PAIR; }
+  else if (item.startsWith(ERR_ROW)) { F.err = ''; F.out.push({ k: 'errClr' }); menuBack(F); } // 1.13.4: read: gone
+  // MENU.CONN: only says so (nothing happens)
 }
 
 /* ---- 25.11.: Garmin's own recovery values (garmin/source/Health.mc healthSnapshot, the server: tools/health-api.mjs) ----
