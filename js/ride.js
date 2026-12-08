@@ -24,6 +24,7 @@ import { findSegments, segmentBests, segmentLast, SEG_KIND } from './segments.js
 import { testResult } from './stats.js';
 import { Wizard, WIZ } from './wizard.js';
 import { intervalRecords } from './ivhistory.js';
+import { newLog, logTick, logDone, riddenSteps } from './workoutlaps.js';
 import { hrpForRide } from './hrpower.js';
 import { hardWindow, wizardGate, challengeGate, summonGap, wzOf, friendCalls, friendsLine } from './ivgate.js';
 import { planEagleAny, eagleGate, moveEagle, othersBusy } from './eaglegate.js';
@@ -129,7 +130,7 @@ export class RideSession {
     db.ridesFor(this.route.id).then(rs => { this.segBest = segmentBests(rs); this.segLast = segmentLast(rs); }).catch(() => {});
     import('./account.js').then(a => a.loadSegBoard(this.route.id)).then(b => { this.segBoard = b; }).catch(() => {}); // the others' times on this route
     this._wDef = workout; // kept when the workout is ended early: its intervals still go to Strava
-    this._wT0 = 0; this._wRun = runInit(); this.flatRide = false; // workout chosen mid-ride (js/ridesetup.js): it runs from that second; "just ride": the trainer gets no gradient
+    this._wT0 = 0; this._wRun = runInit(); this._wLog = newLog(); this.flatRide = false; // workout chosen mid-ride (js/ridesetup.js): it runs from that second; "just ride": the trainer gets no gradient
     this.lapMarks = []; // climbs count as laps in the Strava file (start and top of each climb)
     const st = state.settings;
     this.gears = gearsFrom(st); this.virtual = st.shiftMode === 'virtual'; this.auto = this.virtual && !!st.autoShift; this.berg = !this.virtual && !!st.bergWatt; this.realGear = parseGear(st.realGear);
@@ -696,6 +697,7 @@ export class RideSession {
     if (!w.done) { w.endI = endInfo(w.step, run, smp); w.tgtI = tgtInfo(w.step.tgt, smp, { hrMax: this.state.settings.hrMax }); w.tgt2I = tgtInfo(w.step.tgt2, smp, { hrMax: this.state.settings.hrMax }); }
     if (!w.done && isHard(w.step) && dt > 0) { this._adjAcc += this.wAdj * dt; this._adjT += dt; const sa = this._stepAdj[w.i] ||= [0, 0]; sa[0] += this.wAdj * dt; sa[1] += dt; } // time-weighted, for the saved ride
     if (!w.done && w.target != null) this._lastTgt = w.target;
+    if (dt > 0) { const L = this._wLog ||= newLog(); if (!w.done) logTick(L, w.i, this.elapsed, w.step?.free ? null : w.plateau, dt, run.i === w.i ? (this._wT0 || 0) + run.t0 : null); else logDone(L, (this._wT0 || 0) + run.t0); } // the steps as ridden, for Strava (js/workoutlaps.js)
     // owner 27.11.: after the last step the ride must not just stop: the cool-down goes on open end, the trainer keeps the
     // last easy wattage (W / S, the pad and the buttons move it) until the rider ends the ride
     if (w.done && this.erg && !this._coolW) this._coolW = Math.max(50, Math.min(Math.round(this.ftp * 0.6), Math.round(this._lastTgt || this.ftp * 0.4)));
@@ -1415,7 +1417,7 @@ export class RideSession {
     const pw = this.samples.map(s => s[2]);
     return this._hrpRec({
       id: uid(), routeId: this.route.id, date: Date.now(), complete,
-      duration: Math.round(this.elapsed), distance: Math.round(this._ridden()), laps: this.laps > 1 ? this._lapRows() : undefined, manLaps: this.manLaps?.length ? [...this.manLaps, this._manRow()] : undefined, segs: this.segDone.length ? this.segDone.map(({ id, t, w }) => ({ id, t, w })) : undefined, lapMarks: this._marks(), ivs: this._intervals(), gain: Math.round(this.gainAcc), startD: Math.round(this.startD), workout: this.workout?.name || this._wName || undefined, workoutId: this._wId || undefined, ...this._adjRec(), ...this._ergRec(),
+      duration: Math.round(this.elapsed), distance: Math.round(this._ridden()), laps: this.laps > 1 ? this._lapRows() : undefined, manLaps: this.manLaps?.length ? [...this.manLaps, this._manRow()] : undefined, segs: this.segDone.length ? this.segDone.map(({ id, t, w }) => ({ id, t, w })) : undefined, lapMarks: this._marks(), ivs: this._intervals(), wSteps: this._wDef ? riddenSteps(this._wDef, this._wLog, { ftp: this.ftp }) : undefined, gain: Math.round(this.gainAcc), startD: Math.round(this.startD), workout: this.workout?.name || this._wName || undefined, workoutId: this._wId || undefined, ...this._adjRec(), ...this._ergRec(),
       avgPower: pw.length ? Math.round(pw.reduce((a, b) => a + b, 0) / pw.length) : 0,
       maxPower: Math.max(0, ...pw), best5: bestAvg(pw, 300), best20: bestAvg(pw, 1200),
       samples: this.samples, jumps: this._jumps?.length ? this._jumps : undefined, challenges: this.ch?.stats.offered ? { ...this.ch.stats } : undefined, wizard: this.wiz?.was || (this.wiz?.state === 'hell' ? 'hell' : this.wiz?.state === 'fly' ? 'fly' : undefined),

@@ -11,6 +11,7 @@ import { applyTheme, icon } from './theme.js';
 import { gearSet, gearName, parseGear, parseRings, shiftGrade, CASSETTES, COG_TEETH } from './gears.js';
 import { click } from './zwiftclick.js';
 import { padButtons } from './controller.js';
+import { newLog, logTick, logDone, riddenSteps } from './workoutlaps.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const params = new URLSearchParams(location.search), DEMO = params.has('demo');
@@ -163,7 +164,9 @@ function tick(dt) {
   R.v = step(R.v, live.power, P.mode === 'grade' ? P.grade : 0, dt, pp);
   if (!counting) { R.v = 0; return; }
   R.moving += dt; R.d += R.v * dt; R.kj += live.power * dt / 1000;
-  if (P.mode === 'work' && !R.wDone) { R.wT += dt; { const w0 = work(); if (w0 && runTick(w0, R.run ||= runInit(), R.wT, wSample())) applyTrainer(); } const a = wAt(); if (a && isHard(a.step)) { R.adjAcc += R.wAdj * dt; R.adjT += dt; } if (a?.done) { R.wDone = true; flash('Workout done. Keep riding freely or finish.'); P.mode = 'erg'; P.erg = Math.round(ftp() * .5); render(); } }
+  if (P.mode === 'work' && !R.wDone) { R.wT += dt; { const w0 = work(); if (w0 && runTick(w0, R.run ||= runInit(), R.wT, wSample())) applyTrainer(); } const a = wAt();
+    if (R.wId !== P.workout || !R.wLog) { R.wId = P.workout; R.wLog = newLog(); } // the steps as ridden, for Strava (js/workoutlaps.js); another workout starts its own log
+    if (a && !a.done) logTick(R.wLog, a.i, R.moving, targetW(), dt, R.run.i === a.i ? R.moving - R.wT + R.run.t0 : null); else if (a?.done) logDone(R.wLog, R.moving - R.wT + R.run.t0); if (a && isHard(a.step)) { R.adjAcc += R.wAdj * dt; R.adjT += dt; } if (a?.done) { R.wDone = true; flash('Workout done. Keep riding freely or finish.'); P.mode = 'erg'; P.erg = Math.round(ftp() * .5); render(); } }
   if (Math.floor(R.moving) > R.lastSec) { // one sample per second
     R.lastSec = Math.floor(R.moving);
     const w = Math.round(live.power); R.pw.push(w); R.max = Math.max(R.max, w); R.hrMax = Math.max(R.hrMax, live.hr || 0);
@@ -186,11 +189,12 @@ function lap() {
   R.lap = { t: R.moving, d: R.d, sum: 0, n: 0 }; flash(`Lap ${R.laps.length}: ${fmtTime(l.t)} · avg ${Math.round(l.w)} W`);
 }
 function record() {
-  const pw = R.pw, w = work();
+  const pw = R.pw, w = work() || (R.wLog?.s.length && R.wId ? workoutById(R.wId) : null); // a workout ridden to its end (the mode is back to ERG) keeps its name
   return { id: uid(), routeId: 'pure', date: Date.now(), complete: true, duration: Math.round(R.moving), distance: Math.round(R.d), gain: 0, startD: 0,
     workout: w?.name || (P.mode === 'grade' ? 'Grade' : 'ERG'), avgPower: Math.round(avgP()), maxPower: Math.max(0, ...pw), best5: bestAvg(pw, 300), best20: bestAvg(pw, 1200),
     np: Math.round(NP()), kj: Math.round(R.kj), laps: R.laps.length ? [...R.laps, { t: Math.round(lapNow().t), d: Math.round(lapNow().d), w: Math.round(lapNow().w) }] : undefined, samples: R.samples,
-    ...(R.wAdj || R.adjAcc ? { wAdj: R.wAdj, wAdjAvg: R.adjT ? Math.round(R.adjAcc / R.adjT) : R.wAdj } : {}) };
+    ...(R.wAdj || R.adjAcc ? { wAdj: R.wAdj, wAdjAvg: R.adjT ? Math.round(R.adjAcc / R.adjT) : R.wAdj } : {}),
+    ...(w && R.wLog?.s.length ? { workoutId: w.id, wSteps: riddenSteps(w, R.wLog, { ftp: ftp() }) } : {}) };
 }
 // a reload or crash must not lose the ride: the state goes to kv every 10 s (like outdoor)
 let draftAt = 0;
