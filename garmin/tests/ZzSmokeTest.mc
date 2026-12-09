@@ -101,10 +101,15 @@ function smokeWalkTrainer(logger as Logger) as Boolean { // 2. indoor trainer, f
     var T = new Flow(setup, true, [], null, null, null, null, null), tn = 1700000000;
     T.setHrZones([100, 120, 140, 155, 170, 190]); // 27.11.4: the summary's zones (on the watch: the profile's, Health.mc bikeZones)
     SmokeKit.smokeEv(T, dc, P, seen, E_ITEM, tn, T.homeItems().indexOf("trainer"));
+    // 1.14.1 (the owner: choose first, connect second): the choice first, no radio yet; Free ride (START): the trainer step, scanning
+    Test.assertMessage(T.scr == S_TPICK && T.tlev == 0 && T.sel == 0 && T.link.st == TL_OFF, "1.14.1: the choice first, the radio off");
+    SmokeKit.smokeEv(T, dc, P, seen, E_START, tn, null);
+    Test.assertMessage(T.scr == S_TSCAN && T.tw == 0 && T.link.st == TL_SCAN, "Free ride chosen: the trainer step, the scan starts here");
     SmokeKit.smokeTrainer(T, dc, P, seen, tn);
-    // START until the ride runs: the choice (Free ride), the heart rate step skipped (27.11.2), the ride
+    Test.assertMessage(T.scr == S_THR, "the trainer ready: on to the heart rate step by itself");
+    // START until the ride runs: the heart rate step skipped (27.11.2), the ride with the choice
     for (var k = 0; k < 4 && T.scr != S_TREC; k++) { SmokeKit.smokeEv(T, dc, P, seen, E_START, tn, null); }
-    Test.assertMessage(T.scr == S_TREC, "the ride started");
+    Test.assertMessage(T.scr == S_TREC && T.wk == null, "the free ride started");
     for (var i = 0; i < 40; i++) {
         tn++;
         SmokeKit.smokeEv(T, dc, P, seen, E_TICK, tn, System.getTimer());
@@ -127,7 +132,7 @@ function smokeWalkTrainer(logger as Logger) as Boolean { // 2. indoor trainer, f
     SmokeKit.smokeEv(T, dc, P, seen, E_START, tn, null);
     Test.assertMessage(T.scr == S_HOME, "START on the summary: done");
     logger.debug("smokeWalkTrainer screens seen " + seen.keys().toString());
-    SmokeKit.mustSee(seen, [S_TSCAN, S_TREC, S_PAUSE, S_TSUM, S_HOME] as Array<Number>);
+    SmokeKit.mustSee(seen, [S_TPICK, S_TSCAN, S_THR, S_TREC, S_PAUSE, S_TSUM, S_HOME] as Array<Number>);
     return true;
 }
 (:test)
@@ -136,12 +141,11 @@ function smokeWalkWorkout(logger as Logger) as Boolean { // 2b. trainer workout 
     // 2b. 28.11.: the built-in 30 / 15: every page of a workout ride (target, workout, body, stats), the warm-up ramp and a step of the sets
     var U = new Flow(setup, true, [], null, null, null, null, null), un = 1700000000;
     SmokeKit.smokeEv(U, dc, P, seen, E_ITEM, un, U.homeItems().indexOf("trainer"));
-    SmokeKit.smokeTrainer(U, dc, P, seen, un);
-    // 27.11.7: the heart rate step, then the chooser: Training (under Free ride), its only category (VO2max), the 30 / 15; BACK one step up
+    // 1.14.1: the chooser first: Training (under Free ride), its only category (VO2max), the 30 / 15; BACK one step up; then the trainer
     var backed = false;
-    for (var k = 0; k < 9 && U.scr != S_TREC; k++) {
-        if (U.scr == S_TPICK && U.tlev == 0 && U.sel == 0) { SmokeKit.smokeEv(U, dc, P, seen, E_DOWN, un, null); }
-        if (U.scr == S_TPICK && U.tlev == 2 && !backed) {
+    for (var k = 0; k < 9 && U.scr == S_TPICK; k++) {
+        if (U.tlev == 0 && U.sel == 0) { SmokeKit.smokeEv(U, dc, P, seen, E_DOWN, un, null); }
+        if (U.tlev == 2 && !backed) {
             backed = true;
             Test.assertMessage(U.tcat.equals("v") && U.listItems().size() == 1, "the built-in 30 / 15 under VO2max");
             SmokeKit.smokeEv(U, dc, P, seen, E_BACK, un, null);
@@ -149,7 +153,17 @@ function smokeWalkWorkout(logger as Logger) as Boolean { // 2b. trainer workout 
         }
         SmokeKit.smokeEv(U, dc, P, seen, E_START, un, null);
     }
-    Test.assertMessage(backed && U.scr == S_TREC && U.tPages().size() == 6, "a workout ride with six pages (1.13.1: SKIP after the workout page; 1.14.0: the watt page second)");
+    Test.assertMessage(backed && U.scr == S_TSCAN && U.tw > 0, "the workout chosen: the trainer step");
+    // 1.14.1: BACK on the trainer's list: the choice again with the workout focused; START: the trainer step again (the choice kept)
+    var tw0 = U.tw;
+    SmokeKit.smokeEv(U, dc, P, seen, E_BACK, un, null);
+    Test.assertMessage(U.scr == S_TPICK && U.tlev == 2 && U.tcat.equals("v") && U.sel == 0 && U.link.st == TL_OFF, "BACK: the choice, the 30 / 15 focused, the radio off");
+    SmokeKit.smokeEv(U, dc, P, seen, E_START, un, null);
+    Test.assertMessage(U.scr == S_TSCAN && U.tw == tw0, "the same workout, the trainer step again");
+    SmokeKit.smokeTrainer(U, dc, P, seen, un);
+    Test.assertMessage(U.scr == S_THR && U.tw == tw0, "the trainer ready: the heart rate step, the choice kept through the scan");
+    SmokeKit.smokeEv(U, dc, P, seen, E_START, un, null);                        // no heart rate: SKIP, the ride
+    Test.assertMessage(U.scr == S_TREC && U.wk != null && U.tPages().size() == 6, "a workout ride with six pages (1.13.1: SKIP after the workout page; 1.14.0: the watt page second)");
     // 1.14.0: the counters of the built-in 3 x 13 x 30/15 (js tools/watchtrainer-test.mjs "1.14.0 counters")
     var CW = U.wk as TWork;
     Test.assertMessage(CW.count().equals("STEP 1/11") && CW.topN == 11, "the warm-up: STEP 1/11 (" + CW.count() + ")");
@@ -198,7 +212,7 @@ function smokeWalkWorkout(logger as Logger) as Boolean { // 2b. trainer workout 
     SmokeKit.smokeEv(U, dc, P, seen, E_DONE, un, null);
     Test.assertMessage(U.scr == S_HOME, "the last page's DONE: done");
     logger.debug("smokeWalkWorkout screens seen " + seen.keys().toString());
-    SmokeKit.mustSee(seen, [S_TSCAN, S_TPICK, S_TREC, S_PAUSE, S_TSUM, S_HOME] as Array<Number>);
+    SmokeKit.mustSee(seen, [S_TPICK, S_TSCAN, S_THR, S_TREC, S_PAUSE, S_TSUM, S_HOME] as Array<Number>);
     return true;
 }
 (:test)
@@ -242,7 +256,7 @@ function smokeWalkRun(logger as Logger) as Boolean { // 3. a run
 function smokeWalkToday(logger as Logger) as Boolean { // 4. training of today
     var dc = SmokeKit.smokeDc(), P = new Palette(), setup = SmokeKit.smokeSetup(), seen = {} as Dictionary;
     // 4. 1.14.0 (the owner 08.12.): the training of today has no row of its own: its sport (the trainer) is on top with "Today · <name>" as
-    //    its sub line; choosing it: the trainer, the heart rate step, the choice with Today's workout first and selected; START rides it
+    //    its sub line; 1.14.1: choosing it: the choice with Today's workout first and selected, then the trainer, the heart rate step, the ride
     var D = new Flow(setup, true, [], null, null, null, null, null), qn = 1700000000;
     D.setToday({ "id" => "plan_thr", "n" => "Threshold 2 x 20 with a long name for the card", "sp" => "trainer", "min" => 70,
         "s" => [[600, 120, 200, 0, "Warm-up"], [2, [[1200, 260, null, 1, "Threshold"], [300, 140, null, 0, "Recovery"]]], [600, 120, null, 0, "Cool-down"]], "c" => "t" },
@@ -254,12 +268,12 @@ function smokeWalkToday(logger as Logger) as Boolean { // 4. training of today
     Test.assertMessage(D.homeSub("run") == null && D.homeSub("ride") == null, "1.14.1: a suggestion's sport says nothing (no Suggested line)");
     SmokeKit.smokeEv(D, dc, P, seen, E_TICK, qn, System.getTimer());             // the start list
     SmokeKit.smokeEv(D, dc, P, seen, E_ITEM, qn, 0);
-    Test.assertMessage(D.scr == S_TSCAN, "Indoor trainer: the trainer step");
-    SmokeKit.smokeTrainer(D, dc, P, seen, qn);
-    for (var k = 0; k < 4 && D.scr != S_TPICK; k++) { SmokeKit.smokeEv(D, dc, P, seen, E_START, qn, null); }
-    Test.assertMessage(D.scr == S_TPICK && D.tlev == 0 && D.sel == 0 && "Today's workout".equals(D.listItems()[0]) && D.listItems().size() == 3, "the choice: Today's workout first, selected");
+    Test.assertMessage(D.scr == S_TPICK && D.tlev == 0 && D.sel == 0 && "Today's workout".equals(D.listItems()[0]) && D.listItems().size() == 3, "1.14.1: Indoor trainer: the choice first, Today's workout first, selected");
     Test.assertMessage(Draw.hotOf(D, 0) && !Draw.hotOf(D, 1), "today's row is the highlighted one");
     SmokeKit.smokeEv(D, dc, P, seen, E_START, qn, null);
+    Test.assertMessage(D.scr == S_TSCAN && D.tw > 0, "today's workout chosen: the trainer step");
+    SmokeKit.smokeTrainer(D, dc, P, seen, qn);
+    for (var k = 0; k < 4 && D.scr != S_TREC; k++) { SmokeKit.smokeEv(D, dc, P, seen, E_START, qn, null); }
     Test.assertMessage(D.scr == S_TREC && D.wk != null, "today's workout rides");
     for (var i = 0; i < 20; i++) { qn++; SmokeKit.smokeEv(D, dc, P, seen, E_TICK, qn, System.getTimer()); if (i % 5 == 0) { SmokeKit.smokeEv(D, dc, P, seen, E_DOWN, qn, null); } }
     // 1.14.1 (the owner 09.12.: suggestions off the watch): the suggestions only (no plan): nothing on the start list, Run starts as always
@@ -334,17 +348,19 @@ function smokeWalkOutdoor(logger as Logger) as Boolean { // 5. outdoor ride: pow
 (:test)
 function smokeWalkSkip(logger as Logger) as Boolean { // 6. trainer Skip
     var dc = SmokeKit.smokeDc(), P = new Palette(), setup = SmokeKit.smokeSetup(), seen = {} as Dictionary;
-    // 6. 1.12.: the trainer's Skip: a ride without a trainer (NO TRAINER, no chooser wait), the heart rate step, Free ride
+    // 6. 1.12.: the trainer's Skip: a ride without a trainer (NO TRAINER), the heart rate step, Free ride (1.14.1: chosen first)
     var V = new Flow(setup, true, [], null, null, null, null, null), vn = 1700000000;
     SmokeKit.smokeEv(V, dc, P, seen, E_ITEM, vn, V.homeItems().indexOf("trainer"));
-    Test.assertMessage(V.scr == S_TSCAN, "the trainer step, nothing found: SKIP");
+    Test.assertMessage(V.scr == S_TPICK, "1.14.1: the choice first");
+    SmokeKit.smokeEv(V, dc, P, seen, E_START, vn, null);                        // Free ride
+    Test.assertMessage(V.scr == S_TSCAN && V.link.list.size() == 0, "the trainer step, nothing found: SKIP");
     SmokeKit.smokeEv(V, dc, P, seen, E_START, vn, null);
     Test.assertMessage(V.scr == S_THR && V.tnone, "SKIP: a ride without a trainer, the heart rate step");
     for (var k = 0; k < 3 && V.scr != S_TREC; k++) { SmokeKit.smokeEv(V, dc, P, seen, E_START, vn, null); }
     Test.assertMessage(V.scr == S_TREC, "the ride without a trainer records");
     for (var i = 0; i < 10; i++) { vn++; SmokeKit.smokeEv(V, dc, P, seen, E_TICK, vn, System.getTimer()); SmokeKit.smokeEv(V, dc, P, seen, E_HR, vn, 130); }
     logger.debug("smokeWalkSkip screens seen " + seen.keys().toString());
-    SmokeKit.mustSee(seen, [S_TSCAN, S_THR, S_TREC] as Array<Number>);
+    SmokeKit.mustSee(seen, [S_TPICK, S_TSCAN, S_THR, S_TREC] as Array<Number>);
     return true;
 }
 // 1.13.0 (js 1.12.2): the new watch's config form: a 6-field page, a graphic alone (HR bar, elevation), 3 fields with a graphic and the map
@@ -439,6 +455,7 @@ function smokeTrainerLong(logger as Logger) as Boolean {
     var dc = SmokeKit.smokeDc(), P = new Palette(), setup = SmokeKit.smokeSetup(), seen = {} as Dictionary;
     var T = new Flow(setup, true, [], null, null, null, null, null), tn = 1700000000;
     SmokeKit.smokeEv(T, dc, P, seen, E_ITEM, tn, T.homeItems().indexOf("trainer"));
+    SmokeKit.smokeEv(T, dc, P, seen, E_START, tn, null);                        // 1.14.1: Free ride first, then the trainer
     SmokeKit.smokeTrainer(T, dc, P, seen, tn);
     for (var k = 0; k < 4 && T.scr != S_TREC; k++) { SmokeKit.smokeEv(T, dc, P, seen, E_START, tn, null); }
     Test.assertMessage(T.scr == S_TREC && T.wk == null, "a free ride");

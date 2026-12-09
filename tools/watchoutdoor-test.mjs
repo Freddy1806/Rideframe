@@ -44,19 +44,21 @@ test('1.14.0 today: no row of its own; its sport carries it (sub line) and goes 
   ev(R, null, null, 1000, 'start', 'down', 'start'); assert.equal(R.scr, SCR.READY, 'Start: the run as always'); assert.equal(R.sp, 'run');
 });
 
-test('1.14.0 today: the trainer\'s choice has today\'s workout as its first row; it goes trainer -> heart rate -> the ride with this workout', () => {
+test('1.14.0 today: the trainer\'s choice has today\'s workout as its first row; 1.14.1: chosen first, then the trainer, the heart rate, the ride with this workout', () => {
   const K = fakeKickr(), F = fl({ trainer: 'KICKR CORE 2 5A1F' }); setToday(F, TODAY, SUG);
-  ev(F, K, null, 1000, 'start'); assert.equal(F.scr, SCR.TSCAN, 'Indoor trainer (on top today): the trainer step'); assert.ok(['conn', 'ready'].includes(shown(F.link)));
-  handle(F, 'tick', 1000 + OP_S + .5); radio(F, K, null, 1000 + OP_S + .5); assert.equal(shown(F.link), 'ready', 'the trainer used last, connected');
-  ev(F, K, null, 1005, 'start'); assert.equal(F.scr, SCR.THR); ev(F, K, null, 1005, 'start'); assert.equal(F.scr, SCR.TPICK);
+  ev(F, K, null, 1000, 'start'); assert.equal(F.scr, SCR.TPICK, 'Indoor trainer (on top today): its choice at once'); assert.equal(shown(F.link), 'off', 'no radio while choosing');
   assert.deepEqual(listItems(F), ["Today's workout", FREE_RIDE, TRAINING]); assert.equal(F.sel, 0, 'selected'); assert.equal(tSub(F, 0), '58 min · 4 x 8 min Threshold'); assert.equal(tSub(F, 1), T_FREE_SUB);
   ev(F, K, null, 1005, ['item', 2]); assert.equal(F.tlev, 1, 'Training'); ev(F, K, null, 1005, 'back'); assert.equal(F.tlev, 0); assert.equal(F.sel, 2, 'back on Training');
-  ev(F, K, null, 1005, ['item', 0]); assert.equal(F.scr, SCR.TREC);
+  ev(F, K, null, 1005, ['item', 0]); assert.ok(['conn', 'ready'].includes(shown(F.link)), 'today\'s workout chosen: the trainer, the one used last connects by itself');
+  handle(F, 'tick', 1005 + OP_S + .5); radio(F, K, null, 1005 + OP_S + .5); assert.equal(shown(F.link), 'ready'); assert.equal(F.scr, SCR.THR, 'no stop on the trainer step: the heart rate');
+  ev(F, K, null, 1010, 'back'); assert.equal(F.scr, SCR.TSCAN, 'BACK: the trainer, connected'); ev(F, K, null, 1010, 'back'); assert.equal(shown(F.link), 'scan', 'BACK: cancelled, the list');
+  ev(F, K, null, 1010, 'back'); assert.equal(F.scr, SCR.TPICK, 'BACK: the choice'); assert.equal(F.tlev, 0); assert.equal(F.sel, 0, 'today\'s workout focused');
+  ev(F, K, null, 1010, ['item', 0], 'start'); assert.equal(shown(F.link), 'ready', 'the trainer from the list'); assert.equal(F.scr, SCR.THR); ev(F, K, null, 1010, 'start'); assert.equal(F.scr, SCR.TREC);
   assert.ok(F.wk, 'the workout runs'); assert.equal(F.tr.tgt, 120, 'its first target (the warm-up ramp from 120 W)');
   // 1.14.1: a suggestion for the trainer only (no plan): not on the watch; the trainer stays in its place, its choice as without one
   const H = fl({ trainer: 'KICKR CORE 2 5A1F' }); setToday(H, null, [SUG[1]]); const K3 = fakeKickr(); assert.equal(homeItems(H)[0], 'run', 'not moved to the top');
-  ev(H, K3, null, 1000, ['item', homeItems(H).indexOf('trainer')]); handle(H, 'tick', 1000 + OP_S + .5); radio(H, K3, null, 1000 + OP_S + .5); ev(H, K3, null, 1005, 'start', 'start');
-  assert.equal(H.scr, SCR.TPICK); assert.deepEqual(listItems(H), [FREE_RIDE, TRAINING], 'no Suggested workout row'); ev(H, K3, null, 1005, 'start');
+  ev(H, K3, null, 1000, ['item', homeItems(H).indexOf('trainer')]); assert.equal(H.scr, SCR.TPICK); assert.deepEqual(listItems(H), [FREE_RIDE, TRAINING], 'no Suggested workout row');
+  ev(H, K3, null, 1000, 'start'); handle(H, 'tick', 1000 + OP_S + .5); radio(H, K3, null, 1000 + OP_S + .5); ev(H, K3, null, 1005, 'start');
   assert.equal(H.scr, SCR.TREC); assert.equal(H.wk, null, 'Free ride: free ERG');
 });
 
@@ -150,11 +152,11 @@ test('terrain: the elevation profile (a point every 50 m, halved when full) and 
   assert.equal(fieldText('grade', R, t), '-3.0'); assert.ok(R.el.length <= 64 && R.el.length > 32, 'at most 64 points'); assert.ok(R.elDm >= 100, 'the step doubled');
 });
 
-test('trainer: SKIP on its list (a ride without a trainer): the heart rate step, the chooser, a ride without ERG', () => {
-  const K = fakeKickr(), F = fl(); ev(F, K, null, 1000, ['item', homeItems(F).indexOf('trainer')]); assert.deepEqual(listItems(F), ['KICKR CORE 2 5A1F', SKIP]);
+test('trainer: SKIP on its list (a ride without a trainer): the heart rate step, a ride without ERG (1.14.1: the choice came first)', () => {
+  const K = fakeKickr(), F = fl(); ev(F, K, null, 1000, ['item', homeItems(F).indexOf('trainer')], ['item', 0]); assert.equal(F.scr, SCR.TSCAN); assert.deepEqual(listItems(F), ['KICKR CORE 2 5A1F', SKIP]);
   ev(F, K, null, 1000, ['item', 1]); assert.equal(F.scr, SCR.THR); assert.ok(F.tnone); assert.ok(!K.scanning, 'the scan stops');
-  ev(F, K, null, 1000, 'start', 'start'); assert.equal(F.scr, SCR.TREC, 'Free ride without a trainer'); assert.equal(shown(F.link), 'off'); assert.deepEqual(K.writes, [], 'nothing sent');
-  const G = fl(); ev(G, null, null, 1000, ['item', homeItems(G).indexOf('trainer')]); assert.deepEqual(listItems(G), []); ev(G, null, null, 1000, 'start'); assert.equal(G.scr, SCR.THR, 'nothing found: START = SKIP');
+  ev(F, K, null, 1000, 'start'); assert.equal(F.scr, SCR.TREC, 'Free ride without a trainer'); assert.equal(shown(F.link), 'off'); assert.deepEqual(K.writes, [], 'nothing sent');
+  const G = fl(); ev(G, null, null, 1000, ['item', homeItems(G).indexOf('trainer')], ['item', 0]); assert.deepEqual(listItems(G), []); ev(G, null, null, 1000, 'start'); assert.equal(G.scr, SCR.THR, 'nothing found: START = SKIP');
   ev(G, null, null, 1000, 'back'); assert.equal(G.scr, SCR.TSCAN); assert.equal(shown(G.link), 'scan', 'BACK: searching again'); assert.ok(!G.tnone);
 });
 

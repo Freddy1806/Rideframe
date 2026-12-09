@@ -20,14 +20,15 @@ module PauseKit {
         F.handle(e, t, arg);
         Draw.screen(dc as Dc, F, pal as Palette, t, null);
     }
-    // the trainer's link ready (SmokeKit.smokeTrainer), then START until the ride runs; wk: DOWN to Training first (the 30 / 15)
+    // 1.14.1: the choice first (wk: DOWN to Training, then START down to the 30 / 15; else Free ride), then the trainer's link ready
+    // (SmokeKit.smokeTrainer), then START until the ride runs
     function toRide(F as Flow, wk as Boolean) as Void {
         PauseKit.ev(F, E_ITEM, F.homeItems().indexOf("trainer"));
+        if (wk) { PauseKit.ev(F, E_DOWN, null); }
+        for (var k = 0; k < 4 && F.scr == S_TPICK; k++) { PauseKit.ev(F, E_START, null); }
+        Test.assertMessage(F.scr == S_TSCAN, "the choice made: the trainer step");
         SmokeKit.smokeTrainer(F, dc as Dc, pal as Palette, {} as Dictionary, t);
-        for (var k = 0; k < 9 && F.scr != S_TREC; k++) {
-            if (wk && F.scr == S_TPICK && F.tlev == 0 && F.sel == 0) { PauseKit.ev(F, E_DOWN, null); }
-            PauseKit.ev(F, E_START, null);
-        }
+        for (var k2 = 0; k2 < 4 && F.scr != S_TREC; k2++) { PauseKit.ev(F, E_START, null); }
         for (var i = 0; i < 30; i++) { PauseKit.ev(F, E_TICK, System.getTimer()); }
     }
     // a flow recording in mode m: 0 an outdoor run (S_REC), 1 a trainer free ride, 2 a trainer workout (S_TREC), 3 strength (S_REST)

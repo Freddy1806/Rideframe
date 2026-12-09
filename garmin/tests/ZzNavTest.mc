@@ -133,13 +133,20 @@ function navLists(logger as Logger) as Boolean {
     Test.assertMessage(T.listItems().size() == 2 && "Today's workout".equals(Draw.labelOf(T, 0)) && Draw.hotOf(T, 0) && "RUN".equals(Draw.titleOf(T, now)[0]), "Today's workout / Start, the first highlighted");
     NavKit.pick(NT, 0);
     Test.assertMessage(T.scr == S_READY && T.sp.equals("run"), "today: the workout starts its sport");
-    // the trainer: the trainers found (a row added while shown: patch), the chooser's three steps
+    // the trainer: 1.14.1 the choice first (Free ride picked: the trainer step), the trainers found (a row added while shown: patch),
+    // BACK on the trainer's list: the choice again, Free ride focused; the chooser's three steps
     var U = NavKit.flow("run"); U.handle(E_ITEM, now, U.homeItems().indexOf("trainer"));
+    Test.assertMessage(U.scr == S_TPICK && U.link.st == TL_OFF, "1.14.1: Indoor trainer: the choice first, the radio off");
+    var NUP = NavKit.show(U, "tpick (first)");
+    NavKit.pick(NUP, 0);
+    Test.assertMessage(U.scr == S_TSCAN && U.tw == 0, "Free ride: the trainer step");
     U.handle(E_BLE, now, { "k" => "found", "list" => [{ "name" => "KICKR CORE 2", "ftms" => true, "rssi" => -50 }] });
     var NU = NavKit.show(U, "tscan"), c0 = NU.count;
     U.handle(E_BLE, now, { "k" => "found", "list" => [{ "name" => "KICKR CORE 2", "ftms" => true, "rssi" => -50 }, { "name" => "Assioma DUO", "cps" => true, "rssi" => -60 }] });
     NU.patch();
     Test.assertMessage(NU.count == NU.rows() && NU.count >= c0, "tscan: the rows follow the trainers found (" + c0 + " -> " + NU.count + ")");
+    (NU.mdel as MenuDel).onBack();
+    Test.assertMessage(U.scr == S_TPICK && U.tlev == 0 && U.sel == 0 && U.link.st == TL_OFF, "BACK on the trainer's list: the choice, Free ride focused, the radio off");
     for (var lv = 0; lv < 3; lv++) { var P = PerfKit.tpick(lv); var NK = NavKit.show(P, "tpick" + lv); (NK.mdel as MenuDel).onBack(); }
     // the outdoor ride's power meter step with meters found
     var W = NavKit.flow("ride"); W.handle(E_ITEM, now, W.homeItems().indexOf("ride"));

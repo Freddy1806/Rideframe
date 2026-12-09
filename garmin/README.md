@@ -334,7 +334,8 @@ ERG rides on the watch against a smart trainer (the owner's Wahoo KICKR Core 2),
 in `js/watchtrainer.js` + `js/watchflow.js` (tested, `tools/watchtrainer-test.mjs`) and ported to `Trainer.mc` + `Flow.mc`; the
 preview (`watch.html`) runs it against a pretend KICKR (`js/watchkickr.js`, panel: "in range", "Another app controls the trainer").
 
-**Use.** Home → **Indoor trainer** (5th entry, after Ride). The watch searches (FTMS trainers first, then power-only devices
+**Use.** Home → **Indoor trainer** (5th entry, after Ride). 1.14.1: the choice comes first (Free ride or a workout, see "1.14.1" below),
+then the trainer step. The watch searches (FTMS trainers first, then power-only devices
 with Cycling Power and a name); a tap or START connects; the trainer used last connects by itself. States: Searching,
 Connecting, Connected (ERG ready, or "Power only, no ERG"), **Refuses control** (another app has it: close it, or ride without
 ERG), **Lost · reconnecting** (keeps trying the whole ride, the target is sent again when it is back). START rides:
@@ -555,7 +556,7 @@ becoming a second session.
 4. **After a real crash**: the start menu's first row (`crash? @mm:ss mem used/total k 1.13.4` or `closed @…`), and the
    simulator / `CIQ_LOG.YML` (GARMIN/APPS/LOGS on the watch) for the VM error and its line.
 
-## 1.14.1: a quiet focus, no suggestions
+## 1.14.1: a quiet focus, no suggestions, the trainer choice first
 
 **The focus is a marker, not a pill** (the owner 09.12. on the fenix 8: scrolling is smooth now, but the orange pill "jumps after" the
 finger: the firmware reports the new focus only once its scroll is done, and a filled pill appearing late reads as a jump; the firmware
@@ -574,6 +575,17 @@ and takes a row's width where its label is (not at the corners of its box, which
 (`Suggested · …`, `Suggested workout`) are gone from the start list, the sport's choice and the trainer's choice. `GET /api/watch/today`
 may still send `sug`: `Flow.setToday(today, sg)` (js `setToday`) ignores it, `todayList()` is the planned workout or nothing, and the
 app no longer stores `sug` with the day.
+
+**The trainer: choose first, connect second** (the owner 09.12.: it makes no sense to find the trainer first and only then see the
+workouts). Start list → **Indoor trainer** → the choice (`S_TPICK`, at once, the radio still off): `Today's workout` (when one is
+planned) / `Free ride (ERG)` / `Training` → categories → workouts, as before. A choice made (`tw`) → the trainer step (`S_TSCAN`; the
+scan starts only here): pick the trainer from the list (or SKIP: a ride without a trainer). It does not stop there when the trainer is
+ready already or the one used last reconnects by itself: once ready it goes on to the heart rate step (`S_THR`, `tgo` / `tAuto`, on the
+radio event or the tick), then START (or a heart rate for 2 s) starts `S_TREC` with the choice. Refuses control: it waits for START (ride
+anyway). BACK: `S_THR` → the trainer's state (no going on by itself again; START goes on), the trainer's list → the choice with the one
+made focused (the trainer let go), the choice's first step → the start list. The choice survives the scan step (`tw` is cleared only by
+the ride's start, the start list, a discard). The outdoor ride's power meter step (`S_PSCAN` → `S_THR` → READY) and calibration are
+unchanged. The choice's footer "Still connecting" is gone (nothing connects before it).
 
 ## 1.14.0: native lists, one page per swipe, the trainer's watt page and workout page
 
@@ -595,7 +607,7 @@ trainer, Strength), **More** (the other sports; it stays the last sport row even
 settings** (a thin line above it, smaller grey text, a gear; focused: a grey bar). Each sport row: its icon, its name, an optional grey sub
 line. **Today's training** has no row of its own: the sport it belongs to says it (`Today · 4 x 8 min Threshold`, a suggestion
 `Suggested · …` until 1.14.1) and moves to the top for the day (the first entry of today: the plan's, else the first suggestion; 1.14.1: the plan's only). Choosing that sport
-shows it as the first, highlighted (orange) row of its choice: the trainer's chooser after the heart rate step is `Today's workout` (sub
+shows it as the first, highlighted (orange) row of its choice: the trainer's chooser (1.14.1: the first step after the start list) is `Today's workout` (sub
 line `58 min · <name>`) / `Free ride (ERG)` / `Training` (the trainer has no route choice, so no Routes row); run, ride, strength get a
 choice of their own (`S_TODAY`, title the sport): `Today's workout` / `Start`. Outdoors the watch records the run or ride, it does not
 guide the workout, so both rows start the same recording there; strength's starts the workout by its id. BACK on that choice: the start

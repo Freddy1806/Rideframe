@@ -1276,7 +1276,7 @@ function trBody(dc, F, S, P, now) {
 }
 // 27.11.: the trainer's choice: a free ride (one target) or a workout (its length under it); while connecting it says so
 function drawTPick(dc, F, S, P) {
-  const v = shown(F.link), it = listItems(F), ex = v === 'ready' || v === 'refused' || F.tnone ? [] : [['Still connecting|Connecting|Wait', P.lbl, false]];
+  const it = listItems(F), ex = []; // 1.14.1: chosen before the trainer is searched (no Still connecting line)
   // 27.11.6: three steps: Free ride / Training (the number of workouts), the categories (theirs), a category's workouts (their length);
   // 1.13.1: the sub lines kept with the list (js/watchflow.js tSub)
   let ti = 'INDOOR TRAINER', ts = 'TRAINER';
@@ -1945,7 +1945,6 @@ export function navFoot(F, P, sum, now = 0) {
   const s = F.scr;
   if (s === SCR.END) { const ns = plural(F.sets.length, 'set', 'sets'); return [[ns + ', ' + clock(now - F.start - F.pauseT) + '|' + ns, P.lbl, false]]; }
   if (s === SCR.RPICK) return F.routes && !F.routes.length ? [['Send routes from the phone|Send from the phone|From the phone|From phone', P.lbl, false]] : [];
-  if (s === SCR.TPICK) { const v = shown(F.link); return v === 'ready' || v === 'refused' || F.tnone ? [] : [['Still connecting|Connecting|Wait', P.lbl, false]]; }
   if (s === SCR.TSCAN || s === SCR.PSCAN) return [['Searching, START connects|Searching', P.lbl, false]];
   if (s === SCR.PICK) { const k = F.sets.length; return k > 0 ? [[plural(k, 'set', 'sets') + ' done', P.lbl, false]] : []; }
   if (s === SCR.SAVEQ) {

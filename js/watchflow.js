@@ -15,6 +15,8 @@
 // 23.11. (second priority after strength): HOME -> TSCAN (find / connect the indoor trainer, js/watchtrainer.js) -> TREC (ERG: target, + / -,
 // power, cadence, heart rate; 28.11.: the pages of tPages, UP / DOWN page) <-> PAUSE (1.13.2: START; the ride menu TEND is gone) -> TSUM. Out 'trainer' keeps the trainer's
 // name and the last target, 'saveAct' with sum.sp 'trainer' saves the ride (F.tbody = the upload).
+// 1.14.1 (the owner: choose first, connect second): HOME -> TPICK (Free ride or a workout) -> TSCAN (find / connect; goes on by itself
+// once the trainer is ready, tAuto) -> THR -> TREC with the choice (F.tw); BACK: THR -> TSCAN -> TPICK (the choice focused) -> HOME.
 // 1.12. DESIGN STEP (js twin first, garmin/source not yet): HOME's first row "Today" (F.today, the plan's workout, or F.sug, up to two
 // suggestions; setToday) -> TODAY (START = the workout, the rows = a suggestion) -> its sport's start; a trainer workout goes TSCAN -> THR
 // -> the ride, past the chooser. The outdoor ride: HOME -> PSCAN (the power meter, F.pm a second link of js/watchtrainer.js, SKIP) -> THR
@@ -97,7 +99,7 @@ export function newFlow(setup, o = {}) {
     link: newLink(o.trainer || ''), tr: null, tsum: null, tbody: null, tTgt: o.tgt >= W_MIN && o.tgt <= W_MAX ? o.tgt : W_START, ms: 0,
     rides: [], ftp: 0, wk: null, tw: -1, wkDone: 0, wkSum: null, hrZ: null,
     tlev: 0, tcat: '',
-    today: null, dsp: '', tnone: false, hrTo: 'tpick', pm: newLink(o.pm || '', true), fuel: null, spw: -1, spwAt: -1e9,
+    today: null, dsp: '', tnone: false, tgo: false, hrTo: 'trec', pm: newLink(o.pm || '', true), fuel: null, spw: -1, spwAt: -1e9,
     frameMs: 0, lc: null, err: '', hist: [], hi: 0, pcs: 0, pcal: '', acct: '', free: false, areas: 0, fEnd: 0 }; // 1.13.1: the frame time (the timer's floor), the list model's cache // 1.12.: today, the power meter, the fuel banner; 1.12.1: the watch's own power (spw)
   setSetup(F, setup); setErr(F, o.err); setHist(F, o.hist); setAcct(F, o.acct); // 1.13.4: the crash guard's last error (Storage "err")
   return F; // 1.14.0: not paired the start list too (recording needs no phone); History & settings says Pair with phone
@@ -747,9 +749,19 @@ export function keyUp(K, k, ms) {
 
 /* ---- 23.11.: the indoor trainer (ERG). The link (js/watchtrainer.js) finds, connects and controls the trainer; the ride counts one
  *      second at a time on the tick (not while paused) and keeps the series for the upload. ---- */
-function tOpen(F, now) { F.sel = 0; F.tw = -1; F.tnone = false; F.scr = SCR.TSCAN; if (F.link.st === 'off') tScan(F.link, now); }
+/* ---- 1.14.1 (the owner 09.12.: "it makes no sense to find the trainer first and only then see the workouts"): choose first, connect
+ *      second. HOME -> TPICK (Free ride, Training -> categories -> workouts; no radio yet) -> TSCAN (find / connect the trainer; the scan
+ *      starts here) -> THR (the heart rate) -> TREC with the choice (F.tw). F.tgo: TSCAN goes on by itself (to THR) the first time the
+ *      trainer is ready (already connected, the one used last reconnecting by itself, or a row chosen from the list); BACK from THR comes
+ *      back to the connected state without going on again (START does). BACK on TSCAN's list: TPICK with the choice focused; BACK on
+ *      TPICK's first step: the start list. ---- */
+function tOpen(F, now) { F.tw = -1; F.tnone = false; F.tgo = false; tPick(F, now); }
+/** the choice made (F.tw): the trainer step; the scan starts here, a trainer that is ready already goes on to the heart rate at once */
+function tFind(F, now) { F.sel = 0; F.tnone = false; F.tgo = true; F.scr = SCR.TSCAN; if (F.link.st === 'off') tScan(F.link, now); tAuto(F, now); }
+/** TSCAN with F.tgo: the trainer ready = the heart rate step (after a radio event, a tick, or at once) */
+function tAuto(F, now) { if (F.scr === SCR.TSCAN && F.tgo && shown(F.link) === 'ready') { F.tgo = false; tHr(F, now, 'trec'); } }
 /** 1.12.: SKIP on the trainer's list: a ride without a trainer (no ERG, no power; time and heart rate), the heart rate step next */
-function tSkip(F, now) { tStop(F.link); F.tnone = true; tHr(F, now, 'tpick'); }
+function tSkip(F, now) { tStop(F.link); F.tnone = true; F.tgo = false; tHr(F, now, 'trec'); }
 /** the ride starts: free ERG at the last target, or the workout chosen on TPICK (F.tw: 0 = free, k = rides(F)[k - 1]) at its first target */
 function tBegin(F, now) {
   const k = F.tw, l = rides(F), W = k > 0 && k <= l.length ? newWk(l[k - 1]) : null; F.tw = -1; F.wk = W; F.wkSum = W; F.wkDone = 0;
@@ -791,28 +803,28 @@ function tFinish(F, now) {
   F.wk = null; F.wkSum = null; F.wkDone = 0; const sum = rideSum(R); F.tbody = rideBody(R, sum, F.newId(), now); if (W) wkBody(F.tbody, W); F.tsum = rideReport({ ...sum, name: F.link.name }, R, W);
   F.out.push({ k: 'saveAct', sum: { sp: 'trainer', ...sum } }, { k: 'trainer' }, { k: 'hist', w: 'tr' }); tStop(F.link); F.tr = null; F.sel = 0; F.scr = SCR.TSUM; F.cues.push('done');
 }
-function tDiscard(F) { tStop(F.link); F.tr = null; F.wk = null; F.wkSum = null; F.wkDone = 0; F.tnone = false; F.sel = 0; F.scr = SCR.HOME; }
+function tDiscard(F) { tStop(F.link); F.tr = null; F.wk = null; F.wkSum = null; F.wkDone = 0; F.tnone = false; F.tgo = false; F.sel = 0; F.scr = SCR.HOME; }
 /** the ride's seconds up to now (at most 5 at once, a longer gap is not made up) */
 function tSecs(F, now) {
   const R = F.tr; if (!R) return; if (now - R.ts > 5) R.ts = Math.floor(now) - 5;
   while (R.ts + 1 <= now) { R.ts++; if (R.st === 'run') { const d = live(F.link, now); rideSec(R, d.pw, d.cad, F.hr); if (F.wkSum) { wkRec(F.wkSum, R.t, d.pw, F.hr, R.tgt); wkStSec(F.wkSum, d.pw, hasCad(F.link, now) ? d.cad : -1, F.hr, R.tgt); } wkSec(F, now); } }
 }
-/** TSCAN: the list while searching (UP / DOWN, drag, START or a tap connects), else the state with START to ride */
+/** TSCAN: the list while searching (UP / DOWN, drag, START or a tap connects), else the state with START to go on */
 function onTScan(F, ev, now, arg) {
   const L = F.link, v = shown(L), n = L.list.length;
   if (v === 'scan' || v === 'off') { // 1.12.: the last row Skip (a ride without a trainer); nothing found yet: the SKIP pill (START)
     if (ev === 'scroll') { F.sel = clamp(F.sel + Math.round(+arg || 0), 0, n); return; }
-    if (ev === 'back') { tStop(L); homeTo(F, 'trainer'); return; }
+    if (ev === 'back') { tStop(L); F.tgo = false; tPick(F, now); return; } // 1.14.1: the choice again, the one made focused
     if (!n) { if (ev === 'start' || ev === 'tap') tSkip(F, now); return; }
     if (ev === 'up') F.sel = (F.sel + n) % (n + 1); else if (ev === 'down') F.sel = (F.sel + 1) % (n + 1);
-    else if (ev === 'start' || ev === 'tap' || ev === 'item') { const i = clamp(ev === 'item' ? arg | 0 : F.sel, 0, n); if (i >= n) tSkip(F, now); else tConnect(L, L.list[i].name, now); }
+    else if (ev === 'start' || ev === 'tap' || ev === 'item') { const i = clamp(ev === 'item' ? arg | 0 : F.sel, 0, n); if (i >= n) tSkip(F, now); else { F.tgo = true; tConnect(L, L.list[i].name, now); } }
     return;
   }
-  // 27.11.7 (the owner's order): connected, START (a tap, UP / DOWN) = the heart rate step, then the choice (TPICK), then the ride
-  // (refused: ride anyway, the power is recorded). A choice made while the link was lost (F.tw) rides at once once it is back
+  // 1.14.1: connected (or refused: ride anyway, the power is recorded), START (a tap, UP / DOWN) = the heart rate step, then the ride
+  // with the choice (F.tw); a ready trainer goes on by itself once (tAuto)
   const go = v === 'ready' || v === 'refused';
-  if (ev === 'start' || ev === 'tap' || ev === 'up' || ev === 'down') { if (go && F.tw >= 0 && (ev === 'start' || ev === 'tap')) tBegin(F, now); else if (go) tHr(F, now, 'tpick'); }
-  else if (ev === 'back') { tStop(L); L.want = ''; F.tw = -1; tScan(L, now); F.sel = 0; } // cancel: back to the list, no automatic connect this time
+  if (ev === 'start' || ev === 'tap' || ev === 'up' || ev === 'down') { if (go) { F.tgo = false; tHr(F, now, 'trec'); } }
+  else if (ev === 'back') { tStop(L); L.want = ''; F.tgo = false; tScan(L, now); F.sel = 0; } // cancel: back to the list, no automatic connect this time (the choice stays)
 }
 /* ---- 27.11.2: the heart rate step (THR), 27.11.7: between the connected trainer and the choice (TPICK). A watch app cannot pair a strap (the watch's own Sensors menu
  *      does), so the step only waits for a heart rate: one that came in the last HR_LIVE_S seconds is shown HR_SHOW_S seconds, then
@@ -820,18 +832,19 @@ function onTScan(F, ev, now, arg) {
  *      BACK on the choice's first step = the trainer's state too (not this step: it would move on again by itself). ---- */
 export const HR_LIVE_S = 15, HR_SHOW_S = 2;
 export const hrOn = (F, now) => F.hr > 0 && now - F.hrAt <= HR_LIVE_S;
-/** to = what follows the step: 'tpick' (the trainer: the choice) or 'ready' (1.12.: the outdoor ride after the power meter) */
+/** to = what follows the step: 'trec' (1.14.1: the trainer: the ride with the choice) or 'ready' (1.12.: the outdoor ride after the power meter) */
 function tHr(F, now, to) { F.sel = 0; F.hrTo = to; F.thr = hrOn(F, now) ? now : 0; F.scr = SCR.THR; }
-function hrNext(F, now) { if (F.hrTo === 'ready') ready(F, 'ride', ''); else tPick(F, now); }
+function hrNext(F, now) { if (F.hrTo === 'ready') ready(F, 'ride', ''); else tBegin(F, now); }
 function onTHr(F, ev, now) {
   if (ev === 'start' || ev === 'tap') hrNext(F, now);
-  else if (ev === 'back') { // the step before: the power meter's / the trainer's state (skipped: its list again)
-    const pmS = F.hrTo === 'ready'; F.sel = 0; F.tnone = false; F.scr = pmS ? SCR.PSCAN : SCR.TSCAN; if (pmS) pScanIf(F, now); else if (F.link.st === 'off') tScan(F.link, now);
+  else if (ev === 'back') { // the step before: the power meter's / the trainer's state (skipped: its list again); 1.14.1: no going on by itself
+    const pmS = F.hrTo === 'ready'; F.sel = 0; F.tnone = false; F.tgo = false; F.scr = pmS ? SCR.PSCAN : SCR.TSCAN; if (pmS) pScanIf(F, now); else if (F.link.st === 'off') tScan(F.link, now);
   }
 }
+/** TPICK with the choice made before focused (F.tw: a workout in its category's list, today's workout or Free ride on the first step) */
 function tPick(F, now) {
-  const l = rides(F), w = F.tw > 0 ? l[F.tw - 1] : null; // the choice made before: its category's list with it selected
-  if (w) { F.tcat = catOf(w); F.tlev = 2; F.sel = Math.max(0, tRows(F).indexOf(F.tw - 1)); } else { F.tlev = 0; F.sel = 0; }
+  const l = rides(F), w = F.tw > 0 ? l[F.tw - 1] : null, e = todayOf(F, 'trainer');
+  if (w && !(e && w.id === e.id)) { F.tcat = catOf(w); F.tlev = 2; F.sel = Math.max(0, tRows(F).indexOf(F.tw - 1)); } else { F.tlev = 0; F.sel = !w && F.tw === 0 && e ? 1 : 0; }
   F.scr = SCR.TPICK;
 }
 /** TPICK row i on its step: Free ride (chosen at once) or Training, a category, a workout (chosen) */
@@ -840,14 +853,14 @@ function tSel(F, i, now) {
   else if (F.tlev === 1) { const c = tCats(F); F.tcat = c[i] || 'o'; F.tlev = 2; F.sel = 0; }
   else { const r = tRows(F); if (i < r.length) tChoose(F, r[i] + 1, now); }
 }
-/** BACK on TPICK: one step up (the category / Training selected), from the first step the trainer's state */
+/** BACK on TPICK: one step up (the category / Training selected), from the first step the start list (1.14.1) */
 function tUp(F) {
   if (F.tlev === 2) { F.tlev = 1; F.sel = Math.max(0, tCats(F).indexOf(F.tcat)); }
   else if (F.tlev === 1) { F.tlev = 0; F.sel = todayOf(F, 'trainer') ? 2 : 1; }
-  else { F.sel = 0; F.scr = SCR.TSCAN; } // the trainer's state, still connected
+  else { tStop(F.link); F.tw = -1; F.tgo = false; homeTo(F, 'trainer'); }
 }
-/** TPICK row i: 0 = free ride, else that workout; connected: the ride starts, else back to the trainer's state until it is */
-function tChoose(F, i, now) { F.tw = i; const v = shown(F.link); if (v === 'ready' || v === 'refused' || F.tnone) tBegin(F, now); else { F.sel = 0; F.scr = SCR.TSCAN; } }
+/** TPICK row i: 0 = free ride, else that workout (1.14.1: kept in F.tw), then the trainer step */
+function tChoose(F, i, now) { F.tw = i; tFind(F, now); }
 /** TREC (28.11., the owner's first ride: "UP / DOWN must page like Garmin's own activity screens"): UP / DOWN = the previous / next page
  *  (wrapping; swipe down / up the same), UP / DOWN held = + / - one step (R.step, 5 W; repeating while held, 'tick' each);
  *  1.14.0 (the owner): the watts change by touch on the watt page only (page 2, 'watts'): its four quarters (item 4..7 = -5 / +5 / -1 / +1,
@@ -904,11 +917,11 @@ function step(F, ev, now, arg) {
   if (ev === 'hr') { F.hr = arg || 0; if (arg > 0) F.hrAt = now; if (F.start && arg > 0) { F.hrN++; F.hrSum += arg; F.hrMax = Math.max(F.hrMax, arg); } return; }
   if (ev === 'sample') { sample(F, now, arg || {}); return; }
   if (ev === 'seg') { segment(F, now, arg); return; }
-  if (ev === 'ble') { const w = F.link.want; bleEv(F.link, now, arg); if (F.link.want && F.link.want !== w) F.out.push({ k: 'trainer' }); return; } // the trainer's radio (js/watchtrainer.js)
+  if (ev === 'ble') { const w = F.link.want; bleEv(F.link, now, arg); if (F.link.want && F.link.want !== w) F.out.push({ k: 'trainer' }); tAuto(F, now); return; } // the trainer's radio (js/watchtrainer.js); 1.14.1: ready on TSCAN goes on
   if (ev === 'spw') { sysPw(F, now, arg); return; } // 1.12.1: the watch's own power (Activity.Info.currentPower), null = none
   if (ev === 'pble') { const w = F.pm.want; bleEv(F.pm, now, arg); if (F.pm.want && F.pm.want !== w) F.out.push({ k: 'pm' }); return; } // 1.12.: the power meter's radio; out 'pm' keeps its name
   if (ev === 'tick') {
-    linkTick(F.link, now); linkTick(F.pm, now); tSecs(F, now); pScanIf(F, now); // 1.12.1: the watch's power gone: the own scan
+    linkTick(F.link, now); linkTick(F.pm, now); tSecs(F, now); pScanIf(F, now); tAuto(F, now); // 1.12.1: the watch's power gone: the own scan; 1.14.1: the trainer ready (taken as controlled after a while) goes on
     if (F.scr === SCR.THR) { const on = hrOn(F, now); if (!on) F.thr = 0; else if (!F.thr) F.thr = now; if (F.thr && now - F.thr >= HR_SHOW_S) { hrNext(F, now); return; } }
     const R = F.rec; // 1.12.: the lap page goes back to the page before, the fuel banner goes
     if (R && R.lpg && now >= R.lpg.until) { if (R.pg === lapPage(F)) R.pg = R.lpg.back; R.lpg = null; }

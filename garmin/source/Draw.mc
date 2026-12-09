@@ -2420,7 +2420,6 @@ module Draw {
         var s = F.scr;
         if (s == S_END) { var ns = plural(F.sets.size(), "set", "sets"); return [[ns + ", " + clock(now - F.start - F.pauseT) + "|" + ns, P.lbl, false]] as Array; }
         if (s == S_RPICK) { var l = F.routes; if (l != null) { if (l.size() == 0) { return [["Send routes from the phone|Send from the phone|From the phone|From phone", P.lbl, false]] as Array; } } return [] as Array; }
-        if (s == S_TPICK) { var v = F.link.shown(); return v == TL_READY || v == TL_REFUSED || F.tnone ? [] as Array : [["Still connecting|Connecting|Wait", P.lbl, false]] as Array; }
         if (s == S_TSCAN || s == S_PSCAN) { return [[SEARCHING, P.lbl, false]] as Array; }
         if (s == S_PICK) { var k = F.sets.size(); return k > 0 ? [[plural(k, "set", "sets") + " done", P.lbl, false]] as Array : [] as Array; }
         if (s == S_SAVEQ) {
