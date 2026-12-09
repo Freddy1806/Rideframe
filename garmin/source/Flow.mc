@@ -1630,6 +1630,7 @@ class Flow {
     // js tFind: the choice made (tw): the trainer step; a trainer that is ready already goes on to the heart rate at once
     function tFind(now as Number) as Void { sel = 0; tnone = false; tgo = true; scr = S_TSCAN; if (link.st == TL_OFF) { link.scan(now); } tAuto(now); }
     // js tAuto: S_TSCAN with tgo: the trainer ready = the heart rate step (after a radio event, a tick, or at once)
+    // VERIFY on the watch: from a BLE event (TrainerBle) this changes the screen under the shown S_TSCAN menu; Nav.sync must switch to S_THR
     function tAuto(now as Number) as Void { if (scr == S_TSCAN && tgo && link.shown() == TL_READY) { tgo = false; tHr(now, "trec"); } }
     // 1.12.: Skip on the trainer's list: a ride without a trainer (no ERG, no power; time and heart rate), the heart rate step next
     function tSkip(now as Number) as Void { link.stop(); tnone = true; tgo = false; tHr(now, "trec"); }
@@ -1701,7 +1702,7 @@ class Flow {
         var v = link.shown(), n = link.list.size();
         if (v == TL_SCAN || v == TL_OFF) { // 1.12.: the last row Skip (a ride without a trainer); nothing found yet: the SKIP pill (START)
             if (ev == E_SCROLL) { var x = sel + numOf(arg); sel = x < 0 ? 0 : (x > n ? n : x); return; }
-            if (ev == E_BACK) { link.stop(); tgo = false; tPick(now); return; } // 1.14.1: the choice again, the one made focused
+            if (ev == E_BACK) { link.stop(); tgo = false; tPick(now); return; } // 1.14.1: the choice again, the one made focused (VERIFY: the new CustomMenu opens on sel)
             if (n == 0) { if (ev == E_START || ev == E_TAP) { tSkip(now); } return; }
             if (ev == E_UP) { sel = (sel + n) % (n + 1); }
             else if (ev == E_DOWN) { sel = (sel + 1) % (n + 1); }

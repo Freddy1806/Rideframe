@@ -106,7 +106,7 @@ function smokeWalkTrainer(logger as Logger) as Boolean { // 2. indoor trainer, f
     SmokeKit.smokeEv(T, dc, P, seen, E_START, tn, null);
     Test.assertMessage(T.scr == S_TSCAN && T.tw == 0 && T.link.st == TL_SCAN, "Free ride chosen: the trainer step, the scan starts here");
     SmokeKit.smokeTrainer(T, dc, P, seen, tn);
-    Test.assertMessage(T.scr == S_THR, "the trainer ready: on to the heart rate step by itself");
+    Test.assertMessage(T.scr == S_THR, "the trainer ready: on to the heart rate step by itself"); // VERIFY in the simulator: ready right after the control point answer (js: the same)
     // START until the ride runs: the heart rate step skipped (27.11.2), the ride with the choice
     for (var k = 0; k < 4 && T.scr != S_TREC; k++) { SmokeKit.smokeEv(T, dc, P, seen, E_START, tn, null); }
     Test.assertMessage(T.scr == S_TREC && T.wk == null, "the free ride started");

@@ -206,11 +206,11 @@ class Nav {
         if (st) { dc.setColor(P.line, P.line); dc.fillRectangle(w * 0.3, oy, w * 0.4, 1); }
         var sf = Graphics.FONT_XTINY, is = h * (st ? 0.3 : 0.42), iw = ic != null ? is + w * 0.03 : 0, rw = rv != null ? Draw.twC(dc, rv as String, sf) + w * 0.03 : 0;
         var tw = (w * 0.72 - iw - rw).toNumber(), lf = st ? Graphics.FONT_XTINY : Graphics.FONT_SMALL;
-        if (!st && Draw.twC(dc, Draw.first(lab), lf) > tw) { lf = Graphics.FONT_TINY; } // 1.14.1: one font step down before the label is cut
+        if (!st && Draw.twC(dc, Draw.first(lab), lf) > tw) { lf = Graphics.FONT_TINY; } // 1.14.1: one font step down before the label is cut (VERIFY on the fenix 8: "Indoor trainer" as the row above the focus sits ~2 px inside the round edge in SMALL)
         var lhh = Graphics.getFontHeight(lf), shh = Graphics.getFontHeight(sf), hs = sub != null && lhh + shh <= h * 0.9, top = (h - lhh - (hs ? shh : 0)) / 2.0;
         var lt = Draw.pf(dc, lab, lf, tw, true), lw = Draw.twC(dc, lt, lf);
         var x0 = c - (iw + lw + rw) / 2.0, ly = oy + top + lhh / 2.0;
-        if (foc) { var bw = w * 0.014 + 1, bh = lhh * 0.7; dc.setColor(P.acc, P.acc); dc.fillRectangle(x0 - w * 0.035 - bw, ly - bh / 2.0, bw, bh); } // the bar
+        if (foc) { var bw = w * 0.014 + 1, bh = lhh * 0.7; dc.setColor(P.acc, P.acc); dc.fillRectangle(x0 - w * 0.035 - bw, ly - bh / 2.0, bw, bh); } // the bar (VERIFY: Float arguments, as in Draw; legible on MIP)
         if (ic != null) { Draw.icon(dc, ic, x0 + is / 2.0, ly, is, foc ? P.acc : P.dim); }
         Draw.txtL(dc, x0 + iw, ly, lf, lt, foc ? P.fg : (hot ? P.acc : P.dim));
         if (rv != null) { Draw.txtL(dc, x0 + iw + lw + w * 0.03, ly, sf, rv, P.dim); }
