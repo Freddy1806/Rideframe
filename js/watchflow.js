@@ -97,7 +97,7 @@ export function newFlow(setup, o = {}) {
     link: newLink(o.trainer || ''), tr: null, tsum: null, tbody: null, tTgt: o.tgt >= W_MIN && o.tgt <= W_MAX ? o.tgt : W_START, ms: 0,
     rides: [], ftp: 0, wk: null, tw: -1, wkDone: 0, wkSum: null, hrZ: null,
     tlev: 0, tcat: '',
-    today: null, sug: [], dsp: '', tnone: false, hrTo: 'tpick', pm: newLink(o.pm || '', true), fuel: null, spw: -1, spwAt: -1e9,
+    today: null, dsp: '', tnone: false, hrTo: 'tpick', pm: newLink(o.pm || '', true), fuel: null, spw: -1, spwAt: -1e9,
     frameMs: 0, lc: null, err: '', hist: [], hi: 0, pcs: 0, pcal: '', acct: '', free: false, areas: 0, fEnd: 0 }; // 1.13.1: the frame time (the timer's floor), the list model's cache // 1.12.: today, the power meter, the fuel banner; 1.12.1: the watch's own power (spw)
   setSetup(F, setup); setErr(F, o.err); setHist(F, o.hist); setAcct(F, o.acct); // 1.13.4: the crash guard's last error (Storage "err")
   return F; // 1.14.0: not paired the start list too (recording needs no phone); History & settings says Pair with phone
@@ -164,31 +164,30 @@ export function homeItems(F) {
 }
 /** the start list's label of key k */
 export const homeLabel = (F, k) => k === SET_ROW ? SET_LAB : HOME[k] || '';
-/** the start list's sub line of key k ("long|short") or null: a sport with a workout today (or a suggestion) says which; the settings row
- *  says Pair with phone while the watch is not paired */
+/** the start list's sub line of key k ("long|short") or null: a sport with a workout planned today says which; the settings row says
+ *  Pair with phone while the watch is not paired */
 export function homeSub(F, k) {
   if (k === SET_ROW) return F.paired ? null : MENU.PAIR;
-  const e = todayOf(F, k); return e ? (e === F.today ? 'Today · ' : 'Suggested · ') + e.n : null; // a name: cut at its end
+  const e = todayOf(F, k); return e ? 'Today · ' + e.n : null; // a name: cut at its end
 }
-/** the first entry of today (the plan's workout, then the suggestions) for sport k, null none */
+/** today's planned workout for sport k, null none */
 export const todayOf = (F, k) => todayList(F).find(e => e.sp === k) || null;
 /** the row that starts today's entry e on its sport's choice, and its sub line */
-export const dayLab = (F, e) => e === F.today ? "Today's workout" : 'Suggested workout';
+export const dayLab = (F, e) => "Today's workout";
 export const daySub = e => e.min + ' min · ' + e.n; // a name: cut at its end
-/* ---- 1.12.: the training of today. F.today = { id, n, sp: 'trainer' | 'ride' | 'run' | 'kraft', min, s? } or null (the account's plan),
- *      F.sug = up to two suggestions { id, n, sp, min, why } (why: 2-3 words, "Fresh legs"); s = a ride workout's steps (js/watchtrainer.js
- *      newWk), else the trainer's list (rides) or the strength workouts (workouts) by id. ---- */
-export const TODAY_SP = ['trainer', 'ride', 'run', 'kraft'], SUG_MAX = 2;
+/* ---- 1.12.: the training of today. F.today = { id, n, sp: 'trainer' | 'ride' | 'run' | 'kraft', min, s? } or null (the account's plan);
+ *      s = a ride workout's steps (js/watchtrainer.js newWk), else the trainer's list (rides) or the strength workouts (workouts) by id.
+ *      1.14.1 (the owner 09.12.: "Suggestion kann erstmal raus"): the server's suggestions (sug, up to two with a "why") are no longer
+ *      kept or shown anywhere on the watch; the server may still send them, setToday ignores them. ---- */
+export const TODAY_SP = ['trainer', 'ride', 'run', 'kraft'];
 export const TODAY_SPN = { trainer: 'Trainer', ride: 'Ride', run: 'Run', kraft: 'Strength' };
-const dayOk = (x, sug) => !!x && typeof x.id === 'string' && x.id.length > 0 && typeof x.n === 'string' && x.n.length > 0 && TODAY_SP.includes(x.sp) && x.min > 0 && (!sug || x.why == null || typeof x.why === 'string');
-const dayOf = (x, sug) => ({ id: x.id, n: x.n.slice(0, 40), sp: x.sp, min: Math.round(x.min), ...(sug ? { why: String(x.why || '').slice(0, 24) } : {}), ...(Array.isArray(x.s) ? { s: x.s } : {}), ...(typeof x.c === 'string' ? { c: x.c } : {}) });
-/** the plan's workout of today and the suggestions (the app: GET /api/watch/today, kept in Storage "today" for the day), next to setRides */
-export function setToday(F, today, sug) {
-  F.today = dayOk(today, false) ? dayOf(today, false) : null;
-  F.sug = (Array.isArray(sug) ? sug : []).filter(x => dayOk(x, true)).slice(0, SUG_MAX).map(x => dayOf(x, true)); F.lc = null;
-}
-/** TODAY's entries: the planned workout (START), then the suggestions (the rows under it); without a plan the first suggestion takes START */
-export const todayList = F => [...(F.today ? [F.today] : []), ...(F.sug || [])];
+const dayOk = x => !!x && typeof x.id === 'string' && x.id.length > 0 && typeof x.n === 'string' && x.n.length > 0 && TODAY_SP.includes(x.sp) && x.min > 0;
+const dayOf = x => ({ id: x.id, n: x.n.slice(0, 40), sp: x.sp, min: Math.round(x.min), ...(Array.isArray(x.s) ? { s: x.s } : {}), ...(typeof x.c === 'string' ? { c: x.c } : {}) });
+/** the plan's workout of today (the app: GET /api/watch/today, kept in Storage "today" for the day), next to setRides; 1.14.1: the
+ *  suggestions the server may still send (sug) are ignored */
+export function setToday(F, today, sug) { F.today = dayOk(today) ? dayOf(today) : null; F.lc = null; }
+/** today's entries: the planned workout or nothing (1.14.1: no suggestions) */
+export const todayList = F => F.today ? [F.today] : [];
 /** the steps of an entry (a ride or trainer workout): its own, else the trainer list's workout with its id; null = none (no block chart) */
 export function todaySteps(F, e) { if (!e || (e.sp !== 'trainer' && e.sp !== 'ride')) return null; if (Array.isArray(e.s) && e.s.length) return e.s; const w = rides(F).find(x => x.id === e.id); return w ? w.s : null; }
 /** start menu: HOME_FIT rows fit on the round screen at once (all four entries); the first row shown, so the selection stays visible

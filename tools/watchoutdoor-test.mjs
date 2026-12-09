@@ -29,15 +29,16 @@ const TODAY = { id: 'th48', n: '4 x 8 min Threshold', sp: 'trainer', min: 58, s:
 const SUG = [{ id: 'z2', n: 'Endurance 60 min', sp: 'ride', min: 60, why: 'Fresh legs' }, { id: 'rec', n: 'Recovery 30 min', sp: 'trainer', min: 30, why: 'Hard week' }, { id: 'x', n: 'Third', sp: 'run', min: 20, why: 'x' }];
 const pmK = () => fakeKickr({ name: 'Assioma DUO 1A2B', ftms: false, others: [{ name: 'Favero 4C', cps: true, rssi: -80 }, { name: 'KICKR CORE', ftms: true, rssi: -40 }] });
 
-test('1.14.0 today: no row of its own; its sport carries it (sub line) and goes to the top for the day; setToday keeps clean entries, two suggestions at most', () => {
+test('1.14.0 today: no row of its own; its sport carries it (sub line) and goes to the top for the day; setToday keeps clean entries; 1.14.1: no suggestions', () => {
   const F = fl({ last: 'ride' }); assert.equal(homeItems(F)[0], 'ride', 'nothing today: the start list as it was'); assert.equal(homeSub(F, 'ride'), null);
   setToday(F, TODAY, SUG); assert.deepEqual(homeItems(F), ['trainer', 'ride', 'run', 'kraft', 'more', 'set'], 'the plan\'s sport (trainer) on top, the rest as before');
-  assert.equal(homeSub(F, 'trainer'), 'Today · 4 x 8 min Threshold'); assert.equal(homeSub(F, 'ride'), 'Suggested · Endurance 60 min', 'a suggestion: its sport says so');
+  assert.equal(homeSub(F, 'trainer'), 'Today · 4 x 8 min Threshold'); assert.equal(homeSub(F, 'ride'), null, '1.14.1: a suggestion says nothing (the owner: not on the watch for now)');
   assert.ok(!listItems(F).includes('Today') && !listItems(F).includes('Suggested'), 'no Today / Suggested row');
-  assert.equal(F.sug.length, 2, 'two suggestions at most'); assert.deepEqual(todayList(F).map(e => e.id), ['th48', 'z2', 'rec']); assert.equal(F.sug[0].why, 'Fresh legs');
-  setToday(F, null, SUG.slice(0, 1)); assert.equal(homeItems(F)[0], 'ride', 'no plan: the first suggestion\'s sport on top'); assert.equal(homeSub(F, 'ride'), 'Suggested · Endurance 60 min');
+  assert.ok(!('sug' in F), 'the suggestions are not kept'); assert.deepEqual(todayList(F).map(e => e.id), ['th48'], 'only the planned workout');
+  setToday(F, null, SUG.slice(1)); assert.equal(homeItems(F)[0], 'ride', 'no plan: the start list as it was (the last used on top), a suggestion (trainer, run) moves nothing'); assert.equal(homeSub(F, 'trainer'), null);
+  for (const k of ['trainer', 'ride', 'run', 'kraft', 'more', 'set']) assert.doesNotMatch(String(homeSub(F, k)), /Suggest/, k);
   setToday(F, { id: 'a', n: 'Bad', sp: 'swim', min: 30 }, [{ id: 'b', n: '', sp: 'ride', min: 10 }, { id: 'c', n: 'C', sp: 'run', min: 0 }, 'x']);
-  assert.equal(F.today, null); assert.deepEqual(F.sug, [], 'unknown sport, no name, no minutes: left out'); assert.equal(homeSub(F, 'ride'), null);
+  assert.equal(F.today, null, 'unknown sport: left out'); assert.deepEqual(todayList(F), []); assert.equal(homeSub(F, 'ride'), null);
   const R = fl(); setToday(R, { id: 'r', n: 'Easy run', sp: 'run', min: 40 }, []); ev(R, null, null, 1000, 'start'); assert.equal(R.scr, SCR.TODAY, 'Run: its choice');
   assert.deepEqual(listItems(R), ["Today's workout", 'Start']); assert.equal(R.sel, 0, 'today\'s workout selected'); ev(R, null, null, 1000, 'back'); assert.equal(R.scr, SCR.HOME); assert.equal(homeItems(R)[R.sel], 'run', 'BACK: on its row');
   ev(R, null, null, 1000, 'start', 'down', 'start'); assert.equal(R.scr, SCR.READY, 'Start: the run as always'); assert.equal(R.sp, 'run');
@@ -52,15 +53,15 @@ test('1.14.0 today: the trainer\'s choice has today\'s workout as its first row;
   ev(F, K, null, 1005, ['item', 2]); assert.equal(F.tlev, 1, 'Training'); ev(F, K, null, 1005, 'back'); assert.equal(F.tlev, 0); assert.equal(F.sel, 2, 'back on Training');
   ev(F, K, null, 1005, ['item', 0]); assert.equal(F.scr, SCR.TREC);
   assert.ok(F.wk, 'the workout runs'); assert.equal(F.tr.tgt, 120, 'its first target (the warm-up ramp from 120 W)');
-  // a suggestion for the trainer only (no plan): "Suggested workout"; not in the list and no steps = a free ride
-  const H = fl({ trainer: 'KICKR CORE 2 5A1F' }); setToday(H, null, [SUG[1]]); const K3 = fakeKickr();
-  ev(H, K3, null, 1000, 'start'); handle(H, 'tick', 1000 + OP_S + .5); radio(H, K3, null, 1000 + OP_S + .5); ev(H, K3, null, 1005, 'start', 'start');
-  assert.equal(H.scr, SCR.TPICK); assert.equal(listItems(H)[0], 'Suggested workout'); ev(H, K3, null, 1005, 'start');
-  assert.equal(H.scr, SCR.TREC); assert.equal(H.wk, null, 'no steps: free ERG');
+  // 1.14.1: a suggestion for the trainer only (no plan): not on the watch; the trainer stays in its place, its choice as without one
+  const H = fl({ trainer: 'KICKR CORE 2 5A1F' }); setToday(H, null, [SUG[1]]); const K3 = fakeKickr(); assert.equal(homeItems(H)[0], 'run', 'not moved to the top');
+  ev(H, K3, null, 1000, ['item', homeItems(H).indexOf('trainer')]); handle(H, 'tick', 1000 + OP_S + .5); radio(H, K3, null, 1000 + OP_S + .5); ev(H, K3, null, 1005, 'start', 'start');
+  assert.equal(H.scr, SCR.TPICK); assert.deepEqual(listItems(H), [FREE_RIDE, TRAINING], 'no Suggested workout row'); ev(H, K3, null, 1005, 'start');
+  assert.equal(H.scr, SCR.TREC); assert.equal(H.wk, null, 'Free ride: free ERG');
 });
 
 test('today: a ride goes to the power meter step, a run to READY, strength to its workout', () => {
-  const F = fl(); setToday(F, null, SUG); ev(F, null, null, 1000, 'start', 'start'); assert.equal(F.scr, SCR.PSCAN); assert.equal(F.sp, 'ride');
+  const F = fl(); setToday(F, { id: 'z2', n: 'Endurance 60 min', sp: 'ride', min: 60 }, SUG); ev(F, null, null, 1000, 'start', 'start'); assert.equal(F.scr, SCR.PSCAN); assert.equal(F.sp, 'ride');
   const G = fl(); setToday(G, { id: 'r', n: 'Easy run', sp: 'run', min: 40 }, []); ev(G, null, null, 1000, 'start', 'start'); assert.equal(G.scr, SCR.READY); assert.equal(G.sp, 'run');
   const H = fl(); setToday(H, { id: 'w-push', n: 'Push', sp: 'kraft', min: 45 }, []); ev(H, null, null, 1000, 'start', 'start'); assert.equal(H.scr, SCR.SET); assert.ok(H.plan, 'the saved workout runs');
   const D = fl(); setToday(D, { id: 'r', n: 'Easy run', sp: 'run', min: 40 }, []); ev(D, null, null, 1000, 'start', 'down', 'down'); assert.equal(D.sel, 0, 'UP / DOWN wrap over the two rows');

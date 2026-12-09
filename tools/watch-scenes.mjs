@@ -61,7 +61,6 @@ function sPaused() { const F = onSet('incline', { kg: 102.5, reps: 100, logged: 
 /* ---- 1.12.: today, the power meter, the outdoor ride's pages ---- */
 const W_TODAY_RIDE = { id: 'th48', n: '4 x 8 min Threshold over-unders long', c: 't', s: [[600, 120, 200, 0, 'Warm-up'], [4, [[480, 260, null, 1, 'Threshold'], [240, 130]], 1], [600, 150, 110, 0, 'Cool-down']] };
 const W_TODAY = { id: 'th48', n: W_TODAY_RIDE.n, sp: 'trainer', min: 188 };
-const W_SUG = [{ id: 'z2', n: 'Endurance with a very long name', sp: 'ride', min: 188, why: 'Fresh legs today' }, { id: 'rec', n: 'Recovery spin 30 min', sp: 'trainer', min: 30, why: 'Hard week' }];
 const PMS = [{ name: 'Assioma DUO 1A2B power', ftms: false }, { name: 'Favero 4C', ftms: false }];
 /** the power meter step: link state st, the meters found, the battery (-1 unknown), worst-case 1250 W */
 function pmFlow(st, list, batt) {
@@ -292,11 +291,10 @@ export const SCENES = [
   ['lap-flash', 'Lap flash', () => { const F = rec('run'); F.flash = { k: 'lap', n: 188, t: 5025, d: 1000, until: NOW + 5 }; return { F }; }],
   ['glance', 'Glance', () => { const F = mk(); F.scr = SCR.GLANCE; return { F, sum: SUM }; }],
   /* ---- 1.12. DESIGN STEP: today, the outdoor ride's power meter step, its new pages (worst case; DESIGN below: plausible numbers) ---- */
-  ['home-today', 'Start list: today\'s sport on top with its sub line (long name, 1.14.0)', () => { const F = mk({ last: 'ride' }); setToday(F, W_TODAY, W_SUG); return { F, sum: SUM }; }],
-  ['home-today-off', 'Start list: the next row, a suggestion\'s sport (long name)', () => { const F = mk({ last: 'ride' }); setToday(F, W_TODAY, W_SUG); F.sel = 1; return { F, sum: SUM }; }],
-  ['today', 'Trainer choice: Today\'s workout first (long name), Free ride, Training', () => { const F = trainer('ready'); setToday(F, W_TODAY, W_SUG); F.rides = [W_TODAY_RIDE]; F.scr = SCR.TPICK; F.tlev = 0; F.sel = 0; return { F }; }],
-  ['today-row', 'Trainer choice: Free ride selected under Today\'s workout', () => { const F = trainer('ready'); setToday(F, W_TODAY, W_SUG); F.rides = [W_TODAY_RIDE]; F.scr = SCR.TPICK; F.tlev = 0; F.sel = 1; return { F }; }],
-  ['today-sug', 'Ride choice: Suggested workout / Start (long name)', () => { const F = mk(); setToday(F, null, W_SUG); F.dsp = 'ride'; F.scr = SCR.TODAY; return { F }; }],
+  ['home-today', 'Start list: today\'s sport on top with its sub line (long name, 1.14.0)', () => { const F = mk({ last: 'ride' }); setToday(F, W_TODAY); return { F, sum: SUM }; }],
+  ['home-today-off', 'Start list: the next row (1.14.1: no suggestions)', () => { const F = mk({ last: 'ride' }); setToday(F, W_TODAY); F.sel = 1; return { F, sum: SUM }; }],
+  ['today', 'Trainer choice: Today\'s workout first (long name), Free ride, Training', () => { const F = trainer('ready'); setToday(F, W_TODAY); F.rides = [W_TODAY_RIDE]; F.scr = SCR.TPICK; F.tlev = 0; F.sel = 0; return { F }; }],
+  ['today-row', 'Trainer choice: Free ride selected under Today\'s workout', () => { const F = trainer('ready'); setToday(F, W_TODAY); F.rides = [W_TODAY_RIDE]; F.scr = SCR.TPICK; F.tlev = 0; F.sel = 1; return { F }; }],
   ['today-run', 'Run choice: Today\'s workout / Start, Start selected', () => { const F = mk(); setToday(F, { id: 'r', n: 'Easy run with strides', sp: 'run', min: 45 }, []); F.dsp = 'run'; F.scr = SCR.TODAY; F.sel = 1; return { F }; }],
   ['pscan-search', 'Power meter: searching, SKIP', () => ({ F: pmFlow('scan', [], -1) })],
   ['pscan-list', 'Power meter: 2 found', () => ({ F: pmFlow('scan', PMS, -1) })],
@@ -318,9 +316,9 @@ export const SCENES = [
   ['menu-fps', 'History & settings scrolled to its end: the error row, version and frame time (worst case)', () => { const F = go(mk({ last: 'run', err: 'onTick: UnexpectedTypeException in Draw.trNow' }), ['menu']); F.frameMs = 188; F.sel = F.menu.length - 1; return { F }; }],
   ['menu-conn', 'History & settings: Connected, the account\'s name as its sub line (1.14.0, long name)', () => { const F = go(mk({ last: 'run', acct: 'Maximilian Mustermann-Langname' }), ['menu']); F.sel = 2; return { F }; }],
   // 1.14.0 (the owner 08.12.): the start list and its settings with plausible content (the pictures in the report)
-  ['start-top', 'Start list, top: today\'s sport first with its sub line', () => { const F = mk({ last: 'ride', acct: 'Freddy' }); setToday(F, D_TODAY, D_SUG); F.rides = [D_RIDE]; return { F, sum: D_SUM }; }],
-  ['start-end', 'Start list scrolled to its end: History & settings', () => { const F = mk({ last: 'ride', acct: 'Freddy' }); setToday(F, D_TODAY, D_SUG); F.sel = homeItems(F).indexOf('set'); return { F, sum: D_SUM }; }],
-  ['start-tpick', 'Indoor trainer\'s choice: Today\'s workout first', () => { const F = trainer('ready'); setToday(F, D_TODAY, D_SUG); F.rides = [D_RIDE]; L_pl(F.link); F.scr = SCR.TPICK; F.tlev = 0; F.sel = 0; return { F }; }],
+  ['start-top', 'Start list, top: today\'s sport first with its sub line', () => { const F = mk({ last: 'ride', acct: 'Freddy' }); setToday(F, D_TODAY); F.rides = [D_RIDE]; return { F, sum: D_SUM }; }],
+  ['start-end', 'Start list scrolled to its end: History & settings', () => { const F = mk({ last: 'ride', acct: 'Freddy' }); setToday(F, D_TODAY); F.sel = homeItems(F).indexOf('set'); return { F, sum: D_SUM }; }],
+  ['start-tpick', 'Indoor trainer\'s choice: Today\'s workout first', () => { const F = trainer('ready'); setToday(F, D_TODAY); F.rides = [D_RIDE]; L_pl(F.link); F.scr = SCR.TPICK; F.tlev = 0; F.sel = 0; return { F }; }],
   ['start-set', 'History & settings', () => { const F = go(mk({ last: 'ride', acct: 'Freddy Example' }), ['menu']); F.frameMs = 14; return { F }; }],
   ['start-set-end', 'History & settings scrolled to its end: the version', () => { const F = go(mk({ last: 'ride', acct: 'Freddy Example' }), ['menu']); F.frameMs = 14; F.sel = F.menu.length - 1; return { F }; }],
   ['start-run', 'Run with today\'s run: Today\'s workout / Start', () => { const F = mk({ last: 'ride' }); setToday(F, { id: 'r', n: 'Easy run + strides', sp: 'run', min: 45 }, []); F.dsp = 'run'; F.scr = SCR.TODAY; return { F }; }],
@@ -414,11 +412,10 @@ export const STORE = [
  *      [file, title, [[id, caption, () => { F, now?, sum? }]]]. tools/watchoutdoor-test.mjs runs the layout check over them too. ---- */
 const D_RIDE = { id: 'th48', n: '4 x 8 min Threshold', c: 't', s: [[600, 120, 200, 0, 'Warm-up'], [4, [[480, 260, null, 1, 'Threshold'], [240, 130]], 1], [600, 150, 110, 0, 'Cool-down']] };
 const D_TODAY = { id: 'th48', n: D_RIDE.n, sp: 'trainer', min: 58 };
-const D_SUG = [{ id: 'z2', n: 'Endurance 60 min', sp: 'ride', min: 60, why: 'Fresh legs', s: [[3600, 160]] }, { id: 'rc', n: 'Recovery 30 min', sp: 'trainer', min: 30, why: 'Hard week', s: [[300, 100, 130, 0, 'Warm-up'], [1500, 130]] }];
 const D_SUM = { pts: 1840, delta: 215 };
-const dHome = (today, sug, o = {}) => { const F = mk({ last: o.last || 'ride' }); setToday(F, today, sug); F.rides = [D_RIDE]; if (o.sel) F.sel = o.sel; return { F, sum: D_SUM }; };
+const dHome = (today, o = {}) => { const F = mk({ last: o.last || 'ride' }); setToday(F, today); F.rides = [D_RIDE]; if (o.sel) F.sel = o.sel; return { F, sum: D_SUM }; };
 /** 1.14.0: the sport's choice with today's entry (the trainer: TPICK with Today's workout first; run, ride, strength: SCR.TODAY) */
-const dToday = (today, sug, sel = 0, sp = 'trainer') => { const F = sp === 'trainer' ? trainer('ready') : mk(); setToday(F, today, sug); F.rides = [D_RIDE]; if (sp === 'trainer') { L_pl(F.link); F.tlev = 0; F.scr = SCR.TPICK; } else { F.dsp = sp; F.scr = SCR.TODAY; } F.sel = sel; return { F }; };
+const dToday = (today, sel = 0, sp = 'trainer') => { const F = sp === 'trainer' ? trainer('ready') : mk(); setToday(F, today); F.rides = [D_RIDE]; if (sp === 'trainer') { L_pl(F.link); F.tlev = 0; F.scr = SCR.TPICK; } else { F.dsp = sp; F.scr = SCR.TODAY; } F.sel = sel; return { F }; };
 /** the trainer as today's workout gets it: connected, the workout chosen (F.tw) */
 function dTrainer() { const F = trainer('ready'); F.rides = [D_RIDE]; F.tw = 2; L_pl(F.link); F.hr = 0; return F; } // tw 2: rides(F) has the built-in 30/15 first
 const L_pl = L => { L.pw = 182; L.cad = 88; L.list = [{ name: 'KICKR CORE 2 5A1F', ftms: true }, { name: 'Tacx Neo 2T', ftms: true }]; };
@@ -448,14 +445,12 @@ function dHist(scr, sel, l = D_HIST) { const F = mk({ last: 'ride' }); setHist(F
 function dCal(pcal, cal, pcs = 0) { const F = dPm('ready', [{ name: 'Stages L', ftms: false }]); F.pm.cpc = true; F.pm.cal = cal; F.pm.calOff = 812; F.pm.name = 'Stages L'; F.pcal = pcal; F.pcs = pcs; return F; }
 export const DESIGN = [
   ['1_start_today.png', 'Start: the training of today', [
-    ['d-home-today', '1 Start list: Indoor trainer on top, "Today · 4 x 8 min Threshold"', () => dHome(D_TODAY, D_SUG)],
-    ['d-home-off', '2 DOWN: Ride carries the suggestion', () => dHome(D_TODAY, D_SUG, { sel: 1 })],
-    ['d-home-sug', '3 No workout planned: the suggestion\'s sport on top', () => dHome(null, D_SUG, { last: 'run' })],
-    ['d-today-thr', '4 Indoor trainer: the trainer, the heart rate step (NEXT)', () => { const F = trainer('ready'); setToday(F, D_TODAY, D_SUG); F.rides = [D_RIDE]; L_pl(F.link); F.hr = 138; F.hrAt = NOW; F.scr = SCR.THR; return { F }; }],
-    ['d-today', '5 The choice: Today\'s workout first, selected', () => dToday(D_TODAY, D_SUG)],
-    ['d-today-row', '6 DOWN: Free ride', () => dToday(D_TODAY, D_SUG, 1)],
-    ['d-today-sug', '7 Ride with a suggestion: Suggested workout / Start', () => dToday(null, D_SUG, 0, 'ride')],
-    ['d-today-run', '8 A planned run: Today\'s workout / Start', () => dToday({ id: 'r', n: 'Easy run + strides', sp: 'run', min: 45 }, [], 0, 'run')],
+    ['d-home-today', '1 Start list: Indoor trainer on top, "Today · 4 x 8 min Threshold"', () => dHome(D_TODAY)],
+    ['d-home-off', '2 DOWN: Ride (1.14.1: no suggestions)', () => dHome(D_TODAY, { sel: 1 })],
+    ['d-today-thr', '4 Indoor trainer: the trainer, the heart rate step (NEXT)', () => { const F = trainer('ready'); setToday(F, D_TODAY); F.rides = [D_RIDE]; L_pl(F.link); F.hr = 138; F.hrAt = NOW; F.scr = SCR.THR; return { F }; }],
+    ['d-today', '5 The choice: Today\'s workout first, selected', () => dToday(D_TODAY)],
+    ['d-today-row', '6 DOWN: Free ride', () => dToday(D_TODAY, 1)],
+    ['d-today-run', '8 A planned run: Today\'s workout / Start', () => dToday({ id: 'r', n: 'Easy run + strides', sp: 'run', min: 45 }, 0, 'run')],
     ['d-today-tscan', '9 Not connected yet: the trainer step, the workout waits', () => ({ F: dTrainer() })],
     ['d-today-trec', '10 The workout starts', () => { const F = ride({ tgt: 120 }); L_pl(F.link); F.link.pw = 121; F.rides = [D_RIDE]; const W = F.wk = newWk(D_RIDE); wkAt(W, 20); Object.assign(F.tr, { t: 20, tgt: 123, step: 5, pwSum: 120 * 20, kj: 2.4, bT0: 0, bSum: 0, bN: 0 }); F.hr = 112; return { F }; }],
   ]],
@@ -497,7 +492,7 @@ export const DESIGN = [
   // 1.13.3: one way to operate, the key screens in a row; sc[3]: what START / BACK / UP-DOWN / a tap do there (js/watchflow.js handle),
   // the sheet drawn in the RIDEFRAME colours (tools/watch-design.cjs, the 4th entry { concept })
   ['8_concept.png', 'One way to operate', [
-    ['d-c-home', 'Home', () => dHome(D_TODAY, D_SUG), [['START', 'open'], ['BACK', 'exit'], ['UP / DOWN', 'move'], ['tap', 'open (lit on touch)'], ['swipe', 'left: menu · right: none']]],
+    ['d-c-home', 'Home', () => dHome(D_TODAY), [['START', 'open'], ['BACK', 'exit'], ['UP / DOWN', 'move'], ['tap', 'open (lit on touch)'], ['swipe', 'left: menu · right: none']]],
     ['d-c-sport', 'Sport pick', () => { const F = mk(); F.cfg = { ...F.cfg, more: [['Walk', 'Walk'], ['Yoga', 'Yoga'], ['StandUpPaddling', 'Stand up paddling'], ['HighIntensityIntervalTraining', 'High intensity interval training']] }; F.scr = SCR.MORE; F.sel = 1; return { F }; }, [['START', 'choose'], ['BACK', 'home'], ['UP / DOWN', 'move'], ['tap', 'choose'], ['swipe', 'right: back']]],
     ['d-c-rec', 'Recording', () => ({ F: dRide(0) }), [['START', 'stop'], ['BACK', 'lap'], ['UP / DOWN', 'pages'], ['tap', 'close banner'], ['swipe', 'any way: page']]],
     ['d-c-pause', 'Pause list', () => ({ F: go(dRide(0), ['start']) }), [['START', 'do row'], ['BACK', 'resume'], ['UP / DOWN', 'move'], ['tap', 'do row'], ['swipe', 'right: resume']]],

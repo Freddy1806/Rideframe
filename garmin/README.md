@@ -555,7 +555,7 @@ becoming a second session.
 4. **After a real crash**: the start menu's first row (`crash? @mm:ss mem used/total k 1.13.4` or `closed @…`), and the
    simulator / `CIQ_LOG.YML` (GARMIN/APPS/LOGS on the watch) for the VM error and its line.
 
-## 1.14.1: a quiet focus
+## 1.14.1: a quiet focus, no suggestions
 
 **The focus is a marker, not a pill** (the owner 09.12. on the fenix 8: scrolling is smooth now, but the orange pill "jumps after" the
 finger: the firmware reports the new focus only once its scroll is done, and a filled pill appearing late reads as a jump; the firmware
@@ -568,6 +568,12 @@ body" on a narrow row or at a big font size). The self-drawn fallback lists (`Dr
 menu, e.g. a flash) lost their pill too: the orange marker and a white label. The preview (`js/watchscreens.js` `navOn`) now draws every
 list the watch shows natively (pause list, strength lists, end / save questions, More, Route, History, the scan lists) as the native list,
 and takes a row's width where its label is (not at the corners of its box, which the bezel clips without touching the text).
+
+**No suggestions on the watch** (the owner 09.12.: "Suggestion kann erstmal raus"). Only a workout actually planned for today is shown
+(its sport's sub line `Today · <name>`, on top for the day, `Today's workout` first on its choice); the automatic suggestions
+(`Suggested · …`, `Suggested workout`) are gone from the start list, the sport's choice and the trainer's choice. `GET /api/watch/today`
+may still send `sug`: `Flow.setToday(today, sg)` (js `setToday`) ignores it, `todayList()` is the planned workout or nothing, and the
+app no longer stores `sug` with the day.
 
 ## 1.14.0: native lists, one page per swipe, the trainer's watt page and workout page
 
@@ -588,7 +594,7 @@ this"): ONE kind of row, like Garmin's own activity list. Title RIDEFRAME; the s
 trainer, Strength), **More** (the other sports; it stays the last sport row even when used last), and one last row set apart: **History &
 settings** (a thin line above it, smaller grey text, a gear; focused: a grey bar). Each sport row: its icon, its name, an optional grey sub
 line. **Today's training** has no row of its own: the sport it belongs to says it (`Today · 4 x 8 min Threshold`, a suggestion
-`Suggested · …`) and moves to the top for the day (the first entry of today: the plan's, else the first suggestion). Choosing that sport
+`Suggested · …` until 1.14.1) and moves to the top for the day (the first entry of today: the plan's, else the first suggestion; 1.14.1: the plan's only). Choosing that sport
 shows it as the first, highlighted (orange) row of its choice: the trainer's chooser after the heart rate step is `Today's workout` (sub
 line `58 min · <name>`) / `Free ride (ERG)` / `Training` (the trainer has no route choice, so no Routes row); run, ride, strength get a
 choice of their own (`S_TODAY`, title the sport): `Today's workout` / `Start`. Outdoors the watch records the run or ride, it does not

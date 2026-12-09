@@ -245,9 +245,9 @@ const H_UP = 13;
 const H_ID = 14;
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const CRUMB_S = 30;        // 1.13.4: RideframeApp.crumb: where a recording is, written this often (s) while it runs
-// 1.12. (js EL_M ... FUEL_S, SKIP, SUG_MAX, SPW_S): the elevation profile (a point each EL_M metres, at most EL_MAX, then every other one
+// 1.12. (js EL_M ... FUEL_S, SKIP, SPW_S): the elevation profile (a point each EL_M metres, at most EL_MAX, then every other one
 // goes and the step doubles); the gradient over the last GRADE_M metres (points at least GRADE_DM apart), shown from GRADE_MIN metres on;
-// the fuel banner FUEL_S seconds; the scan lists' last row; the suggestions kept; the watch's own power older than SPW_S s is gone
+// the fuel banner FUEL_S seconds; the scan lists' last row; the watch's own power older than SPW_S s is gone
 const EL_M = 50.0;
 const EL_MAX = 64;
 const GRADE_M = 100.0;
@@ -255,7 +255,6 @@ const GRADE_DM = 10.0;
 const GRADE_MIN = 20.0;
 const FUEL_S = 10;
 const SKIP_ROW = "Skip";
-const SUG_MAX = 2;
 const SPW_S = 5;
 // 1.13.0 (js TRK_M, TRK_MAX): the map screen's track: a point each TRK_M metres, at most TRK_MAX (then every other one goes, the step doubles)
 const TRK_M = 25.0;
@@ -538,9 +537,8 @@ class Flow {
     var hrZ as Array<Number> or Null = null;                    // 27.11.4 (js F.hrZ): the profile's cycling heart rate zones (hrZones), null none
     var hrAt as Number = 0;                                     // 27.11.2: the second the last heart rate came (hrOn)
     var thr as Number = 0;                                      // S_THR: the second from which a heart rate was there (0 none)
-    // 1.12. (js F.today, F.sug, F.tnone, F.hrTo, F.pm, F.fuel; 1.12.1 F.spw, F.spwAt)
+    // 1.12. (js F.today, F.tnone, F.hrTo, F.pm, F.fuel; 1.12.1 F.spw, F.spwAt)
     var today as Dictionary or Null = null;                     // the plan's workout of today { "id", "n", "sp", "min", "s"?, "c"? }
-    var sug as Array<Dictionary> = [] as Array<Dictionary>;     // up to SUG_MAX suggestions, with "why"
     var dsp as String = "";                                     // 1.14.0 (js F.dsp): the sport whose choice S_TODAY shows
     var tnone as Boolean = false;                               // a trainer ride without a trainer (Skip)
     var hrTo as String = "tpick";                               // what follows S_THR: "tpick" (the trainer's choice) or "ready" (the outdoor ride)
@@ -677,52 +675,47 @@ class Flow {
         o.add("more"); o.add(SET_ROW);
         return o;
     }
-    // js homeSub(F, k): a sport with an entry of today says which (a name, cut at its end); the settings row says Pair with phone unpaired
+    // js homeSub(F, k): a sport with a workout planned today says which (a name, cut at its end); the settings row says Pair with phone unpaired
     function homeSub(k as String) as String or Null {
         if (SET_ROW.equals(k)) { return paired ? null : M_PAIR; }
         var e = todayOf(k);
         if (e == null) { return null; }
-        return (e == today ? "Today · " : "Suggested · ") + strOf(e["n"]);
+        return "Today · " + strOf(e["n"]);
     }
-    // js todayOf(F, k): the first entry of today (the plan's, then the suggestions) for sport k, null none
+    // js todayOf(F, k): today's planned workout for sport k, null none
     function todayOf(k as String) as Dictionary or Null {
         var l = todayList();
         for (var i = 0; i < l.size(); i++) { if (k.equals(strOf(l[i]["sp"]))) { return l[i]; } }
         return null;
     }
     // js dayLab(F, e), daySub(e): the row that starts entry e on its sport's choice, and its sub line (a name)
-    function dayLab(e as Dictionary) as String { return e == today ? "Today's workout" : "Suggested workout"; }
+    function dayLab(e as Dictionary) as String { return "Today's workout"; }
     function daySub(e as Dictionary) as String { return numOf(e["min"]).toString() + " min · " + strOf(e["n"]); }
     /* ---- 1.12.: the training of today (js setToday, todayList, todaySteps). today = { "id", "n", "sp" ("trainer" | "ride" | "run" |
-     *      "kraft"), "min", "s"? (a ride workout's steps), "c"? } or null (the account's plan), sug = up to SUG_MAX suggestions with "why"
-     *      (2-3 words); without "s" a trainer workout is the trainer list's (rideList) by id, a strength one the workouts' ---- */
-    function dayOk(x, isSug as Boolean) as Boolean {
+     *      "kraft"), "min", "s"? (a ride workout's steps), "c"? } or null (the account's plan); without "s" a trainer workout is the trainer
+     *      list's (rideList) by id, a strength one the workouts'. 1.14.1 (the owner 09.12.): the server's suggestions are no longer kept or
+     *      shown anywhere on the watch; it may still send them (sg), setToday ignores them ---- */
+    function dayOk(x) as Boolean {
         if (!(x instanceof Dictionary)) { return false; }
         var d = x as Dictionary, sp0 = d["sp"];
         if (strOf(d["id"]).length() == 0 || strOf(d["n"]).length() == 0 || !(sp0 instanceof String)) { return false; }
-        if ((["trainer", "ride", "run", "kraft"] as Array<String>).indexOf(sp0 as String) < 0 || !(fltOf(d["min"]) > 0.0)) { return false; }
-        return !isSug || d["why"] == null || d["why"] instanceof String;
+        return (["trainer", "ride", "run", "kraft"] as Array<String>).indexOf(sp0 as String) >= 0 && fltOf(d["min"]) > 0.0;
     }
-    function dayOf(d as Dictionary, isSug as Boolean) as Dictionary {
+    function dayOf(d as Dictionary) as Dictionary {
         var n = strOf(d["n"]), o = { "id" => strOf(d["id"]), "n" => n.length() > 40 ? n.substring(0, 40) as String : n, "sp" => strOf(d["sp"]), "min" => rnd(fltOf(d["min"])) } as Dictionary;
-        if (isSug) { var w = strOf(d["why"]); o["why"] = w.length() > 24 ? w.substring(0, 24) as String : w; }
         if (d["s"] instanceof Array) { o["s"] = d["s"]; }
         if (d["c"] instanceof String) { o["c"] = d["c"]; }
         return o;
     }
-    // js: setToday(F, today, sug): GET /api/watch/today (kept in Storage "today" for the day), next to setRides
+    // js: setToday(F, today, sug): GET /api/watch/today (kept in Storage "today" for the day), next to setRides; sg (the suggestions) ignored
     function setToday(t, sg) as Void {
         lInval();
-        today = dayOk(t, false) ? dayOf(t as Dictionary, false) : null;
-        var a = arrOf(sg), r = [] as Array<Dictionary>;
-        for (var i = 0; i < a.size() && r.size() < SUG_MAX; i++) { if (dayOk(a[i], true)) { r.add(dayOf(a[i] as Dictionary, true)); } }
-        sug = r;
+        today = dayOk(t) ? dayOf(t as Dictionary) : null;
     }
-    // js: todayList(F): the planned workout (START), then the suggestions; without a plan the first suggestion takes START
+    // js: todayList(F): the planned workout or nothing (1.14.1: no suggestions)
     function todayList() as Array<Dictionary> {
         var r = [] as Array<Dictionary>, t = today;
         if (t != null) { r.add(t); }
-        r.addAll(sug);
         return r;
     }
     // js: todaySteps(F, e): the steps of a ride / trainer entry: its own, else the trainer list's workout with its id; null = none

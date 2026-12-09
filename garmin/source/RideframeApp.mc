@@ -87,7 +87,7 @@ class RideframeApp extends Application.AppBase {
         if (rd instanceof Dictionary) { f.setRides((rd as Dictionary)["rides"], (rd as Dictionary)["ftp"]); }
         f.setHrZones(bikeZones()); // 27.11.4: the trainer summary's heart rate zones (only the profile's)
         var td = Application.Storage.getValue("today"); // 1.12.1: the training of today, only on its day
-        if (td instanceof Dictionary) { if (numOf((td as Dictionary)["day"]) == Time.today().value()) { f.setToday((td as Dictionary)["today"], (td as Dictionary)["sug"]); } }
+        if (td instanceof Dictionary) { if (numOf((td as Dictionary)["day"]) == Time.today().value()) { f.setToday((td as Dictionary)["today"], null); } }
         api = new Api();
         recorder = new Recorder(f);
         var aq = Application.Storage.getValue("aqueue");
@@ -414,12 +414,13 @@ class RideframeApp extends Application.AppBase {
     function onRides(code as Number, data) as Void {
         if (code == 200 && data instanceof Dictionary) { var d = data as Dictionary; flow.setRides(d["rides"], d["ftp"]); store("rides", d); redraw(); }
     }
-    // 1.12.1: { today, sug }: the plan's workout of today and the suggestions, kept with the day (an old day's are not shown)
+    // 1.12.1: { today, sug }: the plan's workout of today, kept with the day (an old day's is not shown); 1.14.1: the suggestions (sug)
+    // are ignored and not stored
     function onToday(code as Number, data) as Void {
         if (code == 200 && data instanceof Dictionary) {
             var d = data as Dictionary;
-            flow.setToday(d["today"], d["sug"]);
-            store("today", { "day" => Time.today().value(), "today" => d["today"], "sug" => d["sug"] } as Dictionary);
+            flow.setToday(d["today"], null);
+            store("today", { "day" => Time.today().value(), "today" => d["today"] } as Dictionary);
             redraw();
         }
     }

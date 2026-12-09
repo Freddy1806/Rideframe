@@ -35,7 +35,8 @@ class Api {
     function setup(done as Method) as Void { add(Communications.HTTP_REQUEST_METHOD_GET, "/api/watch/strength/setup", null, done); }
     // 27.11.: GET /api/watch/rides -> { ftp, rides: [{ id, n, s: [[sec, w, w2 | null, hard, label] | [n, [...], trim]], ri?, ro? }] } (tools/watch-api.mjs rideWorkouts)
     function rides(done as Method) as Void { add(Communications.HTTP_REQUEST_METHOD_GET, "/api/watch/rides", null, done); }
-    // 1.12.1: GET /api/watch/today -> { today: { id, n, sp, min, s?, c? } | null, sug: [{ id, n, sp, min, why, s?, c? }] } (tools/watch-today.mjs)
+    // 1.12.1: GET /api/watch/today -> { today: { id, n, sp, min, s?, c? } | null, sug: [{ id, n, sp, min, why, s?, c? }] } (tools/watch-today.mjs;
+    // 1.14.1: the watch ignores sug)
     function today(done as Method) as Void { add(Communications.HTTP_REQUEST_METHOD_GET, "/api/watch/today", null, done); }
     // 1.14.0: GET /api/watch/me -> { name, label }: the account's name for the menu's Connected row (tools/watch-api.mjs op "me")
     function account(done as Method) as Void { add(Communications.HTTP_REQUEST_METHOD_GET, "/api/watch/me", null, done); }
