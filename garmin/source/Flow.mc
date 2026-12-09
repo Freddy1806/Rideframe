@@ -178,7 +178,7 @@ const PAUSE_ROWS = ["Resume", "Save", "Discard"];
 const PAUSE_CONF = ["Keep", "Discard"];
 const CONF_MS = 600;
 // js/watchflow.js VERSION: the menu title shows it
-const RF_VERSION = "1.14.0";
+const RF_VERSION = "1.14.1";
 // pairing states / sum states
 const P_ENTER = 0;
 const P_SENDING = 1;
