@@ -1970,7 +1970,6 @@ function navList(dc, F, S, P, now, sum) {
   const half = (y, h) => { const R = S * .47, d = Math.max(Math.abs(y - S / 2), Math.abs(y + h - S / 2)); return d < R ? Math.sqrt(R * R - d * d) : 0; };
   let hw = half(y0 - th / 2, th / 2); if (hw >= S * .25) drawHead(dc, F, S, P, false, y0 - th, S, th, sum, S / 2 - hw, 2 * hw, now);
   // 1.14.1: a row's width is taken where its label is (the band of a SMALL label over an XTINY sub line, as drawRow puts them), not at
-  // the corners of its box, which the watch's bezel clips without touching the text
   // the corners of its box, which the watch's bezel clips without touching the text; the sub line gets the width at its own band
   const lhh = fm(dc, SM)[3], shh = fm(dc, XT)[3], hs = lhh + shh <= ih * .9;
   for (let i = 0; i < n; i++) {
