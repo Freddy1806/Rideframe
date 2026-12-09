@@ -2432,7 +2432,7 @@ module Draw {
             var ne = plural(it.size(), "exercise", "exercises");
             return [[strOf(q["n"]), P.fg, true], [ne + ", " + n.toString() + " sets|" + ne + "|" + n.toString() + " sets", P.lbl, false]] as Array;
         }
-        if (s == S_MENU) { var v = "v" + RF_VERSION, fm = F.frameMs; return [[fm > 0 ? v + " · " + fm.toString() + " ms|" + v : v, P.dim, false]] as Array; } // 1.14.0: the version at the bottom
+        if (s == S_MENU) { return [["v" + RF_VERSION, P.dim, false]] as Array; } // 1.14.0: the version at the bottom (the owner 03.12. / 09.12.: no ms number, it means nothing to a rider)
         if (s == S_HOME && sum instanceof Dictionary) { var d = sum as Dictionary; if (d["pts"] != null) { return [[rnd(fltOf(d["pts"])).toString() + " pts", P.fg, false]] as Array; } }
         return [] as Array;
     }

@@ -1899,7 +1899,7 @@ export function navTitle(F) {
 }
 export function navFoot(F, P, sum) {
   const s = F.scr;
-  if (s === SCR.MENU) { const v = 'v' + VERSION, fm = F.frameMs || 0; return [[fm > 0 ? v + ' · ' + fm + ' ms|' + v : v, P.dim, false]]; } // 1.14.0: the version at the bottom
+  if (s === SCR.MENU) { return [['v' + VERSION, P.dim, false]]; } // 1.14.0: the version at the bottom (the owner 03.12. / 09.12.: no ms number)
   if (s === SCR.TPICK) { const v = shown(F.link); return v === 'ready' || v === 'refused' || F.tnone ? [] : [['Still connecting|Connecting|Wait', P.lbl, false]]; }
   if (s === SCR.HOME && sum && sum.pts != null) return [[Math.round(sum.pts) + ' pts', P.fg, false]];
   return [];

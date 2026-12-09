@@ -136,7 +136,7 @@ test('1.14.0 the frame time: smoothed, only measured (no list mode any more), sh
   const F = pick(); frameDone(F, 20); assert.equal(F.frameMs, 20); frameDone(F, 300); assert.equal(F.frameMs, 90, 'a quarter of the new one'); assert.equal(F.stepL, undefined);
   assert.deepEqual([[50, 0], [50, 30], [50, 34], [200, 85], [200, 140], [1000, 900]].map(([p, f]) => tickMs(p, f)), [50, 50, 100, 200, 250, 1350]);
   const M = go(mk(), ['menu']); M.frameMs = 85; M.sel = M.menu.length - 1; const dc = new Dc({ dev: 'fenix8solar47mm' }); screen(dc, M, palette(false), 1700000000, null, { hasTouch: true });
-  assert.ok(dc.texts.some(t => /^v1\.14\.0 · 85 ms/.test(t.t)), dc.texts.map(t => t.t).join(' / ')); // 1.14.0: under the list (scrolled to its end)
+  assert.ok(dc.texts.some(t => t.t === 'v1.14.0') && !dc.texts.some(t => / ms/.test(t.t)), dc.texts.map(t => t.t).join(' / ')); // 1.14.0: the version under the list, no ms number (the owner 09.12.)
 });
 test('1.13.1 watch-perf: the trainer chooser\'s frame costs no more than 3 x the menu\'s (text measurements, as on the watch); inputs keep the model', () => {
   const f = Object.fromEntries(CASES.map(([n, m]) => [n, frames(m, 2)]));
