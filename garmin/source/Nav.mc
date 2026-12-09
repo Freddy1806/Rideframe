@@ -190,10 +190,13 @@ class Nav {
 
     // ---- drawing (VERIFY: the dc of an item, the title and the footer is that area alone, (0, 0) its top left; CustomMenuItem.html says
     //      only "the item's drawing context") ----
-    // ink background, paper text; the focused row on an orange bar (#ff5a1f; MIP: the nearest), the icons orange. 1.14.0 (the owner 08.12.):
-    // the start list's last row, History & settings, is set apart: a line above it, smaller (XTINY), grey, a gear, a grey bar when focused;
-    // today's workout on its sport's choice is orange (Draw.hotOf); a sub line that does not fit under the label (a big font size) goes
-    // (js/watchscreens.js drawRow draws the same in the preview)
+    // ink background. 1.14.1 (the owner 09.12. on the fenix 8: the orange pill "jumps after" the finger, because the firmware reports the
+    // new focus only once its scroll is done): no filled focus any more. Every row is drawn the same, in the same place and size; the
+    // focused row only gets a white label (the others grey), its icon in orange (the others grey) and a short orange bar left of its
+    // content, so a late focus is a quiet change, not a jump. A label too wide for SMALL takes TINY before it is cut ("Indoor trainer" on
+    // a narrow row or a big font size). 1.14.0 (the owner 08.12.): the start list's last row, History & settings, is set apart: a line above
+    // it, smaller (XTINY), a gear; today's workout on its sport's choice is orange (Draw.hotOf) while not focused; a sub line that does not
+    // fit under the label (a big font size) goes (js/watchscreens.js drawRow draws the same in the preview)
     function drawRow(dc as Dc, i as Number, foc as Boolean) as Void {
         var w = dc.getWidth(), h = dc.getHeight(), P = pal, c = w / 2, oy = 0;
         if (foc) { seen(i); }
@@ -201,16 +204,17 @@ class Nav {
         var st = Draw.setRow(flow, i), hot = Draw.hotOf(flow, i);
         var lab = Draw.labelOf(flow, i), sub = Draw.subOf(dc, flow, S, i, Time.now().value()), su = Draw.subU(flow, i), ic = Draw.iconOf(flow, i), rv = Draw.rightOf(flow, i);
         if (st) { dc.setColor(P.line, P.line); dc.fillRectangle(w * 0.3, oy, w * 0.4, 1); }
-        if (foc) { Draw.pill(dc, c, oy + h / 2.0, w * 0.86, h * 0.9, st ? P.faint : P.acc); }
-        var lf = st ? Graphics.FONT_XTINY : Graphics.FONT_SMALL, sf = Graphics.FONT_XTINY, on = foc ? (st ? P.fg : P.ink) : -1;
+        var sf = Graphics.FONT_XTINY, is = h * (st ? 0.3 : 0.42), iw = ic != null ? is + w * 0.03 : 0, rw = rv != null ? Draw.twC(dc, rv as String, sf) + w * 0.03 : 0;
+        var tw = (w * 0.72 - iw - rw).toNumber(), lf = st ? Graphics.FONT_XTINY : Graphics.FONT_SMALL;
+        if (!st && Draw.twC(dc, Draw.first(lab), lf) > tw) { lf = Graphics.FONT_TINY; } // 1.14.1: one font step down before the label is cut
         var lhh = Graphics.getFontHeight(lf), shh = Graphics.getFontHeight(sf), hs = sub != null && lhh + shh <= h * 0.9, top = (h - lhh - (hs ? shh : 0)) / 2.0;
-        var is = h * (st ? 0.3 : 0.42), iw = ic != null ? is + w * 0.03 : 0, rw = rv != null ? Draw.twC(dc, rv as String, sf) + w * 0.03 : 0;
-        var tw = (w * 0.72 - iw - rw).toNumber(), lt = Draw.pf(dc, lab, lf, tw, true), lw = Draw.twC(dc, lt, lf);
+        var lt = Draw.pf(dc, lab, lf, tw, true), lw = Draw.twC(dc, lt, lf);
         var x0 = c - (iw + lw + rw) / 2.0, ly = oy + top + lhh / 2.0;
-        if (ic != null) { Draw.icon(dc, ic, x0 + is / 2.0, ly, is, on >= 0 ? on : (st ? P.dim : P.acc)); }
-        Draw.txtL(dc, x0 + iw, ly, lf, lt, on >= 0 ? on : (st ? P.dim : (hot ? P.acc : P.fg)));
-        if (rv != null) { Draw.txtL(dc, x0 + iw + lw + w * 0.03, ly, sf, rv, on >= 0 ? on : P.lbl); }
-        if (hs) { Draw.txt(dc, c, oy + top + lhh + shh / 2.0, sf, Draw.pf(dc, sub as String, sf, (w * 0.8).toNumber(), su), on >= 0 ? on : P.dim); }
+        if (foc) { var bw = w * 0.014 + 1, bh = lhh * 0.7; dc.setColor(P.acc, P.acc); dc.fillRectangle(x0 - w * 0.035 - bw, ly - bh / 2.0, bw, bh); } // the bar
+        if (ic != null) { Draw.icon(dc, ic, x0 + is / 2.0, ly, is, foc ? P.acc : P.dim); }
+        Draw.txtL(dc, x0 + iw, ly, lf, lt, foc ? P.fg : (hot ? P.acc : P.dim));
+        if (rv != null) { Draw.txtL(dc, x0 + iw + lw + w * 0.03, ly, sf, rv, P.dim); }
+        if (hs) { Draw.txt(dc, c, oy + top + lhh + shh / 2.0, sf, Draw.pf(dc, sub as String, sf, (w * 0.8).toNumber(), su), P.dim); }
     }
     // the title (the screen's, Draw.titleOf) or the lines under the list (Draw.footOf; S_PICK: MENU for touch, onFooter)
     function drawHead(dc as Dc, foot as Boolean) as Void {

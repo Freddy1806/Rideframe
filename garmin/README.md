@@ -555,6 +555,20 @@ becoming a second session.
 4. **After a real crash**: the start menu's first row (`crash? @mm:ss mem used/total k 1.13.4` or `closed @…`), and the
    simulator / `CIQ_LOG.YML` (GARMIN/APPS/LOGS on the watch) for the VM error and its line.
 
+## 1.14.1: a quiet focus
+
+**The focus is a marker, not a pill** (the owner 09.12. on the fenix 8: scrolling is smooth now, but the orange pill "jumps after" the
+finger: the firmware reports the new focus only once its scroll is done, and a filled pill appearing late reads as a jump; the firmware
+owns the scroll, so it cannot be animated). Every native list row (`Nav.drawRow`, the preview's `drawRow`) is drawn the same, in the same
+place and size, focused or not: no filled background. The focused row has a white label (the others grey: MIP #aaaaaa, AMOLED #8b8b85),
+its icon orange (the others grey) and a short orange bar (0.014 S + 1 px wide, 0.7 of the label's height) left of its content. A late
+focus change is then a quiet change of colours. The settings row stays set apart (a line above, XTINY, a gear); today's workout on its
+sport's choice stays orange while it is not focused. A label too wide for SMALL takes TINY before it is cut ("Indoor trainer", "Full
+body" on a narrow row or at a big font size). The self-drawn fallback lists (`Draw.list`, `drawHome`; only when a list has no native
+menu, e.g. a flash) lost their pill too: the orange marker and a white label. The preview (`js/watchscreens.js` `navOn`) now draws every
+list the watch shows natively (pause list, strength lists, end / save questions, More, Route, History, the scan lists) as the native list,
+and takes a row's width where its label is (not at the corners of its box, which the bezel clips without touching the text).
+
 ## 1.14.0: native lists, one page per swipe, the trainer's watt page and workout page
 
 **Lists are Garmin's own** (`Nav.mc`; Connect IQ API, docs checked on developer.garmin.com: `WatchUi.CustomMenu` (`initialize(itemHeight,
@@ -562,7 +576,7 @@ backgroundColor, {:title, :footer, :focus})`), `WatchUi.CustomMenuItem` (`draw(d
 `WatchUi.Menu2InputDelegate` (`onSelect`, `onBack`, `onFooter`), `Menu2.addItem` / `deleteItem`, `WatchUi.switchToView`). Every list
 screen (start list, More, strength mode / exercises / end, route choice, History, History & settings, the strength menu, pause list and its
 confirm step, trainer list / chooser, power meters, a sport's choice with today's workout) is a `CustomMenu`; each row is a `RowItem` that draws itself from the flow with `Draw.mc`'s row builders
-(`labelOf`, `subOf`, `iconOf`, `rightOf`): ink background, paper text, the focused row on an orange (#ff5a1f) pill. Scrolling, focus,
+(`labelOf`, `subOf`, `iconOf`, `rightOf`): ink background, paper text, the focused row on an orange (#ff5a1f) pill (1.14.1: no pill any more, see below). Scrolling, focus,
 inertia and the key / touch handling are the firmware's. A row chosen = `E_ITEM [index, ms]`, BACK = `E_BACK` (the start list: the app
 closes). `Nav.sync()` runs after every input, web answer and BLE event: same screen = rows added / removed in place (`patch`), another
 screen or step = a new menu, a screen that is no list = `FlowView`. A select within `NAV_GUARD_MS` (350) of a menu appearing is the key

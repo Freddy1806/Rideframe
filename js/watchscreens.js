@@ -210,7 +210,7 @@ export function screen(dc, F, P, now, sum, ui = {}) {
   const f = F.flash;
   if (f) { if (f.k === 'lap') lapFlash(dc, F, S, P, f); else prFlash(dc, S, P, f); return; }
   if (ui.design) { const d = ui.design; list(dc, F, S, P, d.items, d.title, d.tshort, false, d.sub, null, []); return; } // design scenes only (tools/watch-scenes.mjs)
-  if (navOn(F)) { navList(dc, F, S, P, now, sum); return; } // 1.14.0: the firmware's own list on the watch (Nav.mc), emulated
+  if (navOn(F, now)) { navList(dc, F, S, P, now, sum); return; } // 1.14.0: the firmware's own list on the watch (Nav.mc), emulated
   if (s === SCR.HOME) drawHome(dc, F, S, P, sum);
   else if (s === SCR.PICK) drawPick(dc, F, S, P);
   else if (s === SCR.SMODE) drawSmode(dc, F, S, P);
@@ -258,9 +258,9 @@ function drawHome(dc, F, S, P, sum) {
     const k = items[i], b = wheelBand(d), on = b === 0;
     const f = b > 1 ? XT : (b > 0 ? byInk(dc, [TI, XT], S * HOME_DY - 2 * G - S * .01) : inPill(dc, 'Ag', [ME, SM, XT], S, ph)), lab = homeLab(dc, k, f, w);
     if (y - up(dc, f) < tb + G || y + dn(dc, f, lab) > et) continue;
-    if (on) pill(dc, c, y, S * .74, ph, P.acc); // the pill goes with the centre row
-    icon(dc, k, S * .25, y, S * (b > 1 ? .06 : (b > 0 ? .075 : .085)), on ? P.ink : (b > 1 ? P.far : P.acc));
-    putL(dc, S * .33, y, f, lab, w, on ? P.ink : (b > 1 ? P.far : (b > 0 ? P.dim : P.fg)), false, R0);
+    if (on) { dc.setColor(P.acc); dc.fillRectangle(S * .17, y - S * .04, S * .012 + 1, S * .08); } // 1.14.1: the marker goes with the centre row (no pill)
+    icon(dc, k, S * .25, y, S * (b > 1 ? .06 : (b > 0 ? .075 : .085)), on ? P.acc : (b > 1 ? P.far : P.dim));
+    putL(dc, S * .33, y, f, lab, w, on ? P.fg : (b > 1 ? P.far : P.dim), false, R0);
     LAY.rows.push([i - F.sel, y / S]);
   }
   if (pts) points(dc, S, P, sum, 0);
@@ -411,9 +411,8 @@ function list(dc, F, S, P, items, title, tshort, isMenu, sub, count, extra) {
     const b = wheelBand(d), t = items[i], on = isMenu && b === 0;
     const f = b > 1 ? XT : (b > 0 ? side : (isMenu ? inPill(dc, 'Ag', [ME, SM, XT], S, ph) : fontIn(dc, t, [ME, SM], T(S * .74), S * .15)));
     if (y - up(dc, f) < tb + G || y + dn(dc, f, t) > et || (b > 0 && roomC(dc, c, y, f, t, R0) < S * .3)) continue;
-    if (on) pill(dc, c, y, S * .78, ph, P.acc); // the pill (a menu) or the marker goes with the centre row
-    else if (b === 0) { dc.setColor(P.acc); dc.fillRectangle(S * .1, y - S * .055, S * .012 + 1, S * .11); }
-    putC(dc, c, y, f, t, T(S * (b > 1 ? .55 : (on ? .7 : (b > 0 ? .66 : .74)))), on ? P.ink : (b > 1 ? P.far : (b > 0 ? P.dim : P.fg)));
+    if (b === 0) { dc.setColor(P.acc); dc.fillRectangle(S * .1, y - S * .055, S * .012 + 1, S * .11); } // 1.14.1: the marker goes with the centre row (no pill, also on a menu)
+    putC(dc, c, y, f, t, T(S * (b > 1 ? .55 : (on ? .7 : (b > 0 ? .66 : .74)))), b > 1 ? P.far : (b > 0 ? P.dim : P.fg));
     LAY.rows.push([i - sel, y / S]);
     if (on && y - ph / 2 < st) st = y - ph / 2; else if (y - up(dc, f) < st) st = y - up(dc, f);
     if (b === 0) { k0 = i; ky = y; kf = f; } else if (k0 >= 0 && i === k0 + 1) nt = y - up(dc, f);
@@ -758,7 +757,7 @@ function drawReady(dc, F, S, P) {
 function drawRpick(dc, F, S, P) {
   const l = F.routes; let sub = 'Data pages only';
   if (l && F.sel > 0 && F.sel - 1 < l.length) { const r = l[F.sel - 1], cl = Math.round(r.climb || 0); sub = kmTxt(r.dist || 0) + ' km' + (cl > 0 ? ', ' + cl + ' m up|' + kmTxt(r.dist || 0) + ' km' : ''); }
-  list(dc, F, S, P, listItems(F), 'ROUTE', 'ROUTE', false, sub, null, l && !l.length ? [['Send routes from the phone|Send from the phone|From the phone', P.lbl, false]] : []);
+  list(dc, F, S, P, listItems(F), 'ROUTE', 'ROUTE', false, sub, null, l && !l.length ? [['Send routes from the phone|Send from the phone|From the phone|From phone', P.lbl, false]] : []);
 }
 function drawRec(dc, F, S, P, now) {
   const R = F.rec; if (!R) return;
@@ -1857,17 +1856,44 @@ function trackPage(dc, S, P, R) {
   else put(dc, c, S * .5, SM, 'NO TRACK YET|NO TRACK', T(S * .8), P.lbl, false, R0);
 }
 
-/* ---- 1.14.0 (garmin/source/Nav.mc): on the watch the start list, History & settings, the sport's choice (TODAY), the trainer's choice
- *      (TPICK) and the strength menu are WatchUi.CustomMenu lists the firmware scrolls itself; Nav.drawRow / drawHead draw each row, the
- *      title and the footer from Draw.labelOf / subOf / iconOf / titleOf / footOf. The preview draws the same rows in the same item
- *      heights (Nav.build) with the selection in the middle, the title above the first row and the footer under the last. Where the
- *      firmware puts its rows on a round screen is its own business (not documented): this is the closest reading, not a copy. ---- */
-export const NAV_SCR = [SCR.HOME, SCR.MENU, SCR.TODAY, SCR.TPICK, SCR.AREAS];
-export const navOn = F => !F.flash && NAV_SCR.includes(F.scr) && listItems(F).length > 0;
-/** row i's label, sub line ("long|short", null none), icon (null none), the settings row (set apart), the highlighted row (today's) */
-export function navLab(F, i) { const s = F.scr; if (s === SCR.HOME) return homeLabel(F, homeItems(F)[i]); const l = listItems(F); return i >= 0 && i < l.length ? l[i] : ''; }
-export function navSub(F, i) {
+/* ---- 1.14.0 (garmin/source/Nav.mc): on the watch every list screen is a WatchUi.CustomMenu the firmware scrolls itself; Nav.drawRow /
+ *      drawHead draw each row, the title and the footer from Draw.labelOf / subOf / iconOf / rightOf / titleOf / footOf. The preview draws
+ *      the same rows in the same item heights (Nav.build) with the selection in the middle, the title above the first row and the footer
+ *      under the last. Where the firmware puts its rows on a round screen is its own business (not documented): this is the closest
+ *      reading, not a copy. 1.14.1: all the lists the watch shows natively (Nav.isNative), not only the start list and its neighbours,
+ *      so the preview shows the pause list, the strength lists, the end and save questions, More, Route, History and the scan lists as
+ *      the watch does. ---- */
+export const NAV_SCR = [SCR.HOME, SCR.MENU, SCR.TODAY, SCR.TPICK, SCR.AREAS, SCR.PICK, SCR.MORE, SCR.SMODE, SCR.RPICK, SCR.END, SCR.SAVEQ, SCR.PAUSE, SCR.HIST];
+/** Nav.isNative: a list screen with rows and no flash; the trainer's / power meter's step only while it lists what it found */
+export function navOn(F, now = 0) {
+  const s = F.scr; if (F.flash) return false;
+  if (s === SCR.TSCAN) { const v = shown(F.link); return (v === 'scan' || v === 'off') && F.link.list.length > 0; }
+  if (s === SCR.PSCAN) { const w = shown(F.pm); return !spwOn(F, now) && (w === 'scan' || w === 'off') && F.pm.list.length > 0; }
+  return NAV_SCR.includes(s) && listItems(F).length > 0;
+}
+/** row i's label, sub line ("long|short", null none; dc / S only for the exercise list), icon (null none), value on the right, the
+ *  settings row (set apart), the highlighted row (today's) */
+export function navLab(F, i) { const s = F.scr; if (s === SCR.HOME) return homeLabel(F, homeItems(F)[i]); const l = s === SCR.MENU ? F.menu : listItems(F); return i >= 0 && i < l.length ? l[i] : ''; }
+export function navSub(F, i, dc, S) {
   const s = F.scr;
+  if (s === SCR.PICK) return pickSub(dc, F, S, i);
+  if (s === SCR.SMODE) {
+    const ws = workouts(F);
+    if (i === 0) return 'Time and heart rate, no sets|Timed, no sets|Timed'; // 1.14.0: Free session
+    if (i === 1 || i - 2 >= ws.length) return 'Choose exercises|Exercises';
+    const it = ws[i - 2].it; let n = 0; for (let j = 0; j < it.length; j++) n += it[j][1] | 0;
+    const ne = plural(it.length, 'exercise', 'exercises');
+    if (ws[i - 2].std) return 'Standard, ' + ne + '|Standard';
+    return ne + ', ' + n + ' sets|' + ne + '|' + n + ' sets';
+  }
+  if (s === SCR.MORE) { const m = F.cfg.more; return i >= 0 && i < m.length ? GROUP[groupOf(m[i][0])] || 'Other sports' : null; }
+  if (s === SCR.RPICK) {
+    const l = F.routes; if (!l || i <= 0 || i - 1 >= l.length) return i <= 0 ? 'Data pages only' : null;
+    const r = l[i - 1], cl = Math.round(r.climb || 0), km = kmTxt(r.dist || 0) + ' km'; return km + (cl > 0 ? ', ' + cl + ' m up|' + km : '');
+  }
+  if (s === SCR.HIST) return i >= 0 && i < F.hist.length ? histSub(F.hist[i]) : null;
+  if (s === SCR.TSCAN) { const L = F.link; return i >= L.list.length ? 'Ride without a trainer|No trainer' : (L.list[i].ftms ? 'Smart trainer, ERG|Smart trainer' : 'Power only, no ERG|Power only'); }
+  if (s === SCR.PSCAN) return i >= F.pm.list.length ? 'Ride without power|No power' : 'Power meter, START connects|Power meter';
   if (s === SCR.HOME) return homeSub(F, homeItems(F)[i]);
   if (s === SCR.TODAY) { const e = todayOf(F, F.dsp); return e && i === 0 ? daySub(e) : null; }
   if (s === SCR.TPICK) return tSub(F, i);
@@ -1879,9 +1905,14 @@ export function navIcon(F, i) {
   if (s === SCR.HOME) { const k = homeItems(F)[i]; return k === SET_ROW ? 'set' : k; }
   if (s === SCR.TODAY) return F.dsp;
   if (s === SCR.MENU) return F.menu[i] === MENU.HIST ? 'hist' : null;
+  if (s === SCR.HIST) return i >= 0 && i < F.hist.length ? F.hist[i][H_K] : null;
+  if (s === SCR.MORE) return 'more';
+  if (s === SCR.TSCAN) return i < F.link.list.length ? 'trainer' : null;
   if (s === SCR.AREAS) return i < AREAS.length ? (F.areas & (1 << i) ? 'chk1' : 'chk0') : null; // 1.14.0: the firmware's toggles (Menu2 ToggleMenuItem), drawn as boxes
   return null;
 }
+/** Draw.rightOf: a history entry's state (SENT once it went to RIDEFRAME, else SAVED on the watch) */
+export const navRight = (F, i) => F.scr === SCR.HIST && i >= 0 && i < F.hist.length ? (F.hist[i][H_UP] === 1 ? 'SENT' : 'SAVED') : null;
 /** the sub line is a name (cut at its end, no variants): today's workout, the account */
 export const navSubU = (F, i) => (F.scr === SCR.HOME && homeItems(F)[i] !== SET_ROW) || (F.scr === SCR.TODAY && i === 0) || F.scr === SCR.MENU || navHot(F, i);
 export const navSet = (F, i) => F.scr === SCR.HOME && homeItems(F)[i] === SET_ROW;
@@ -1890,17 +1921,40 @@ export const navHot = (F, i) => i === 0 && ((F.scr === SCR.TODAY && !!todayOf(F,
 export function navTitle(F) {
   const s = F.scr;
   if (s === SCR.HOME) return ['RIDEFRAME', 'RIDEFRAME'];
+  if (s === SCR.PICK) { const w = F.plan ? workouts(F)[F.plan.w] : null; return w ? [String(w.n).toUpperCase(), null] : ['EXERCISES', 'EXERCISES']; }
+  if (s === SCR.SMODE) return ['STRENGTH', 'STRENGTH'];
+  if (s === SCR.END) return F.endConf ? ['DISCARD?', 'DISCARD?'] : ['END WORKOUT?', 'END?'];
+  if (s === SCR.SAVEQ) return ['SAVE AS WORKOUT?', 'SAVE?'];
+  if (s === SCR.MORE) return ['MORE SPORTS', 'MORE'];
   if (s === SCR.MENU) return F.start ? ['MENU', 'MENU'] : ['HISTORY & SETTINGS|SETTINGS', 'SETTINGS'];
+  if (s === SCR.PAUSE) {
+    const t = clock(pausedTime(F)), sp = (F.rec ? sportName(F) : (F.tr ? 'Trainer' : 'Strength')).toUpperCase();
+    return F.pz && F.pz.conf ? ['DISCARD ' + sp + '?', 'DISCARD?'] : [sp + ' ' + t, t];
+  }
+  if (s === SCR.RPICK) return ['ROUTE', 'ROUTE'];
+  if (s === SCR.HIST) return ['HISTORY', 'HISTORY'];
+  if (s === SCR.TSCAN) return ['INDOOR TRAINER', 'TRAINER'];
+  if (s === SCR.PSCAN) return ['POWER METER', 'POWER'];
   if (s === SCR.TODAY) { const t = (HOME[F.dsp] || '').toUpperCase(); return [t, t]; }
   if (s === SCR.AREAS) return [AREA_Q, null]; // 1.14.0: Menu2's :title, as the firmware writes it
   if (F.tlev === 1) return ['TRAINING', 'TRAINING'];
   if (F.tlev === 2) { const t = catName(F.tcat).toUpperCase(); return [t, t]; }
   return ['INDOOR TRAINER', 'TRAINER'];
 }
-export function navFoot(F, P, sum) {
+export function navFoot(F, P, sum, now = 0) {
   const s = F.scr;
-  if (s === SCR.MENU) { return [['v' + VERSION, P.dim, false]]; } // 1.14.0: the version at the bottom (the owner 03.12. / 09.12.: no ms number)
+  if (s === SCR.END) { const ns = plural(F.sets.length, 'set', 'sets'); return [[ns + ', ' + clock(now - F.start - F.pauseT) + '|' + ns, P.lbl, false]]; }
+  if (s === SCR.RPICK) return F.routes && !F.routes.length ? [['Send routes from the phone|Send from the phone|From the phone|From phone', P.lbl, false]] : [];
   if (s === SCR.TPICK) { const v = shown(F.link); return v === 'ready' || v === 'refused' || F.tnone ? [] : [['Still connecting|Connecting|Wait', P.lbl, false]]; }
+  if (s === SCR.TSCAN || s === SCR.PSCAN) return [['Searching, START connects|Searching', P.lbl, false]];
+  if (s === SCR.PICK) { const k = F.sets.length; return k > 0 ? [[plural(k, 'set', 'sets') + ' done', P.lbl, false]] : []; }
+  if (s === SCR.SAVEQ) {
+    const q = F.saveq; if (!q) return [];
+    let n = 0; for (let i = 0; i < q.it.length; i++) n += q.it[i][1] | 0;
+    const ne = plural(q.it.length, 'exercise', 'exercises');
+    return [[q.n, P.fg, true], [ne + ', ' + n + ' sets|' + ne + '|' + n + ' sets', P.lbl, false]];
+  }
+  if (s === SCR.MENU) { return [['v' + VERSION, P.dim, false]]; } // 1.14.0: the version at the bottom (the owner 03.12. / 09.12.: no ms number)
   if (s === SCR.HOME && sum && sum.pts != null) return [[Math.round(sum.pts) + ' pts', P.fg, false]];
   return [];
 }
@@ -1911,37 +1965,45 @@ export function navH(dc, S) {
 }
 /** the list as the preview shows it: the selection in the middle, the rows that lie on the screen whole (the firmware clips the others) */
 function navList(dc, F, S, P, now, sum) {
-  const n = listItems(F).length, [ih, th, fh] = navH(dc, S), sel = F.sel < 0 ? 0 : (F.sel >= n ? n - 1 : F.sel), y0 = T(S / 2 - ih / 2) - sel * ih;
+  const n = F.scr === SCR.MENU ? F.menu.length : listItems(F).length, [ih, th, fh] = navH(dc, S), sel = F.sel < 0 ? 0 : (F.sel >= n ? n - 1 : F.sel), y0 = T(S / 2 - ih / 2) - sel * ih;
   // the half width of the circle (0.03 S margin) at both edges of the box [y, y + h], 0 off the screen: the watch clips a row there, the
   // preview narrows it to that width (so its text shows whole) and leaves out one narrower than 0.5 S
   const half = (y, h) => { const R = S * .47, d = Math.max(Math.abs(y - S / 2), Math.abs(y + h - S / 2)); return d < R ? Math.sqrt(R * R - d * d) : 0; };
-  let hw = half(y0 - th / 2, th / 2); if (hw >= S * .25) drawHead(dc, F, S, P, false, y0 - th, S, th, sum, S / 2 - hw, 2 * hw);
+  let hw = half(y0 - th / 2, th / 2); if (hw >= S * .25) drawHead(dc, F, S, P, false, y0 - th, S, th, sum, S / 2 - hw, 2 * hw, now);
+  // 1.14.1: a row's width is taken where its label is (the band of a SMALL label over an XTINY sub line, as drawRow puts them), not at
+  // the corners of its box, which the watch's bezel clips without touching the text
+  // the corners of its box, which the watch's bezel clips without touching the text; the sub line gets the width at its own band
+  const lhh = fm(dc, SM)[3], shh = fm(dc, XT)[3], hs = lhh + shh <= ih * .9;
   for (let i = 0; i < n; i++) {
-    const y = y0 + i * ih, w = i === sel ? S : Math.min(S, 2 * half(y, ih) / .76); if (w < S * .4 / .76) continue;
-    drawRow(dc, F, S, P, i, i === sel, y, w, ih, (S - w) / 2); LAY.rows.push([i - sel, (y + ih / 2) / S]);
+    const lt = (ih - lhh - (hs && navSub(F, i, dc, S) != null ? shh : 0)) / 2, y = y0 + i * ih, w = i === sel ? S : Math.min(S, 2 * half(y + lt, lhh) / .76); if (w < S * .4 / .76) continue;
+    drawRow(dc, F, S, P, i, i === sel, y, w, ih, (S - w) / 2, Math.min(w * .8, 2 * half(y + lt + lhh, shh))); LAY.rows.push([i - sel, (y + ih / 2) / S]);
   }
-  hw = half(y0 + n * ih, fh / 2); if (hw >= S * .25) drawHead(dc, F, S, P, true, y0 + n * ih, S, fh, sum, S / 2 - hw, 2 * hw);
+  hw = half(y0 + n * ih, fh / 2); if (hw >= S * .25) drawHead(dc, F, S, P, true, y0 + n * ih, S, fh, sum, S / 2 - hw, 2 * hw, now);
 }
-/** Nav.drawRow: row i in the box (0, oy, w, h): the focused one on the orange bar (the settings row: grey, smaller, a line above it) */
-export function drawRow(dc, F, S, P, i, foc, oy, w, h, ox = 0) {
+/** Nav.drawRow: row i in the box (0, oy, w, h). 1.14.1 (the owner on the fenix 8: the pill "jumps after" the finger): no filled focus; every
+ *  row the same, the focused one a white label (the others grey), its icon orange (the others grey) and a short orange bar left of its
+ *  content; a label too wide for SMALL takes TINY before it is cut. The settings row: smaller, a line above it */
+export function drawRow(dc, F, S, P, i, foc, oy, w, h, ox = 0, sw = w * .8) { // sw: the preview's width for the sub line (the watch: w * 0.8)
   const c = ox + w / 2, st = navSet(F, i), hot = navHot(F, i);
-  const lab = navLab(F, i), sub = navSub(F, i), su = navSubU(F, i), ic = navIcon(F, i), rv = null; // Draw.rightOf: History's SENT / SAVED (no emulated list has one)
+  const lab = navLab(F, i), sub = navSub(F, i, dc, S), su = navSubU(F, i), ic = navIcon(F, i), rv = navRight(F, i);
   if (st) { dc.setColor(P.line); dc.fillRectangle(ox + w * .3, oy, w * .4, 1); }
-  if (foc) pill(dc, c, oy + h / 2, w * .86, h * .9, st ? P.faint : P.acc);
-  const lf = st ? XT : SM, sf = XT, on = foc ? (st ? P.fg : P.ink) : -1;
+  const sf = XT, is = h * (st ? .3 : .42), iw = ic != null ? is + w * .03 : 0, rw = rv != null ? twC(dc, rv, sf) + w * .03 : 0;
+  const tw = T(w * .72 - iw - rw); let lf = st ? XT : SM;
+  if (!st && twC(dc, String(lab).split('|')[0], lf) > tw) lf = TI; // 1.14.1: one font step down before the label is cut
   const lhh = fm(dc, lf)[3], shh = fm(dc, sf)[3], hs = sub != null && lhh + shh <= h * .9, top = (h - lhh - (hs ? shh : 0)) / 2; // a big font size: the label only
-  const is = h * (st ? .3 : .42), iw = ic != null ? is + w * .03 : 0, rw = rv != null ? twC(dc, rv, sf) + w * .03 : 0;
-  const tw = T(w * .72 - iw - rw), lt = pf(dc, lab, lf, tw, true), lw = twC(dc, lt, lf);
+  const lt = pf(dc, lab, lf, tw, true), lw = twC(dc, lt, lf);
   const x0 = c - (iw + lw + rw) / 2, ly = oy + top + lhh / 2;
-  if (ic != null) (ic === 'chk0' || ic === 'chk1' ? chkBox : icon)(dc, ic, x0 + is / 2, ly, is, on >= 0 ? on : (st ? P.dim : P.acc));
-  txtL(dc, x0 + iw, ly, lf, lt, on >= 0 ? on : (st ? P.dim : (hot ? P.acc : P.fg)));
-  if (rv != null) txtL(dc, x0 + iw + lw + w * .03, ly, sf, rv, on >= 0 ? on : P.lbl);
-  if (hs) txt(dc, c, oy + top + lhh + shh / 2, sf, pf(dc, sub, sf, T(w * .8), su), on >= 0 ? on : P.dim);
+  if (foc) { const bw = w * .014 + 1, bh = lhh * .7; dc.setColor(P.acc); dc.fillRectangle(x0 - w * .035 - bw, ly - bh / 2, bw, bh); } // the bar
+  if (ic != null) (ic === 'chk0' || ic === 'chk1' ? chkBox : icon)(dc, ic, x0 + is / 2, ly, is, foc ? P.acc : P.dim);
+  txtL(dc, x0 + iw, ly, lf, lt, foc ? P.fg : (hot ? P.acc : P.dim));
+  if (rv != null) txtL(dc, x0 + iw + lw + w * .03, ly, sf, rv, P.dim);
+  if (hs) txt(dc, c, oy + top + lhh + shh / 2, sf, pf(dc, sub, sf, T(sw), su), P.dim);
 }
 /** Nav.drawHead: the title (foot false; the start list's in orange) or the lines under the list, in the box (0, oy, w, h) */
-export function drawHead(dc, F, S, P, foot, oy, w, h, sum, ox = 0, tw = w) {
+export function drawHead(dc, F, S, P, foot, oy, w, h, sum, ox = 0, tw = w, now = 0) {
   const c = ox + tw / 2; w = tw; // the preview's box: the width that is on the screen at its y
   if (!foot) { const t = navTitle(F), tv = t[1] == null || lastV(t[0]) === t[1] ? t[0] : t[0] + '|' + t[1]; txt(dc, c, oy + h * .62, XT, pf(dc, tv, XT, T(w * .6), t[1] == null), F.scr === SCR.HOME ? P.acc : P.dim); return; }
-  const ls = navFoot(F, P, sum), lh = fm(dc, XT)[3]; let y = oy + h * .3;
+  const ls = navFoot(F, P, sum, now), lh = fm(dc, XT)[3]; let y = oy + h * .3;
+  if (F.scr === SCR.PICK) ls.push(['MENU', P.acc, false]); // the footer opens the strength menu by touch (Nav.footer)
   for (let k = 0; k < ls.length && y + lh / 2 <= oy + h; k++) { const l = ls[k]; txt(dc, c, y, XT, pf(dc, l[0], XT, T(w * .6), l[2] === true), l[1]); y += lh; }
 }

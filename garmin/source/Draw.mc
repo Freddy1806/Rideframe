@@ -425,9 +425,9 @@ module Draw {
             var k = items[i] as String, b = wheelBand(d), on = b == 0;
             var f = b > 1 ? XT : (b > 0 ? byInk(dc, [TI, XT], S * HOME_DY - 2 * G - S * 0.01) : inPill(dc, "Ag", [ME, SM, XT], S, ph)), lab = homeLab(dc, F, k, f, w);
             if (y - up(dc, f) < tb + G || y + dn(dc, f, lab) > et) { continue; }
-            if (on) { pill(dc, c, y, S * 0.74, ph, P.acc); } // the pill goes with the centre row
-            icon(dc, k, S * 0.25, y, S * (b > 1 ? 0.06 : (b > 0 ? 0.075 : 0.085)), on ? P.ink : (b > 1 ? P.far : P.acc));
-            putL(dc, S * 0.33, y, f, lab, w, on ? P.ink : (b > 1 ? P.far : (b > 0 ? P.dim : P.fg)), false, R0);
+            if (on) { dc.setColor(P.acc, Graphics.COLOR_TRANSPARENT); dc.fillRectangle(S * 0.17, y - S * 0.04, S * 0.012 + 1, S * 0.08); } // 1.14.1: the marker goes with the centre row (no pill)
+            icon(dc, k, S * 0.25, y, S * (b > 1 ? 0.06 : (b > 0 ? 0.075 : 0.085)), on ? P.acc : (b > 1 ? P.far : P.dim));
+            putL(dc, S * 0.33, y, f, lab, w, on ? P.fg : (b > 1 ? P.far : P.dim), false, R0);
             $.gRows.add([i - F.sel, y / S]);
         }
         if (pts) { points(dc, S, P, sum as Dictionary, 0); }
@@ -604,9 +604,8 @@ module Draw {
             var b = wheelBand(d), t = items[i] as String, on = isMenu && b == 0;
             var f = b > 1 ? XT : (b > 0 ? side : (isMenu ? inPill(dc, "Ag", [ME, SM, XT], S, ph) : fontIn(dc, t, [ME, SM], (S * 0.74).toNumber(), S * 0.15)));
             if (y - up(dc, f) < tb + G || y + dn(dc, f, t) > et || (b > 0 && roomC(dc, c, y, f, t, R0) < S * 0.3)) { continue; }
-            if (on) { pill(dc, c, y, S * 0.78, ph, P.acc); } // the pill (a menu) or the marker goes with the centre row
-            else if (b == 0) { dc.setColor(P.acc, Graphics.COLOR_TRANSPARENT); dc.fillRectangle(S * 0.1, y - S * 0.055, S * 0.012 + 1, S * 0.11); }
-            putC(dc, c, y, f, t, (S * (b > 1 ? 0.55 : (on ? 0.7 : (b > 0 ? 0.66 : 0.74)))).toNumber(), on ? P.ink : (b > 1 ? P.far : (b > 0 ? P.dim : P.fg)));
+            if (b == 0) { dc.setColor(P.acc, Graphics.COLOR_TRANSPARENT); dc.fillRectangle(S * 0.1, y - S * 0.055, S * 0.012 + 1, S * 0.11); } // 1.14.1: the marker goes with the centre row (no pill, also on a menu)
+            putC(dc, c, y, f, t, (S * (b > 1 ? 0.55 : (on ? 0.7 : (b > 0 ? 0.66 : 0.74)))).toNumber(), b > 1 ? P.far : (b > 0 ? P.dim : P.fg));
             $.gRows.add([i - sel, y / S]);
             if (on && y - ph / 2 < st) { st = y - ph / 2; } else if (y - up(dc, f) < st) { st = y - up(dc, f); }
             if (b == 0) { k0 = i; ky = y; kf = f; } else if (k0 >= 0 && i == k0 + 1) { nt = y - up(dc, f); }
@@ -2420,7 +2419,7 @@ module Draw {
     function footOf(F as Flow, P as Palette, now as Number, sum) as Array {
         var s = F.scr;
         if (s == S_END) { var ns = plural(F.sets.size(), "set", "sets"); return [[ns + ", " + clock(now - F.start - F.pauseT) + "|" + ns, P.lbl, false]] as Array; }
-        if (s == S_RPICK) { var l = F.routes; if (l != null) { if (l.size() == 0) { return [["Send routes from the phone|Send from the phone|From the phone", P.lbl, false]] as Array; } } return [] as Array; }
+        if (s == S_RPICK) { var l = F.routes; if (l != null) { if (l.size() == 0) { return [["Send routes from the phone|Send from the phone|From the phone|From phone", P.lbl, false]] as Array; } } return [] as Array; }
         if (s == S_TPICK) { var v = F.link.shown(); return v == TL_READY || v == TL_REFUSED || F.tnone ? [] as Array : [["Still connecting|Connecting|Wait", P.lbl, false]] as Array; }
         if (s == S_TSCAN || s == S_PSCAN) { return [[SEARCHING, P.lbl, false]] as Array; }
         if (s == S_PICK) { var k = F.sets.size(); return k > 0 ? [[plural(k, "set", "sets") + " done", P.lbl, false]] as Array : [] as Array; }

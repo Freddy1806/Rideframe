@@ -586,7 +586,7 @@ test('1.13.1 a 30 minute free ride, tick by tick: BLE power / cadence, heart rat
     if (s >= 600 && s < 630) paused++;
     if (s === 900) handle(F, 'ble', t, { k: 'drop' }); // the link lost: the trainer answers the reconnect (radio)
     const dc = new Dc({ dev: 'fenix8solar47mm' }); screen(dc, F, P, t, null, { hasTouch: true });
-    assert.ok(dc.texts.length > 3, `second ${s}: drawn`);
+    assert.ok(dc.texts.length >= 3, `second ${s}: drawn`); // 1.14.1: the pause list as the native list (title, Resume, Save; Discard below the bezel)
   }
   const R = F.tr; assert.equal(F.scr, SCR.TREC); assert.ok(R, 'still riding');
   assert.ok(Math.abs(R.t - (1800 - paused)) <= 2, `every second counted: ${R.t}`);
