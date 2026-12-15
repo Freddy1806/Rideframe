@@ -294,6 +294,8 @@ const layoutOf = (page, root) => page.evaluate(root => {
     ok(await P.inputValue('.wbsheet [data-f="pct"]') === '125' && /Step \d+ · Bike/.test(await P.textContent('.wbshead b')), 'phone: a tap opens the step in a sheet (type, duration, target, notes)');
     await P.selectOption('.wbsheet [data-f="tk"]', 'powerZone'); await P.selectOption('.wbsheet [data-f="zone"]', '5');
     ok(/Power zone 5/.test(await P.textContent('.wbrep .wbcard[data-p$=".0"] .wbsumtxt')), 'phone sheet: the target type changes, the card follows');
+    // 15.12. (the owner, iPhone): after a choice no select has the focus by script (its picker opened again); the name stays in reach
+    ok(await P.evaluate(() => document.activeElement?.tagName !== 'SELECT' && getComputedStyle(document.querySelector('.wbhead')).position === 'sticky' && document.documentElement.classList.contains('wblock')), 'phone: no select focused by script after a choice, the head with the name is pinned, the page behind is locked');
     pl = await layoutOf(P, '.wbsheet'); ok(!pl.bad.length, `phone sheet: ${pl.n} controls, none overlapping, inside 360 px ${pl.bad.join(' | ')}`);
     if (SHOTS) await P.screenshot({ path: `${SHOTS}/phone_step_edit.png` });
     // audit 27.11.: Done closed the sheet over a value out of range, and the old value was kept without a word

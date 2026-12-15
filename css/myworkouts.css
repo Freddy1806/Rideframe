@@ -103,9 +103,11 @@
 /* phone: compact cards, the step in a sheet from below, the summary and Save always in reach */
 @media (max-width: 700px) {
   .wbmodal { padding: 0; }
-  .wbmodal .box.wb { width: 100vw; max-height: 100vh; max-height: 100dvh; height: 100dvh; border-radius: 0; border: 0; padding: 12px 12px 0; }
-  .mwmodal input.wbtitle { font-size: 21px; height: 42px; }
-  .wbhead { margin-bottom: 8px; }
+  /* 15.12. (the owner, iPhone: "Bike Workout sits in the blurred part, I cannot name it"): the head starts below the status bar
+     (--top-gap, app.css) and stays on top while the steps scroll; the name is a field one can see */
+  .wbmodal .box.wb { width: 100vw; max-height: 100vh; max-height: 100dvh; height: 100dvh; border-radius: 0; border: 0; padding: 0 12px; -webkit-overflow-scrolling: touch; }
+  .mwmodal input.wbtitle { font-size: 21px; height: 44px; border-color: var(--line-2); background: var(--ink); margin-left: 0; }
+  .wbhead { position: sticky; top: 0; z-index: 5; background: var(--ink-2); margin: 0 -12px 8px; padding: var(--top-gap, 15px) 12px 8px; border-bottom: 1px solid var(--line); }
   .wbmain { gap: 12px; }
   .mwsum { gap: 4px 14px; } .mwsum b { font-size: 17px; }
   .mwgraph { height: 80px; }
@@ -184,3 +186,6 @@
 .mwfitline.bad p { margin: 0; color: #ffb020; font-weight: 700; }
 .mwfitacts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 6px; }
 .mwfitacts span { color: var(--muted); font-size: 12px; }
+
+/* the builder is open: the page behind stays where it is (js/wbuilder.js lock) */
+html.wblock, html.wblock body { overflow: hidden; overscroll-behavior: none; }

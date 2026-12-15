@@ -52,6 +52,15 @@ export function openBuilder({ draft, saved = false, ftp = 0, hrMax = 0, route = 
     const key = () => JSON.stringify([String(w.name).trim(), w.notes, w.steps, w.base]), start = key(), dirty = () => key() !== start;
     let sel = '', sheet = null, undo = null, toastT = 0;
     const phone = () => matchMedia(PHONE).matches;
+    // 15.12. (the owner, iPhone: "I choose Warm up and the window pops up again"): on a touch screen a select or a field that gets the
+    // focus by script opens its picker / the keyboard again. There the focus goes to a field only by the finger
+    const touch = () => phone() || matchMedia('(pointer: coarse)').matches;
+    const focusField = el => { if (el && !touch()) el.focus({ preventScroll: true }); };
+    // the page behind does not scroll while the builder is open (iPhone: the keyboard or a picker moved the page, the builder's top
+    // was out of reach afterwards); back in place when a field is left
+    const lockY = window.scrollY, de = document.documentElement, lockCss = document.body.style.cssText;
+    const lock = on => { de.classList.toggle('wblock', on); if (on) { Object.assign(document.body.style, { position: 'fixed', top: -lockY + 'px', left: '0', right: '0' }); } else { document.body.style.cssText = lockCss; window.scrollTo(0, lockY); } };
+    const settle = () => { if (touch() && !m.querySelector(':focus:is(input, textarea, select)')) { if (window.scrollY) window.scrollTo(0, 0); if (de.scrollTop) de.scrollTop = 0; } };
     const m = document.createElement('div'); m.className = 'modal mwmodal wbmodal';
     m.innerHTML = `<div class="box mwbox wb" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
       <header class="wbhead">
@@ -161,7 +170,7 @@ export function openBuilder({ draft, saved = false, ftp = 0, hrMax = 0, route = 
       const s = get(p), el = list.querySelector(`.wbcard[data-p="${p}"]`);
       if (el) { const t = document.createElement('div'); t.innerHTML = cardHTML(s, p); el.replaceWith(t.firstElementChild); }
       if (sheet && sheet.p === p) sheetBody();
-      if (focusF) { const root = sheet && sheet.p === p ? sheet.el : list.querySelector(`.wbcard[data-p="${p}"]`); root?.querySelector(`[data-f="${focusF}"]`)?.focus({ preventScroll: true }); }
+      if (focusF) { const root = sheet && sheet.p === p ? sheet.el : list.querySelector(`.wbcard[data-p="${p}"]`), fe = root?.querySelector(`[data-f="${focusF}"]`); if (focusF === 'note') fe?.focus({ preventScroll: true }); else focusField(fe); } // + Add notes: the finger asked for the field
       refresh();
     };
     const cardInfo = p => { const el = list.querySelector(`.wbcard[data-p="${p}"]`), s = get(p); if (!el || !s) return;
@@ -178,12 +187,12 @@ export function openBuilder({ draft, saved = false, ftp = 0, hrMax = 0, route = 
         <div class="wbsbody" data-p="${p}"></div><div class="wbsfoot"><p class="mwerr wbserr" role="alert"></p><button type="button" class="btn small mwsave" data-a="done">Done</button></div></div>`;
       m.append(el); sheet = { p, el }; sheetBody();
       el.addEventListener('click', e => { if (e.target === el) tryClose(); });
-      el.querySelector('.wbsheet [data-f="type"]')?.focus({ preventScroll: true });
+      if (touch()) el.querySelector('.wbsheet [data-a="done"]')?.focus({ preventScroll: true }); else el.querySelector('.wbsheet [data-f="type"]')?.focus({ preventScroll: true });
       list.querySelectorAll('.wbcard').forEach(c => c.classList.toggle('sel', c.dataset.p === p)); refresh();
     };
     /** Done, the backdrop, Escape: not while a value in the sheet is out of range (it would be dropped without a word) */
     function tryClose() { const bad = sheet?.el.querySelector('.bad'); if (bad) { bad.focus(); return err('A value is out of range: fix the marked field first.'); } closeSheet(); }
-    function closeSheet() { if (!sheet) return; const p = sheet.p; sheet.el.remove(); sheet = null; list.querySelector(`.wbcard[data-p="${p}"] .wbopen`)?.focus({ preventScroll: true }); }
+    function closeSheet() { if (!sheet) return; const p = sheet.p; document.activeElement?.blur?.(); sheet.el.remove(); sheet = null; list.querySelector(`.wbcard[data-p="${p}"] .wbopen`)?.focus({ preventScroll: true }); settle(); }
 
     /* ---------- changes ---------- */
     const snapshot = () => clone(w.steps);
@@ -215,7 +224,7 @@ export function openBuilder({ draft, saved = false, ftp = 0, hrMax = 0, route = 
       if (into != null) { const r = w.steps[into]; if (r.steps.length >= M.L2.inRep) return err(`At most ${M.L2.inRep} steps in a repeat.`); r.steps.push(item); } else w.steps.splice(addAt(), 0, item);
       tidy(); const p = pathOf(item.repeat ? item : item); sel = item.repeat ? '' : p; drawList(); err();
       const el = list.querySelector(`[data-p="${p}"]`); el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-      if (phone() && !item.repeat) openSheet(p); else el?.querySelector(item.repeat ? '[data-f="rep"]' : '[data-f="type"]')?.focus({ preventScroll: true });
+      if (phone() && !item.repeat) openSheet(p); else focusField(el?.querySelector(item.repeat ? '[data-f="rep"]' : '[data-f="type"]'));
     };
     $('#wbAddStep', m).onclick = () => add(M.newStep('work'));
     $('#wbAddRep', m).onclick = () => add(M.newRepeat());
@@ -246,7 +255,7 @@ export function openBuilder({ draft, saved = false, ftp = 0, hrMax = 0, route = 
     };
     const setKind = (p, f, v) => {
       const s = get(p); if (!s) return;
-      if (f === 'type') { s.type = v; tidy(); if (p.includes('.')) { drawList(); if (sheet) sheetBody(); list.querySelector(`.wbcard[data-p="${p}"] [data-f="type"]`)?.focus({ preventScroll: true }); return; } }
+      if (f === 'type') { s.type = v; tidy(); if (p.includes('.')) { drawList(); if (sheet) sheetBody(); focusField(list.querySelector(`.wbcard[data-p="${p}"] [data-f="type"]`)); return; } }
       if (f === 'dk') { s.dur = durDefault(v, s, ctx); if (s.target.kind === 'ftp' && v !== 'time') delete s.target.pct2; }
       if (f === 'tk') s.target = tgtDefault(v, s, ctx);
       if (f === 't2k') { if (v === 'none') delete s.target2; else s.target2 = tgtDefault(v, s, ctx); }
@@ -292,7 +301,7 @@ export function openBuilder({ draft, saved = false, ftp = 0, hrMax = 0, route = 
     $('#mwGraph', m).addEventListener('click', e => { const p = e.target.closest('[data-p]')?.dataset.p; if (p == null) return; sel = p;
       if (phone()) return openSheet(p);
       const c = list.querySelector(`.wbcard[data-p="${p}"]`); list.querySelectorAll('.wbcard, .wbrep').forEach(x => x.classList.toggle('sel', x.dataset.p === p)); refresh();
-      c?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); c?.querySelector('[data-f="dk"]')?.focus({ preventScroll: true }); });
+      c?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); focusField(c?.querySelector('[data-f="dk"]')); });
 
     /* ---------- drag and drop by the handles (pointer events: mouse, touch, pen) ---------- */
     let drag = null;
@@ -360,7 +369,7 @@ export function openBuilder({ draft, saved = false, ftp = 0, hrMax = 0, route = 
       toast(`Steps of “${bw.name}”`, before); };
 
     /* ---------- leaving, saving, deleting ---------- */
-    const close = v => { m.remove(); document.removeEventListener('keydown', onKey, true); mq.removeEventListener?.('change', onMq); clearTimeout(toastT); done(v); };
+    const close = v => { lock(false); m.remove(); document.removeEventListener('keydown', onKey, true); mq.removeEventListener?.('change', onMq); clearTimeout(toastT); done(v); };
     let asking = false;
     const leave = async () => {
       if (asking) return; if (!dirty()) return close(null);
@@ -393,6 +402,7 @@ export function openBuilder({ draft, saved = false, ftp = 0, hrMax = 0, route = 
     $('#mwCancel', m).onclick = $('#mwClose', m).onclick = () => leave();
     m.addEventListener('click', e => { if (e.target === m) leave(); });
     const mq = matchMedia(PHONE), onMq = () => { closeSheet(); drawList(); }; mq.addEventListener?.('change', onMq);
+    lock(true); m.addEventListener('focusout', () => setTimeout(settle, 60));
     drawList(); $('#mwSave', m).focus({ preventScroll: true }); // the pad starts on Save, a keyboard can Tab back; the name is filled in
   });
 }
