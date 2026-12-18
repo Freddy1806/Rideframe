@@ -105,6 +105,16 @@ export const savedW = F => (F.setup.workouts || F.cfg.w || []).filter(w => w.it 
 /** 23.11.7 (Freddy: "the workouts should be in too, standard workouts"): six workouts built into the watch, no account or phone needed
  *  (garmin/source/Flow.mc stdWorkouts). Items [ex, sets, reps, kg, rest, name, type] from the 20 standard exercises (watchfields TOP);
  *  kg 0 = last time's weight (else the start value), as in any workout without a weight. [id, name, [[ex, sets, reps, rest]]] */
+/* ---- 1.14.3: the watch's exercise groups (the watch app's own flow is on branch watch-outdoor; here only the table the server needs) ---- */
+export const GROUPS = ['Legs', 'Shoulders', 'Back', 'Chest', 'Arms', 'Core', 'Other'], G_OTHER = 6, PG_RECENT = 7, RECENT_LAB = 'Recent', RECENT_MAX = 8;
+/** the group of every standard exercise (watchfields TOP and the standard workouts' own ones): the one table (Flow.mc EXG_ID / EXG_G;
+ *  tools/watch-api.mjs sends "g" only for exercises not in it, from the phone's catalogue) */
+export const EX_GROUP = { squat: 'Legs', frontsquat: 'Legs', legpress: 'Legs', rdl: 'Legs', lunge: 'Legs', legcurl: 'Legs', calf: 'Legs',
+  ohp: 'Shoulders', lateral: 'Shoulders',
+  pull: 'Back', lat: 'Back', row: 'Back', cable: 'Back', dead: 'Back', oap_90_l: 'Back', oap_90_r: 'Back', oap_neg_l: 'Back', oap_neg_r: 'Back', oap_asst_l: 'Back', oap_asst_r: 'Back',
+  bench: 'Chest', incline: 'Chest', dip: 'Chest', push: 'Chest', oapu_inc_l: 'Chest', oapu_inc_r: 'Chest', archer_pu: 'Chest', oapu_neg_l: 'Chest', oapu_neg_r: 'Chest',
+  curl: 'Arms', tri: 'Arms',
+  plank: 'Core' };
 const STD_DEF = [
   ['std-push', 'Push day', [['bench', 4, 6, 120], ['ohp', 3, 8, 120], ['incline', 3, 10, 90], ['dip', 3, 10, 90], ['lateral', 3, 12, 60], ['tri', 3, 12, 60]]],
   ['std-pull', 'Pull day', [['pull', 4, 6, 120], ['row', 4, 8, 120], ['lat', 3, 10, 90], ['cable', 3, 12, 90], ['curl', 3, 12, 60]]],
@@ -120,7 +130,7 @@ const STD_DEF = [
   ['std-oapush', 'One-arm push-up', [['push', 2, 10, 60, 'Push-ups', 'bw'], ['oapu_inc_l', 4, 4, 120, 'OA incline left', 'bw'], ['oapu_inc_r', 4, 4, 120, 'OA incline right', 'bw'],
     ['archer_pu', 3, 4, 90, 'Archer push-ups', 'bw'], ['oapu_neg_l', 3, 5, 90, 'OA negative left', 'time'], ['oapu_neg_r', 3, 5, 90, 'OA negative right', 'time']]]];
 /** the standard workouts' exercises that are not in TOP: { k, n, t }, for the server's exercise table (tools/watch-api.mjs catalog) */
-export const STD_EX = [...new Map(STD_DEF.flatMap(([, , l]) => l.filter(x => x[4] && !TOP.some(e => e.id === x[0])).map(x => [x[0], { k: x[0], n: x[4], t: x[5], g: /^oapu|archer/.test(x[0]) ? 'Chest' : 'Back' }]))).values()];
+export const STD_EX = [...new Map(STD_DEF.flatMap(([, , l]) => l.filter(x => x[4] && !TOP.some(e => e.id === x[0])).map(x => [x[0], { k: x[0], n: x[4], t: x[5], g: EX_GROUP[x[0]] || 'Other' }]))).values()];
 export const STD_W = STD_DEF.map(([id, n, l]) => ({ id, n, std: true, it: l.map(([ex, k, r, rest, nm, t]) => { const e = nm ? { n: nm, t } : TOP.find(x => x.id === ex); return [ex, k, r, 0, rest, e.n, e.t]; }) }));
 /** the strength list's workouts: the saved ones (account / watch) first, then the standard ones; a saved one with a standard one's name hides it */
 export const workouts = F => { const s = savedW(F), nm = new Set(s.map(w => String(w.n).toLowerCase())); return [...s, ...STD_W.filter(w => !nm.has(w.n.toLowerCase()))]; };

@@ -73,7 +73,11 @@ test('setup: own exercises, most recent first, last sets and best, short names, 
   assert.equal(empty.status, 200); assert.equal(empty.j.rest, 90); assert.equal(empty.j.unit, 'kg'); assert.equal(empty.j.ex[0].id, 'squat', 'nothing done: the catalogue'); assert.equal(empty.j.last, null);
   assert.equal(empty.j.ex.filter(e => e.t === 'time').map(e => e.id).join(), 'plank', 'timed exercises only as one of the top 20 (plank)');
   assert.equal(empty.j.top.length, 21); assert.ok(empty.j.top.every(id => empty.j.ex.some(e => e.id === id)), 'every top exercise is described in ex'); assert.deepEqual(empty.j.recent, []); assert.deepEqual(empty.j.workouts, []);
-  const own = [...Array(45)].map((_, i) => ({ k: 'my_' + i, n: 'Thai kick on the heavy bag variant ' + i, t: 'w', g: 'Custom' }));
+  const gx = id => empty.j.ex.find(e => e.id === id); // 1.14.3: "g" only for exercises outside the watch's table, and only a group the watch has
+  assert.equal(gx('hipthrust').g, 'Legs'); assert.equal(gx('facepull').g, 'Shoulders'); assert.equal(gx('chin').g, 'Back');
+  assert.equal(gx('burpee').g, undefined, 'Full body: none (Other on the watch)'); assert.equal(gx('bench').g, undefined, 'in the table: none'); assert.equal(gx('lateral').g, undefined);
+  assert.equal(gx('lateral').n, 'Lateral raise'); assert.equal(gx('lateral').t, 'w');
+  const own = [...Array(45)].map((_, i) => ({ k: 'my_' + i, n: 'Thai kick on the heavy bag variant ' + i, t: 'w', g: i === 3 ? 'Beine' : 'Custom' }));
   assert.equal((await call('PUT', '/api/account/settings', { token: A, body: { settings: { kraftRest: 120, kraftEx: own }, at: now } })).status, 200);
   const sess = (id, ago, ex) => call('PUT', '/api/account/kraft/' + id, { token: A, body: { id, name: 'Push day', start: now - ago * day, date: now - ago * day + 3600e3, dur: 3600, ex } });
   await sess('k1', 10, [{ k: 'bench', n: 'Bench press', t: 'w', sets: [{ kg: 80, r: 8, done: true }, { kg: 85, r: 5, done: true }] }, { k: 'pull', n: 'Pull-ups', t: 'bw', sets: [{ kg: '', r: 12, done: true }] }]);
@@ -85,7 +89,7 @@ test('setup: own exercises, most recent first, last sets and best, short names, 
   assert.deepEqual(S.ex.slice(0, 3).map(e => e.id), ['bench', 'my_3', 'pull'], 'used recently and often first');
   const bench = S.ex[0]; assert.deepEqual(bench.s, [[82.5, 8], [82.5, 7]], 'the last session, without the warm-up'); assert.equal(bench.b, 104.5, 'best e1RM: 82.5 x 8'); assert.equal(bench.n, 'Bench press');
   assert.equal(S.ex[2].t, 'bw'); assert.equal(S.ex[2].b, 12);
-  assert.equal(S.ex[1].n, 'Thai kick on the.', 'long own names are cut to 18');
+  assert.equal(S.ex[1].n, 'Thai kick on the.', 'long own names are cut to 18'); assert.equal(S.ex[1].g, 'Legs', '1.14.3: an own exercise\'s group (an old German one too)'); assert.equal(S.ex.find(e => e.id === 'my_10').g, undefined, 'Custom: none');
   assert.ok(S.ex.find(e => e.id === 'my_10').s.length <= 6);
   assert.equal(S.last.sets, 3); assert.equal(S.last.n, 'Push day'); assert.ok(Math.abs(S.last.at - (now - 2 * day) / 1000) < 2);
   assert.ok(S.ex.slice(0, 33).every(e => e.s), 'everything done comes first'); assert.deepEqual(S.recent.slice(0, 2), ['bench', 'my_3'], 'recent: newest first'); assert.ok(S.ex.slice(33, 40).every(e => e.id.startsWith('my_') && !e.s), 'then own exercises not done yet, before the catalogue');
