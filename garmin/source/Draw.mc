@@ -414,7 +414,7 @@ module Draw {
     // the others smaller and dimmer towards the edge; the week points below; the rows as drawn go to gRows ([offset to the selection,
     // y / S], FlowDelegate.onTap)
     function drawHome(dc as Dc, F as Flow, S as Number, P as Palette, sum) as Void {
-        var items = F.homeItems(), n = items.size(), c = S / 2, G = gap(S), ph = S * 0.14, w = (S * 0.52).toNumber(), pos = F.sel.toFloat();
+        var items = F.homeItems(), n = items.size(), G = gap(S), ph = S * 0.14, w = (S * 0.52).toNumber(), pos = F.sel.toFloat();
         logo(dc, S, S * 0.12, P.cKraft, P);
         var pts = false;
         if (sum instanceof Dictionary) { pts = (sum as Dictionary)["pts"] != null; }
