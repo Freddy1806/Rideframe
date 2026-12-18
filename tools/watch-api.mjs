@@ -37,6 +37,8 @@ const SHORT = { squat: 'Squat', rdl: 'Romanian DL', incline: 'Incline DB press',
   oap_hold_l: 'OA lock-off left', oap_hold_r: 'OA lock-off right', oapu_hold_l: 'OA hold left', oapu_hold_r: 'OA hold right' };
 /** ≤ 18 characters for the watch: own short form, else without the "(barbell)" part, else cut */
 export const shortName = (k, n) => { const s = SHORT[k] || String(n || k).replace(/\s*\(.*?\)\s*/g, ' ').trim(); return s.length <= 18 ? s : s.slice(0, 17).trim() + '.'; };
+/** 1.14.3: own exercises made before the app was English keep their German group (js/kraft.js GROUP) */
+const OLD_G = { Beine: 'Legs', Rücken: 'Back', Brust: 'Chest', Schultern: 'Shoulders', Arme: 'Arms', Rumpf: 'Core', Ganzkörper: 'Full body', Eigene: 'Custom' };
 const e1rm = (kg, r) => kg > 0 && r > 0 ? (r === 1 ? kg : kg * (1 + r / 30)) : 0; // Epley, same as kraftlib.js
 
 const cache = new Map(); // file -> { m, s } compact view of one strength session
@@ -65,7 +67,7 @@ export async function configOf(uid) { const W = await WFM(), f = await readJSON(
 export async function exerciseData(u) {
   const S = await settingsOf(u.id), list = await sessions(u.id), cat = await catalog(), info = new Map(), W = await WFM();
   for (const e of cat) info.set(e.k, { n: e.n, t: e.t, g: e.g });
-  for (const e of Array.isArray(S.kraftEx) ? S.kraftEx : []) if (e?.k && !info.has(e.k)) info.set(String(e.k), { n: String(e.n || e.k), t: e.t, own: true });
+  for (const e of Array.isArray(S.kraftEx) ? S.kraftEx : []) if (e?.k && !info.has(e.k)) info.set(String(e.k), { n: String(e.n || e.k), t: e.t, g: OLD_G[e.g] || e.g, own: true }); // 1.14.3: its group too
   for (const e of W.TOP) if (!info.has(e.id)) info.set(e.id, { n: e.n, t: e.t });
   const use = new Map(), now = Date.now();
   for (const s of list) for (const x of s.ex) {
@@ -82,6 +84,9 @@ export async function exerciseData(u) {
  *  since 18.11. also the workouts from the phone, the 20 standard exercises (top) and the recent ones (recent), all of them in ex */
 export async function setup(u) {
   const { S, list, info, use, W } = await exerciseData(u), C = (await configOf(u.id)).cfg, now = Date.now();
+  // 1.14.3: the watch puts the exercises into groups (js/watchflow.js EX_GROUP, Flow.mc EXG_ID); an exercise not in its table gets "g", the
+  // catalogue's or the own exercise's group, when it is one of the watch's (anything else, e.g. Full body or Custom, is Other there anyway)
+  const FL = await import('../js/watchflow.js').catch(() => null), XG = FL ? FL.EX_GROUP : {}, GS = FL ? FL.GROUPS.slice(0, FL.G_OTHER) : [];
   // recent use counts most: one point per session in the last 90 days, plus up to 10 for having been done in the last days
   const score = k => { const m = use.get(k); return m ? m.n + 10 * Math.max(0, 1 - (now - m.last) / (60 * 864e5)) + 1e-15 * m.last : -1; };
   const top = W.TOP.map(e => e.id), inW = new Set(C.workouts.flatMap(w => w.items.map(i => i.ex)));
@@ -89,6 +94,7 @@ export async function setup(u) {
   keys.sort((a, b) => score(b) - score(a) || (info.get(b).own ? 1 : 0) - (info.get(a).own ? 1 : 0)); // then own ones, then the catalogue order
   const r1 = v => Math.round(v * 10) / 10, name = k => shortName(k, W.TOP.find(e => e.id === k)?.n || info.get(k)?.n || k);
   const one = k => { const e = info.get(k) || { n: k, t: 'w' }, m = use.get(k), o = { id: k, n: name(k), t: ['bw', 'time'].includes(e.t) ? e.t : 'w' };
+    if (!XG[k] && GS.includes(e.g)) o.g = e.g;
     if (m) { const sv = ([kg, r, sec]) => e.t === 'time' ? [0, sec] : [r1(kg), r]; o.s = m.sets.slice(0, 6).map(sv); if (m.sets.length) o.ls = sv(m.sets[m.sets.length - 1]); o.b = r1(m.best); } return o; }; // 1.14.2: ls = the last set (the watch starts the next session on it)
   const ids = keys.slice(0, 40); for (const k of [...top, ...inW]) if (!ids.includes(k)) ids.push(k);
   // 25.11.: timed exercises that were done (the holds and negatives of the standard one-arm workouts) come too, the 12 newest,
