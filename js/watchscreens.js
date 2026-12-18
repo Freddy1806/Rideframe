@@ -5,7 +5,7 @@
 import { G } from './watchdc.js';
 import { SCR, HOME, MENU, curEx, setNo, restLeft, clock, homeItems, homeTop, listItems, workouts, planItem, pickRows, doneOf, prefillOf, lastSet, lastTxt, recPages, routeInfo,
   pausedTime, HOME_FIT, SET_LAB, VERSION, loading, rides, hrOn, tPages, tsPages, dragRow, tCats, catOf, catName, tRows,
-  homeLabel, homeSub, todayOf, dayLab, daySub, SET_ROW, lapView, spwOn, tSub, pcalShown, histSub, histLab, histWhen, H_K, H_N, H_LT, H_T, H_D, H_HR, H_HX, H_PW, H_NP, H_KC, H_LAPS, H_SETS, H_UP, AREAS, AREA_Q } from './watchflow.js';
+  homeLabel, homeSub, todayOf, dayLab, daySub, SET_ROW, lapView, spwOn, tSub, pcalShown, histSub, histLab, histWhen, H_K, H_N, H_LT, H_T, H_D, H_HR, H_HX, H_PW, H_NP, H_KC, H_LAPS, H_SETS, H_UP, AREAS, AREA_Q, wheelVals, wheelAt, wheelTitle } from './watchflow.js';
 import { FIELDS, fieldText, labelOf, isWidget } from './watchfields.js';
 import { shown, live as tLive, hasCad, wkLeft, wkTotLeft, wkShown, wkNextW, wkAdj, wkRamp, wkPlat, newWk, REC_NONE, calOn, wkPos, wkCount, wkLastRep, WK_COOL } from './watchtrainer.js';
 import { groupOf } from './sports.js';
@@ -211,6 +211,7 @@ export function screen(dc, F, P, now, sum, ui = {}) {
   if (f) { if (f.k === 'lap') lapFlash(dc, F, S, P, f); else prFlash(dc, S, P, f); return; }
   if (ui.design) { const d = ui.design; list(dc, F, S, P, d.items, d.title, d.tshort, false, d.sub, null, []); return; } // design scenes only (tools/watch-scenes.mjs)
   if (navOn(F, now)) { navList(dc, F, S, P, now, sum); return; } // 1.14.0: the firmware's own list on the watch (Nav.mc), emulated
+  if (s === SCR.SET && ui.wheel >= 0) { wheelStandIn(dc, F, S, P, ui.wheel); return; } // 1.14.2: the set screen's wheel open (preview pictures only)
   if (s === SCR.HOME) drawHome(dc, F, S, P, sum);
   else if (s === SCR.PICK) drawPick(dc, F, S, P);
   else if (s === SCR.SMODE) drawSmode(dc, F, S, P);
@@ -240,6 +241,19 @@ export function screen(dc, F, P, now, sum, ui = {}) {
   else if (s === SCR.HIST) drawHist(dc, F, S, P); // 1.13.5
   else if (s === SCR.HDET) drawHdet(dc, F, S, P);
   else drawHome(dc, F, S, P, sum);
+}
+/* 1.14.2: the set screen's wheel, column c (0 the weight, 1 the reps / seconds). FIRMWARE DRAWS THIS ON THE WATCH: there it is a
+ * WatchUi.Picker (garmin/source/Wheel.mc) whose look is Garmin's; this is only a stand-in for the preview pictures (ui.wheel), with the
+ * same values (wheelVals), start (wheelAt), title (wheelTitle) and row colours (white selected, grey the others): the title on top, the
+ * value before, the value now big and white, the value after. Not in Draw.mc on purpose (no 'draw' name: the layout test pairs those). */
+function wheelStandIn(dc, F, S, P, c) {
+  const l = wheelVals(F, c), i = wheelAt(l, c === 0 ? F.kg : F.reps), e = curEx(F), c2 = S / 2;
+  const lab = v => c === 0 ? (e.t === 'bw' && v === 0 ? 'BW' : kgTxt(v)) : (e.t === 'time' ? clock(v) : String(v)); // Wheel.mc wheelTxt
+  put(dc, c2, S * .18, XT, wheelTitle(F, c), T(S * .7), P.acc, true, R0);
+  dc.setColor(P.faint); dc.fillRectangle(S * .25, S * .5 - S * .13, S * .5, 1); dc.fillRectangle(S * .25, S * .5 + S * .13, S * .5, 1);
+  if (i > 0) txt(dc, c2, S * .5 - S * .21, lab(l[i - 1]) === 'BW' ? SM : ME, lab(l[i - 1]), P.dim);
+  txt(dc, c2, S * .5, lab(l[i]) === 'BW' ? LA : NME, lab(l[i]), P.fg);
+  if (i < l.length - 1) txt(dc, c2, S * .5 + S * .21, lab(l[i + 1]) === 'BW' ? SM : ME, lab(l[i + 1]), P.dim);
 }
 function logo(dc, S, y, col, P) {
   const c = S / 2, wR = twC(dc, 'RIDE', XT), wF = twC(dc, 'FRAME', XT), x0 = c - (wR + wF) / 2;

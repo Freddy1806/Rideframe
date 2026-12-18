@@ -170,7 +170,10 @@ test('1.14.0 Monkey C Nav.mc: every list screen is a CustomMenu; one view deep (
   for (const s of ['class RowItem extends WatchUi.CustomMenuItem', 'class MenuHead extends WatchUi.Drawable', 'class MenuDel extends WatchUi.Menu2InputDelegate', 'new WatchUi.CustomMenu(ih, pal.ink,',
     'WatchUi.switchToView(menu, mdel, WatchUi.SLIDE_IMMEDIATE);', 'WatchUi.switchToView(view, del, WatchUi.SLIDE_IMMEDIATE);', 'app.input(E_ITEM, [i, t]);', 'app.input(E_BACK, null);',
     'try { nav.drawRow(dc, idx, isFocused()); } catch (ex) { nav.app.guard("row", ex); }', 'try { nav.back(); } catch (ex) { nav.app.guard("back", ex); }', 'const NAV_GUARD_MS = 350;']) assert.ok(nav.includes(s), 'Nav.mc ' + s);
-  assert.ok(!/pushView|popView/.test(code(nav)), 'never pushView / popView: the stack stays one deep');
+  // 1.14.2: the one exception is the set screen's wheel (Wheel.mc): pushed on top of FlowView, popped by itself; no menu is ever pushed
+  assert.deepEqual(code(nav).match(/WatchUi\.(pushView|popView)\(.*?\);/g), ['WatchUi.pushView(pk, new WheelDel(self, c), WatchUi.SLIDE_IMMEDIATE);', 'WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);'], 'only the wheel is pushed and popped: the stack is one deep otherwise');
+  assert.ok(/if \(wheel >= 0\) \{ return; \}/.test(code(nav).slice(code(nav).indexOf('function sync()'))), 'Nav.sync switches nothing while the wheel is open');
+  assert.ok(/if \(c < 0 \|\| wheel >= 0 \|\| menu != null \|\| flow\.scr != S_SET\) \{ return; \}/.test(code(nav)), 'the wheel only over the set screen, once');
   assert.ok(!/Menu2InputDelegate\.onBack|super/.test(code(nav)), 'onBack never pops (the default would)');
   for (const s of ['"home"', '"smode"', '"pick"', '"end"', '"history & settings"', '"today"', '"pause"', '"pause confirm"', '"hist"', '"tscan"', '"tpick"', 'onSelect', 'onBack()', 'onFooter()', 'NU.patch();']) assert.ok(zt.includes(s), 'ZzNavTest.mc ' + s);
 });

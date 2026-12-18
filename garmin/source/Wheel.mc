@@ -43,11 +43,12 @@ class WheelFactory extends WatchUi.PickerFactory {
     }
     // VERIFY (PickerFactory.getDrawable): the firmware places the Text in the row it draws (centred by LAYOUT_HALIGN_CENTER /
     // LAYOUT_VALIGN_CENTER as in the Text doc's example) and calls this for the selected row and its neighbours; FONT_NUMBER_MEDIUM fits
-    // the selected row on 260 px ("BW" has no digits: a text font, the number fonts have digits, ':' and '.' only)
+    // the selected row on 260 px, the neighbours a text font (FONT_MEDIUM: smaller; "BW" has no digits, the number fonts have digits,
+    // ':' and '.' only)
     function getDrawable(item as Number, isSelected as Boolean) as WatchUi.Drawable? {
         if (item < 0 || item >= vals.size()) { return null; }
         var t = wheelTxt(vals[item], col, bw, timed);
-        var f = t.equals("BW") ? (isSelected ? Graphics.FONT_LARGE : Graphics.FONT_SMALL) : (isSelected ? Graphics.FONT_NUMBER_MEDIUM : Graphics.FONT_NUMBER_MILD);
+        var f = t.equals("BW") ? (isSelected ? Graphics.FONT_LARGE : Graphics.FONT_SMALL) : (isSelected ? Graphics.FONT_NUMBER_MEDIUM : Graphics.FONT_MEDIUM);
         return new WatchUi.Text({ :text => t, :color => isSelected ? pal.fg : pal.dim, :font => f,
             :locX => WatchUi.LAYOUT_HALIGN_CENTER, :locY => WatchUi.LAYOUT_VALIGN_CENTER });
     }
@@ -63,10 +64,11 @@ function wheelStart(F as Flow, W as WheelFactory) as Number { return F.wheelAt(W
 
 // the Picker for column c: the title (Flow.wheelTitle, "Bench press · kg" / "Reps"), one column, opened on the value now
 // VERIFY (Picker :title): a WatchUi.Text with LAYOUT_HALIGN_CENTER / LAYOUT_VALIGN_BOTTOM sits in the picker's title area (the SDK's
-// Picker sample does this); FONT_TINY and WHEEL_TITLE (16) characters fit its width on 260 px
+// Picker sample does this); FONT_XTINY (the app's titles' font) and WHEEL_TITLE (16) characters fit its width on 260 px (the preview:
+// "Bench press · kg" 120 px in XTINY on the fenix 8)
 function wheelPicker(F as Flow, c as Number, P as Palette) as WatchUi.Picker {
     var W = wheelFactory(F, c, P);
-    var t = new WatchUi.Text({ :text => F.wheelTitle(c), :color => P.acc, :font => Graphics.FONT_TINY,
+    var t = new WatchUi.Text({ :text => F.wheelTitle(c), :color => P.acc, :font => Graphics.FONT_XTINY,
         :locX => WatchUi.LAYOUT_HALIGN_CENTER, :locY => WatchUi.LAYOUT_VALIGN_BOTTOM });
     return new WatchUi.Picker({ :title => t, :pattern => [W], :defaults => [wheelStart(F, W)] });
 }
