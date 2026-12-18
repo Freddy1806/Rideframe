@@ -150,8 +150,9 @@ API:
   (`widgetPage`), the map screen as `["map"]` (with a route the route page, else the track so far: `trackPage`, the track from the
   samples' x / y, at most `TRK_MAX` points), `other` with `map` / `vib`, `swim` (kept; no swim recording on the watch yet). A cached
   1.12.1 config (no `["map"]` page, `map: 1`) still works: its route page comes last while a route is loaded.
-- `GET /api/watch/strength/setup` also brings `workouts` (the same `w`), `top` (the 20 standard exercise ids) and `recent`
-  (ids done in the last 90 days, newest first, up to 8); every id in them is described in `ex`. Plank comes as `t: "time"`:
+- `GET /api/watch/strength/setup` also brings `workouts` (the same `w`), `top` (the standard exercise ids, 21 with plank) and `recent`
+  (ids done in the last 90 days, newest first, up to 8); every id in them is described in `ex`. 1.14.3: an exercise outside the
+  watch's group table carries `g` (Legs, Shoulders, Back, Chest, Arms or Core) when it has one. Plank comes as `t: "time"`:
   its `reps` are seconds (stored as seconds in the strength record).
 - Phone only (login token): `GET /api/watch/config` → `{ config, at, stored }`, `PUT /api/watch/config` (strict check, 400 with
   the reason, 413 over 64 KB).
@@ -545,6 +546,9 @@ becoming a second session.
     auto pause at traffic lights (it stays paused while the arm moves, resumes within about 3 s of riding off), the saved activity in Garmin Connect with the right sport and laps.
 12. A ride with a power meter and a cadence sensor paired on the watch: power, 3 s power, NP and cadence fields fill.
 13. A guided workout with a plank: the hold clock and its vibration at the planned time.
+14. 1.14.3: the exercise list's two steps. A group row opens its exercises at once (a new menu, focus on the first row). BACK
+    in a group lands on that group's row. MENU in the footer opens the menu on both steps. After a set, BACK shows the exercise
+    focused in Recent, and one START picks it again.
 
 ## VERIFY on the device (1.13.4, the crash guard; the app closed itself on an outdoor ride about 30 min in)
 
@@ -559,6 +563,50 @@ becoming a second session.
    `Draw.screen`: the frame shows the time and ERR, the next frames recover.
 4. **After a real crash**: the start menu's first row (`crash? @mm:ss mem used/total k 1.13.4` or `closed @…`), and the
    simulator / `CIQ_LOG.YML` (GARMIN/APPS/LOGS on the watch) for the VM error and its line.
+
+## 1.14.3: the exercise list in groups (Recent on top); lateral raise starts on 7.5 kg × 12
+
+**Two steps** (the owner 18.12.: "put the exercises into groups: legs, shoulders, back, chest and arms"). `S_PICK` works like the
+trainer chooser (`tlev` / `tcat`). `Flow.pgrp` (js `F.pgrp`) holds the step: -1 is the first step, 0 … 6 a group, `PG_RECENT` Recent.
+- The first step shows a running workout's items first (as before), then **Recent**, then one row per group that has exercises. The
+  groups come in a fixed order: Legs, Shoulders, Back, Chest, Arms, Core, Other.
+- Recent (`recentIdx`): this session's exercises newest first, then `setup.recent`, at most `RECENT_MAX` (8). Its row is left out when
+  all of its exercises are in the running workout.
+- A group row's sub line counts the group's exercises. Recent's sub line names its exercises, newest first (`grpSub`, as many as fit).
+- The title (`pickTitle`) is the group's name in a group (`SHOULDERS`, `RECENT`), else the workout's name or `EXERCISES`.
+- BACK in a group goes to the first step, focused on that group's row (`pickUp`). BACK on the first step does what it did before:
+  END when sets are logged, else the strength list.
+- After a set, BACK or Change exercise open the step that holds the exercise now, focused on it: its workout item, else Recent, else
+  its group (`toPick`). One START picks it again; from the first step it takes two (Recent, then the exercise).
+- The footer MENU works on both steps.
+- `Nav.keyOf` includes `pgrp`, so each step is a new `CustomMenu` (`switchToView`, as for the trainer chooser's steps).
+- A row is `[setup index, item or -1]`. A group row is `[-1 - g, -1]` (`rowsOf`). The rows are kept with the list model
+  (`pRows` / js `pkR`, dropped by `lInval`).
+
+**One group table** for the standard exercises: js `EX_GROUP` in `js/watchflow.js`, the same as `Flow.mc` `EXG_ID` / `EXG_G`
+(`tools/watchflow-test.mjs` compares them):
+
+| Group | Exercises (ids) |
+| --- | --- |
+| Legs | squat, frontsquat, legpress, rdl, lunge, legcurl, calf |
+| Shoulders | ohp, lateral |
+| Back | pull, lat, row, cable, dead, oap_90_l / _r, oap_neg_l / _r, oap_asst_l / _r |
+| Chest | bench, incline, dip, push, oapu_inc_l / _r, archer_pu, oapu_neg_l / _r |
+| Arms | curl, tri |
+| Core | plank |
+
+An exercise outside the table takes the `g` that `GET /api/watch/strength/setup` sends: the catalogue's group, or an own exercise's
+group (an old German one mapped). The server sends `g` only when it is one of the six; everything else is Other.
+
+**Lateral raise** was already a standard exercise: id `lateral`, "Lateral raise", weighted. It is in watchfields `TOP`, the server's
+`SHORT`, kraftlib's catalogue and the standard Push day. It was hard to find at the end of the long flat list. Now it is in Shoulders.
+It was not added again under a new id, because a second id would split its history. Never done, it starts on 7.5 kg × 12 (js
+`EX_START`, `Flow.mc` `EXS_ID` / `EXS_KG` / `EXS_R`). Once it has been done, the last used numbers win as for every exercise.
+
+Tests: `tools/watchflow-test.mjs` (the table and its Monkey C copy, own exercises, the steps, BACK, MENU, Recent; every older strength
+test now walks the steps with `pk`), `tools/watchperf-test.mjs` (titles and sub lines), `tools/watch-test.mjs` (the server's `g`),
+`tests/ZzNavTest.mc` `navLists` (Recent → Bench press, Chest and BACK, each step its own menu) and `pickGroups`. `SmokeKit.pickEx` walks
+the steps in `ZzWheelTest` and `ZzTouchTest`.
 
 ## 1.14.2: weight and reps on the firmware's wheel; every exercise starts on its last used numbers
 
