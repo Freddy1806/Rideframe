@@ -74,7 +74,8 @@ const dataPage = () => rec('ride', 0);
 /** strength: the exercise list (21 exercises), then the set screen of its row 5 with 2 sets logged, then the rest after it */
 function kraft() { const F = mk(); handle(F, 'item', NOW, homeItems(F).indexOf('kraft')); for (let k = 0; k < 3 && F.scr !== SCR.PICK; k++) handle(F, 'start', NOW); return F; }
 function logSet(F, t) { const n = F.sets.length; for (let k = 0; k < 3 && F.sets.length === n; k++) handle(F, 'start', t); }
-function kSet() { const F = kraft(); F.sel = 5; handle(F, 'start', NOW); F.hr = 150; for (let i = 0; i < 2; i++) { logSet(F, NOW + i * 120); handle(F, 'tap', NOW + i * 120 + 30); } return F; }
+// 1.14.3: row 5 = Arms, then its first (Biceps curls)
+function kSet() { const F = kraft(); F.sel = 5; handle(F, 'start', NOW); handle(F, 'start', NOW); F.hr = 150; for (let i = 0; i < 2; i++) { logSet(F, NOW + i * 120); handle(F, 'tap', NOW + i * 120 + 30); } return F; }
 function kRest() { const F = kSet(); logSet(F, NOW + 400); return F; }
 function kSum() { const F = kRest(); handle(F, 'start', NOW + 401); handle(F, 'down', NOW + 401); handle(F, 'start', NOW + 401); return F; }
 /** a run paused (START: the pause list), conf: Discard chosen (Keep / Discard) */
@@ -84,7 +85,7 @@ function tsum() { const F = trec('target'); handle(F, 'start', NOW); handle(F, '
 /** the screens measured: [name, () => F]; 1.13.3: every screen type */
 export const CASES = [
   ['home', () => { const F = mk(); F.scr = SCR.HOME; return F; }],
-  ['pick', () => { const F = kraft(); F.sel = 5; return F; }], // Strength: the 21 exercises
+  ['pick', () => { const F = kraft(); F.sel = 5; return F; }], // Strength: 1.14.3 Recent and the groups
   ['menu', () => { const F = mk(); handle(F, 'menu', NOW); return F; }],
   ['tpick0', () => tpick(0)],
   ['tpick1', () => tpick(1)],

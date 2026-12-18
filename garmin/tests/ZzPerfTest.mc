@@ -31,13 +31,13 @@ module PerfKit {
         }
         return r;
     }
-    // 21 exercises with last time's sets, a workout
+    // 21 exercises with last time's sets (1.14.3: each with a group, "g"), a workout
     function setup() as Dictionary {
         var ex = [] as Array, top = [] as Array;
         for (var i = 0; i < 21; i++) {
             var id = "e" + i.toString(), w = 40.0 + i * 2.5;
             ex.add({ "id" => id, "n" => "Exercise number " + i.toString() + (i % 3 == 0 ? " with a long name" : ""), "t" => i % 7 == 6 ? "time" : "w",
-                "s" => [[w, 10], [w, 8], [w - 2.5, 8], [35, 12]], "b" => 60 + i });
+                "s" => [[w, 10], [w, 8], [w - 2.5, 8], [35, 12]], "b" => 60 + i, "g" => GROUPS[i % 6] }); // 1.14.3: spread over the six groups (the list: Recent + 6)
             top.add(id);
         }
         return { "ex" => ex, "rest" => 90, "top" => top, "recent" => ["e0", "e1", "e2"],
@@ -93,7 +93,7 @@ module PerfKit {
         F.rec = R; F.scr = S_REC;
         return F;
     }
-    // 1.13.3 (js kraft, logSet, kSet, kRest, kSum): strength's exercise list, the set screen of row 5 with 2 sets logged, the rest, the summary
+    // 1.13.3 (js kraft, logSet, kSet, kRest, kSum): strength's exercise list, the set screen of group row 5's first exercise with 2 sets logged, the rest, the summary
     function kraft() as Flow {
         var K = PerfKit.flow(), now = 1700000000; K.handle(E_ITEM, now, K.homeItems().indexOf("kraft"));
         for (var k = 0; k < 3 && K.scr != S_PICK; k++) { K.handle(E_START, now, null); }
@@ -104,7 +104,7 @@ module PerfKit {
         for (var k = 0; k < 3 && F.sets.size() == n; k++) { F.handle(E_START, t, null); }
     }
     function kSet() as Flow {
-        var K = PerfKit.kraft(), now = 1700000000; K.sel = 5; K.handle(E_START, now, null); K.hr = 150;
+        var K = PerfKit.kraft(), now = 1700000000; K.sel = 5; K.handle(E_START, now, null); K.handle(E_START, now, null); K.hr = 150; // 1.14.3: row 5 = Arms, then its first
         for (var i = 0; i < 2; i++) { PerfKit.logSet(K, now + i * 120); K.handle(E_TAP, now + i * 120 + 30, null); }
         return K;
     }

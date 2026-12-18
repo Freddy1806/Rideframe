@@ -73,7 +73,7 @@ export const FREE_SESS = 'Free session', AREAS = ['Push', 'Pull', 'Legs', 'Core'
 export const SMODE_SEL = 1;
 export const AREA_DONE = 'Done', AREA_SKIP = 'Skip', AREA_Q = 'What did you train?';
 /** shown in the menu title on the watch and in the preview, so the user can tell which file is on the watch; raise it with every watch file (garmin/source/Flow.mc VERSION) */
-export const VERSION = '1.14.2';
+export const VERSION = '1.14.3';
 /** BACK from the exercise list once sets are logged: nothing is lost without a second step */
 export const END_ROWS = ['Keep training', 'Finish & save', 'Discard'];
 /** 23.11.: every list in screen fractions (watchsim list / tapAt, garmin Draw.list / FlowDelegate.onTap): title, counter, rows [offset, y]
@@ -98,13 +98,30 @@ export function newFlow(setup, o = {}) {
     sp: 'run', type: '', bsel: 0, rec: null, seg: null, route: null, rsum: null, routes: null, routeId: null, nav: null,
     link: newLink(o.trainer || ''), tr: null, tsum: null, tbody: null, tTgt: o.tgt >= W_MIN && o.tgt <= W_MAX ? o.tgt : W_START, ms: 0,
     rides: [], ftp: 0, wk: null, tw: -1, wkDone: 0, wkSum: null, hrZ: null,
-    tlev: 0, tcat: '',
+    tlev: 0, tcat: '', pgrp: -1,
     today: null, dsp: '', tnone: false, tgo: false, hrTo: 'trec', pm: newLink(o.pm || '', true), fuel: null, spw: -1, spwAt: -1e9,
     frameMs: 0, lc: null, err: '', hist: [], hi: 0, pcs: 0, pcal: '', acct: '', free: false, areas: 0, fEnd: 0 }; // 1.13.1: the frame time (the timer's floor), the list model's cache // 1.12.: today, the power meter, the fuel banner; 1.12.1: the watch's own power (spw)
   setSetup(F, setup); setErr(F, o.err); setHist(F, o.hist); setAcct(F, o.acct); // 1.13.4: the crash guard's last error (Storage "err")
   return F; // 1.14.0: not paired the start list too (recording needs no phone); History & settings says Pair with phone
 }
 export const curEx = F => F.setup.ex[F.cur] || { id: '', n: 'Exercise', t: 'w' };
+/* ---- 1.14.3 (the owner 18.12.: "put the exercises into groups: legs, shoulders, back, chest and arms"): the exercise list in two steps,
+ *      like the trainer's choice (tlev / tcat). F.pgrp -1: the first step: a workout's items (while one runs), Recent (the exercises of
+ *      this session, newest first, then the ones done lately), then the groups that have exercises; F.pgrp 0 .. 6: the exercises of
+ *      GROUPS[pgrp]; PG_RECENT: Recent's exercises. A row is [setup index, planned item or -1]; a group row is [-1 - g, -1]. Every
+ *      exercise is in exactly one group (exGroup); Recent is the one list that repeats exercises. (Flow.mc PG_RECENT, GROUPS, EXG_ID,
+ *      EXG_G, exGroup, pickRows, pickUp) ---- */
+export const GROUPS = ['Legs', 'Shoulders', 'Back', 'Chest', 'Arms', 'Core', 'Other'], G_OTHER = 6, PG_RECENT = 7, RECENT_LAB = 'Recent', RECENT_MAX = 8;
+/** the group of every standard exercise (watchfields TOP and the standard workouts' own ones): the one table (Flow.mc EXG_ID / EXG_G;
+ *  tools/watch-api.mjs sends "g" only for exercises not in it, from the phone's catalogue) */
+export const EX_GROUP = { squat: 'Legs', frontsquat: 'Legs', legpress: 'Legs', rdl: 'Legs', lunge: 'Legs', legcurl: 'Legs', calf: 'Legs',
+  ohp: 'Shoulders', lateral: 'Shoulders',
+  pull: 'Back', lat: 'Back', row: 'Back', cable: 'Back', dead: 'Back', oap_90_l: 'Back', oap_90_r: 'Back', oap_neg_l: 'Back', oap_neg_r: 'Back', oap_asst_l: 'Back', oap_asst_r: 'Back',
+  bench: 'Chest', incline: 'Chest', dip: 'Chest', push: 'Chest', oapu_inc_l: 'Chest', oapu_inc_r: 'Chest', archer_pu: 'Chest', oapu_neg_l: 'Chest', oapu_neg_r: 'Chest',
+  curl: 'Arms', tri: 'Arms',
+  plank: 'Core' };
+/** 1.14.3: a never done exercise's start [kg, reps] where 20 kg x 8 does not fit (the owner: lateral raises; Flow.mc EXS_ID / EXS_KG / EXS_R) */
+export const EX_START = { lateral: [7.5, 12] };
 /** the free picker's order (indices into setup.ex): done lately, then the 20 standard exercises, then everything else (own ones) */
 export function order(setup) {
   const ex = setup.ex, at = id => ex.findIndex(e => e.id === id), out = [];
@@ -132,7 +149,7 @@ const STD_DEF = [
   ['std-oapush', 'One-arm push-up', [['push', 2, 10, 60, 'Push-ups', 'bw'], ['oapu_inc_l', 4, 4, 120, 'OA incline left', 'bw'], ['oapu_inc_r', 4, 4, 120, 'OA incline right', 'bw'],
     ['archer_pu', 3, 4, 90, 'Archer push-ups', 'bw'], ['oapu_neg_l', 3, 5, 90, 'OA negative left', 'time'], ['oapu_neg_r', 3, 5, 90, 'OA negative right', 'time']]]];
 /** the standard workouts' exercises that are not in TOP: { k, n, t }, for the server's exercise table (tools/watch-api.mjs catalog) */
-export const STD_EX = [...new Map(STD_DEF.flatMap(([, , l]) => l.filter(x => x[4] && !TOP.some(e => e.id === x[0])).map(x => [x[0], { k: x[0], n: x[4], t: x[5], g: /^oapu|archer/.test(x[0]) ? 'Chest' : 'Back' }]))).values()];
+export const STD_EX = [...new Map(STD_DEF.flatMap(([, , l]) => l.filter(x => x[4] && !TOP.some(e => e.id === x[0])).map(x => [x[0], { k: x[0], n: x[4], t: x[5], g: EX_GROUP[x[0]] || 'Other' }]))).values()]; // 1.14.3: the group from EX_GROUP
 export const STD_W = STD_DEF.map(([id, n, l]) => ({ id, n, std: true, it: l.map(([ex, k, r, rest, nm, t]) => { const e = nm ? { n: nm, t } : TOP.find(x => x.id === ex); return [ex, k, r, 0, rest, e.n, e.t]; }) }));
 /** the strength list's workouts: the saved ones (account / watch) first, then the standard ones; a saved one with a standard one's name hides it */
 export const workouts = F => { const s = savedW(F), nm = new Set(s.map(w => String(w.n).toLowerCase())); return [...s, ...STD_W.filter(w => !nm.has(w.n.toLowerCase()))]; };
@@ -148,10 +165,39 @@ export const setNo = F => planItem(F) ? doneOf(F, F.plan.i) + 1 : F.sets.filter(
 /** the next planned item with sets left (after the one now, wrapping; skipped ones not), -1 = all done */
 function nextOpen(F) { const it = planIts(F), n = it.length; for (let k = 1; k <= n; k++) { const j = (F.plan.i + k) % n; if (!F.plan.skip.includes(j) && doneOf(F, j) < it[j][1]) return j; } return -1; }
 /** the exercise list's rows, [setup index, planned item or -1]: in a workout its items first (in its order), then every other exercise in the free order */
-export function pickRows(F) {
-  const rows = planIts(F).map((x, j) => [F.setup.ex.findIndex(e => e.id === x[0]), j]).filter(r => r[0] >= 0), inPlan = new Set(rows.map(r => r[0]));
-  return [...rows, ...F.list.filter(i => !inPlan.has(i)).map(i => [i, -1])];
+/** the group index of exercise e: the table, else the "g" the server sent (the phone's groups: Legs, Back, …; anything else, e.g. Full
+ *  body or Custom, is Other) */
+export function exGroup(e) {
+  const g = EX_GROUP[e && e.id] || (e && typeof e.g === 'string' ? e.g : ''), i = GROUPS.indexOf(g);
+  return i >= 0 ? i : G_OTHER;
 }
+/** Recent: setup indices, this session's exercises newest first, then setup.recent, at most RECENT_MAX */
+export function recentIdx(F) {
+  const out = [], add = id => { const i = F.setup.ex.findIndex(e => e.id === id); if (i >= 0 && !out.includes(i) && out.length < RECENT_MAX) out.push(i); };
+  for (let k = F.sets.length - 1; k >= 0; k--) add(F.sets[k].ex);
+  for (const id of Array.isArray(F.setup.recent) ? F.setup.recent : []) add(id);
+  return out;
+}
+/** the planned item of setup index i (its first), -1 none */
+const planOf = (F, i) => { const a = planIts(F), id = F.setup.ex[i] && F.setup.ex[i].id; for (let j = 0; j < a.length; j++) if (a[j][0] === id) return j; return -1; };
+/** the group of every setup index, made once per list model (lInval drops it; Flow.mc pkG) */
+export function exGroups(F) { if (!F.pkG) F.pkG = F.setup.ex.map(e => exGroup(e)); return F.pkG; }
+/** the rows of step g (-1 the first step, a group, PG_RECENT) */
+export function rowsOf(F, g) {
+  const G = exGroups(F);
+  if (g === PG_RECENT) return recentIdx(F).map(i => [i, planOf(F, i)]);
+  if (g >= 0) return F.list.filter(i => G[i] === g).map(i => [i, planOf(F, i)]);
+  const rows = planIts(F).map((x, j) => [F.setup.ex.findIndex(e => e.id === x[0]), j]).filter(r => r[0] >= 0), inPlan = new Set(rows.map(r => r[0]));
+  if (recentIdx(F).some(i => !inPlan.has(i))) rows.push([-1 - PG_RECENT, -1]);
+  for (let k = 0; k < GROUPS.length; k++) if (F.list.some(i => G[i] === k)) rows.push([-1 - k, -1]);
+  return rows;
+}
+/** the rows of the step on screen, kept with the list model (Flow.mc pRows) */
+export function pickRows(F) { if (!F.pkR || F.pkR.g !== F.pgrp) F.pkR = { g: F.pgrp, rows: rowsOf(F, F.pgrp) }; return F.pkR.rows; }
+/** a row's label: the exercise's name, a group's name, Recent */
+export const pickLab = (F, r) => r[0] >= 0 ? (F.setup.ex[r[0]] || {}).n || '' : (-1 - r[0] === PG_RECENT ? RECENT_LAB : GROUPS[-1 - r[0]]);
+/** BACK in a group (or Recent): the first step, on that group's row */
+function pickUp(F) { const g = F.pgrp; F.pgrp = -1; F.sel = Math.max(0, pickRows(F).findIndex(r => r[0] === -1 - g)); }
 /* ---- 1.14.0 (the owner 08.12.: "suggestions, then activities, then History and Menu at the very bottom: nobody else does it like this"):
  *      the start list is ONE kind of thing, like Garmin's own activity list: the sports (the one used last on top, the others in HOME's
  *      order), More (the other sports) and one last row set apart, History & settings (SET_ROW: a menu with History, Sync now, Connected /
@@ -214,6 +260,7 @@ export function prefillOf(F, e) {
   if (n) return [mine[n - 1].kg, mine[n - 1].reps];
   const lu = lastUsed(e); if (lu) return lu;
   let kg = e.t === 'w' ? 20 : 0, reps = e.t === 'time' ? 60 : e.t === 'bw' ? 10 : 8;
+  if (EX_START[e.id]) [kg, reps] = EX_START[e.id]; // 1.14.3
   const it = planItem(F); if (it && it[0] === e.id) { if (it[3] > 0 || e.t !== 'w') kg = it[3]; reps = it[2]; }
   return [kg, reps];
 }
@@ -343,8 +390,14 @@ function menuBack(F) { F.scr = F.back; F.sel = F.bsel | 0; }
 function choose(F, i) { F.cur = clamp(i, 0, Math.max(0, F.setup.ex.length - 1)); F.focus = curEx(F).t === 'w' ? 0 : 1; prefill(F); F.scr = SCR.SET; }
 /** 23.11.: the exercise list (BACK from a set or the rest, Change exercise): a workout stays on, its items come first; keep = on the exercise now */
 function toPick(F, keep) {
-  F.restEnd = 0; const pi = F.plan && F.plan.on ? F.plan.i : -1, k = keep ? pickRows(F).findIndex(r => r[0] === F.cur && r[1] === pi) : -1;
-  F.sel = Math.max(0, k); F.scr = SCR.PICK;
+  // 1.14.3: keep: the step that has the exercise now, on it: the first step (a workout's item), else Recent (done in this session or
+  // lately), else its group; one START picks it again
+  lInval(F); F.restEnd = 0; F.pgrp = -1; F.sel = 0; F.scr = SCR.PICK;
+  if (!keep) return;
+  const pi = F.plan && F.plan.on ? F.plan.i : -1; let k = pickRows(F).findIndex(r => r[0] === F.cur && r[1] === pi);
+  if (k < 0) { F.pgrp = recentIdx(F).includes(F.cur) ? PG_RECENT : exGroup(curEx(F)); k = pickRows(F).findIndex(r => r[0] === F.cur); }
+  if (k < 0) F.pgrp = -1;
+  F.sel = Math.max(0, k);
 }
 /** the setup index of exercise id (added with its name when the setup does not know it) */
 function ensureEx(F, id, n, t) { let i = F.setup.ex.findIndex(e => e.id === id); if (i < 0) { F.setup.ex.push({ id, n: n || id, t: t === 'bw' || t === 'time' ? t : 'w' }); i = F.setup.ex.length - 1; F.list.push(i); } return i; }
@@ -430,7 +483,7 @@ function freeGo(F, now) {
   F.free = true; F.start = now; F.pauseT = 0; F.sets = []; F.plan = null; F.hrN = F.hrSum = F.hrMax = 0; F.sel = 0; F.scr = SCR.KREC;
   F.cues.push('start'); F.out.push({ k: 'krec' });
 }
-function reset(F) { F.free = false; F.areas = 0; F.fEnd = 0; F.sets = []; F.start = 0; F.pauseT = 0; F.pz = null; F.restEnd = 0; F.plan = null; F.flash = null; F.sum = null; F.saveq = null; F.endConf = false; F.sel = 0; F.scr = SCR.HOME; }
+function reset(F) { F.free = false; F.areas = 0; F.fEnd = 0; F.sets = []; F.start = 0; F.pauseT = 0; F.pz = null; F.restEnd = 0; F.plan = null; F.flash = null; F.sum = null; F.saveq = null; F.endConf = false; F.pgrp = -1; F.sel = 0; F.scr = SCR.HOME; }
 /** 24.11. (Freddy: "that can come directly when you tap Strength"): Strength on the start menu opens the choice (1.14.0: Free session,
  *  Exercises, the saved workouts; the standard workouts are built in, so there always is one) or, without any workout, the exercise
  *  list; the session clock starts here. No setup yet: asked for, the list says it is loading. */
@@ -520,7 +573,7 @@ export function sent(F, id, res) {
   if (res === 'ok') histUp(F, id); // 1.13.5: the history's entry is uploaded
 }
 export function paired(F, ok, setup, name) {
-  F.lc = null; if (!ok) { F.pair.st = 'fail'; return; }
+  lInval(F); if (!ok) { F.pair.st = 'fail'; return; }
   if (typeof name === 'string') setAcct(F, name);
   F.paired = true; F.pair = { d: [0, 0, 0, 0, 0, 0], i: 0, st: 'enter' }; if (setup) setSetup(F, setup);
   F.sel = 0; F.scr = SCR.HOME; F.cues.push('done'); F.out.push({ k: 'setup' }, { k: 'send' });
@@ -530,7 +583,7 @@ export function paired(F, ok, setup, name) {
 export const ACCT_MAX = 40;
 export function setAcct(F, n) { F.lc = null; F.acct = typeof n === 'string' ? n.slice(0, ACCT_MAX) : ''; }
 /** a setup from the server (or the cache); sessions still in the queue (not on the server yet) go over it, so last time stays the newest */
-export function setSetup(F, setup) { F.lc = null; if (setup && Array.isArray(setup.ex)) { const id = curEx(F).id; for (const q of F.queue) if (!q.tpl) keepLast(setup, q);
+export function setSetup(F, setup) { lInval(F); if (setup && Array.isArray(setup.ex)) { const id = curEx(F).id; for (const q of F.queue) if (!q.tpl) keepLast(setup, q);
   F.setup = setup; F.list = order(setup); const i = setup.ex.findIndex(e => e.id === id); F.cur = i < 0 ? 0 : i; } }
 /** 27.11.: the ride workouts from the server (GET /api/watch/rides { ftp, rides }, tools/watch-api.mjs; the watch keeps them in Storage
  *  "rides") and the FTP they were made with; an answer without a list keeps the ones there are */
@@ -1044,7 +1097,7 @@ function step(F, ev, now, arg) {
   if (list && (ev === 'upHold' || ev === 'downHold')) ev = ev === 'upHold' ? 'up' : 'down'; // 1.13.1: held UP / DOWN on a list: a row per repeat (a release the watch takes late is a hold)
   if (list) {
     const items = listItems(F), n = items.length;
-    if (!n) { if (ev === 'back') { if (s === SCR.HIST) histBack(F); else if (s === SCR.TODAY) homeTo(F, F.dsp); else if (s === SCR.MENU) menuBack(F); else if (s === SCR.MORE) F.scr = SCR.HOME; else if (s === SCR.HOME) F.out.push({ k: 'exit' }); else if (s === SCR.RPICK) F.scr = SCR.READY; else if (s === SCR.PICK) pickBack(F); else reset(F); } return; }
+    if (!n) { if (ev === 'back') { if (s === SCR.HIST) histBack(F); else if (s === SCR.TODAY) homeTo(F, F.dsp); else if (s === SCR.MENU) menuBack(F); else if (s === SCR.MORE) F.scr = SCR.HOME; else if (s === SCR.HOME) F.out.push({ k: 'exit' }); else if (s === SCR.RPICK) F.scr = SCR.READY; else if (s === SCR.PICK) { if (F.pgrp >= 0) pickUp(F); else pickBack(F); } else reset(F); } return; }
     if (ev === 'up') F.sel = (F.sel + n - 1) % n;
     else if (ev === 'down') F.sel = (F.sel + 1) % n;
     else if (ev === 'start' || ev === 'item' || (ev === 'tap' && s !== SCR.PICK && s !== SCR.MENU && s !== SCR.PAUSE)) pickItem(F, ev === 'item' ? clamp(arg | 0, 0, n - 1) : F.sel, now);
@@ -1053,7 +1106,7 @@ function step(F, ev, now, arg) {
       else if (s === SCR.HOME) F.out.push({ k: 'exit' });
       else if (s === SCR.MORE) { F.sel = 0; F.scr = SCR.HOME; }
       else if (s === SCR.RPICK) { F.sel = 0; F.scr = SCR.READY; }
-      else if (s === SCR.PICK) pickBack(F);
+      else if (s === SCR.PICK) { if (F.pgrp >= 0) pickUp(F); else pickBack(F); } // 1.14.3: a group: back to the groups
       else if (s === SCR.END) { if (F.endConf) { F.endConf = false; F.sel = 2; } else toPick(F, true); } // BACK = keep training
       else if (s === SCR.SAVEQ) reset(F); // = No
       else if (s === SCR.PAUSE) pzBack(F, now); // 1.13.2: BACK = Resume (the confirm step: Keep)
@@ -1136,12 +1189,12 @@ function todayGo(F, e, now) {
 /** the rows of the list on screen (kept: lInval) */
 export function listItems(F) {
   const c = F.lc, s = F.scr;
-  if (c && c.scr === s && c.lev === F.tlev && c.cat === F.tcat && s !== SCR.TSCAN && s !== SCR.PSCAN) return c.items;
-  const items = listBuild(F); F.lc = { scr: s, lev: F.tlev, cat: F.tcat, items, subs: null };
+  if (c && c.scr === s && c.lev === F.tlev && c.cat === F.tcat && c.grp === F.pgrp && s !== SCR.TSCAN && s !== SCR.PSCAN) return c.items;
+  const items = listBuild(F); F.lc = { scr: s, lev: F.tlev, cat: F.tcat, grp: F.pgrp, items, subs: null };
   return items;
 }
 /** the kept list model is made again on its next use */
-export function lInval(F) { F.lc = null; }
+export function lInval(F) { F.lc = null; F.pkG = null; F.pkR = null; } // 1.14.3: the exercise list's groups and rows too
 /** TPICK's sub line of row i (kept with the list model): Free ride: what it is; Training: its workouts; a category: its workouts; a
  *  workout: its length (js/watchtrainer.js wkDur); null none */
 export function tSub(F, i) {
@@ -1158,7 +1211,7 @@ export const T_FREE_SUB = 'One target, + / - change it|One target';
 function listBuild(F) {
   const s = F.scr;
   if (s === SCR.MENU) return F.menu;
-  if (s === SCR.PICK) return pickRows(F).map(([i]) => F.setup.ex[i].n);
+  if (s === SCR.PICK) return pickRows(F).map(r => pickLab(F, r));
   if (s === SCR.HOME) return homeItems(F).map(k => homeLabel(F, k));
   if (s === SCR.TODAY) { const e = todayOf(F, F.dsp); return e ? [dayLab(F, e), 'Start'] : ['Start']; }
   if (s === SCR.MORE) return F.cfg.more.map(m => m[1]);
@@ -1176,7 +1229,7 @@ function listBuild(F) {
 }
 function pickItem(F, i, now) {
   const s = F.scr;
-  if (s === SCR.PICK) { const [x, j] = pickRows(F)[i]; if (j >= 0) { F.plan.i = j; F.plan.skip = F.plan.skip.filter(k => k !== j); goPlan(F); } else { if (F.plan) F.plan.on = false; choose(F, x); } }
+  if (s === SCR.PICK) { const [x, j] = pickRows(F)[i]; if (x < 0) { F.pgrp = -1 - x; F.sel = 0; } else if (j >= 0) { F.plan.i = j; F.plan.skip = F.plan.skip.filter(k => k !== j); goPlan(F); } else { if (F.plan) F.plan.on = false; choose(F, x); } }
   else if (s === SCR.MENU) act(F, F.menu[i], now);
   else if (s === SCR.HOME) { const k = homeItems(F)[i]; if (k === SET_ROW) { F.sel = i; openMenu(F); } else sportGo(F, k, now); }
   else if (s === SCR.TODAY) { const e = todayOf(F, F.dsp); if (e && i === 0) todayGo(F, e, now); else sportStart(F, F.dsp, now); }

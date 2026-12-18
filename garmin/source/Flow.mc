@@ -173,13 +173,37 @@ const T_FREE_SUB = "One target, + / - change it|One target"; // 1.13.1: js T_FRE
 const TRAINING = "Training";
 const CAT_K = ["e", "t", "v", "a", "f", "o"];
 const CAT_N = ["Endurance", "Threshold", "VO2max", "Anaerobic", "FTP test", "Other"];
+// 1.14.3 (js GROUPS, G_OTHER, PG_RECENT, RECENT_LAB, RECENT_MAX, EX_GROUP, EX_START; the owner 18.12.: "put the exercises into groups:
+// legs, shoulders, back, chest and arms"): S_PICK in two steps (pgrp: -1 the first step, 0 .. 6 a group, PG_RECENT Recent). A group row is
+// [-1 - g, -1]. EXG_ID / EXG_G: the group of every standard exercise, the one table (tools/watchflow-test.mjs compares it with js EX_GROUP);
+// an exercise not in it takes the server's "g" (the phone's group), else Other. EXS_ID / EXS_KG / EXS_R: start values other than 20 x 8
+const GROUPS = ["Legs", "Shoulders", "Back", "Chest", "Arms", "Core", "Other"];
+const G_OTHER = 6;
+const PG_RECENT = 7;
+const RECENT_LAB = "Recent";
+const RECENT_MAX = 8;
+const EXG_ID = ["squat", "frontsquat", "legpress", "rdl", "lunge", "legcurl", "calf",
+    "ohp", "lateral",
+    "pull", "lat", "row", "cable", "dead", "oap_90_l", "oap_90_r", "oap_neg_l", "oap_neg_r", "oap_asst_l", "oap_asst_r",
+    "bench", "incline", "dip", "push", "oapu_inc_l", "oapu_inc_r", "archer_pu", "oapu_neg_l", "oapu_neg_r",
+    "curl", "tri",
+    "plank"];
+const EXG_G = [0, 0, 0, 0, 0, 0, 0,
+    1, 1,
+    2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
+    3, 3, 3, 3, 3, 3, 3, 3, 3,
+    4, 4,
+    5];
+const EXS_ID = ["lateral"];
+const EXS_KG = [7.5];
+const EXS_R = [12];
 const WK_DONE_S = 30;                  // "Workout done" shows this long
 // 1.13.2 (js PAUSE_ROWS, PAUSE_CONF, CONF_MS): the pause list, its confirm step, the ms a tap is dropped after it opened / changed step
 const PAUSE_ROWS = ["Resume", "Save", "Discard"];
 const PAUSE_CONF = ["Keep", "Discard"];
 const CONF_MS = 600;
 // js/watchflow.js VERSION: the menu title shows it
-const RF_VERSION = "1.14.2";
+const RF_VERSION = "1.14.3";
 // pairing states / sum states
 const P_ENTER = 0;
 const P_SENDING = 1;
@@ -298,6 +322,15 @@ function exIndex(ex as Array, id) as Number {
         if (e instanceof Dictionary && s.equals(strOf((e as Dictionary)["id"]))) { return i; }
     }
     return -1;
+}
+// js: exGroup(e) (1.14.3): the group index of exercise e: the table, else the "g" the server sent (one of GROUPS), else Other
+function exGroup(e) as Number {
+    if (!(e instanceof Dictionary)) { return G_OTHER; }
+    var d = e as Dictionary, k = EXG_ID.indexOf(strOf(d["id"]));
+    if (k >= 0) { return EXG_G[k]; }
+    var g = d["g"];
+    if (g instanceof String) { var i = GROUPS.indexOf(g); if (i >= 0) { return i; } }
+    return G_OTHER;
 }
 // js: order(setup): the free picker's order: done lately, then the 20 standard exercises, then everything else
 function order(s as Dictionary) as Array<Number> {
@@ -489,6 +522,10 @@ class Flow {
     var lkScr as Number = -1;
     var lkLev as Number = -1;
     var lkCat as String = "";
+    var lkGrp as Number = -1;      // 1.14.3: the list model's exercise list step
+    var pkG as Array<Number> or Null = null;              // 1.14.3 (js F.pkG): the group of every setup index, kept with the list model
+    var pRows as Array<Array<Number>> or Null = null;     // 1.14.3 (js F.pkR): the rows of the exercise list's step pRowsG
+    var pRowsG as Number = -99;
     var pairSt as Number = P_ENTER;
     var cues as Array<Number> = [] as Array<Number>;
     var out as Array<Dictionary> = [] as Array<Dictionary>;    // [{ "k" => O_..., "code" => "123456" }]
@@ -537,6 +574,7 @@ class Flow {
     var tw as Number = -1;                                      // the choice on S_TPICK: -1 none, 0 free ride, k = rideList()[k - 1]
     var tlev as Number = 0;                                     // 27.11.6: the chooser's step (0 Free ride / Training, 1 categories, 2 workouts)
     var tcat as String = "";                                    // 27.11.6: the category of step 2 (a CAT_K letter)
+    var pgrp as Number = -1;                                    // 1.14.3: the exercise list's step (-1 the first, a group, PG_RECENT)
     var wkDone as Number = 0;
     var wkSum as TWork or Null = null;                          // 27.11.4 (js F.wkSum): the workout's numbers for the summary (stays after wkEnd)
     var hrZ as Array<Number> or Null = null;                    // 27.11.4 (js F.hrZ): the profile's cycling heart rate zones (hrZones), null none
@@ -639,15 +677,82 @@ class Flow {
         for (var i = 0; i < planSkip.size(); i++) { if (planSkip[i] != j) { r.add(planSkip[i]); } }
         planSkip = r;
     }
-    // js: pickRows(F): [setup index, planned item or -1]; in a workout its items first, then every other exercise in the free order
-    function pickRows() as Array<Array<Number>> {
-        var r = [] as Array<Array<Number>>, a = planIts(), l = exList(), inPlan = [] as Array<Number>;
+    // js: recentIdx(F) (1.14.3): Recent: setup indices, this session's exercises newest first, then setup "recent", at most RECENT_MAX
+    function recentIdx() as Array<Number> {
+        var out = [] as Array<Number>, l = exList(), ids = [] as Array;
+        for (var k = sets.size() - 1; k >= 0; k--) { ids.add(sets[k]["ex"]); }
+        ids.addAll(arrOf(setup["recent"]));
+        for (var m = 0; m < ids.size() && out.size() < RECENT_MAX; m++) { var i = exIndex(l, ids[m]); if (i >= 0 && out.indexOf(i) < 0) { out.add(i); } }
+        return out;
+    }
+    // js: planOf(F, i) (1.14.3): the planned item of setup index i (its first), -1 none
+    function planOf(i as Number) as Number {
+        var a = planIts(), l = exList();
+        if (i < 0 || i >= l.size() || !(l[i] instanceof Dictionary)) { return -1; }
+        var id = strOf((l[i] as Dictionary)["id"]);
+        for (var j = 0; j < a.size(); j++) { var x = arrOf(a[j]); if (x.size() > 0) { if (id.equals(strOf(x[0]))) { return j; } } }
+        return -1;
+    }
+    // js: exGroups(F) (1.14.3): the group of every setup index, made once per list model (lInval drops it)
+    function exGroups() as Array<Number> {
+        var g = pkG;
+        if (g == null) {
+            var l = exList(), r = [] as Array<Number>;
+            for (var i = 0; i < l.size(); i++) { r.add(exGroup(l[i])); }
+            pkG = r; return r;
+        }
+        return g as Array<Number>;
+    }
+    // js: rowsOf(F, g) (1.14.3): the rows [setup index, planned item or -1] of step g. -1 the first step: a workout's items (in its order),
+    // Recent's row when it holds an exercise not in them, then a row [-1 - k, -1] for every group with exercises; a group: its exercises
+    // in the free order; PG_RECENT: Recent's exercises
+    function rowsOf(g as Number) as Array<Array<Number>> {
+        var r = [] as Array<Array<Number>>, gs = exGroups();
+        if (g == PG_RECENT) {
+            var ri = recentIdx();
+            for (var a0 = 0; a0 < ri.size(); a0++) { r.add([ri[a0], planOf(ri[a0])] as Array<Number>); }
+            return r;
+        }
+        if (g >= 0) {
+            for (var b0 = 0; b0 < list.size(); b0++) { var li = list[b0]; if (li < gs.size() && gs[li] == g) { r.add([li, planOf(li)] as Array<Number>); } }
+            return r;
+        }
+        var a = planIts(), l = exList(), inPlan = [] as Array<Number>;
         for (var j = 0; j < a.size(); j++) {
             var x = arrOf(a[j]);
             if (x.size() > 0) { var i = exIndex(l, x[0]); if (i >= 0) { r.add([i, j] as Array<Number>); inPlan.add(i); } }
         }
-        for (var k = 0; k < list.size(); k++) { if (inPlan.indexOf(list[k]) < 0) { r.add([list[k], -1] as Array<Number>); } }
+        var rc = recentIdx(), anyR = false;
+        for (var c0 = 0; c0 < rc.size(); c0++) { if (inPlan.indexOf(rc[c0]) < 0) { anyR = true; } }
+        if (anyR) { r.add([-1 - PG_RECENT, -1] as Array<Number>); }
+        for (var k = 0; k < GROUPS.size(); k++) {
+            var hit = false;
+            for (var m = 0; m < list.size() && !hit; m++) { var li2 = list[m]; if (li2 < gs.size() && gs[li2] == k) { hit = true; } }
+            if (hit) { r.add([-1 - k, -1] as Array<Number>); }
+        }
         return r;
+    }
+    // js: pickRows(F): the rows of the step on screen (1.14.3: rowsOf(pgrp)), kept with the list model
+    function pickRows() as Array<Array<Number>> {
+        var r = pRows;
+        if (r == null || pRowsG != pgrp) { var n = rowsOf(pgrp); pRows = n; pRowsG = pgrp; return n; }
+        return r as Array<Array<Number>>;
+    }
+    // js: pickLab(F, r) (1.14.3): a row's label: the exercise's name, a group's name, Recent
+    function pickLab(rw as Array<Number>) as String {
+        var x = rw[0];
+        if (x >= 0) { var l = exList(); if (x < l.size() && l[x] instanceof Dictionary) { return strOf((l[x] as Dictionary)["n"]); } return ""; }
+        var g = -1 - x;
+        if (g == PG_RECENT) { return RECENT_LAB; }
+        return g < GROUPS.size() ? GROUPS[g] : "";
+    }
+    // js: pickUp(F) (1.14.3): BACK in a group (or Recent): the first step, on that group's row
+    function pickUp() as Void {
+        var g = pgrp, k = 0;
+        pgrp = -1;
+        var rows = pickRows();
+        for (var i = 0; i < rows.size(); i++) { if (rows[i][0] == -1 - g) { k = i; break; } }
+        sel = k;
     }
     // js: savedW(F): the workouts from the setup, else from the config, only those with exercises
     function savedW() as Array<Dictionary> {
@@ -777,6 +882,8 @@ class Flow {
         var lu = lastUsed(e);
         if (lu != null) { return lu; }
         k = "w".equals(t) ? 20.0 : 0.0; r = "time".equals(t) ? 60 : ("bw".equals(t) ? 10 : 8);
+        var si = EXS_ID.indexOf(id);
+        if (si >= 0) { k = EXS_KG[si]; r = EXS_R[si]; } // 1.14.3: js EX_START
         var it = planItem();
         if (it != null) { if (id.equals(it[0])) { var pk = fltOf(it[3]); if (pk > 0.0 || !"w".equals(t)) { k = pk; } r = numOf(it[2]); } }
         return [k, r];
@@ -934,16 +1041,23 @@ class Flow {
         prefill();
         scr = S_SET;
     }
-    // js: toPick(F, keep): the exercise list (BACK from a set or the rest, Change exercise); a workout stays on; keep = on the exercise now
+    // js: toPick(F, keep): the exercise list (BACK from a set or the rest, Change exercise); a workout stays on; keep = on the exercise now.
+    // 1.14.3: keep: the step that has the exercise now, on it: the first step (a workout's item), else Recent (done in this session or
+    // lately), else its group; one START picks it again
     function toPick(keep as Boolean) as Void {
-        restEnd = 0; holdAt = 0;
+        lInval(); restEnd = 0; holdAt = 0; pgrp = -1; sel = 0; scr = S_PICK;
+        if (!keep) { return; }
         var p = plan, pi = -1, k = -1;
         if (p != null) { if (p[2] != 0) { pi = p[1]; } }
-        if (keep) {
-            var rows = pickRows();
-            for (var i = 0; i < rows.size() && k < 0; i++) { if (rows[i][0] == cur && rows[i][1] == pi) { k = i; } }
+        var rows = pickRows();
+        for (var i = 0; i < rows.size() && k < 0; i++) { if (rows[i][0] == cur && rows[i][1] == pi) { k = i; } }
+        if (k < 0) {
+            pgrp = recentIdx().indexOf(cur) >= 0 ? PG_RECENT : exGroup(curEx());
+            rows = pickRows();
+            for (var j = 0; j < rows.size() && k < 0; j++) { if (rows[j][0] == cur) { k = j; } }
         }
-        sel = k < 0 ? 0 : k; scr = S_PICK;
+        if (k < 0) { pgrp = -1; }
+        sel = k < 0 ? 0 : k;
     }
     // js: ensureEx(F, id, n): the setup index of exercise id (added with its name when the setup does not know it)
     function ensureEx(id as String, nm, t) as Number {
@@ -1132,7 +1246,7 @@ class Flow {
     function reset() as Void {
         free = false; areas = 0; fEnd = 0;
         sets = [] as Array<Dictionary>; start = 0; pauseT = 0; pzConf = false; pzOn = false; restEnd = 0; plan = null; planSkip = [] as Array<Number>;
-        flash = null; sum = null; saveq = null; endConf = false; holdAt = 0; sel = 0; scr = S_HOME; // 24.11.: the start menu, Strength on top
+        flash = null; sum = null; saveq = null; endConf = false; holdAt = 0; pgrp = -1; sel = 0; scr = S_HOME; // 24.11.: the start menu, Strength on top
     }
     // js: strength(F, now) (24.11., no strength ready screen): Strength on the start menu opens the choice (Exercises + saved workouts) or,
     // without saved workouts, the exercise list; the session clock starts here. No setup yet: asked for, the list says it is loading.
@@ -1994,7 +2108,7 @@ class Flow {
                     else if (s == S_MORE) { scr = S_HOME; }
                     else if (s == S_RPICK) { scr = S_READY; }
                     else if (s == S_HOME) { out.add({ "k" => O_EXIT } as Dictionary); }
-                    else if (s == S_PICK) { pickBack(); }
+                    else if (s == S_PICK) { if (pgrp >= 0) { pickUp(); } else { pickBack(); } }
                     else { reset(); }
                 }
                 return;
@@ -2009,7 +2123,7 @@ class Flow {
                 else if (s == S_HOME) { out.add({ "k" => O_EXIT } as Dictionary); }
                 else if (s == S_MORE) { sel = 0; scr = S_HOME; }
                 else if (s == S_RPICK) { sel = 0; scr = S_READY; }
-                else if (s == S_PICK) { pickBack(); }
+                else if (s == S_PICK) { if (pgrp >= 0) { pickUp(); } else { pickBack(); } } // 1.14.3: a group: back to the groups
                 else if (s == S_END) { if (endConf) { endConf = false; sel = 2; } else { toPick(true); } } // BACK = keep training
                 else if (s == S_PAUSE) { pzBack(now); }                                                 // 1.13.2: BACK = Resume (the confirm step: Keep)
                 else if (s == S_TPICK) { tUp(); }                                                       // 27.11.6: one step up
@@ -2111,13 +2225,13 @@ class Flow {
     // power meter's scan lists (BLE) are never kept
     function listItems() as Array<String> {
         var l = lItems, s = scr;
-        if (l != null && lkScr == s && lkLev == tlev && lkCat.equals(tcat) && s != S_TSCAN && s != S_PSCAN) { return l; }
+        if (l != null && lkScr == s && lkLev == tlev && lkCat.equals(tcat) && lkGrp == pgrp && s != S_TSCAN && s != S_PSCAN) { return l; }
         var r = listBuild();
-        lItems = r; lSubs = null; lkScr = s; lkLev = tlev; lkCat = tcat;
+        lItems = r; lSubs = null; lkScr = s; lkLev = tlev; lkCat = tcat; lkGrp = pgrp;
         return r;
     }
     // js: lInval(F): the kept list model is made again on its next use
-    function lInval() as Void { lItems = null; lSubs = null; }
+    function lInval() as Void { lItems = null; lSubs = null; pkG = null; pRows = null; } // 1.14.3: the exercise list's groups and rows too
     // js: tSub(F, i) (1.13.1): TPICK's sub line of row i, kept with the list model: Free ride: what it is; Training / a category: its
     // workouts; a workout: its length (wkDur); null none
     function tSub(i as Number) as String or Null {
@@ -2144,7 +2258,7 @@ class Flow {
     function listBuild() as Array<String> {
         var s = scr, r = [] as Array<String>;
         if (s == S_MENU) { return menu; }
-        if (s == S_PICK) { var el = exList(), rows = pickRows(); for (var i = 0; i < rows.size(); i++) { var e = el[rows[i][0]]; r.add(e instanceof Dictionary ? strOf((e as Dictionary)["n"]) : ""); } }
+        if (s == S_PICK) { var rows = pickRows(); for (var i = 0; i < rows.size(); i++) { r.add(pickLab(rows[i])); } }
         else if (s == S_HOME) { var h = homeItems(); for (var i = 0; i < h.size(); i++) { r.add(homeLabel(h[i])); } }
         else if (s == S_TODAY) { var e = todayOf(dsp); if (e != null) { r.add(dayLab(e)); } r.add("Start"); } // 1.14.0: the sport's choice
         else if (s == S_MORE) { var m = moreList(); for (var i = 0; i < m.size(); i++) { var x = arrOf(m[i]); r.add(x.size() > 1 ? strOf(x[1]) : ""); } }
@@ -2172,9 +2286,10 @@ class Flow {
         if (s == S_PICK) {
             var rows = pickRows(), p = plan;
             if (i >= rows.size()) { return; }
-            var j = rows[i][1];
-            if (j >= 0 && p != null) { p[1] = j; unskip(j); goPlan(); }
-            else { if (p != null) { p[2] = 0; } choose(rows[i][0]); }
+            var x = rows[i][0], j = rows[i][1];
+            if (x < 0) { pgrp = -1 - x; sel = 0; }                    // 1.14.3: a group (Recent): its exercises
+            else if (j >= 0 && p != null) { p[1] = j; unskip(j); goPlan(); }
+            else { if (p != null) { p[2] = 0; } choose(x); }
         }
         else if (s == S_MENU) { act(menu[i], now); }
         else if (s == S_HOME) {

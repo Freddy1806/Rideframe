@@ -64,7 +64,7 @@ function smokeTouch(logger as Logger) as Boolean {
     Test.assertMessage(TouchKit.pg(F) == p0, "onNextPage within KEY_PAGE_MS of a key: dropped");
     // the set screen: a tap on DONE logs at once; a tap on the reps focuses them
     var K = new Flow(SmokeKit.smokeSetup(), true, [], null, "kraft", null, null, null), B = new TouchKit.App(K), E = new FlowDelegate(K, B);
-    K.handle(E_ITEM, 1700000000, K.homeItems().indexOf("kraft")); K.handle(E_START, 1700000000, null); K.handle(E_ITEM, 1700000000, 0);
+    K.handle(E_ITEM, 1700000000, K.homeItems().indexOf("kraft")); K.handle(E_START, 1700000000, null); SmokeKit.pickEx(K, "bench", 1700000000); // 1.14.3: through its step
     Test.assertMessage(K.scr == S_SET, "the set screen");
     E.tapAt(0.72, 0.5, t); Test.assertMessage(K.focus == 1, "a tap on the reps: focused");
     Test.assertMessage(B.wheels.size() == 1 && B.wheels[0] == 1, "1.14.2: and the reps wheel asked for");

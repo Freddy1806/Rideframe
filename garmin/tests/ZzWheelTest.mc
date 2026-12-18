@@ -11,13 +11,13 @@ import Toybox.WatchUi;
 
 (:test)
 module WheelKit {
-    // a strength session on the set screen of exercise row i of the exercise list (SmokeKit.smokeSetup: 0 Bench press, last time
-    // 80x8 80x8 77.5x7 75x10 (1.14.2: it starts on the last, 75 x 10), 2 Pull-ups (bodyweight, last 10 x 8), 3 Plank (timed, 90 s))
-    function set(i as Number) as Flow {
+    // a strength session on the set screen of exercise id (SmokeKit.smokeSetup: bench, last time 80x8 80x8 77.5x7 75x10 (1.14.2: it
+    // starts on the last, 75 x 10), pull (bodyweight, last 10 x 8), plank (timed, 90 s), squat (never done)); 1.14.3: through its step
+    function set(id as String) as Flow {
         var F = new Flow(SmokeKit.smokeSetup(), true, [], null, "kraft", null, null, null), now = 1700000000;
         F.handle(E_ITEM, now, F.homeItems().indexOf("kraft"));
         F.handle(E_ITEM, now, 1); // Exercises
-        F.handle(E_ITEM, now, i);
+        SmokeKit.pickEx(F, id, now);
         return F;
     }
 }
@@ -25,7 +25,7 @@ module WheelKit {
 (:test)
 function wheelSet(logger as Logger) as Boolean {
     var now = 1700000000, P = new Palette();
-    var F = WheelKit.set(0);
+    var F = WheelKit.set("bench");
     Test.assertMessage(F.scr == S_SET && "bench".equals(strOf(F.curEx()["id"])) && F.kg == 75.0 && F.reps == 10 && F.focus == 0, "the set screen: Bench press, 75 kg x 10 (last time's last set), the weight focused");
     // the weight wheel: 0 .. 500 kg in 2.5, opened on 75
     F.handle(E_FOCUS, now, 0);
@@ -62,12 +62,12 @@ function wheelSet(logger as Logger) as Boolean {
     F.handle(E_SETVAL, now, null); F.handle(E_SETVAL, now, [1]); F.handle(E_SETVAL, now, [1, null]);
     Test.assertMessage(F.reps == REPS_MAX && F.kg == 23.5, "a broken event changes nothing");
     // bodyweight: "+kg", 0 = BW
-    var B = WheelKit.set(2);
+    var B = WheelKit.set("pull");
     Test.assertMessage("pull".equals(strOf(B.curEx()["id"])) && "Pull-ups · +kg".equals(B.wheelTitle(0)), "bodyweight: " + B.wheelTitle(0));
     var BW = wheelFactory(B, 0, P);
     Test.assertMessage(BW.bw && "BW".equals(wheelTxt(BW.getValue(0), 0, true, false)) && BW.getDrawable(0, true) != null, "BW at 0");
     // timed: any tap is the seconds, 5 .. 600 in 5
-    var T = WheelKit.set(3);
+    var T = WheelKit.set("plank");
     T.handle(E_FOCUS, now, 0);
     Test.assertMessage(T.isTime(T.curEx()) && T.focus == 1 && T.wheelOn() == 1 && "Seconds".equals(T.wheelTitle(1)), "timed: the seconds");
     var TS = wheelFactory(T, 1, P), t0 = wheelStart(T, TS);
@@ -84,7 +84,7 @@ function wheelSet(logger as Logger) as Boolean {
     N.wheel = 0; N.sync();
     Test.assertMessage(N.menu == null, "the wheel open: Nav.sync leaves the stack alone");
     // an accept right after the wheel opened is dropped (the wheel stays); a close with no wheel open does nothing (popView not reached)
-    var S2 = WheelKit.set(0), N2 = new Nav(new NavKit.App(S2), S2, null, null), del = new WheelDel(N2, 0);
+    var S2 = WheelKit.set("bench"), N2 = new Nav(new NavKit.App(S2), S2, null, null), del = new WheelDel(N2, 0);
     N2.wheel = 0; N2.wheelMs = System.getTimer();
     Test.assertMessage(del.onAccept([50.0]) && N2.wheel == 0 && S2.kg == 75.0, "an accept within NAV_GUARD_MS: dropped");
     N2.wheel = -1;
@@ -100,7 +100,7 @@ function wheelSet(logger as Logger) as Boolean {
 (:test)
 function wheelStartsLast(logger as Logger) as Boolean {
     var now = 1700000000;
-    var F = WheelKit.set(0);
+    var F = WheelKit.set("bench");
     Test.assertMessage(F.kg == 75.0 && F.reps == 10, "Bench press: last time's last set (75 x 10), not its first (80 x 8)");
     F.handle(E_SETVAL, now, [0, 82.5]); F.handle(E_SETVAL, now, [1, 6]); F.handle(E_DONE, now + 10, null);
     if (F.flash != null) { F.handle(E_TAP, now + 11, null); }
@@ -130,11 +130,11 @@ function wheelStartsLast(logger as Logger) as Boolean {
     G.handle(E_ITEM, now, G.listItems().indexOf("Leg day"));
     Test.assertMessage(G.scr == S_SET && "squat".equals(strOf(G.curEx()["id"])) && G.kg == 100.0 && G.reps == 5, "Leg day's squat, never done: the row's 100 x 5");
     // never done, free: the start values
-    var N = WheelKit.set(4);
+    var N = WheelKit.set("squat");
     Test.assertMessage("squat".equals(strOf(N.curEx()["id"])) && N.kg == 20.0 && N.reps == 8, "squat never done: 20 x 8");
     // a session finished not paired: queued, the next session starts on its last set; the server's older setup does not undo it
     var O = new Flow(SmokeKit.smokeSetup(), false, [], null, "kraft", null, null, null);
-    O.handle(E_ITEM, now, O.homeItems().indexOf("kraft")); O.handle(E_ITEM, now, 1); O.handle(E_ITEM, now, 0);
+    O.handle(E_ITEM, now, O.homeItems().indexOf("kraft")); O.handle(E_ITEM, now, 1); SmokeKit.pickEx(O, "bench", now);
     O.handle(E_SETVAL, now, [0, 90.0]); O.handle(E_SETVAL, now, [1, 4]); O.handle(E_DONE, now + 10, null);
     if (O.flash != null) { O.handle(E_TAP, now + 11, null); }
     O.handle(E_MENU, now + 20, null);

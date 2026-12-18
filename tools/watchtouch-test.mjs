@@ -10,7 +10,7 @@ import { newFlow, handle, SCR, listItems, dragRow, DRAG_ROW, DRAG_MENU, HOME_LAY
 const SETUP = { v: 1, unit: 'kg', rest: 90, ex: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map(id => ({ id, n: 'Ex ' + id, t: 'w', s: [[50, 8]] })) };
 const mk = () => newFlow(structuredClone(SETUP), { id: () => 'x', scr: SCR.HOME, last: 'kraft' });
 const go = (F, evs, t = 1000) => { for (const e of evs) Array.isArray(e) ? handle(F, e[0], t, e[1]) : handle(F, e, t); return F; };
-const pick = () => go(mk(), ['start', 'start']); // the exercise list (8 rows)
+const pick = () => go(mk(), ['start', 'start', 'start']); // the exercise list (8 rows; 1.14.3: own exercises without a group are in Other)
 
 test('1.14.0 lists move by whole rows: UP / DOWN one row (wrapping), a drag\'s scroll rows (clamped), a swipe 3 rows; no list motion state', () => {
   const F = pick(); assert.equal(F.scr, SCR.PICK); assert.equal(dragRow(F.scr), DRAG_ROW);
@@ -27,9 +27,9 @@ test('1.14.0 a tapped row acts at once (\'item\' [i, ms]), no flash, a short tic
   const G = pick(); go(G, [['item', [2, 0]], 'back']); assert.equal(G.cur, 2, 'the third exercise'); assert.equal(G.scr, SCR.PICK, 'then BACK on the set screen it opened: the list');
   const P = pick(); go(P, [['item', 2]]); assert.equal(P.cur, 2, 'a bare index (the watch: Nav.select) the same');
 });
-test('1.14.0 version 1.14.2 (1.14.2) on the watch and in the preview (block 2: the configurator\'s screens; the config asked for with ?v=)', () => {
-  assert.equal(VERSION, '1.14.2');
-  assert.match(readFileSync(new URL('../garmin/source/Flow.mc', import.meta.url), 'utf8'), /RF_VERSION = "1\.14\.2"/);
+test('1.14.0 version 1.14.3 (1.14.3) on the watch and in the preview (block 2: the configurator\'s screens; the config asked for with ?v=)', () => {
+  assert.equal(VERSION, '1.14.3');
+  assert.match(readFileSync(new URL('../garmin/source/Flow.mc', import.meta.url), 'utf8'), /RF_VERSION = "1\.14\.3"/);
 });
 test('27.11.6 the trainer chooser: Free ride / Training, the categories with workouts, a category\'s workouts; BACK one step up; the category from the data', async () => {
   const { setRides, rides, catOf, tCats, tRows, catName, FREE_RIDE, TRAINING } = await import('../js/watchflow.js');
@@ -136,7 +136,7 @@ test('1.14.0 the frame time: smoothed, only measured (no list mode any more), sh
   const F = pick(); frameDone(F, 20); assert.equal(F.frameMs, 20); frameDone(F, 300); assert.equal(F.frameMs, 90, 'a quarter of the new one'); assert.equal(F.stepL, undefined);
   assert.deepEqual([[50, 0], [50, 30], [50, 34], [200, 85], [200, 140], [1000, 900]].map(([p, f]) => tickMs(p, f)), [50, 50, 100, 200, 250, 1350]);
   const M = go(mk(), ['menu']); M.frameMs = 85; M.sel = M.menu.length - 1; const dc = new Dc({ dev: 'fenix8solar47mm' }); screen(dc, M, palette(false), 1700000000, null, { hasTouch: true });
-  assert.ok(dc.texts.some(t => t.t === 'v1.14.2') && !dc.texts.some(t => / ms/.test(t.t)), dc.texts.map(t => t.t).join(' / ')); // 1.14.0: the version under the list, no ms number (the owner 09.12.)
+  assert.ok(dc.texts.some(t => t.t === 'v1.14.3') && !dc.texts.some(t => / ms/.test(t.t)), dc.texts.map(t => t.t).join(' / ')); // 1.14.0: the version under the list, no ms number (the owner 09.12.)
 });
 test('1.13.1 watch-perf: the trainer chooser\'s frame costs no more than 3 x the menu\'s (text measurements, as on the watch); inputs keep the model', () => {
   const f = Object.fromEntries(CASES.map(([n, m]) => [n, frames(m, 2)]));
@@ -148,7 +148,7 @@ test('1.14.0 Monkey C: holds, the kept list model, the frame time; no finger-fol
   const rd = f => readFileSync(new URL('../garmin/' + f, import.meta.url), 'utf8'), code = t => t.replace(/\/\/[^\n]*/g, '');
   const fmc = rd('source/Flow.mc'), dg = rd('source/FlowDelegate.mc'), app = rd('source/RideframeApp.mc'), vw = rd('source/FlowView.mc'), dmc = rd('source/Draw.mc');
   for (const s of ['function frameDone(ms as Number) as Void', 'if (isList && (ev == E_UP_HOLD || ev == E_DOWN_HOLD)) { ev = ev == E_UP_HOLD ? E_UP : E_DOWN; }',
-    'function lInval() as Void { lItems = null; lSubs = null; }', 'function tSub(i as Number) as String or Null', 'const T_FREE_SUB = "One target, + / - change it|One target";',
+    'function lInval() as Void { lItems = null; lSubs = null; pkG = null; pRows = null; }', 'function tSub(i as Number) as String or Null', 'const T_FREE_SUB = "One target, + / - change it|One target";',
     'if (ev == E_ITEM && arg instanceof Array) { var a = arg as Array; if (a.size() < 2 || pzGuard(numOf(a[1]))) { return; } arg = numOf(a[0]); }']) assert.ok(fmc.includes(s), s);
   for (const re of [/stepLists|listMs|STEP_MS|SMOOTH_MS|FRAME_CAP|modeTag|function lDrag|function lStep|function press\(|function touch\(|function wheel\(|E_DRAG|E_ANIM|E_PRESS|E_TOUCH|E_WHEEL|PRESS_MS|ANIM_MS|PK_ROW|hovI|prK/])
     assert.ok(!re.test(code(fmc)), 'Flow.mc without ' + re);

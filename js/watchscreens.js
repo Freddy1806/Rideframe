@@ -5,7 +5,7 @@
 import { G } from './watchdc.js';
 import { SCR, HOME, MENU, curEx, setNo, restLeft, clock, homeItems, homeTop, listItems, workouts, planItem, pickRows, doneOf, prefillOf, lastSet, lastTxt, recPages, routeInfo,
   pausedTime, HOME_FIT, SET_LAB, VERSION, loading, rides, hrOn, tPages, tsPages, dragRow, tCats, catOf, catName, tRows,
-  homeLabel, homeSub, todayOf, dayLab, daySub, SET_ROW, lapView, spwOn, tSub, pcalShown, histSub, histLab, histWhen, H_K, H_N, H_LT, H_T, H_D, H_HR, H_HX, H_PW, H_NP, H_KC, H_LAPS, H_SETS, H_UP, AREAS, AREA_Q, wheelVals, wheelAt, wheelTitle } from './watchflow.js';
+  homeLabel, homeSub, todayOf, dayLab, daySub, SET_ROW, lapView, spwOn, tSub, pcalShown, histSub, histLab, histWhen, H_K, H_N, H_LT, H_T, H_D, H_HR, H_HX, H_PW, H_NP, H_KC, H_LAPS, H_SETS, H_UP, AREAS, AREA_Q, wheelVals, wheelAt, wheelTitle, GROUPS, PG_RECENT, RECENT_LAB, rowsOf } from './watchflow.js';
 import { FIELDS, fieldText, labelOf, isWidget } from './watchfields.js';
 import { shown, live as tLive, hasCad, wkLeft, wkTotLeft, wkShown, wkNextW, wkAdj, wkRamp, wkPlat, newWk, REC_NONE, calOn, wkPos, wkCount, wkLastRep, WK_COOL } from './watchtrainer.js';
 import { groupOf } from './sports.js';
@@ -314,6 +314,7 @@ export function setShort(t, kg, r) {
 // the exercise list's sub line of row k: a workout item's progress, else this session's sets, else all of last time's (as many whole sets as fit)
 function pickSub(dc, F, S, k) {
   const rows = pickRows(F); if (k < 0 || k >= rows.length) return '';
+  if (rows[k][0] < 0) return grpSub(F, -1 - rows[k][0]); // 1.14.3: a group's row
   const e = F.setup.ex[rows[k][0]], j = rows[k][1]; if (!e) return '';
   const t = exT(e), mine = F.sets.filter(x => x.ex === e.id), n = mine.length;
   if (j >= 0) {
@@ -327,6 +328,18 @@ function pickSub(dc, F, S, k) {
   // last time: all sets (at most 4), then fewer: the list takes the first variant that fits
   let lt = ''; for (let k2 = s.length < 4 ? s.length : 4; k2 >= 1; k2--) lt = lt + lastTxtMc(t, s, k2) + '|';
   return lt + setMini(t, +s[0][0], +s[0][1]);
+}
+/** 1.14.3 (Draw.mc grpSub): a group row's sub line: its exercises' count; Recent: the names, newest first (as many as fit) */
+function grpSub(F, g) {
+  const r = rowsOf(F, g);
+  if (g !== PG_RECENT) return plural(r.length, 'exercise', 'exercises');
+  let t = '', v = ''; for (let i = 0; i < r.length && i < 3; i++) { t = t + (i > 0 ? ', ' : '') + ((F.setup.ex[r[i][0]] || {}).n || ''); v = t + (i < r.length - 1 ? ', ...' : '') + (v ? '|' + v : ''); }
+  return v;
+}
+/** 1.14.3 (Draw.mc pickTitle): the exercise list's title: a group's (Recent's) name in its step, else the workout's, else EXERCISES */
+export function pickTitle(F) {
+  if (F.pgrp >= 0) { const t = (F.pgrp === PG_RECENT ? RECENT_LAB : GROUPS[F.pgrp]).toUpperCase(); return [t, t]; }
+  const w = F.plan ? workouts(F)[F.plan.w] : null; return w ? [String(w.n).toUpperCase(), null] : ['EXERCISES', 'EXERCISES'];
 }
 /** Draw.mc lastTxt (", " and "x" for js's " · " and "×": the system fonts) */
 export function lastTxtMc(t, s, k) {
@@ -349,7 +362,7 @@ function drawPick(dc, F, S, P) {
     put(dc, c, below(dc, c + dn(dc, f, t), XT, 0), XT, 'from the phone', T(S * .8), P.lbl, false, R0);
     return;
   }
-  if (F.plan) { const w = workouts(F)[F.plan.w]; if (w) { title = String(w.n).toUpperCase(); tshort = null; } }
+  [title, tshort] = pickTitle(F); // 1.14.3: a group's name in its step
   const cnt = (F.sel + 1) + '/' + n + (k > 0 ? ', ' + plural(k, 'set', 'sets') + ' done' : '');
   // 1.13.3 (Draw.mc gPs): the sub line kept with the list model (listItems: made again after a set, a skip, new data) and the selection
   let ps = LC.ps; if (!ps || ps[0] !== items || ps[1] !== F.sel) { ps = [items, F.sel, pickSub(dc, F, S, F.sel)]; LC.ps = ps; }
@@ -1935,7 +1948,7 @@ export const navHot = (F, i) => i === 0 && ((F.scr === SCR.TODAY && !!todayOf(F,
 export function navTitle(F) {
   const s = F.scr;
   if (s === SCR.HOME) return ['RIDEFRAME', 'RIDEFRAME'];
-  if (s === SCR.PICK) { const w = F.plan ? workouts(F)[F.plan.w] : null; return w ? [String(w.n).toUpperCase(), null] : ['EXERCISES', 'EXERCISES']; }
+  if (s === SCR.PICK) return pickTitle(F); // 1.14.3
   if (s === SCR.SMODE) return ['STRENGTH', 'STRENGTH'];
   if (s === SCR.END) return F.endConf ? ['DISCARD?', 'DISCARD?'] : ['END WORKOUT?', 'END?'];
   if (s === SCR.SAVEQ) return ['SAVE AS WORKOUT?', 'SAVE?'];

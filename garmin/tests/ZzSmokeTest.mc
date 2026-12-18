@@ -25,6 +25,25 @@ module SmokeKit {
             "workouts" => [{ "id" => "w1", "n" => "Push day with a very long name", "it" => [["bench", 10, 8, 102.5, 90], ["incline", 3, 6, 102.5, 120], ["plank", 2, 600, 0, 60]] },
                            { "id" => "w2", "n" => "Leg day", "it" => [["squat", 4, 5, 100, 120]] }] } as Dictionary;
     }
+    // 1.14.3: on the exercise list, exercise id chosen through the steps (js tools/watchflow-test.mjs pk): out of a group first, then its
+    // row in the first step (a workout's item), else its group's row and then its row
+    function pickEx(F as Flow, id as String, now as Number) as Void {
+        Test.assertMessage(F.scr == S_PICK, "pickEx " + id + ": on the exercise list");
+        if (F.pgrp >= 0) { F.handle(E_BACK, now, null); }
+        var l = F.exList(), i = exIndex(l, id), rows = F.pickRows(), k = -1;
+        Test.assertMessage(i >= 0, "pickEx " + id + ": known");
+        for (var a = 0; a < rows.size() && k < 0; a++) { if (rows[a][0] == i) { k = a; } }
+        if (k < 0) {
+            var g = exGroup(l[i]);
+            for (var b = 0; b < rows.size() && k < 0; b++) { if (rows[b][0] == -1 - g) { k = b; } }
+            Test.assertMessage(k >= 0, "pickEx " + id + ": its group");
+            F.handle(E_ITEM, now, k);
+            rows = F.pickRows(); k = -1;
+            for (var c = 0; c < rows.size() && k < 0; c++) { if (rows[c][0] == i) { k = c; } }
+        }
+        Test.assertMessage(k >= 0, "pickEx " + id + ": its row");
+        F.handle(E_ITEM, now, k);
+    }
     function smokeDc() as Dc {
         var ds = System.getDeviceSettings();
         // VERIFY (Graphics.createBufferedBitmap, API 4.0): returns a reference; .get() is the bitmap
@@ -232,6 +251,8 @@ function smokeWalkList(logger as Logger) as Boolean { // 2c. the exercise list (
     SmokeKit.smokeEv(L, dc, P, seen, E_SCROLL, ln, 9);
     Test.assertMessage(L.sel == nl - 1, "a scroll never wraps");
     SmokeKit.smokeEv(L, dc, P, seen, E_ITEM, ln, [0, 1000]);
+    Test.assertMessage(L.scr == S_PICK && L.pgrp == PG_RECENT && L.sel == 0, "1.14.3: a tapped group row (Recent): its exercises at once");
+    SmokeKit.smokeEv(L, dc, P, seen, E_ITEM, ln, [0, 1100]);
     Test.assertMessage(L.scr == S_SET, "a tapped row: chosen at once");
     logger.debug("smokeWalkList screens seen " + seen.keys().toString());
     SmokeKit.mustSee(seen, [S_PICK, S_SET] as Array<Number>);

@@ -473,7 +473,10 @@ module Draw {
     function pickSub(dc as Dc, F as Flow, S as Number, k as Number) as String {
         var rows = F.pickRows();
         if (k < 0 || k >= rows.size()) { return ""; }
-        var l = F.exList(), e = l[rows[k][0]], j = rows[k][1];
+        if (rows[k][0] < 0) { return grpSub(F, -1 - rows[k][0]); } // 1.14.3: a group's row
+        var l = F.exList(), x0 = rows[k][0];
+        if (x0 >= l.size()) { return ""; }
+        var e = l[x0], j = rows[k][1];
         if (!(e instanceof Dictionary)) { return ""; }
         var ed = e as Dictionary, t = F.exT(ed), mine = F.setsOf(strOf(ed["id"])), n = mine.size();
         if (j >= 0) {
@@ -495,6 +498,26 @@ module Draw {
         var p0 = arrOf(s[0]);
         return lt + (p0.size() >= 2 ? setMini(t, fltOf(p0[0]), numOf(p0[1])) : "");
     }
+    // js grpSub (1.14.3): a group row's sub line: its exercises' count; Recent: the names, newest first ("A, B, C|A, B, ...|A, ...")
+    function grpSub(F as Flow, g as Number) as String {
+        var r = F.rowsOf(g), l = F.exList();
+        if (g != PG_RECENT) { return plural(r.size(), "exercise", "exercises"); }
+        var t = "", v = "";
+        for (var i = 0; i < r.size() && i < 3; i++) {
+            var e = r[i][0] < l.size() ? l[r[i][0]] : null;
+            t = t + (i > 0 ? ", " : "") + (e instanceof Dictionary ? strOf((e as Dictionary)["n"]) : "");
+            v = t + (i < r.size() - 1 ? ", ..." : "") + (v.length() > 0 ? "|" + v : "");
+        }
+        return v;
+    }
+    // js pickTitle (1.14.3): the exercise list's title: a group's (Recent's) name in its step, else the workout's, else EXERCISES
+    function pickTitle(F as Flow) as Array {
+        var g = F.pgrp;
+        if (g >= 0) { var t = (g == PG_RECENT ? RECENT_LAB : (g < GROUPS.size() ? GROUPS[g] : "")).toUpper(); return [t, t]; }
+        var p = F.plan, ws = F.workouts();
+        if (p != null) { if (p[0] >= 0 && p[0] < ws.size()) { return [strOf(ws[p[0]]["n"]).toUpper(), null]; } }
+        return ["EXERCISES", "EXERCISES"];
+    }
     // js/watchflow.js lastParts / lastTxt: last session's first k sets, short: a weight only when it changes (80x8, 8, 75x10),
     // bodyweight only reps (+kg when added), timed the clock; fewer than all end with " ..."
     function lastTxt(t as String, s as Array, k as Number) as String {
@@ -514,14 +537,14 @@ module Draw {
         return t.equals("bw") && bwOnly ? r + " reps" : r;
     }
     function drawPick(dc as Dc, F as Flow, S as Number, P as Palette) as Void {
-        var items = F.listItems(), n = items.size(), k = F.sets.size(), title = "EXERCISES", tshort = "EXERCISES", p = F.plan, ws = F.workouts();
+        var items = F.listItems(), n = items.size(), k = F.sets.size();
         if (n == 0 && F.exCount() == 0) { // the setup is on its way
             var c = S / 2, f = byInk(dc, [SM, XT], S * 0.13), t = "Loading exercises|Loading";
             put(dc, c, downTo(dc, XT, "EXERCISES", S * 0.12, R0), XT, "EXERCISES", S, P.dim, false, R0); put(dc, c, c, f, t, (S * 0.8).toNumber(), P.fg, false, R0);
             put(dc, c, below(dc, c + dn(dc, f, t), XT, 0), XT, "from the phone", (S * 0.8).toNumber(), P.lbl, false, R0);
             return;
         }
-        if (p != null) { if (p[0] >= 0 && p[0] < ws.size()) { title = strOf(ws[p[0]]["n"]).toUpper(); tshort = null; } }
+        var pt = pickTitle(F), title = pt[0] as String, tshort = pt[1]; // 1.14.3: a group's name in its step
         var nn = (F.sel + 1).toString() + "/" + n.toString(), cnt = nn + (k > 0 ? ", " + plural(k, "set", "sets") + " done" : "");
         // 1.13.3 (js LC.ps): the sub line kept with the list model (Flow.listItems: made again after a set, a skip, new data) and the selection
         var ps = $.gPs;
@@ -2328,11 +2351,7 @@ module Draw {
     function titleOf(F as Flow, now as Number) as Array {
         var s = F.scr;
         if (s == S_HOME) { return ["RIDEFRAME", "RIDEFRAME"]; }
-        if (s == S_PICK) {
-            var p = F.plan, ws = F.workouts();
-            if (p != null) { if (p[0] >= 0 && p[0] < ws.size()) { return [strOf(ws[p[0]]["n"]).toUpper(), null]; } }
-            return ["EXERCISES", "EXERCISES"];
-        }
+        if (s == S_PICK) { return pickTitle(F); } // 1.14.3
         if (s == S_SMODE) { return ["STRENGTH", "STRENGTH"]; }
         if (s == S_END) { return F.endConf ? ["DISCARD?", "DISCARD?"] : ["END WORKOUT?", "END?"]; }
         if (s == S_SAVEQ) { return ["SAVE AS WORKOUT?", "SAVE?"]; }

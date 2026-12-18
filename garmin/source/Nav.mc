@@ -105,7 +105,7 @@ class Nav {
         return rows() > 0;
     }
     function keyOf() as String {
-        return flow.scr.toString() + "/" + flow.tlev.toString() + "/" + flow.tcat + "/" + (flow.pzConf ? "c" : "") + (flow.endConf ? "e" : "");
+        return flow.scr.toString() + "/" + flow.tlev.toString() + "/" + flow.tcat + "/" + flow.pgrp.toString() + "/" + (flow.pzConf ? "c" : "") + (flow.endConf ? "e" : ""); // 1.14.3: the exercise list's step
     }
     // getInitialView: the view and delegate for the screen the app starts on
     function initial() as Array {

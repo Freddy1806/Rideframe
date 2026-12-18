@@ -76,12 +76,30 @@ function navLists(logger as Logger) as Boolean {
     NavKit.pick(NS, 1);
     var NP = NavKit.show(S, "pick");
     Test.assertMessage(S.scr == S_PICK && !NP.keyOf().equals(NS.key), "another screen, another menu");
+    // 1.14.3: the first step: Recent (smokeSetup recent ["bench"]) on top, then the groups with exercises (Legs squat, Back pull, Chest
+    // bench + incline, Core plank); a group row opens its exercises in a new menu (Nav.keyOf has pgrp), BACK there = the groups on its row
+    var pl = S.listItems();
+    Test.assertMessage(S.pgrp == -1 && pl.size() == 5 && RECENT_LAB.equals(pl[0]) && "Legs".equals(pl[1]) && "Back".equals(pl[2]) && "Chest".equals(pl[3]) && "Core".equals(pl[4]), "1.14.3: Recent, then the groups");
+    Test.assertMessage("EXERCISES".equals(Draw.titleOf(S, now)[0]) && "2 exercises".equals(Draw.subOf(SmokeKit.smokeDc(), S, 260, 3, now)), "1.14.3: the groups' title, a group's count");
+    NavKit.pick(NP, 3);
+    var NC = NavKit.show(S, "pick: Chest");
+    Test.assertMessage(S.scr == S_PICK && S.pgrp == 3 && S.listItems().size() == 2 && !NC.keyOf().equals(NP.key) && "CHEST".equals(Draw.titleOf(S, now)[0]), "1.14.3: Chest, its own menu");
+    (NC.mdel as MenuDel).onBack();
+    Test.assertMessage(S.scr == S_PICK && S.pgrp == -1 && S.sel == 3, "1.14.3: BACK in a group: the groups, on Chest");
+    NP = NavKit.show(S, "pick (back from Chest)");
     NavKit.pick(NP, 0);
-    Test.assertMessage(S.scr == S_SET, "pick: an exercise");
+    var NR = NavKit.show(S, "pick: Recent");
+    Test.assertMessage(S.pgrp == PG_RECENT && "Bench press".equals(S.listItems()[0]) && "RECENT".equals(Draw.titleOf(S, now)[0]), "1.14.3: Recent's exercises");
+    NavKit.pick(NR, 0);
+    Test.assertMessage(S.scr == S_SET && "bench".equals(S.curEx()["id"]), "pick: an exercise");
     S.handle(E_DONE, now, null); S.handle(E_BACK, now + 5, null);
     if (S.scr != S_PICK) { S.handle(E_BACK, now + 6, null); }
     var NP2 = NavKit.show(S, "pick with a set");
+    Test.assertMessage(S.pgrp == PG_RECENT && S.sel == 0, "1.14.3: after a set: Recent, on the exercise (one START picks it again)");
     (NP2.mdel as MenuDel).onBack();
+    Test.assertMessage(S.scr == S_PICK && S.pgrp == -1, "1.14.3: BACK: the groups");
+    var NT = NavKit.show(S, "pick with a set: the groups");
+    (NT.mdel as MenuDel).onBack();
     var NE = NavKit.show(S, "end");
     Test.assertMessage(S.scr == S_END, "BACK with sets: END");
     NavKit.pick(NE, 0);
@@ -206,5 +224,23 @@ function navAreas(logger as Logger) as Boolean {
     var D = NavKit.flow("kraft"); D.handle(E_ITEM, now, D.homeItems().indexOf("kraft")); D.handle(E_ITEM, now, 0); var dq = D.queue.size();
     D.handle(E_START, now + 30, null); D.msNow = 9000; D.handle(E_ITEM, now + 30, [2, 9000]); D.handle(E_ITEM, now + 30, [1, 9900]);
     Test.assertMessage(D.scr == S_HOME && D.queue.size() == dq && !D.free, "Discard: nothing queued");
+    return true;
+}
+// 1.14.3: the group table, own exercises' groups (the server's "g", else Other), the groups in their fixed order, lateral raise's start
+(:test)
+function pickGroups(logger as Logger) as Boolean {
+    var now = 1700000000;
+    Test.assertMessage(EXG_ID.size() == EXG_G.size() && GROUPS.size() == G_OTHER + 1, "one group per table entry");
+    Test.assertMessage(exGroup({ "id" => "lateral", "n" => "Lateral raise", "t" => "w" }) == 1 && exGroup({ "id" => "my1", "g" => "Legs" }) == 0, "exGroup: the table, the server's g");
+    Test.assertMessage(exGroup({ "id" => "my2", "g" => "Full body" }) == G_OTHER && exGroup({ "id" => "bench", "g" => "Legs" }) == 3 && exGroup(null) == G_OTHER, "exGroup: else Other; the table wins");
+    var st = { "ex" => [{ "id" => "lateral", "n" => "Lateral raise", "t" => "w" }, { "id" => "my1", "n" => "Sled push", "t" => "w", "g" => "Legs" }], "rest" => 90 } as Dictionary;
+    var F = new Flow(st, true, [], null, "kraft", null, null, null);
+    F.handle(E_ITEM, now, F.homeItems().indexOf("kraft")); F.handle(E_ITEM, now, 1);
+    var l = F.listItems();
+    Test.assertMessage(F.scr == S_PICK && l.size() == 2 && "Legs".equals(l[0]) && "Shoulders".equals(l[1]), "nothing recent: the groups only, in their order");
+    F.handle(E_ITEM, now, 1);
+    Test.assertMessage(F.pgrp == 1 && F.listItems().size() == 1 && "Lateral raise".equals(F.listItems()[0]), "Shoulders: Lateral raise");
+    F.handle(E_ITEM, now, 0);
+    Test.assertMessage(F.scr == S_SET && "lateral".equals(F.curEx()["id"]) && F.kg == 7.5 && F.reps == 12, "lateral raise never done: 7.5 x 12");
     return true;
 }

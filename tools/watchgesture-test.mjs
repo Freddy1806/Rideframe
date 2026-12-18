@@ -33,7 +33,7 @@ function rig(F, frameMs = 10) {
   return R;
 }
 const home = () => newFlow(structuredClone(SETUP), { id: () => 'x', scr: SCR.HOME, last: 'run' });
-const pick = () => { const F = newFlow(structuredClone(SETUP), { id: () => 'x', scr: SCR.HOME, last: 'kraft' }); handle(F, 'start', NOW); handle(F, 'start', NOW); return F; };
+const pick = () => { const F = newFlow(structuredClone(SETUP), { id: () => 'x', scr: SCR.HOME, last: 'kraft' }); handle(F, 'start', NOW); handle(F, 'start', NOW); handle(F, 'start', NOW); return F; }; // 1.14.3: own exercises without a group: Other
 const run = () => { const F = newFlow(null, { id: () => 'x' }); handle(F, 'start', NOW); handle(F, 'start', NOW); return F; };
 const rowY = (R, off) => R.lay().rows.find(r => r[0] === off)[1];
 
@@ -71,7 +71,7 @@ test('1.14.0 a vertical drag over a list moves it row by row (no pixel position,
   R.down(.5, .7, 0); R.move(.5, .67, 10); assert.equal(F.sel, 0, 'inside TAP_SLOP nothing moves'); R.move(.5, .55, 20); assert.equal(F.sel, 0, 'less than a row: nothing');
   R.move(.5, .48, 30); assert.equal(F.sel, 1, 'a row distance: one row'); R.move(.5, .28, 40); assert.equal(F.sel, 2); R.up(.5, .28, 50);
   assert.ok(R.log.every(e => e === 'scroll'), R.log.join()); assert.equal(F.lmode, undefined, 'no list motion state'); assert.equal(F.sel, 2, 'nothing coasts after the lift');
-  R.stroke(.2, .5, .6, .5, 120); assert.equal(F.scr, SCR.SMODE, 'the next gesture, 70 ms later: a swipe right = back');
+  R.stroke(.2, .5, .6, .5, 120); assert.deepEqual([F.scr, F.pgrp], [SCR.PICK, -1], 'the next gesture, 70 ms later: a swipe right = back (1.14.3: to the groups)');
   const D = rig(pick()); D.down(.7, .5, 0); D.move(.7, .44, 16); D.move(.55, .42, 32); D.move(.45, .40, 48); D.up(.45, .40, 64); assert.equal(D.F.scr, SCR.MENU, 'diagonal: sideways first decided, a swipe left opens the menu');
 });
 test('1.14.0 no wheel: a vertical drag over kg / reps or the trainer target moves nothing; a vertical swipe there is one step', () => {

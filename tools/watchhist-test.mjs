@@ -55,7 +55,7 @@ test('1.13.5 history: the trainer (its workout name, avg W, NP, kJ) and strength
   assert.deepEqual(t, ['trainer', '4x8 Threshold', 5000, LT, 2700, 0, 141, 168, 190, 205, 513, 0, 0, 0, 'tb1']);
   F.tsum.wn = ''; assert.equal(histEntry(F, 'tr', '', LT)[H_N], '', 'a free ride: no name');
   // strength through the real flow: one set, Finish
-  const S = mk({ last: 'kraft' }); go(S, ['start', 'start', 'start'], 1000); handle(S, 'hr', 1010, 120); go(S, ['done'], 1060); go(S, ['menu'], 1100); go(S, [['item', S.menu.indexOf(MENU.FIN)]], 1200);
+  const S = mk({ last: 'kraft' }); go(S, ['start', 'start', 'start', 'start'], 1000); handle(S, 'hr', 1010, 120); go(S, ['done'], 1060); go(S, ['menu'], 1100); go(S, [['item', S.menu.indexOf(MENU.FIN)]], 1200); // 1.14.3: Free, Chest, Bench press
   assert.equal(S.scr, SCR.SUM); assert.deepEqual(S.out.slice(-3), [{ k: 'keep' }, { k: 'send' }, { k: 'hist', w: 'sum' }]);
   histAdd(S, 'sum', 'ignored', LT);
   const e = S.hist[0];

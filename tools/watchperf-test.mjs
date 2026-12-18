@@ -58,6 +58,7 @@ test('1.13.3 caches: a new watch or font size empties them; the metrics are the 
 test('1.13.3 the exercise list\'s sub line is kept with the list model and made again after a set', () => {
   forget();
   const F = CASES.find(c => c[0] === 'pick')[1](), sub = () => { const dc = new Dc({ dev: DEV }); screen(dc, F, palette(false), NOW, null, { hasTouch: true }); return dc.texts.map(t => t.t); };
+  F.sel = 0; assert.equal(listItems(F)[0], 'Recent'); handle(F, 'start', NOW); assert.equal(F.pgrp >= 0, true, '1.14.3: into Recent');
   F.sel = 0; const a = sub(); assert.ok(a.some(t => t.startsWith('Last ')), a.join(' / '));
   handle(F, 'start', NOW); for (let k = 0; k < 3 && !F.sets.length; k++) handle(F, 'start', NOW); assert.equal(F.sets.length, 1);
   handle(F, 'back', NOW + 5); if (F.scr !== SCR.PICK) handle(F, 'back', NOW + 5); assert.equal(F.scr, SCR.PICK);
@@ -117,4 +118,13 @@ test('1.14.0 a list in the preview moved row by row: no list model rebuilt, no f
     assert.equal(c.rebuilt + r.rebuilt, 0, n + ': the list model kept'); assert.ok(c.nW <= 32, `${n}: ${c.nW} measurements, cold`);
     assert.equal(c.nM + r.nM, 0, n + ': no font metric call'); assert.ok(r.nW <= 16, `${n}: ${r.nW} text measurements a frame`);
   }
+});
+import { navTitle, navSub, pickTitle } from '../js/watchscreens.js';
+test('1.14.3 the exercise list\'s groups: titles per step, a group row\'s count, Recent\'s names newest first (variants, longest first)', () => {
+  const F = CASES.find(c => c[0] === 'pick')[1](), dc = new Dc({ dev: DEV }); F.sel = 0;
+  assert.deepEqual(pickTitle(F), ['EXERCISES', 'EXERCISES']); assert.deepEqual(navTitle(F), pickTitle(F));
+  const items = listItems(F), gi = items.indexOf('Shoulders'); assert.ok(gi > 0, items.join());
+  assert.match(navSub(F, gi, dc, 260), /^\d+ exercises?$/); const rs = navSub(F, 0, dc, 260); assert.ok(rs.split('|').length >= 1 && rs.split('|').every((v, i, a) => i === 0 || v.length < a[i - 1].length), rs);
+  F.sel = gi; handle(F, 'start', NOW); assert.deepEqual(pickTitle(F), ['SHOULDERS', 'SHOULDERS']); assert.ok(listItems(F).includes('Lateral raise'), listItems(F).join());
+  handle(F, 'back', NOW); F.sel = 0; handle(F, 'start', NOW); assert.deepEqual(navTitle(F), ['RECENT', 'RECENT']);
 });

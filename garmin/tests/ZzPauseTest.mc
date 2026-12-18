@@ -43,7 +43,8 @@ module PauseKit {
         } else if (m == 3) {
             PauseKit.ev(F, E_ITEM, F.homeItems().indexOf("kraft"));
             PauseKit.ev(F, E_START, null);                    // Free: the exercise list
-            PauseKit.ev(F, E_START, null);                    // its first exercise
+            PauseKit.ev(F, E_START, null);                    // 1.14.3: its first row, Recent (smokeSetup recent ["bench"])
+            PauseKit.ev(F, E_START, null);                    // Recent's first exercise
             PauseKit.ev(F, E_DONE, null);                     // a set logged: the rest
             Test.assertMessage(F.scr == S_REST && F.sets.size() == 1, "strength: the rest after a set");
         } else {
