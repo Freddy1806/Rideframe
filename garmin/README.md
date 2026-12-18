@@ -25,6 +25,7 @@ Target watches: Forerunner 265 / 265S (416 / 360 px round AMOLED, touch + 5 butt
 | `source/Draw.mc` | every screen drawn with `dc` calls, sizes as fractions of the screen (= `DRAW` in `js/watchsim.js`, `js/watchdraw.js`) |
 | `source/FlowView.mc`, `source/FlowDelegate.mc` | the self-drawn screens' view and BehaviorDelegate: buttons, holds, taps (at once), swipes (one page each) to flow events; 1.14.0: no drag handling |
 | `source/Nav.mc` | 1.14.0: every list screen as the firmware's own `WatchUi.CustomMenu` (one `RowItem` per row, drawn by `Draw.mc`'s row builders), `MenuDel` (`Menu2InputDelegate`: a row = `E_ITEM`, BACK = `E_BACK`), and `Nav.sync()`, which switches between the menu and `FlowView` after every input (the view stack stays one deep) |
+| `source/Wheel.mc` | 1.14.2: the set screen's wheel: the firmware's own `WatchUi.Picker` (one `WheelFactory` column over `Flow.wheelVals`, title `Flow.wheelTitle`), `WheelDel` (`PickerDelegate`: accept = `E_SETVAL`, cancel = nothing); pushed by `Nav.openWheel`, popped by `Nav.wheelDone` |
 | `source/Api.mc` | `Communications.makeWebRequest` client, bearer token from `Application.Storage` |
 | `source/Recorder.mc` | run / ride / more: `ActivityRecording` session, GPS (`Position`), one sample a second, the activity body, segment and route following once a second, the demo feed flag |
 | `source/Feed.mc` | 19.11.: segment timing (`SegFeed`) and route following (`RouteTrack`) on the watch, flat arrays of local metres (= `js/watchfeed.js`, tests: `tools/watchfeed-test.mjs`) |
@@ -74,7 +75,7 @@ checker is too strict at first, VS Code Settings → Monkey C → Type Check Lev
 random buttons, taps, swipes, drags and wheel turns plus scripted trips through the indoor trainer (a pretend FTMS trainer over
 `E_BLE`) and a saved run, and draws every screen with `Draw.screen` on the watch's own fonts (it fails when TREC, PAUSE, TSUM, RSUM
 or another main screen was never reached); `measureFonts` logs the fonts' height / ascent / descent and worst-case widths (to compare
-with `js/watchfontdata.js`); `layoutCheck` checks the layout helpers on worst-case texts. `ZzPauseTest.mc` (1.13.2): the pause list in four modes (run, trainer free ride, trainer workout, strength: Resume, Save with its upload, Discard → Keep, Discard → Discard), BACK = lap, the tap guard, and `KeyPad` (once per press; a late hold timer keeps the short press). Run them per watch, also with the fenix 8's
+with `js/watchfontdata.js`); `layoutCheck` checks the layout helpers on worst-case texts. `ZzPauseTest.mc` (1.13.2): the pause list in four modes (run, trainer free ride, trainer workout, strength: Resume, Save with its upload, Discard → Keep, Discard → Discard), BACK = lap, the tap guard, and `KeyPad` (once per press; a late hold timer keeps the short press). `ZzWheelTest.mc` (1.14.2): the set screen's wheel (`wheelSet`) and the last used numbers (`wheelStartsLast`). Run them per watch, also with the fenix 8's
 font size setting at its largest:
 
 ```sh
@@ -431,7 +432,7 @@ the `(:glance)` app class so the glance does not load it. 19.11.: segments (8 ×
 kept as flat `Array<Float>` (x, y, metres along; the route also u, v), about 3 000 numbers at most; no per-second lists.
 The JSON answers (< 8 KB, < 12 KB) are dropped after they are turned into these arrays.
 
-## VERIFY items (55)
+## VERIFY items (55 + 1.14.2: Wheel.mc 3, Nav.mc 2, ZzWheelTest 1)
 
 `grep -rn VERIFY source manifest.xml resources`
 
@@ -459,6 +460,9 @@ The JSON answers (< 8 KB, < 12 KB) are dropped after they are turned into these 
   mid-workout; the size limit of one Storage value (queue); which exception a too large value throws (`store`, `saveActs`);
   sets as laps in the native strength activity.
 - **Glance.mc** (2): Storage readable in the glance; glance colours.
+- **Wheel.mc** (3, 1.14.2): the firmware places a `WatchUi.Text` from `getDrawable` in its row (centred by the layout constants) and the
+  fonts fit; the `:title` Text sits in the title area and 16 characters of XTINY fit; `onAccept`'s values are the columns' `getValue`.
+- **Nav.mc** (1.14.2, 2 more): `pushView` from `onTap` shows the Picker at once; whether the firmware sends an accept right after the opening tap.
 - **manifest.xml** (1): product ids.
 - **resources/drawables/drawables.xml** (1): launcher icon size.
 
@@ -555,6 +559,35 @@ becoming a second session.
    `Draw.screen`: the frame shows the time and ERR, the next frames recover.
 4. **After a real crash**: the start menu's first row (`crash? @mm:ss mem used/total k 1.13.4` or `closed @…`), and the
    simulator / `CIQ_LOG.YML` (GARMIN/APPS/LOGS on the watch) for the VM error and its line.
+
+## 1.14.2: weight and reps on the firmware's wheel; every exercise starts on its last used numbers
+
+**The wheel** (the owner 18.12.: weight and reps "by scrolling, really nice", the buttons as before). On the set screen a tap on the
+weight or the reps focuses it as before (`E_FOCUS`; UP / DOWN, START, START held, DONE unchanged) and opens the firmware's own wheel
+for it at once (`Wheel.mc`): a `WatchUi.Picker` with one `PickerFactory` column, which the firmware scrolls smoothly by touch and by
+UP / DOWN (no hand-built finger-following: CIQQA-4206). Tap targets (`FlowDelegate.tapAt`, unchanged areas): the number band
+(0.36 < v < 0.72), left half (u < 0.51) = the weight wheel, right half = the reps wheel; a timed exercise: either half = its seconds
+(`E_FOCUS` now sets focus 1 there), and no wheel while its hold clock runs. Values (`Flow.wheelVals`, js `wheelVals`): the weight
+0 … 500 kg in 2.5 kg (`KG_STEP`, the buttons' step), the reps 1 … 100, a timed exercise's seconds 5 … 600 in 5; a value now off that
+grid (a prefill of 21 kg, a hold of 37 s) gets its own place, so the wheel opens on it (`Flow.wheelAt`). Title (`Flow.wheelTitle`):
+`<exercise> · kg` (bodyweight `+kg`) up to 16 characters (`WHEEL_TITLE`), else `kg`; `Reps`; `Seconds`. Rows: `WatchUi.Text`, the
+selected one `FONT_NUMBER_MEDIUM` white, the others `FONT_MEDIUM` grey, the title `FONT_XTINY` orange; a bodyweight 0 is `BW`.
+START (or the picker's confirm) accepts: `Nav.wheelDone` pops the picker and sends `E_SETVAL [column, value]` (js `'setval'`), which
+`Flow.setVal` clamps like the buttons (kg to 0.01, 0 … 500; reps 0 … 100; seconds 0 … 600); the focus stays. BACK cancels: popped,
+nothing changes. The view stack: the picker is the only view ever pushed (on top of `FlowView`); `Nav.sync()` switches nothing while
+`Nav.wheel >= 0`; the timer keeps ticking (heart rate, the hold clock's cue) and redraws the picker. An accept within `NAV_GUARD_MS`
+of opening is dropped (the end of the opening tap). The preview has a drawn stand-in (`js/watchscreens.js` `wheelStandIn`, `ui.wheel`;
+the firmware draws the real one). Tests: `tools/watchflow-test.mjs` (values, start, clamping, focus kept, cancel), `tools/watchtouch-test.mjs`
+(only the wheel is pushed / popped), `tests/ZzWheelTest.mc` `wheelSet` (factory size / values / start / drawables, titles, `E_SETVAL`,
+Nav's guards; the Picker itself is not pushed), `ZzTouchTest.mc` (a tap asks for the tapped value's wheel).
+
+**Last used numbers** (the owner 18.12.: every exercise always starts on the weight and reps last used for it). `Flow.prefillOf`
+(js `prefillOf`): the exercise's previous set in this session, else the last set of its last session (`lastUsed`: `"ls"`, written by
+`keepLast` and by `GET /api/watch/strength/setup`; an old setup without it: the last of `"s"`, which keeps only the first 6 sets), in a
+workout row too; only an exercise never done takes the row's numbers (kg 0: the start value) or the start value (20 kg × 8, bodyweight
+10, timed 60 s). Before 1.14.2 the first set came from last time's first set (`s[0]`), and a workout row's reps (and its kg when > 0)
+overrode it. A session finished without phone / pairing is the next start at once (`keepLast` at the finish, and over the server's
+setup while it is queued). Undo still restores the undone set's numbers. Test: `ZzWheelTest.mc` `wheelStartsLast`.
 
 ## 1.14.1: a quiet focus, no suggestions, the trainer choice first
 
