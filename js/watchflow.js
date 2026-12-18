@@ -250,6 +250,59 @@ export function stepOf(F, c, d, big) {
 }
 /** UP / DOWN on the focused value: d = +1 / -1, big = held */
 export function stepValue(F, d, big) { const v = stepOf(F, F.focus, d, big); if (F.focus === 0) F.kg = v; else F.reps = v; }
+/* ---- 1.14.2 (the owner 18.12.: weight and reps "by scrolling, really nice", the buttons as before): a tap on the weight or the reps
+ *      opens the firmware's own wheel for it (garmin/source/Wheel.mc, WatchUi.Picker: the firmware scrolls it by touch and by UP / DOWN);
+ *      its accept comes back as 'setval' [column, value], its BACK changes nothing. The flow only gives the values and takes the one chosen
+ *      (Flow.mc wheelOn / wheelVals / wheelAt / wheelTitle / setVal, E_SETVAL). ---- */
+/** the weight wheel's title "<exercise> · kg" up to this many characters, else "kg" (Flow.mc WHEEL_TITLE) */
+export const WHEEL_TITLE = 16;
+/** the column whose wheel a tap on the set screen opens (the focus the tap set), -1 none (another screen, a flash, a timed exercise's hold
+ *  clock running on the watch); a timed exercise has only its seconds */
+export function wheelOn(F) {
+  if (F.scr !== SCR.SET || F.flash) return -1;
+  if (curEx(F).t === 'time') return F.holdAt > 0 ? -1 : 1;
+  return F.focus;
+}
+/** the wheel's values, smallest first. 0: the weight, 0 .. KG_MAX in KG_STEP (the buttons' step); 1: the reps 1 .. REPS_MAX, a timed
+ *  exercise's seconds SEC_STEP .. SEC_MAX in SEC_STEP. A value now off that grid (a prefill of 21 kg, a hold of 37 s) is put in its place,
+ *  so the wheel opens on it */
+export function wheelVals(F, c) {
+  const r = [];
+  if (c === 0) {
+    const k = Math.round(F.kg * 100), st = Math.round(KG_STEP * 100), n = Math.floor(Math.round(KG_MAX * 100) / st);
+    let xk = k > 0 && k < n * st && k % st !== 0;
+    for (let i = 0; i <= n; i++) { if (xk && k < i * st) { r.push(k / 100); xk = false; } r.push(i * st / 100); }
+    return r;
+  }
+  if (curEx(F).t === 'time') {
+    const m = Math.floor(SEC_MAX / SEC_STEP); let xs = F.reps > 0 && F.reps < SEC_MAX && F.reps % SEC_STEP !== 0;
+    for (let j = 1; j <= m; j++) { if (xs && F.reps < j * SEC_STEP) { r.push(F.reps); xs = false; } r.push(j * SEC_STEP); }
+    return r;
+  }
+  for (let q = 1; q <= REPS_MAX; q++) r.push(q);
+  return r;
+}
+/** the index of the value in l nearest to v (the first of two as near), 0 for an empty list */
+export function wheelAt(l, v) {
+  let b = 0, bd = -1;
+  for (let i = 0; i < l.length; i++) { const d = Math.abs(l[i] - v); if (bd < 0 || d < bd) { b = i; bd = d; } }
+  return b;
+}
+/** the wheel's title: "<exercise> · kg" (bodyweight: "+kg") when it is short enough, else the unit; "Reps", a timed exercise "Seconds" */
+export function wheelTitle(F, c) {
+  const e = curEx(F);
+  if (c !== 0) return e.t === 'time' ? 'Seconds' : 'Reps';
+  const u = e.t === 'bw' ? '+kg' : 'kg', nm = typeof e.n === 'string' ? e.n : '';
+  return nm.length > 0 && nm.length + u.length + 3 <= WHEEL_TITLE ? nm + ' · ' + u : u;
+}
+/** 'setval' [c, v]: the wheel's value, inside the buttons' limits (stepOf); the focus stays; a running hold clock keeps its seconds */
+export function setVal(F, a) {
+  if (!Array.isArray(a) || a.length < 2 || a[1] == null) return;
+  if ((a[0] | 0) === 0) { F.kg = clamp(Math.round(Number(a[1]) * 100) / 100, 0, KG_MAX); return; }
+  const tm = curEx(F).t === 'time';
+  if (tm && F.holdAt > 0) return;
+  F.reps = clamp(Math.round(Number(a[1])), 0, tm ? SEC_MAX : REPS_MAX);
+}
 /** 1.14.0: the finger distance (screen fraction) that moves a list in the preview by one row (js/watchtouch.js: row by row, no
  *  finger-following; the watch's lists are the firmware's own, garmin/source/Nav.mc) */
 /** the list screens (Flow.mc isListScr; on the watch the firmware draws them, garmin/source/Nav.mc) */
@@ -1006,7 +1059,8 @@ function step(F, ev, now, arg) {
     const timed = curEx(F).t === 'time';
     if (ev === 'up' || ev === 'down') stepValue(F, ev === 'up' ? 1 : -1, false);
     else if (ev === 'upHold' || ev === 'downHold') stepValue(F, ev === 'upHold' ? 1 : -1, true);
-    else if (ev === 'focus') F.focus = arg ? 1 : 0; // touch: a tap on the weight or the reps
+    else if (ev === 'focus') F.focus = timed || arg ? 1 : 0; // touch: a tap on the weight or the reps (1.14.2: timed: the seconds; then its wheel, Wheel.mc)
+    else if (ev === 'setval') setVal(F, arg); // 1.14.2: the wheel's value (garmin/source/Wheel.mc)
     else if (ev === 'startHold') { if (!timed) F.focus = 1 - F.focus; } // buttons: START held moves between weight and reps
     else if (ev === 'start') { if (!timed && F.focus === 0) F.focus = 1; else completeSet(F, now); } // START: weight, then reps, then the set is logged
     else if (ev === 'done') completeSet(F, now); // the DONE pill logs at once; a stray tap elsewhere never logs a set

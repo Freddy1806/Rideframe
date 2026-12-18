@@ -113,6 +113,7 @@ const E_BLE = 24;          // 23.11.: the trainer's radio (TrainerBle.mc): arg =
 // flash, the lit row); 1.14.0: the lists are the firmware's (Nav.mc), a tap acts at once; the numbers stay free
 const E_PBLE = 30;         // 1.12.: the power meter's radio (TrainerBle.mc while pm is on), arg as E_BLE
 const E_SPW = 31;          // 1.12.1: the watch's own power (Activity.Info.currentPower) once a second, arg = watts, null = none
+const E_SETVAL = 33;       // 1.14.2 (js 'setval'): the set screen's firmware wheel (Wheel.mc) accepted: arg = [column (0 kg, 1 reps / seconds), value]
 const TICK_MS = 200;       // RideframeApp's timer on the live screens
 const IDLE_MS = 1000;      // and on the others
 // vibration cues
@@ -202,6 +203,7 @@ const REPS_MAX = 100;
 const SEC_STEP = 5;
 const SEC_HOLD = 15;
 const SEC_MAX = 600;
+const WHEEL_TITLE = 16;    // 1.14.2 (js WHEEL_TITLE): the weight wheel's title "<exercise> · kg" up to this many characters, else "kg"
 const REST_STEP = 15;
 const PR_SECS = 3;
 const LAP_SECS = 5;
@@ -796,6 +798,75 @@ class Flow {
     // js: stepValue(F, d, big)
     function stepValue(d as Number, big as Boolean) as Void {
         if (focus == 0) { kg = kgStep(d, big); } else { reps = repStep(d, big); }
+    }
+    /* ---- 1.14.2 (the owner 18.12.: weight and reps "by scrolling, really nice", the buttons as before): a tap on the weight or the reps
+     *      opens the firmware's own wheel for it (Wheel.mc, WatchUi.Picker: the firmware scrolls it by touch and by UP / DOWN); its accept
+     *      comes back as E_SETVAL [column, value], its BACK changes nothing. Flow only gives the values and takes the one chosen. ---- */
+    // js wheelOn(F): the column whose wheel a tap on the set screen opens (the focus the tap set), -1 none (another screen, a flash, a
+    // timed exercise's hold clock running); a timed exercise has only its seconds
+    function wheelOn() as Number {
+        if (scr != S_SET || flash != null) { return -1; }
+        if (isTime(curEx())) { return holdAt > 0 ? -1 : 1; }
+        return focus;
+    }
+    // js wheelVals(F, c): the wheel's values, smallest first. 0: the weight, 0 .. KG_MAX in KG_STEP (the buttons' step); 1: the reps
+    // 1 .. REPS_MAX, a timed exercise's seconds SEC_STEP .. SEC_MAX in SEC_STEP. A value now off that grid (a prefill of 21 kg, a hold of
+    // 37 s) is put in its place, so the wheel opens on it
+    function wheelVals(c as Number) as Array {
+        var r = [] as Array;
+        if (c == 0) {
+            var k = rnd(kg * 100.0), st = rnd(KG_STEP * 100.0), n = rnd(KG_MAX * 100.0) / st;
+            var xk = k > 0 && k < n * st && k % st != 0;
+            for (var i = 0; i <= n; i++) {
+                if (xk && k < i * st) { r.add(k / 100.0); xk = false; }
+                r.add((i * st) / 100.0);
+            }
+            return r;
+        }
+        if (isTime(curEx())) {
+            var m = SEC_MAX / SEC_STEP, xs = reps > 0 && reps < SEC_MAX && reps % SEC_STEP != 0;
+            for (var j = 1; j <= m; j++) {
+                if (xs && reps < j * SEC_STEP) { r.add(reps); xs = false; }
+                r.add(j * SEC_STEP);
+            }
+            return r;
+        }
+        for (var q = 1; q <= REPS_MAX; q++) { r.add(q); }
+        return r;
+    }
+    // js wheelAt(l, v): the index of the value in l nearest to v (the first of two as near), 0 for an empty list
+    function wheelAt(l as Array, v) as Number {
+        var b = 0, bd = -1.0, f = fltOf(v);
+        for (var i = 0; i < l.size(); i++) {
+            var d = fltOf(l[i]) - f;
+            if (d < 0.0) { d = -d; }
+            if (bd < 0.0 || d < bd) { b = i; bd = d; }
+        }
+        return b;
+    }
+    // js wheelTitle(F, c): the wheel's title: "<exercise> · kg" (bodyweight: "+kg") when it is short enough, else the unit; "Reps",
+    // a timed exercise "Seconds"
+    function wheelTitle(c as Number) as String {
+        var e = curEx();
+        if (c != 0) { return isTime(e) ? "Seconds" : "Reps"; }
+        var u = "bw".equals(exT(e)) ? "+kg" : "kg", nm = strOf(e["n"]);
+        return nm.length() > 0 && nm.length() + u.length() + 3 <= WHEEL_TITLE ? nm + " · " + u : u;
+    }
+    // js setVal(F, a): E_SETVAL [c, v]: the wheel's value, inside the buttons' limits (kgStep / repStep); the focus stays; a timed
+    // exercise's running hold clock keeps its seconds
+    function setVal(arg) as Void {
+        if (!(arg instanceof Array)) { return; }
+        var a = arg as Array;
+        if (a.size() < 2 || a[1] == null) { return; }
+        if (numOf(a[0]) == 0) {
+            var v = rnd(fltOf(a[1]) * 100.0) / 100.0;
+            kg = v < 0.0 ? 0.0 : (v > KG_MAX ? KG_MAX : v);
+            return;
+        }
+        var tm = isTime(curEx());
+        if (tm && holdAt > 0) { return; }
+        var r = rnd(fltOf(a[1])), hi = tm ? SEC_MAX : REPS_MAX;
+        reps = r < 0 ? 0 : (r > hi ? hi : r);
     }
     /* ---- 1.14.0 (the owner on the fenix 8 with 1.13.6: touch "abgehackt"): the lists are the firmware's own (Nav.mc, WatchUi.CustomMenu),
      *      so nothing here follows a finger, coasts, snaps, flashes a tapped row or turns a wheel any more; 1.13.6's step mode and its
@@ -1945,7 +2016,8 @@ class Flow {
             var timed = isTime(curEx());
             if (ev == E_UP || ev == E_DOWN) { stepValue(ev == E_UP ? 1 : -1, false); }
             else if (ev == E_UP_HOLD || ev == E_DOWN_HOLD) { stepValue(ev == E_UP_HOLD ? 1 : -1, true); }
-            else if (ev == E_FOCUS) { focus = numOf(arg) == 0 ? 0 : 1; }                           // touch: a tap on the weight or the reps
+            else if (ev == E_FOCUS) { focus = timed || numOf(arg) != 0 ? 1 : 0; }                    // touch: a tap on the weight or the reps (1.14.2: timed: the seconds; then its wheel, Wheel.mc)
+            else if (ev == E_SETVAL) { setVal(arg); }                                                // 1.14.2: the wheel's value (Wheel.mc)
             else if (ev == E_START_HOLD) { if (!timed) { focus = 1 - focus; } }                      // buttons: START held moves between weight and reps
             else if (ev == E_BACK) { if (timed && holdAt > 0) { holdAt = 0; } else { toPick(true); } } // 23.11.: BACK goes back to the exercise list; a running hold timer is cancelled first
             else if (ev == E_START && !timed && focus == 0) { focus = 1; }                           // START: weight, then reps, then the set is logged

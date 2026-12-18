@@ -2,7 +2,7 @@
 // prefill, record detection, queue and retry. Usage: node --test tools/watchflow-test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newFlow, handle, SCR, MENU, setAcct, ACCT_MAX, END_ROWS, LIST_LAY, DRAG_ROW, curEx, setNo, doneOf, tplOf, saveOffer, pickRows, restLeft, sent, paired, setSetup, clock, homeItems, homeSub, HOME_FIT, HOME_LAY, homeTop, listItems, recPages, routeInfo, setRoute, NEXT_VER, setRoutes, routeFace, routeNav, setConfig, order, planItem, LAP_SECS, RESUME_MS, RESUME_N, PAUSE_MS, autoPause, ERR_ROW, ERR_MAX, PAUSE_ROWS, PAUSE_CONF, CONF_MS, pausedTime, lastSet, lastParts, lastTxt, keepLast, loading, stepOf, dragRow, DRAG_MENU, SWIPE_ROWS, STD_W, workouts, savedW, VERSION, healthBody, HEALTH_KEYS, DEMO_HEALTH } from '../js/watchflow.js';
+import { newFlow, handle, SCR, MENU, setAcct, ACCT_MAX, END_ROWS, LIST_LAY, DRAG_ROW, curEx, setNo, doneOf, tplOf, saveOffer, pickRows, restLeft, sent, paired, setSetup, clock, homeItems, homeSub, HOME_FIT, HOME_LAY, homeTop, listItems, recPages, routeInfo, setRoute, NEXT_VER, setRoutes, routeFace, routeNav, setConfig, order, planItem, LAP_SECS, RESUME_MS, RESUME_N, PAUSE_MS, autoPause, ERR_ROW, ERR_MAX, PAUSE_ROWS, PAUSE_CONF, CONF_MS, pausedTime, lastSet, lastParts, lastTxt, keepLast, loading, stepOf, dragRow, DRAG_MENU, SWIPE_ROWS, STD_W, workouts, savedW, VERSION, healthBody, HEALTH_KEYS, DEMO_HEALTH, wheelOn, wheelVals, wheelAt, wheelTitle, WHEEL_TITLE, KG_STEP, KG_MAX, REPS_MAX, SEC_STEP, SEC_MAX } from '../js/watchflow.js';
 import { readFileSync } from 'node:fs';
 import { FIELDS, defaults, validate, compact, fieldText, zoneOf, MORE, TOP } from '../js/watchfields.js';
 
@@ -48,6 +48,41 @@ test('23.11. set screen: touch picks the field, START weight -> reps -> logged, 
   go(F, ['done']); assert.equal(F.scr, SCR.REST, 'the DONE pill logs from the weight too'); assert.equal(F.sets.length, 2);
   const B = go(mk(), ['start', 'start', ['item', 2]]); assert.equal(B.focus, 1); go(B, ['start']); assert.equal(B.scr, SCR.REST, 'bodyweight: one START logs');
   const T = newFlow({ ex: [{ id: 'plank', n: 'Plank', t: 'time' }] }, { scr: SCR.HOME, last: 'kraft' }); go(T, ['start', 'start', 'start', 'startHold']); assert.equal(T.focus, 1, 'timed: only seconds');
+});
+// 1.14.2 (the owner 18.12.): a tap on the weight / the reps opens the firmware's wheel for it (garmin/source/Wheel.mc); its accept is
+// 'setval' [column, value] with the buttons' limits, BACK on it changes nothing (no event at all); the focus stays the tapped one
+test('1.14.2 set screen wheel: a tap opens the tapped value\'s wheel, its values, its start, setval clamps like the buttons, cancel changes nothing', () => {
+  const F = go(mk(), ['start', 'start', 'start']); assert.equal(curEx(F).id, 'bench'); assert.deepEqual([F.kg, F.reps, F.focus], [80, 8, 0]);
+  go(F, [['focus', 1]]); assert.equal(wheelOn(F), 1, 'a tap on the reps: the reps wheel'); go(F, [['focus', 0]]); assert.equal(wheelOn(F), 0, 'on the weight: the weight wheel');
+  const kv = wheelVals(F, 0); assert.equal(kv.length, KG_MAX / KG_STEP + 1, '0 .. 500 in 2.5'); assert.deepEqual([kv[0], kv[1], kv.at(-1)], [0, 2.5, 500]);
+  assert.ok(kv.every((v, i) => i === 0 || v > kv[i - 1]), 'smallest first'); assert.equal(kv[wheelAt(kv, F.kg)], 80, 'opens on the weight now');
+  assert.equal(wheelTitle(F, 0), 'Bench press · kg'); assert.equal(wheelTitle(F, 1), 'Reps');
+  const rv = wheelVals(F, 1); assert.equal(rv.length, REPS_MAX); assert.deepEqual([rv[0], rv.at(-1)], [1, 100]); assert.equal(rv[wheelAt(rv, F.reps)], 8);
+  go(F, [['setval', [0, 102.5]]]); assert.deepEqual([F.kg, F.focus, F.scr], [102.5, 0, SCR.SET], 'the weight, the focus kept, still the set screen');
+  go(F, [['focus', 1], ['setval', [1, 12]]]); assert.deepEqual([F.reps, F.focus, F.kg], [12, 1, 102.5], 'the reps, the weight untouched');
+  go(F, [['setval', [0, 9999]]]); assert.equal(F.kg, KG_MAX, 'clamped like the buttons'); go(F, [['setval', [0, -5]]]); assert.equal(F.kg, 0);
+  go(F, [['setval', [1, 500]]]); assert.equal(F.reps, REPS_MAX); go(F, [['setval', [1, -3]]]); assert.equal(F.reps, 0);
+  go(F, [['setval', [0, 21.256]]]); assert.equal(F.kg, 21.26, 'kg to 0.01 like kgStep'); assert.equal(F.focus, 1, 'setval never moves the focus');
+  go(F, [['setval', null], ['setval', [0]], ['setval', [0, null]]]); assert.deepEqual([F.kg, F.reps], [21.26, 0], 'a broken event changes nothing');
+  const before = JSON.stringify([F.kg, F.reps, F.focus, F.scr, F.sets.length]); go(F, [['focus', 1]]); /* the wheel opens, BACK on it: no event */
+  assert.equal(JSON.stringify([F.kg, F.reps, F.focus, F.scr, F.sets.length]), before, 'cancel = no change');
+  go(F, ['up']); assert.equal(F.reps, 1, 'the buttons go on from the wheel\'s value'); go(F, [['focus', 0], 'up']); assert.equal(F.kg, 23.76);
+  const G = go(mk(), ['start', 'start', 'start']); go(G, [['setval', [0, 21]]]); const g = wheelVals(G, 0);
+  assert.equal(g.length, KG_MAX / KG_STEP + 2, 'a weight off the 2.5 grid gets its own place'); assert.deepEqual(g.slice(8, 11), [20, 21, 22.5]); assert.equal(g[wheelAt(g, 21)], 21);
+  go(G, ['back']); assert.equal(G.scr, SCR.PICK); assert.equal(wheelOn(G), -1, 'no wheel off the set screen'); go(G, [['setval', [0, 50]]]); assert.equal(G.kg, 21, 'setval only on the set screen');
+});
+test('1.14.2 set screen wheel: bodyweight +kg, timed seconds (any tap), a long name only the unit', () => {
+  const B = go(mk(), ['start', 'start', ['item', 2]]); assert.equal(curEx(B).id, 'pull'); assert.equal(wheelTitle(B, 0), 'Pull-ups · +kg');
+  go(B, [['focus', 0]]); assert.equal(wheelOn(B), 0); assert.equal(wheelVals(B, 0)[wheelAt(wheelVals(B, 0), B.kg)], 0, 'BW = 0');
+  go(B, [['setval', [0, 10]]]); assert.equal(B.kg, 10);
+  const T = newFlow({ ex: [{ id: 'plank', n: 'Plank', t: 'time' }] }, { scr: SCR.HOME, last: 'kraft' }); go(T, ['start', 'start', 'start']);
+  go(T, [['focus', 0]]); assert.equal(T.focus, 1, 'timed: a tap anywhere is the seconds'); assert.equal(wheelOn(T), 1); assert.equal(wheelTitle(T, 1), 'Seconds');
+  const tv = wheelVals(T, 1); assert.equal(tv.length, SEC_MAX / SEC_STEP); assert.deepEqual([tv[0], tv.at(-1)], [5, 600]); assert.equal(tv[wheelAt(tv, T.reps)], 60);
+  go(T, [['setval', [1, 37]]]); assert.equal(T.reps, 37); const t2 = wheelVals(T, 1); assert.deepEqual(t2.slice(6, 9), [35, 37, 40], '37 s: its own place'); assert.equal(t2[wheelAt(t2, 37)], 37);
+  go(T, [['setval', [1, 9999]]]); assert.equal(T.reps, SEC_MAX);
+  T.holdAt = 1000; assert.equal(wheelOn(T), -1, 'the hold clock running (watch): no wheel'); go(T, [['setval', [1, 20]]]); assert.equal(T.reps, SEC_MAX, 'and its seconds kept');
+  const L = newFlow({ ex: [{ id: 'x', n: 'Incline dumbbell press', t: 'w' }] }, { scr: SCR.HOME, last: 'kraft' }); go(L, ['start', 'start', 'start']);
+  assert.ok('Incline dumbbell press · kg'.length > WHEEL_TITLE); assert.equal(wheelTitle(L, 0), 'kg', 'too long: the unit alone');
 });
 test('23.11. BACK goes back: set -> exercise list -> another exercise; rest -> list; the list with sets asks before anything is lost', () => {
   const F = go(mk(), ['start', 'start', ['item', 2]]); assert.equal(curEx(F).id, 'pull'); go(F, ['done']); assert.equal(F.scr, SCR.REST);
