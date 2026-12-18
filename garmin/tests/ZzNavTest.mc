@@ -88,9 +88,9 @@ function navLists(logger as Logger) as Boolean {
     Test.assertMessage(S.scr == S_PICK && S.pgrp == -1 && S.sel == 3, "1.14.3: BACK in a group: the groups, on Chest");
     NP = NavKit.show(S, "pick (back from Chest)");
     NavKit.pick(NP, 0);
-    var NR = NavKit.show(S, "pick: Recent");
+    var NRC = NavKit.show(S, "pick: Recent");
     Test.assertMessage(S.pgrp == PG_RECENT && "Bench press".equals(S.listItems()[0]) && "RECENT".equals(Draw.titleOf(S, now)[0]), "1.14.3: Recent's exercises");
-    NavKit.pick(NR, 0);
+    NavKit.pick(NRC, 0);
     Test.assertMessage(S.scr == S_SET && "bench".equals(S.curEx()["id"]), "pick: an exercise");
     S.handle(E_DONE, now, null); S.handle(E_BACK, now + 5, null);
     if (S.scr != S_PICK) { S.handle(E_BACK, now + 6, null); }
@@ -98,8 +98,8 @@ function navLists(logger as Logger) as Boolean {
     Test.assertMessage(S.pgrp == PG_RECENT && S.sel == 0, "1.14.3: after a set: Recent, on the exercise (one START picks it again)");
     (NP2.mdel as MenuDel).onBack();
     Test.assertMessage(S.scr == S_PICK && S.pgrp == -1, "1.14.3: BACK: the groups");
-    var NT = NavKit.show(S, "pick with a set: the groups");
-    (NT.mdel as MenuDel).onBack();
+    var NGR = NavKit.show(S, "pick with a set: the groups");
+    (NGR.mdel as MenuDel).onBack();
     var NE = NavKit.show(S, "end");
     Test.assertMessage(S.scr == S_END, "BACK with sets: END");
     NavKit.pick(NE, 0);
