@@ -232,7 +232,7 @@ class FlowDelegate extends WatchUi.BehaviorDelegate {
         if (flow.flash != null) { app.input(E_TAP, null); return; }
         if (s == S_SET) {
             if (v > 0.72 && absF(u - 0.5) < 0.24) { app.input(E_DONE, null); }
-            else if (v > 0.36 && v < 0.72) { app.input(E_FOCUS, u < 0.51 ? 0 : 1); }
+            else if (v > 0.36 && v < 0.72) { app.input(E_FOCUS, u < 0.51 ? 0 : 1); app.wheel(flow.wheelOn()); } // 1.14.2: then that value's wheel (Wheel.mc)
             return;
         }
         if (s == S_READY && !flow.sp.equals("other") && gRouteY > 0 && absF(v - gRouteY) < 0.04) { app.input(E_DOWN, null); return; } // the route line as drawn

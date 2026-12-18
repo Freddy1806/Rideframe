@@ -17,9 +17,11 @@ module TouchKit {
         var pal as Palette;
         var n as Number = 0;       // inputs sent
         var errs as Number = 0;    // guard() calls
+        var wheels as Array<Number> = [] as Array<Number>; // 1.14.2: the wheels FlowDelegate asked for (RideframeApp.wheel; the Picker itself is not pushed here)
         function initialize(f as Flow) { flow = f; dc = SmokeKit.smokeDc(); pal = new Palette(); frame(); }
         function input(ev as Number, arg) as Void { n++; flow.handle(ev, 1700000000, arg); frame(); }
         function guard(where as String, ex) as Void { errs++; System.println("guard " + where); }
+        function wheel(c as Number) as Void { wheels.add(c); }
         function frame() as Void { Draw.screen(dc, flow, pal, 1700000000, { "pts" => 245, "delta" => 12 }); }
     }
     // the y (screen fraction) of the drawn row at offset off from the selection (gRows), -1.0 none
@@ -65,6 +67,9 @@ function smokeTouch(logger as Logger) as Boolean {
     K.handle(E_ITEM, 1700000000, K.homeItems().indexOf("kraft")); K.handle(E_START, 1700000000, null); K.handle(E_ITEM, 1700000000, 0);
     Test.assertMessage(K.scr == S_SET, "the set screen");
     E.tapAt(0.72, 0.5, t); Test.assertMessage(K.focus == 1, "a tap on the reps: focused");
+    Test.assertMessage(B.wheels.size() == 1 && B.wheels[0] == 1, "1.14.2: and the reps wheel asked for");
+    E.tapAt(0.28, 0.5, t); Test.assertMessage(K.focus == 0 && B.wheels.size() == 2 && B.wheels[1] == 0, "1.14.2: a tap on the weight: focused, the weight wheel");
+    E.tapAt(0.72, 0.5, t); Test.assertMessage(K.focus == 1 && B.wheels.size() == 3 && B.wheels[2] == 1, "the reps again (the set is logged from there as before)");
     E.tapAt(0.5, 0.82, t); Test.assertMessage(K.sets.size() == 1, "a tap on DONE: the set logged at once");
     // the start screen (FlowView draws it only when Nav leaves it, e.g. under a flash): a swipe right never leaves the app
     var H = new Flow(SmokeKit.smokeSetup(), true, [], null, "run", null, null, null), C = new TouchKit.App(H), G = new FlowDelegate(H, C);

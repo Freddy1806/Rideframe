@@ -80,6 +80,8 @@ class Nav {
     var count as Number = 0;   // its rows
     var shownAt as Number = 0; // System.getTimer() when it appeared
     var S as Number = 260;
+    var wheel as Number = -1;  // 1.14.2: the set screen's wheel (Wheel.mc) is on top of FlowView: its column; -1 none
+    var wheelMs as Number = 0; // System.getTimer() when it was pushed
 
     function initialize(a, f as Flow, v, d) {
         app = a; flow = f; view = v; del = d; pal = new Palette();
@@ -112,6 +114,7 @@ class Nav {
     }
     // after every input, tick, radio event and web answer: the right view for flow.scr (switch), else the menu's row count kept in step
     function sync() as Void {
+        if (wheel >= 0) { return; } // 1.14.2: the wheel is on top (pushView): nothing is switched under it; wheelDone pops it, then syncs
         if (isNative()) {
             if (menu == null || !keyOf().equals(key)) {
                 build();
@@ -177,6 +180,25 @@ class Nav {
             var it = (m as WatchUi.Menu2).getItem(i);
             if (it instanceof WatchUi.ToggleMenuItem) { (it as WatchUi.ToggleMenuItem).setEnabled((flow.areas & (1 << i)) != 0); }
         }
+    }
+    // 1.14.2 (Wheel.mc): the wheel for column c (Flow.wheelOn; -1 none) pushed on top of FlowView, the only view ever pushed: the stack
+    // is two deep while it is open and one deep again after wheelDone's popView
+    function openWheel(c as Number) as Void {
+        if (c < 0 || wheel >= 0 || menu != null || flow.scr != S_SET) { return; }
+        var pk = wheelPicker(flow, c, pal);
+        wheel = c; wheelMs = System.getTimer();
+        // VERIFY (WatchUi.pushView): called from FlowDelegate.onTap it shows the Picker at once with WheelDel as its delegate
+        WatchUi.pushView(pk, new WheelDel(self, c), WatchUi.SLIDE_IMMEDIATE);
+    }
+    // the wheel accepted (ok, v its value) or cancelled: popped, then the value into Flow (E_SETVAL; app.input syncs and redraws)
+    function wheelDone(c as Number, v, ok as Boolean) as Void {
+        if (wheel < 0) { return; }
+        // an accept within NAV_GUARD_MS of opening is the end of the tap that opened it: dropped, the wheel stays (VERIFY on the fenix 8:
+        // whether the firmware sends one at all; a real accept that soon is impossible for a finger)
+        if (ok && System.getTimer() - wheelMs < NAV_GUARD_MS) { return; }
+        wheel = -1;
+        WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
+        if (ok && v != null) { app.input(E_SETVAL, [c, v]); } else { app.redraw(); }
     }
     function back() as Void {
         if (System.getTimer() - shownAt < NAV_GUARD_MS) { return; }

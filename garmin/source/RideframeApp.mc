@@ -211,6 +211,11 @@ class RideframeApp extends Application.AppBase {
         try { nav.sync(); } catch (ex) { guard("nav", ex); }
     }
     function redraw() as Void { navSync(); WatchUi.requestUpdate(); }
+    // 1.14.2: the set screen's wheel for column c (Flow.wheelOn after a tap on the weight / the reps; -1 none), Nav.openWheel (Wheel.mc)
+    function wheel(c as Number) as Void {
+        if (nav == null || c < 0) { return; }
+        try { nav.openWheel(c); } catch (ex) { guard("wheel", ex); }
+    }
     // 1.13.1: FlowView.onUpdate drew a frame in ms milliseconds; Flow.frameDone keeps the smoothed frame time (the menu title, the
     // timer's floor); the timer follows a new frame time
     function frameDone(ms as Number) as Void {
