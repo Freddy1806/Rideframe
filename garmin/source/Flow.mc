@@ -324,6 +324,7 @@ function keepLast(st as Dictionary, sess) as Void {
             if (!ids[k].equals(strOf(x["ex"]))) { continue; }
             var kg = fltOf(x["kg"]), r = numOf(x["reps"]);
             if (l.size() < 6) { l.add("time".equals(t) ? [0, r] : [kg, r]); }
+            e["ls"] = "time".equals(t) ? [0, r] : [kg, r]; // 1.14.2: its last set (the next session starts on it, prefillOf)
             var v = "bw".equals(t) || "time".equals(t) ? r.toFloat() : e1rm(kg, r);
             if (v > best) { best = v; }
         }
@@ -767,20 +768,28 @@ class Flow {
         return seen.size();
     }
 
-    // js: prefillOf(F, e): [kg, reps] for the next set of e: last set of this session, else last session's set n (or its last), else a start
-    // value; a workout suggests its own
+    // js: prefillOf(F, e): [kg, reps] for the next set of e. 1.14.2 (the owner 18.12.: every exercise always starts with the weight and
+    // reps last used for it): the last set of this session, else the last set of its last session (lastUsed), whatever workout row it is
+    // in; only an exercise never done takes a workout row's numbers (kg 0 = none: the start value) or the start value
     function prefillOf(e as Dictionary) as Array {
         var id = strOf(e["id"]), t = exT(e), mine = setsOf(id), n = mine.size(), k = 0.0, r = 0;
         if (n > 0) { return [fltOf(mine[n - 1]["kg"]), numOf(mine[n - 1]["reps"])]; }
-        var s = arrOf(e["s"]);
-        var p = s.size() > 0 ? arrOf(n < s.size() ? s[n] : s[s.size() - 1]) : [] as Array;
-        if (p.size() >= 2) { k = fltOf(p[0]); r = numOf(p[1]); }
-        else { k = "w".equals(t) ? 20.0 : 0.0; r = "time".equals(t) ? 60 : ("bw".equals(t) ? 10 : 8); }
+        var lu = lastUsed(e);
+        if (lu != null) { return lu; }
+        k = "w".equals(t) ? 20.0 : 0.0; r = "time".equals(t) ? 60 : ("bw".equals(t) ? 10 : 8);
         var it = planItem();
         if (it != null) { if (id.equals(it[0])) { var pk = fltOf(it[3]); if (pk > 0.0 || !"w".equals(t)) { k = pk; } r = numOf(it[2]); } }
         return [k, r];
     }
     function prefill() as Void { var v = prefillOf(curEx()); kg = fltOf(v[0]); reps = numOf(v[1]); }
+    // js: lastUsed(e) (1.14.2): [kg, reps] of the last set of e's last session: "ls" (keepLast, the server's setup), a setup without it
+    // the last of "s" (its first 6 sets); null = never done
+    function lastUsed(e as Dictionary) as Array or Null {
+        var l = arrOf(e["ls"]);
+        if (l.size() < 2) { var s = arrOf(e["s"]); if (s.size() > 0) { l = arrOf(s[s.size() - 1]); } }
+        if (l.size() < 2) { return null; }
+        return [fltOf(l[0]), numOf(l[1])];
+    }
     // js: stepOf(F, c, d, big): column c (0 kg, 1 reps / seconds) one step on, inside the limits; kg and reps unchanged (the wheel's neighbours)
     function kgStep(d as Number, big as Boolean) as Float {
         var v = kg + d * (big ? KG_HOLD : KG_STEP);

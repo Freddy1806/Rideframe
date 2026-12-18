@@ -2,12 +2,12 @@
 // prefill, record detection, queue and retry. Usage: node --test tools/watchflow-test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newFlow, handle, SCR, MENU, setAcct, ACCT_MAX, END_ROWS, LIST_LAY, DRAG_ROW, curEx, setNo, doneOf, tplOf, saveOffer, pickRows, restLeft, sent, paired, setSetup, clock, homeItems, homeSub, HOME_FIT, HOME_LAY, homeTop, listItems, recPages, routeInfo, setRoute, NEXT_VER, setRoutes, routeFace, routeNav, setConfig, order, planItem, LAP_SECS, RESUME_MS, RESUME_N, PAUSE_MS, autoPause, ERR_ROW, ERR_MAX, PAUSE_ROWS, PAUSE_CONF, CONF_MS, pausedTime, lastSet, lastParts, lastTxt, keepLast, loading, stepOf, dragRow, DRAG_MENU, SWIPE_ROWS, STD_W, workouts, savedW, VERSION, healthBody, HEALTH_KEYS, DEMO_HEALTH, wheelOn, wheelVals, wheelAt, wheelTitle, WHEEL_TITLE, KG_STEP, KG_MAX, REPS_MAX, SEC_STEP, SEC_MAX } from '../js/watchflow.js';
+import { newFlow, handle, SCR, MENU, setAcct, ACCT_MAX, END_ROWS, LIST_LAY, DRAG_ROW, curEx, setNo, doneOf, tplOf, saveOffer, pickRows, restLeft, sent, paired, setSetup, clock, homeItems, homeSub, HOME_FIT, HOME_LAY, homeTop, listItems, recPages, routeInfo, setRoute, NEXT_VER, setRoutes, routeFace, routeNav, setConfig, order, planItem, LAP_SECS, RESUME_MS, RESUME_N, PAUSE_MS, autoPause, ERR_ROW, ERR_MAX, PAUSE_ROWS, PAUSE_CONF, CONF_MS, pausedTime, lastSet, lastParts, lastTxt, keepLast, loading, stepOf, dragRow, DRAG_MENU, SWIPE_ROWS, STD_W, workouts, savedW, VERSION, healthBody, HEALTH_KEYS, DEMO_HEALTH, wheelOn, wheelVals, wheelAt, wheelTitle, WHEEL_TITLE, lastUsed, prefillOf, KG_STEP, KG_MAX, REPS_MAX, SEC_STEP, SEC_MAX } from '../js/watchflow.js';
 import { readFileSync } from 'node:fs';
 import { FIELDS, defaults, validate, compact, fieldText, zoneOf, MORE, TOP } from '../js/watchfields.js';
 
 const SETUP = { v: 1, unit: 'kg', rest: 90, ex: [
-  { id: 'bench', n: 'Bench press', t: 'w', s: [[80, 8], [80, 7], [75, 8]], b: 110 },
+  { id: 'bench', n: 'Bench press', t: 'w', s: [[75, 8], [80, 7], [80, 8]], b: 110 }, // 1.14.2: last time's last set 80 x 8 (the start of the next session)
   { id: 'squat', n: 'Squat', t: 'w', s: [[100, 5]], b: 120 },
   { id: 'pull', n: 'Pull-ups', t: 'bw', s: [[0, 10]], b: 12 },
   { id: 'curl', n: 'Biceps curls', t: 'w' } ] };
@@ -346,13 +346,13 @@ test('strength: Exercises or a saved workout in one list; free = recent, then to
 });
 test('workout: guided set by set with its kg, reps and rest, next exercise, timed plank, done at the end', () => {
   const F = fl({ last: 'kraft' }); go(F, ['start']); assert.equal(F.scr, SCR.SMODE);
-  handle(F, 'item', 5000, 2); assert.equal(F.scr, SCR.SET); assert.equal(curEx(F).id, 'bench'); assert.deepEqual([F.kg, F.reps, setNo(F)], [85, 6, 1]); assert.equal(F.start, 1000, 'the session started on the strength screen');
+  handle(F, 'item', 5000, 2); assert.equal(F.scr, SCR.SET); assert.equal(curEx(F).id, 'bench'); assert.deepEqual([F.kg, F.reps, setNo(F)], [80, 8, 1], '1.14.2: the last used numbers (last time 80 x 8), not the plan\'s 85 x 6'); assert.equal(F.start, 1000, 'the session started on the strength screen');
   handle(F, 'done', 5060); assert.equal(F.scr, SCR.REST); assert.equal(F.restLen, 120, 'rest from the workout'); assert.deepEqual(F.plan, { w: 0, i: 0, on: true, skip: [] }); assert.equal(F.sets[0].pi, 0);
-  handle(F, 'tick', 5180); assert.equal(F.scr, SCR.SET); assert.deepEqual([curEx(F).id, F.kg, F.reps, setNo(F)], ['bench', 85, 6, 2]);
-  go(F, ['down']); handle(F, 'done', 5200); assert.equal(F.sets.at(-1).kg, 82.5); handle(F, 'tap', 5201); assert.equal(curEx(F).id, 'curl', 'next exercise after its sets');
+  handle(F, 'tick', 5180); assert.equal(F.scr, SCR.SET); assert.deepEqual([curEx(F).id, F.kg, F.reps, setNo(F)], ['bench', 80, 8, 2]);
+  go(F, ['down']); handle(F, 'done', 5200); assert.equal(F.sets.at(-1).kg, 77.5); handle(F, 'tap', 5201); assert.equal(curEx(F).id, 'curl', 'next exercise after its sets');
   assert.deepEqual([F.kg, F.reps, setNo(F)], [20, 12, 1], 'no kg in the plan: from history, else a start value'); assert.deepEqual(planItem(F), ['curl', 1, 12, 0, 45]);
   go(F, ['menu']); assert.deepEqual(F.menu, [MENU.EX, MENU.SKIP, MENU.UNDO, MENU.FIN, MENU.PAUSE]); go(F, ['down', 'down', 'start']); assert.equal(curEx(F).id, 'bench', 'undo goes back into the plan');
-  assert.deepEqual([setNo(F), F.kg], [2, 82.5]); handle(F, 'done', 5300); handle(F, 'tap', 5301);
+  assert.deepEqual([setNo(F), F.kg], [2, 77.5]); handle(F, 'done', 5300); handle(F, 'tap', 5301);
   handle(F, 'done', 5350); assert.equal(F.restLen, 45); handle(F, 'tap', 5351);
   assert.equal(curEx(F).id, 'plank'); assert.equal(curEx(F).t, 'time'); assert.equal(F.focus, 1); assert.equal(F.reps, 60); go(F, ['up']); assert.equal(F.reps, 65, 'seconds in 5 s steps');
   handle(F, 'start', 5420); assert.equal(F.scr, SCR.SUM, 'the last planned set ends the workout'); assert.equal(F.queue.at(-1).sets.length, 4); assert.deepEqual(F.queue.at(-1).sets.at(-1), { ex: 'plank', kg: 0, reps: 65, t: 4420 });
@@ -370,10 +370,10 @@ test('23.11. inside a workout: BACK -> its exercise list (not the workouts), jum
   assert.equal(F.scr, SCR.REST); assert.equal(planItem(F)[0], 'plank', 'curl done (1 set): on to the next open item');
   go(F, ['back', ['item', 3]]); assert.equal(curEx(F).id, 'pull'); assert.equal(planItem(F), null, 'a free exercise in between'); go(F, ['done']); assert.equal(F.sets.at(-1).pi, undefined); assert.equal(F.restLen, 90);
   go(F, ['tap']); assert.equal(curEx(F).id, 'pull', 'the rest returns to the free exercise');
-  go(F, ['back', ['item', 0]]); assert.equal(curEx(F).id, 'bench'); assert.deepEqual([F.kg, F.reps, setNo(F)], [85, 6, 1], 'back into the plan');
+  go(F, ['back', ['item', 0]]); assert.equal(curEx(F).id, 'bench'); assert.deepEqual([F.kg, F.reps, setNo(F)], [80, 8, 1], 'back into the plan (1.14.2: on the last used numbers)');
   go(F, ['done', 'tap', 'done']); assert.equal(F.scr, SCR.REST); assert.equal(planItem(F)[0], 'plank'); go(F, ['tap', 'done']);
   assert.equal(F.scr, SCR.SUM, 'every planned set done: finished'); assert.ok(F.saveq, 'a free exercise was added: ask'); assert.deepEqual(F.saveq.rows, ['Update Push day', 'Save as new', 'No']);
-  assert.deepEqual(F.saveq.it, [['curl', 1, 12, 20, 45], ['pull', 1, 10, 0, 90], ['bench', 2, 6, 85, 120], ['plank', 1, 60, 0, 90]], 'the session in the order done');
+  assert.deepEqual(F.saveq.it, [['curl', 1, 12, 20, 45], ['pull', 1, 10, 0, 90], ['bench', 2, 8, 80, 120], ['plank', 1, 60, 0, 90]], 'the session in the order done');
   const D = fl({ last: 'kraft' }); go(D, ['start', 'down', 'start', 'done', 'back']); go(D, [['item', 0]]); assert.equal(setNo(D), 2, 'a done set counts when the item is picked again');
 });
 test('23.11. save as workout: free session -> asked, saved on the watch and queued for the account; unchanged saved workout -> not asked; update and new', () => {
@@ -386,7 +386,7 @@ test('23.11. save as workout: free session -> asked, saved on the watch and queu
   go(F, ['start']); handle(F, 'item', 3000, 3); assert.equal(curEx(F).id, 'pull'); go(F, ['done', 'tap', 'done']); assert.equal(F.scr, SCR.REST); go(F, ['tap', 'start']); assert.equal(curEx(F).id, 'squat'); go(F, ['done']);
   assert.equal(F.scr, SCR.SUM); assert.equal(F.saveq, null, 'the saved workout done as saved: no question'); go(F, ['start']); assert.equal(F.scr, SCR.HOME);
   const U = fl({ last: 'kraft' }); go(U, ['start', 'down', 'start', 'done', 'menu']); go(U, [['item', U.menu.indexOf(MENU.FIN)]]); assert.deepEqual(U.saveq.rows, ['Update Push day', 'Save as new', 'No'], 'workout ended early: changed');
-  go(U, ['start', 'start']); assert.equal(U.queue.at(-1).tpl.id, 'w1', 'Update keeps the id'); assert.equal(U.queue.at(-1).tpl.n, 'Push day'); assert.deepEqual(U.cfg.w[0].it, [['bench', 1, 6, 85, 120]]);
+  go(U, ['start', 'start']); assert.equal(U.queue.at(-1).tpl.id, 'w1', 'Update keeps the id'); assert.equal(U.queue.at(-1).tpl.n, 'Push day'); assert.deepEqual(U.cfg.w[0].it, [['bench', 1, 8, 80, 120]]);
   const V = fl({ last: 'kraft' }); go(V, ['start', 'down', 'start', 'done', 'menu']); go(V, [['item', V.menu.indexOf(MENU.FIN)], 'start', 'down', 'start']); assert.notEqual(V.queue.at(-1).tpl.id, 'w1', 'Save as new: a new id'); assert.equal(V.cfg.w.length, 2);
   const X = fl({ last: 'kraft' }); go(X, ['start', 'start', 'start', 'done', 'menu']); go(X, [['item', X.menu.indexOf(MENU.FIN)], 'start', 'down', 'start']); assert.equal(X.scr, SCR.HOME); assert.ok(!X.queue.some(s => s.tpl), 'No: nothing saved');
   const Y = fl({ last: 'kraft' }); go(Y, ['start', 'start', 'start', 'done', 'menu']); go(Y, [['item', Y.menu.indexOf(MENU.FIN)], 'start', 'back']); assert.equal(Y.scr, SCR.HOME, 'BACK on the question = No'); assert.ok(!Y.queue.some(s => s.tpl));
@@ -436,8 +436,8 @@ test('route choice (19.11.): READY asks for the list, UP / DOWN opens it, None o
 // 24.11. (Freddy on his fenix 8): last time's sets on the set screen and in the exercise list, kept fresh without a phone
 test('last time: the set with the same number, past the count its final set, first time nothing', () => {
   const F = go(mk(), ['start', 'start', 'start']); assert.equal(curEx(F).id, 'bench');
-  assert.deepEqual(lastSet(F), [80, 8], 'set 1'); go(F, ['start', 'start', 'tap']); assert.equal(setNo(F), 2); assert.deepEqual(lastSet(F), [80, 7], 'set 2');
-  go(F, ['start', 'start', 'tap']); assert.deepEqual(lastSet(F), [75, 8], 'set 3'); go(F, ['start', 'start', 'tap']); assert.equal(setNo(F), 4); assert.deepEqual(lastSet(F), [75, 8], 'set 4: last time had 3, its final one');
+  assert.deepEqual(lastSet(F), [75, 8], 'set 1'); go(F, ['start', 'start', 'tap']); assert.equal(setNo(F), 2); assert.deepEqual(lastSet(F), [80, 7], 'set 2');
+  go(F, ['start', 'start', 'tap']); assert.deepEqual(lastSet(F), [80, 8], 'set 3'); go(F, ['start', 'start', 'tap']); assert.equal(setNo(F), 4); assert.deepEqual(lastSet(F), [80, 8], 'set 4: last time had 3, its final one');
   assert.equal(lastSet(F, F.setup.ex.find(e => e.id === 'curl')), null, 'never done: nothing');
   assert.deepEqual(lastSet(F, F.setup.ex.find(e => e.id === 'pull')), [0, 10]);
 });
@@ -465,8 +465,9 @@ test('a finished session is last time at once: setup updated, kept (out keep), b
   assert.deepEqual(ex('pull').s, [[0, 13]]); assert.equal(ex('pull').b, 13, 'best raised (13 reps)');
   assert.deepEqual(ex('squat').s, [[100, 5]], 'not done: unchanged'); assert.deepEqual(F.setup.recent.slice(0, 2), ['bench', 'pull']); assert.deepEqual(F.setup.last, { at: 1000, sets: 3, n: '' });
   assert.equal(F.list[0], F.setup.ex.findIndex(e => e.id === 'bench'), 'the free list: done just now first');
-  // the next session, no phone: set 1 shows today's first set
-  go(F, ['back']); if (F.scr === SCR.SAVEQ) go(F, ['back']); assert.equal(F.scr, SCR.HOME); go(F, ['start', 'start', 'start'], 2000); assert.equal(curEx(F).id, 'bench'); assert.deepEqual(lastSet(F), [85, 6]); assert.deepEqual([F.kg, F.reps], [85, 6], 'prefilled from it');
+  assert.deepEqual(ex('bench').ls, [85, 5], '1.14.2: its last set'); assert.deepEqual(ex('pull').ls, [0, 13]); assert.equal(ex('squat').ls, undefined);
+  // the next session, no phone: set 1 shows today's first set, and starts on today's last set (1.14.2)
+  go(F, ['back']); if (F.scr === SCR.SAVEQ) go(F, ['back']); assert.equal(F.scr, SCR.HOME); go(F, ['start', 'start', 'start'], 2000); assert.equal(curEx(F).id, 'bench'); assert.deepEqual(lastSet(F), [85, 6]); assert.deepEqual([F.kg, F.reps], [85, 5], 'prefilled from the last set used');
 });
 test('a setup from the server that does not have a queued session yet: the queued sets stay last time', () => {
   const sess = { id: 'q1', start: 5000, duration: 600, sets: [{ ex: 'squat', kg: 110, reps: 4, t: 10 }, { ex: 'squat', kg: 110, reps: 3, t: 200 }] };
@@ -506,6 +507,38 @@ test('standard workouts: built in, sensible sets, reps and rest; kg 0; the same 
     for (const x of w.it) assert.ok(mc.includes(JSON.stringify(x).replace(/,/g, ', ')), `Flow.mc: ${w.n} ${JSON.stringify(x)}`); }
   assert.match(mc, new RegExp(`RF_VERSION = "${VERSION.replace(/\./g, '\\.')}"`), 'the version is the same on the watch');
 });
+// 1.14.2 (the owner 18.12. 12:47): every exercise always starts on the weight and reps last used for it: in a session the previous set
+// of that exercise, else the last set of its last session (ls; an old setup without it: the last of s), in every path (Exercises, a
+// workout row, offline); only an exercise never done takes a workout row's numbers or the start value; the wheels open on them
+test('1.14.2 the set screen starts on the last used numbers of that exercise, in every path; the wheels open on them', () => {
+  const wk = F => [wheelVals(F, 0)[wheelAt(wheelVals(F, 0), F.kg)], wheelVals(F, 1)[wheelAt(wheelVals(F, 1), F.reps)]];
+  // Exercises -> an exercise: the last set of last time (not its first); then the previous set; another exercise and back: its own
+  const F = go(mk(), ['start', 'start', 'start']); assert.equal(curEx(F).id, 'bench'); assert.deepEqual([F.kg, F.reps], [80, 8], 'last time 75x8, 80x7, 80x8: its last');
+  assert.deepEqual(wk(F), [80, 8], 'the wheels open on them');
+  go(F, ['up', 'up', ['focus', 1], 'down', 'done', 'tap']); assert.deepEqual([F.kg, F.reps, setNo(F)], [85, 7, 2], 'set 2: the set just done');
+  go(F, ['back', 'down', 'start']); assert.equal(curEx(F).id, 'squat'); assert.deepEqual([F.kg, F.reps], [100, 5]); go(F, [['setval', [0, 102.5]], ['setval', [1, 4]], 'done', 'back']); go(F, [['item', listItems(F).indexOf('Bench press')]]); // 102.5 x 4: no record (no flash)
+  assert.equal(curEx(F).id, 'bench'); assert.deepEqual([F.kg, F.reps], [85, 7], 'back to bench: its previous set'); assert.deepEqual(wk(F), [85, 7]);
+  // more than 6 sets last time: s keeps the first 6, ls the last one
+  const st = structuredClone(SETUP); keepLast(st, { start: 5, sets: [60, 70, 80, 90, 95, 97.5, 100].map(kg => ({ ex: 'bench', kg, reps: 3 })) });
+  assert.equal(st.ex[0].s.length, 6); assert.deepEqual(st.ex[0].ls, [100, 3]); assert.deepEqual(lastUsed(st.ex[0]), [100, 3]);
+  const S7 = newFlow(st, { scr: SCR.HOME, last: 'kraft' }); go(S7, ['start', 'start', 'start']); assert.deepEqual([S7.kg, S7.reps], [100, 3], 'the 7th set, not the 6th');
+  assert.deepEqual(lastUsed({ s: [[50, 5], [55, 4]] }), [55, 4], 'an old setup without ls: the last of s'); assert.equal(lastUsed({ id: 'x' }), null);
+  // a workout row: the last used numbers win over the plan's; a never done exercise takes the row's (kg 0: the start value)
+  const W = fl({ last: 'kraft' }); go(W, ['start']); handle(W, 'item', 5000, 2); assert.equal(curEx(W).id, 'bench'); assert.deepEqual([W.kg, W.reps], [80, 8], 'Push day says 85 x 6: last used 80 x 8');
+  go(W, ['done', 'tap', 'done', 'tap']); assert.equal(curEx(W).id, 'curl'); assert.deepEqual([W.kg, W.reps], [20, 12], 'curl never done: the start weight, the row\'s reps');
+  const Q = newFlow({ ex: [{ id: 'bench', n: 'Bench press', t: 'w' }], workouts: [{ id: 'q', n: 'Q', it: [['bench', 1, 5, 40, 60]] }] }, { scr: SCR.HOME, last: 'kraft' });
+  go(Q, ['start', 'down', 'start']); assert.deepEqual([Q.kg, Q.reps], [40, 5], 'never done: the row\'s numbers');
+  // never done, free: the start values (weights 20 x 8, bodyweight 10, timed 60 s)
+  const N = go(mk(), ['start', 'start', 'down', 'down', 'down', 'start']); assert.equal(curEx(N).id, 'curl'); assert.deepEqual([N.kg, N.reps], [20, 8]);
+  // a session saved offline (not paired: queued): the next one starts on its last set; the server's older setup does not undo it
+  const O = mk({ paired: false }); go(O, ['start', 'start', 'start', ['setval', [0, 90]], ['setval', [1, 4]], 'done', 'menu']); go(O, [['item', O.menu.indexOf(MENU.FIN)]]);
+  assert.equal(O.queue.length, 1); go(O, ['back']); if (O.scr === SCR.SAVEQ) go(O, ['back']);
+  setSetup(O, structuredClone(SETUP)); assert.deepEqual(O.setup.ex[0].ls, [90, 4], 'the queued session goes over the server\'s setup');
+  go(O, ['start', 'start', 'start']); assert.equal(curEx(O).id, 'bench'); assert.deepEqual([O.kg, O.reps], [90, 4]); assert.deepEqual(wk(O), [90, 4]);
+  // the server's setup with ls (tools/watch-api.mjs): it is the start
+  const L = newFlow({ ex: [{ id: 'bench', n: 'Bench press', t: 'w', s: [[60, 10]], ls: [72.5, 6] }] }, { scr: SCR.HOME, last: 'kraft' });
+  go(L, ['start', 'start', 'start']); assert.deepEqual([L.kg, L.reps], [72.5, 6]); assert.deepEqual(prefillOf(L, curEx(L)), [72.5, 6]);
+});
 test('standard workouts: no account, no phone: Strength lists Free + the six; Push day walks through its plan with last time\'s or start values', () => {
   const F = newFlow({ ex: [] }, { scr: SCR.HOME, last: 'kraft', paired: false }); F.scr = SCR.HOME; go(F, ['start']); assert.equal(F.scr, SCR.SMODE);
   assert.deepEqual(listItems(F), ['Free session', 'Free', 'Push day', 'Pull day', 'Leg day', 'Upper body', 'Lower body', 'Full body', 'One-arm pull-up', 'One-arm push-up']);
@@ -514,7 +547,7 @@ test('standard workouts: no account, no phone: Strength lists Free + the six; Pu
   assert.equal(F.setup.ex.find(e => e.id === 'dip').t, 'bw', 'with their type');
   let t = 1000; for (let i = 0; i < 4; i++) { handle(F, 'done', t += 10); assert.equal(F.restLen, 120); handle(F, 'tap', t += 1); }
   assert.equal(curEx(F).id, 'ohp', 'four sets of bench, then the overhead press'); assert.equal(F.reps, 8);
-  const G = fl({ last: 'kraft' }); go(G, ['start']); const i = listItems(G).indexOf('Leg day'); go(G, [['item', i]]); assert.equal(curEx(G).id, 'squat'); assert.deepEqual([G.kg, G.reps], [100, 6], 'kg 0: last time\'s weight');
+  const G = fl({ last: 'kraft' }); go(G, ['start']); const i = listItems(G).indexOf('Leg day'); go(G, [['item', i]]); assert.equal(curEx(G).id, 'squat'); assert.deepEqual([G.kg, G.reps], [100, 5], '1.14.2: last time\'s last set (100 x 5), not the plan\'s reps');
 });
 test('standard workouts: unchanged = not asked; changed = saved under its name, then it replaces the standard one; not counted in the 30', () => {
   const F = fl({ last: 'kraft' }); go(F, ['start']); go(F, [['item', listItems(F).indexOf('Full body')]]);

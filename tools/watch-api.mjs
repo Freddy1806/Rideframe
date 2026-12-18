@@ -89,7 +89,7 @@ export async function setup(u) {
   keys.sort((a, b) => score(b) - score(a) || (info.get(b).own ? 1 : 0) - (info.get(a).own ? 1 : 0)); // then own ones, then the catalogue order
   const r1 = v => Math.round(v * 10) / 10, name = k => shortName(k, W.TOP.find(e => e.id === k)?.n || info.get(k)?.n || k);
   const one = k => { const e = info.get(k) || { n: k, t: 'w' }, m = use.get(k), o = { id: k, n: name(k), t: ['bw', 'time'].includes(e.t) ? e.t : 'w' };
-    if (m) { o.s = m.sets.slice(0, 6).map(([kg, r, sec]) => e.t === 'time' ? [0, sec] : [r1(kg), r]); o.b = r1(m.best); } return o; };
+    if (m) { const sv = ([kg, r, sec]) => e.t === 'time' ? [0, sec] : [r1(kg), r]; o.s = m.sets.slice(0, 6).map(sv); if (m.sets.length) o.ls = sv(m.sets[m.sets.length - 1]); o.b = r1(m.best); } return o; }; // 1.14.2: ls = the last set (the watch starts the next session on it)
   const ids = keys.slice(0, 40); for (const k of [...top, ...inW]) if (!ids.includes(k)) ids.push(k);
   // 25.11.: timed exercises that were done (the holds and negatives of the standard one-arm workouts) come too, the 12 newest,
   // so the watch keeps their last-time values after a setup sync

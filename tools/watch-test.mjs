@@ -265,7 +265,7 @@ test('config: the watch gets the compact form with its token (1.12.2: by its ver
   assert.deepEqual(SU.recent, ['squat', 'plank'], 'recent: what was done lately');
   for (const id of [...SU.top, 'my_9']) assert.ok(SU.ex.some(e => e.id === id), id + ' is described in ex');
   assert.equal(SU.ex.find(e => e.id === 'my_9').n, 'Thai kick heavy b.'); assert.equal(SU.ex.find(e => e.id === 'cable').n, 'Cable row', 'the short top-20 names');
-  assert.deepEqual(SU.ex.find(e => e.id === 'plank'), { id: 'plank', n: 'Plank', t: 'time', s: [[0, 90]], b: 90 });
+  assert.deepEqual(SU.ex.find(e => e.id === 'plank'), { id: 'plank', n: 'Plank', t: 'time', s: [[0, 90]], ls: [0, 90], b: 90 }); assert.deepEqual(SU.ex.find(e => e.id === 'squat').ls, [100, 5], '1.14.2: ls = the last set (the watch starts on it)');
   const r = await call('POST', '/api/watch/strength', { bearer: t, body: { id: 'plank12345', start: nowS() - 600, duration: 500, sets: [{ ex: 'plank', kg: 0, reps: 75, t: 100 }, { ex: 'bench', kg: 80, reps: 8, t: 300 }] } });
   assert.equal(r.status, 200); const w = (await call('GET', '/api/account/kraft/watch-plank12345', { token: C })).j;
   assert.deepEqual(w.ex[0], { k: 'plank', n: 'Plank', t: 'time', sets: [{ kg: '', r: '', s: 75, done: true }] }, 'a timed set keeps its seconds');

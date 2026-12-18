@@ -207,14 +207,24 @@ export const clock = s => { s = Math.max(0, Math.round(s)); const h = Math.floor
 /** the values for the next set of exercise e, [kg, reps]: the last set of this session, else last session's set n (or its last), else a start value;
  *  a workout suggests its own kg and reps */
 export function prefillOf(F, e) {
-  const mine = F.sets.filter(s => s.ex === e.id), n = mine.length, s = e.s || [];
+  // 1.14.2 (the owner 18.12.: every exercise always starts with the weight and reps last used for it): the last set of this session, else
+  // the last set of its last session (lastUsed), whatever workout row it is in; only an exercise never done takes a workout row's numbers
+  // (kg 0 = none: the start value) or the start value
+  const mine = F.sets.filter(s => s.ex === e.id), n = mine.length;
   if (n) return [mine[n - 1].kg, mine[n - 1].reps];
-  const p = s[n] || s[s.length - 1]; let kg, reps;
-  if (p) { kg = p[0]; reps = p[1]; } else { kg = e.t === 'w' ? 20 : 0; reps = e.t === 'time' ? 60 : e.t === 'bw' ? 10 : 8; }
+  const lu = lastUsed(e); if (lu) return lu;
+  let kg = e.t === 'w' ? 20 : 0, reps = e.t === 'time' ? 60 : e.t === 'bw' ? 10 : 8;
   const it = planItem(F); if (it && it[0] === e.id) { if (it[3] > 0 || e.t !== 'w') kg = it[3]; reps = it[2]; }
   return [kg, reps];
 }
 export function prefill(F) { [F.kg, F.reps] = prefillOf(F, curEx(F)); }
+/** 1.14.2: [kg, reps] of the last set of e's last session: ls (keepLast, the server's setup), a setup without it the last of s (its first
+ *  6 sets); null = never done (Flow.mc lastUsed) */
+export function lastUsed(e) {
+  let l = Array.isArray(e.ls) && e.ls.length >= 2 ? e.ls : null;
+  if (!l && Array.isArray(e.s) && e.s.length) l = e.s[e.s.length - 1];
+  return Array.isArray(l) && l.length >= 2 ? [+l[0] || 0, +l[1] || 0] : null;
+}
 /** 24.11. (Freddy on his fenix 8: "I want to see what I did last time"): last session's set for the set being entered, [kg, reps]
  *  (timed: [0, sec]); past last time's count its final set; null = first time. The set screen shows it small above the big numbers. */
 export function lastSet(F, e = curEx(F)) { const s = Array.isArray(e.s) ? e.s : []; return s.length ? s[Math.min(setNo(F), s.length) - 1] : null; }
@@ -237,6 +247,7 @@ export function keepLast(setup, sess) {
   for (const [id, l] of by) {
     const e = setup.ex.find(y => y.id === id); if (!e) continue; const tm = e.t === 'time';
     e.s = l.slice(0, 6).map(x => tm ? [0, x.reps] : [x.kg, x.reps]);
+    const z = l[l.length - 1]; e.ls = tm ? [0, z.reps] : [z.kg, z.reps]; // 1.14.2: its last set (the next session starts on it, prefillOf)
     const best = Math.max(...l.map(x => e.t === 'bw' || tm ? x.reps : e1rm(x.kg, x.reps))); if (best > (e.b || 0)) e.b = Math.round(best * 10) / 10;
   }
   const ids = [...by.keys()]; setup.recent = [...ids, ...(Array.isArray(setup.recent) ? setup.recent : []).filter(id => !by.has(id))].slice(0, 8);
