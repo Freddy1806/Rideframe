@@ -19,7 +19,7 @@ module OneArmKit {
     // the order a rider goes through: [exercise, kg, reps / seconds on the set screen, SET n, OF m, rest after it (0 = the end)]
     function order(push as Boolean) as Array<Array> {
         var w0 = push ? "push" : "pull", h = push ? "oapu_hold_" : "oap_hold_", g = push ? "oapu_negr_" : "oap_negr_";
-        var r = [[w0, 0.0, 10, 1, 2, 60], [w0, 0.0, 10, 2, 2, 60]] as Array<Array>;
+        var w0r = push ? 10 : 6, r = [[w0, 0.0, w0r, 1, 2, 60], [w0, 0.0, w0r, 2, 2, 60]] as Array<Array>;
         for (var k = 1; k <= 3; k++) { r.add([h + "r", 0.0, 10, k, 3, 30]); r.add([h + "l", 0.0, 10, k, 3, 60]); }
         for (var m = 1; m <= 3; m++) { r.add([g + "r", 0.0, 4, m, 3, 60]); r.add([g + "l", 0.0, 4, m, 3, 90]); }
         var wx = push ? "wpush" : "wpull", wk = push ? 10.0 : 5.0, wr = push ? 8 : 5;
