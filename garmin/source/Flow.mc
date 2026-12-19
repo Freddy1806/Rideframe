@@ -409,9 +409,9 @@ function stdWorkouts() as Array<Dictionary> {
             ["ohp", 3, 10, 0, 90, "Overhead press", "w"], ["plank", 3, 60, 0, 60, "Plank", "time"]]),
         // 1.14.4 (the owner 19.12., js STD_DEF): an 8th value 1 = this item and the next alternate set by set (the arms, altOf)
         stdW("std-oapull", "One-arm pull-up", [["pull", 2, 6, 0, 60, "Pull-ups", "bw"], ["oap_hold_r", 3, 10, 0, 30, "OA lock-off right", "time", 1], ["oap_hold_l", 3, 10, 0, 60, "OA lock-off left", "time"],
-            ["oap_negr_r", 3, 4, 0, 60, "OA neg reps right", "bw", 1], ["oap_negr_l", 3, 4, 0, 90, "OA neg reps left", "bw"], ["wpull", 3, 5, 0, 120, "Weighted pull-ups", "w"]]),
+            ["oap_negr_r", 3, 4, 0, 60, "Negatives right", "bw", 1], ["oap_negr_l", 3, 4, 0, 90, "Negatives left", "bw"], ["wpull", 3, 5, 0, 120, "Weighted pull-ups", "w"]]),
         stdW("std-oapush", "One-arm push-up", [["push", 2, 10, 0, 60, "Push-ups", "bw"], ["oapu_hold_r", 3, 10, 0, 30, "OA hold right", "time", 1], ["oapu_hold_l", 3, 10, 0, 60, "OA hold left", "time"],
-            ["oapu_negr_r", 3, 4, 0, 60, "OA neg reps right", "bw", 1], ["oapu_negr_l", 3, 4, 0, 90, "OA neg reps left", "bw"], ["wpush", 3, 8, 0, 120, "Weighted push-ups", "w"]])
+            ["oapu_negr_r", 3, 4, 0, 60, "Negatives right", "bw", 1], ["oapu_negr_l", 3, 4, 0, 90, "Negatives left", "bw"], ["wpush", 3, 8, 0, 120, "Weighted push-ups", "w"]])
     ] as Array<Dictionary>;
     gStd = r;
     return r;

@@ -815,7 +815,9 @@ module Draw {
         else { lab = "NEXT: " + strOf(nx["n"]).toUpper(); val = "Set " + no + (it != null ? "/" + numOf(it[1]).toString() : "") + ", " + vt + "|" + vt + "|" + vm; }
         var ky = S * 0.85; put(dc, c, ky, XT, "SKIP", S, P.acc, false, ri);
         var vy = above(dc, ky - up(dc, XT), XT, val, S * 0.758); put(dc, c, vy, XT, val, (S * 0.7).toNumber(), P.fg, false, ri);
-        var ly = above(dc, vy - up(dc, XT), XT, lab, S * 0.7); put(dc, c, ly, XT, lab, (S * 0.7).toNumber(), P.lbl, !same, ri);
+        var ly = above(dc, vy - up(dc, XT), XT, lab, S * 0.7), lr = roomC(dc, c, ly, XT, lab, ri), lm = (S * 0.7).toNumber();
+        if (!same && dc.getTextWidthInPixels(lab, XT) > (lr < lm ? lr : lm)) { lab = strOf(nx["n"]).toUpper(); } // 1.14.4: a name too long after "NEXT: " goes alone before it is cut (OA LOCK-OFF LEFT: the other arm)
+        put(dc, c, ly, XT, lab, lm, P.lbl, !same, ri);
         // from the top: heart rate, the clock (NUMBER_MEDIUM, smaller where it does not fit), the exercise
         var hf = byInk(dc, [SM, XT], S * 0.1), hy = S * 0.15 > up(dc, hf) + S * 0.1 ? S * 0.15 : up(dc, hf) + S * 0.1;
         hrClock(dc, F, S, P, hy, now, hf, false);

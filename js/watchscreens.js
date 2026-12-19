@@ -583,7 +583,7 @@ function drawRest(dc, F, S, P, now) {
   dc.setPenWidth(pw(S * .05)); dc.setColor(P.faint); dc.drawCircle(c, c, r);
   if (part > 0) { dc.setColor(P.acc); if (part >= .999) dc.drawCircle(c, c, r); else dc.drawArc(c, c, r, ARC_CW, 90, 90 - T(part * 360)); }
   dc.setPenWidth(1);
-  // from the bottom: SKIP, the next set, NEXT
+  // from the bottom: SKIP, the next set, NEXT (1.14.4: a name too long after "NEXT: " goes alone before it is cut: OA LOCK-OFF LEFT, the other arm)
   const it = planItem(F); let nx = e;
   if (it) nx = F.setup.ex.find(x => x.id === it[0]) || { id: it[0], n: it[0], t: 'w' };
   const v = prefillOf(F, nx), vt = setShort(exT(nx), v[0], v[1]), no = String(setNo(F)); let lab = '', val = vt;
@@ -591,7 +591,9 @@ function drawRest(dc, F, S, P, now) {
   else { lab = 'NEXT: ' + nx.n.toUpperCase(); val = 'Set ' + no + (it ? '/' + it[1] : '') + ', ' + vt + '|' + vt + '|' + setMini(exT(nx), v[0], v[1]); }
   const ky = S * .85; put(dc, c, ky, XT, 'SKIP', S, P.acc, false, ri);
   const vy = above(dc, ky - up(dc, XT), XT, val, S * .758); put(dc, c, vy, XT, val, T(S * .7), P.fg, false, ri);
-  const ly = above(dc, vy - up(dc, XT), XT, lab, S * .7); put(dc, c, ly, XT, lab, T(S * .7), P.lbl, nx.id !== e.id, ri);
+  const ly = above(dc, vy - up(dc, XT), XT, lab, S * .7), lr = roomC(dc, c, ly, XT, lab, ri), lm = T(S * .7);
+  if (nx.id !== e.id && dc.getTextWidthInPixels(lab, XT) > (lr < lm ? lr : lm)) lab = nx.n.toUpperCase(); // 1.14.4: the name alone
+  put(dc, c, ly, XT, lab, lm, P.lbl, nx.id !== e.id, ri);
   // from the top: heart rate, the clock (NUMBER_MEDIUM, smaller where it does not fit), the exercise
   const hf = byInk(dc, [SM, XT], S * .1), hy = S * .15 > up(dc, hf) + S * .1 ? S * .15 : up(dc, hf) + S * .1;
   hrClock(dc, F, S, P, hy, now, hf, false);

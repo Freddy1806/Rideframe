@@ -36,7 +36,7 @@ const SHORT = { squat: 'Squat', rdl: 'Romanian DL', incline: 'Incline DB press',
   oap_neg_l: 'OA negative left', oap_neg_r: 'OA negative right', oapu_neg_l: 'OA negative left', oapu_neg_r: 'OA negative right',
   oap_hold_l: 'OA lock-off left', oap_hold_r: 'OA lock-off right', oapu_hold_l: 'OA hold left', oapu_hold_r: 'OA hold right',
   // 1.14.4: the watch's one-arm workouts (js/watchflow.js STD_DEF): negatives in reps, the weighted ones (the names they have there)
-  oap_negr_l: 'OA neg reps left', oap_negr_r: 'OA neg reps right', oapu_negr_l: 'OA neg reps left', oapu_negr_r: 'OA neg reps right', wpull: 'Weighted pull-ups', wpush: 'Weighted push-ups' };
+  oap_negr_l: 'Negatives left', oap_negr_r: 'Negatives right', oapu_negr_l: 'Negatives left', oapu_negr_r: 'Negatives right', wpull: 'Weighted pull-ups', wpush: 'Weighted push-ups' };
 /** ≤ 18 characters for the watch: own short form, else without the "(barbell)" part, else cut */
 export const shortName = (k, n) => { const s = SHORT[k] || String(n || k).replace(/\s*\(.*?\)\s*/g, ' ').trim(); return s.length <= 18 ? s : s.slice(0, 17).trim() + '.'; };
 /** 1.14.3: own exercises made before the app was English keep their German group (js/kraft.js GROUP) */

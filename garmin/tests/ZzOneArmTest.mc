@@ -103,7 +103,7 @@ function oneArmList(logger as Logger) as Boolean {
     var now = 1700000000, F = OneArmKit.start("std-oapull", now);
     F.handle(E_BACK, now, null);
     var li = F.listItems();
-    Test.assertMessage(F.scr == S_PICK && li.size() > 6 && "OA lock-off right".equals(li[1]) && "OA lock-off left".equals(li[2]) && "OA neg reps right".equals(li[3]) && "Weighted pull-ups".equals(li[5]), "one row per arm");
+    Test.assertMessage(F.scr == S_PICK && li.size() > 6 && "OA lock-off right".equals(li[1]) && "OA lock-off left".equals(li[2]) && "Negatives right".equals(li[3]) && "Weighted pull-ups".equals(li[5]), "one row per arm");
     OneArmKit.draw(F, now);
     F.handle(E_ITEM, now, 2);
     Test.assertMessage(F.scr == S_SET && "oap_hold_l".equals(strOf(F.curEx()["id"])) && F.altOf(2) == 1 && F.altOf(1) == 2 && F.altOf(0) == -1 && F.altOf(5) == -1, "the left arm; right <-> left");

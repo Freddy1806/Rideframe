@@ -149,9 +149,9 @@ const STD_DEF = [
   // same on the floor. A 5th / 6th value = name, type; a 7th (1) = this item and the next alternate set by set (the arms: altOf). The holds
   // use the phone's keys (js/kraftguide.js oap_hold, oapu_hold: timed, shared history); negatives in reps and the weighted ones are new keys.
   ['std-oapull', 'One-arm pull-up', [['pull', 2, 6, 60], ['oap_hold_r', 3, 10, 30, 'OA lock-off right', 'time', 1], ['oap_hold_l', 3, 10, 60, 'OA lock-off left', 'time'],
-    ['oap_negr_r', 3, 4, 60, 'OA neg reps right', 'bw', 1], ['oap_negr_l', 3, 4, 90, 'OA neg reps left', 'bw'], ['wpull', 3, 5, 120, 'Weighted pull-ups', 'w']]],
+    ['oap_negr_r', 3, 4, 60, 'Negatives right', 'bw', 1], ['oap_negr_l', 3, 4, 90, 'Negatives left', 'bw'], ['wpull', 3, 5, 120, 'Weighted pull-ups', 'w']]],
   ['std-oapush', 'One-arm push-up', [['push', 2, 10, 60], ['oapu_hold_r', 3, 10, 30, 'OA hold right', 'time', 1], ['oapu_hold_l', 3, 10, 60, 'OA hold left', 'time'],
-    ['oapu_negr_r', 3, 4, 60, 'OA neg reps right', 'bw', 1], ['oapu_negr_l', 3, 4, 90, 'OA neg reps left', 'bw'], ['wpush', 3, 8, 120, 'Weighted push-ups', 'w']]]];
+    ['oapu_negr_r', 3, 4, 60, 'Negatives right', 'bw', 1], ['oapu_negr_l', 3, 4, 90, 'Negatives left', 'bw'], ['wpush', 3, 8, 120, 'Weighted push-ups', 'w']]]];
 /** 1.14.4: the exercises of the one-arm workouts before 1.14.4 (25.11.): no longer in a standard workout, but in the history of phone and
  *  watch (an older watch may still send them), so the server keeps their names and types and the watch their groups */
 export const STD_OLD = [['oap_90_l', 'OA hold 90 left', 'time'], ['oap_90_r', 'OA hold 90 right', 'time'], ['oap_neg_l', 'OA negative left', 'time'], ['oap_neg_r', 'OA negative right', 'time'],

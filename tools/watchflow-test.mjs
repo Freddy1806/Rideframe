@@ -715,8 +715,8 @@ const OA_PUSH = [['push', 0, 10, 1, 2, 60], ['push', 0, 10, 2, 2, 60],
   ...[1, 2, 3].flatMap(n => [['oapu_negr_r', 0, 4, n, 3, 60], ['oapu_negr_l', 0, 4, n, 3, 90]]),
   ['wpush', 10, 8, 1, 3, 120], ['wpush', 10, 8, 2, 3, 120], ['wpush', 10, 8, 3, 3, 0]];
 const oaStart = id => { const F = go(mk(), ['start']); const w = workouts(F).findIndex(x => x.id === id); assert.ok(w >= 0, id); go(F, [['item', w + 2]]); return F; };
-for (const [id, name, plan, names] of [['std-oapull', 'One-arm pull-up', OA_PULL, ['Pull-ups', 'OA lock-off right', 'OA lock-off left', 'OA neg reps right', 'OA neg reps left', 'Weighted pull-ups']],
-  ['std-oapush', 'One-arm push-up', OA_PUSH, ['Push-ups', 'OA hold right', 'OA hold left', 'OA neg reps right', 'OA neg reps left', 'Weighted push-ups']]]) {
+for (const [id, name, plan, names] of [['std-oapull', 'One-arm pull-up', OA_PULL, ['Pull-ups', 'OA lock-off right', 'OA lock-off left', 'Negatives right', 'Negatives left', 'Weighted pull-ups']],
+  ['std-oapush', 'One-arm push-up', OA_PUSH, ['Push-ups', 'OA hold right', 'OA hold left', 'Negatives right', 'Negatives left', 'Weighted push-ups']]]) {
   test(`1.14.4 ${name}: walked set by set, the arms alternate, the rests as planned, it ends by itself, the summary counts`, () => {
     const F = oaStart(id), W = workouts(F)[F.plan.w]; assert.equal(W.n, name); assert.equal(F.scr, SCR.SET);
     assert.deepEqual(W.it.map(x => x[5]), names); assert.deepEqual(W.it.map((x, j) => altOf(F, j)), [-1, 2, 1, 4, 3, -1], 'right <-> left, twice');
@@ -739,7 +739,7 @@ for (const [id, name, plan, names] of [['std-oapull', 'One-arm pull-up', OA_PULL
 }
 test('1.14.4 the one-arm list: one row per arm with its count; picking the left arm first goes on with the right; a skipped arm is left out', () => {
   const F = oaStart('std-oapull'); go(F, ['back']); assert.equal(F.scr, SCR.PICK);
-  assert.deepEqual(listItems(F).slice(0, 6), ['Pull-ups', 'OA lock-off right', 'OA lock-off left', 'OA neg reps right', 'OA neg reps left', 'Weighted pull-ups']);
+  assert.deepEqual(listItems(F).slice(0, 6), ['Pull-ups', 'OA lock-off right', 'OA lock-off left', 'Negatives right', 'Negatives left', 'Weighted pull-ups']);
   assert.deepEqual(pickRows(F).slice(0, 6).map(r => r[1]), [0, 1, 2, 3, 4, 5], 'each row its own item');
   go(F, [['item', 2]]); assert.equal(curEx(F).id, 'oap_hold_l'); handle(F, 'done', 1000); assert.equal(F.restLen, 60, 'the left arm\'s rest');
   handle(F, 'tick', 1060); assert.equal(curEx(F).id, 'oap_hold_r', 'then the right arm'); assert.equal(setNo(F), 1);
@@ -762,8 +762,8 @@ test('1.14.4 a timed workout row aims at its planned seconds (the hold logged lo
   const H = oaStart('std-oapull'); go(H, ['back', pk('wpull')]); assert.deepEqual([H.kg, H.reps], [5, 5], 'weighted pull-ups never done: 5 kg x 5 added');
 });
 test('1.14.4 the new exercises: names fit the watch, one type each, a group; the server knows the old ones too; Flow.mc alternates the same way', () => {
-  const nw = { oap_negr_l: ['OA neg reps left', 'bw', 'Back'], oap_negr_r: ['OA neg reps right', 'bw', 'Back'], wpull: ['Weighted pull-ups', 'w', 'Back'],
-    oapu_negr_l: ['OA neg reps left', 'bw', 'Chest'], oapu_negr_r: ['OA neg reps right', 'bw', 'Chest'], wpush: ['Weighted push-ups', 'w', 'Chest'],
+  const nw = { oap_negr_l: ['Negatives left', 'bw', 'Back'], oap_negr_r: ['Negatives right', 'bw', 'Back'], wpull: ['Weighted pull-ups', 'w', 'Back'],
+    oapu_negr_l: ['Negatives left', 'bw', 'Chest'], oapu_negr_r: ['Negatives right', 'bw', 'Chest'], wpush: ['Weighted push-ups', 'w', 'Chest'],
     oap_hold_l: ['OA lock-off left', 'time', 'Back'], oap_hold_r: ['OA lock-off right', 'time', 'Back'], oapu_hold_l: ['OA hold left', 'time', 'Chest'], oapu_hold_r: ['OA hold right', 'time', 'Chest'] };
   for (const [k, [n, t, g]] of Object.entries(nw)) { const it = STD_W.flatMap(w => w.it).find(x => x[0] === k); assert.deepEqual([it[5], it[6], EX_GROUP[k]], [n, t, g], k); assert.ok(n.length <= 18); }
   assert.deepEqual(EX_START.wpull, [5, 5]); assert.deepEqual(EX_START.wpush, [10, 8]);
@@ -771,4 +771,13 @@ test('1.14.4 the new exercises: names fit the watch, one type each, a group; the
   const fmc = readFileSync(new URL('../garmin/source/Flow.mc', import.meta.url), 'utf8');
   for (const x of ['function altOf(j as Number) as Number {', 'function altNext() as Number {', 'var an = altNext(); // 1.14.4', 'if (an >= 0) { p[1] = an; }',
     'if (it != null && "time".equals(t)) { if (id.equals(it[0]) && numOf(it[2]) > 0) { return [0.0, numOf(it[2])]; } }']) assert.ok(fmc.includes(x), 'Flow.mc ' + x);
+});
+test('1.14.4 the rest between the arms names the other arm: "NEXT: <name>" where it fits, else the name alone (never cut to "LE.")', async () => {
+  const { Dc } = await import('../js/watchdc.js'), { screen, palette } = await import('../js/watchscreens.js');
+  for (const dev of ['fenix8solar47mm', 'fenix7pro', 'fr265s', 'fr265']) for (const [id, n, nx] of [['std-oapull', 2, 'OA LOCK-OFF LEFT'], ['std-oapull', 8, 'NEGATIVES LEFT'], ['std-oapush', 2, 'OA HOLD LEFT']]) {
+    const F = oaStart(id); let t = 2000; for (let k = 0; k < n; k++) { handle(F, 'done', t); t += F.restLen; handle(F, 'tick', t); }
+    handle(F, 'done', t); assert.equal(F.scr, SCR.REST);
+    const dc = new Dc({ dev }); screen(dc, F, palette(dev.startsWith('fr')), t + 5, null, { hasTouch: true });
+    assert.ok(dc.texts.some(x => x.t === nx || x.t === 'NEXT: ' + nx), `${dev} ${id}: ${dc.texts.map(x => x.t).join(' / ')}`);
+  }
 });
