@@ -704,3 +704,71 @@ test('1.14.3 Monkey C: the same group table, start values and steps as js (Flow.
   assert.ok(nmc.includes('flow.pgrp.toString()'), 'Nav.keyOf: a new menu per step');
   for (const x of ['function pickTitle(F as Flow) as Array {', 'function grpSub(F as Flow, g as Number) as String {', 'if (s == S_PICK) { return pickTitle(F); }', 'if (rows[k][0] < 0) { return grpSub(F, -1 - rows[k][0]); }']) assert.ok(dmc.includes(x), 'Draw.mc ' + x);
 });
+/* ---- 1.14.4 the owner's one-arm plans: the arms alternate set by set ---- */
+// the order a rider goes through: [exercise, kg, reps / seconds on the set screen, SET n OF m, rest after it (0 = the end)]
+const OA_PULL = [['pull', 0, 10, 1, 2, 60], ['pull', 0, 10, 2, 2, 60], // SETUP: pull done before (last 0 x 10)
+  ...[1, 2, 3].flatMap(n => [['oap_hold_r', 0, 10, n, 3, 30], ['oap_hold_l', 0, 10, n, 3, 60]]),
+  ...[1, 2, 3].flatMap(n => [['oap_negr_r', 0, 4, n, 3, 60], ['oap_negr_l', 0, 4, n, 3, 90]]),
+  ['wpull', 5, 5, 1, 3, 120], ['wpull', 5, 5, 2, 3, 120], ['wpull', 5, 5, 3, 3, 0]];
+const OA_PUSH = [['push', 0, 10, 1, 2, 60], ['push', 0, 10, 2, 2, 60],
+  ...[1, 2, 3].flatMap(n => [['oapu_hold_r', 0, 10, n, 3, 30], ['oapu_hold_l', 0, 10, n, 3, 60]]),
+  ...[1, 2, 3].flatMap(n => [['oapu_negr_r', 0, 4, n, 3, 60], ['oapu_negr_l', 0, 4, n, 3, 90]]),
+  ['wpush', 10, 8, 1, 3, 120], ['wpush', 10, 8, 2, 3, 120], ['wpush', 10, 8, 3, 3, 0]];
+const oaStart = id => { const F = go(mk(), ['start']); const w = workouts(F).findIndex(x => x.id === id); assert.ok(w >= 0, id); go(F, [['item', w + 2]]); return F; };
+for (const [id, name, plan, names] of [['std-oapull', 'One-arm pull-up', OA_PULL, ['Pull-ups', 'OA lock-off right', 'OA lock-off left', 'OA neg reps right', 'OA neg reps left', 'Weighted pull-ups']],
+  ['std-oapush', 'One-arm push-up', OA_PUSH, ['Push-ups', 'OA hold right', 'OA hold left', 'OA neg reps right', 'OA neg reps left', 'Weighted push-ups']]]) {
+  test(`1.14.4 ${name}: walked set by set, the arms alternate, the rests as planned, it ends by itself, the summary counts`, () => {
+    const F = oaStart(id), W = workouts(F)[F.plan.w]; assert.equal(W.n, name); assert.equal(F.scr, SCR.SET);
+    assert.deepEqual(W.it.map(x => x[5]), names); assert.deepEqual(W.it.map((x, j) => altOf(F, j)), [-1, 2, 1, 4, 3, -1], 'right <-> left, twice');
+    let t = 2000;
+    plan.forEach(([ex, kg, r, no, of, rest], k) => {
+      const m = `${name} set ${k + 1} (${ex} ${no}/${of})`;
+      assert.equal(F.scr, SCR.SET, m); assert.equal(curEx(F).id, ex, m); assert.deepEqual([F.kg, F.reps], [kg, r], m + ': prefilled'); assert.equal(setNo(F), no, m); assert.equal(planItem(F)[1], of, m);
+      if (curEx(F).t === 'time') F.reps = r + 3; // the hold clock: logged 3 s after its cue (watch only; the twin logs the number)
+      handle(F, 'done', t);
+      if (!rest) return;
+      assert.equal(F.scr, SCR.REST, m); assert.equal(F.restLen, rest, m + ': rest'); assert.equal(restLeft(F, t), rest, m);
+      handle(F, 'tick', t + rest - 1); assert.equal(F.scr, SCR.REST, m + ': not yet'); t += rest; handle(F, 'tick', t); t += 15;
+    });
+    assert.equal(F.scr, SCR.SUM, 'the last weighted set ends the workout'); assert.equal(F.plan, null);
+    const q = F.queue.at(-1); assert.deepEqual(q.sets.map(s => s.ex), plan.map(p => p[0]), 'every set in the planned order');
+    assert.deepEqual(q.sets.map(s => s.reps), plan.map(p => p[0].includes('hold') ? p[2] + 3 : p[2]), 'the seconds held as logged');
+    assert.deepEqual([F.sum.sets, F.sum.exs], [17, 6]); assert.deepEqual(F.sum.ex.map(x => [x.n, x.s.length]), names.map((n, i) => [n, i === 0 ? 2 : 3]));
+    assert.equal(F.saveq, null, 'done as planned: no "Save as workout?"');
+  });
+}
+test('1.14.4 the one-arm list: one row per arm with its count; picking the left arm first goes on with the right; a skipped arm is left out', () => {
+  const F = oaStart('std-oapull'); go(F, ['back']); assert.equal(F.scr, SCR.PICK);
+  assert.deepEqual(listItems(F).slice(0, 6), ['Pull-ups', 'OA lock-off right', 'OA lock-off left', 'OA neg reps right', 'OA neg reps left', 'Weighted pull-ups']);
+  assert.deepEqual(pickRows(F).slice(0, 6).map(r => r[1]), [0, 1, 2, 3, 4, 5], 'each row its own item');
+  go(F, [['item', 2]]); assert.equal(curEx(F).id, 'oap_hold_l'); handle(F, 'done', 1000); assert.equal(F.restLen, 60, 'the left arm\'s rest');
+  handle(F, 'tick', 1060); assert.equal(curEx(F).id, 'oap_hold_r', 'then the right arm'); assert.equal(setNo(F), 1);
+  handle(F, 'done', 1070); assert.equal(F.restLen, 30); handle(F, 'tick', 1100); assert.equal(curEx(F).id, 'oap_hold_l'); assert.equal(setNo(F), 2);
+  // undo: back on the right arm's set, then on again to the left
+  go(F, ['menu']); go(F, [['item', F.menu.indexOf(MENU.UNDO)]]); assert.equal(curEx(F).id, 'oap_hold_r'); assert.equal(setNo(F), 1); handle(F, 'done', 1200); handle(F, 'tick', 1230); assert.equal(curEx(F).id, 'oap_hold_l');
+  // Skip exercise on the left arm: on to the next open item (the negatives, alternating); the right arm's last hold comes after the rest
+  go(F, ['menu']); go(F, [['item', F.menu.indexOf(MENU.SKIP)]]); assert.equal(curEx(F).id, 'oap_negr_r', 'the next open item');
+  handle(F, 'done', 1300); assert.equal(F.restLen, 60); handle(F, 'tick', 1360); assert.equal(curEx(F).id, 'oap_negr_l', 'the negatives alternate');
+  go(F, ['back']); go(F, [['item', 1]]); assert.equal(curEx(F).id, 'oap_hold_r'); assert.equal(setNo(F), 2);
+  handle(F, 'done', 1400); assert.equal(F.restLen, 30); handle(F, 'tick', 1430); assert.equal(curEx(F).id, 'oap_hold_r', 'the left arm is skipped: the right arm again'); assert.equal(setNo(F), 3);
+  handle(F, 'done', 1440); handle(F, 'tick', 1470); assert.equal(curEx(F).id, 'oap_negr_r', 'done: the next open item (the right negatives, 1 of 3 done)');
+});
+test('1.14.4 a timed workout row aims at its planned seconds (the hold logged longer does not raise the next target); off the plan the last used numbers', () => {
+  const F = oaStart('std-oapush'); go(F, ['done', 'tap', 'done', 'tap']); assert.equal(curEx(F).id, 'oapu_hold_r'); assert.equal(F.reps, 10);
+  F.reps = 14; go(F, ['done', 'tap']); assert.equal(curEx(F).id, 'oapu_hold_l'); go(F, ['done', 'tap']); assert.equal(curEx(F).id, 'oapu_hold_r'); assert.equal(F.reps, 10, 'the plan\'s 10 s, not the 14 s held');
+  assert.deepEqual(prefillOf(F, { id: 'oapu_hold_r', t: 'time', ls: [0, 14] }), [0, 10]);
+  const G = go(mk(), ['start', 'start']); setSetup(G, { ...structuredClone(SETUP), ex: [...structuredClone(SETUP).ex, { id: 'oapu_hold_r', n: 'OA hold right', t: 'time', ls: [0, 14] }] });
+  go(G, [pk('oapu_hold_r')]); assert.equal(G.reps, 14, 'not in a workout: the last used seconds (1.14.2)');
+  const H = oaStart('std-oapull'); go(H, ['back', pk('wpull')]); assert.deepEqual([H.kg, H.reps], [5, 5], 'weighted pull-ups never done: 5 kg x 5 added');
+});
+test('1.14.4 the new exercises: names fit the watch, one type each, a group; the server knows the old ones too; Flow.mc alternates the same way', () => {
+  const nw = { oap_negr_l: ['OA neg reps left', 'bw', 'Back'], oap_negr_r: ['OA neg reps right', 'bw', 'Back'], wpull: ['Weighted pull-ups', 'w', 'Back'],
+    oapu_negr_l: ['OA neg reps left', 'bw', 'Chest'], oapu_negr_r: ['OA neg reps right', 'bw', 'Chest'], wpush: ['Weighted push-ups', 'w', 'Chest'],
+    oap_hold_l: ['OA lock-off left', 'time', 'Back'], oap_hold_r: ['OA lock-off right', 'time', 'Back'], oapu_hold_l: ['OA hold left', 'time', 'Chest'], oapu_hold_r: ['OA hold right', 'time', 'Chest'] };
+  for (const [k, [n, t, g]] of Object.entries(nw)) { const it = STD_W.flatMap(w => w.it).find(x => x[0] === k); assert.deepEqual([it[5], it[6], EX_GROUP[k]], [n, t, g], k); assert.ok(n.length <= 18); }
+  assert.deepEqual(EX_START.wpull, [5, 5]); assert.deepEqual(EX_START.wpush, [10, 8]);
+  for (const [k, , t] of STD_OLD) assert.ok(!STD_W.some(w => w.it.some(x => x[0] === k)) && EX_GROUP[k] && ['bw', 'time'].includes(t), k + ': retired, grouped');
+  const fmc = readFileSync(new URL('../garmin/source/Flow.mc', import.meta.url), 'utf8');
+  for (const x of ['function altOf(j as Number) as Number {', 'function altNext() as Number {', 'var an = altNext(); // 1.14.4', 'if (an >= 0) { p[1] = an; }',
+    'if (it != null && "time".equals(t)) { if (id.equals(it[0]) && numOf(it[2]) > 0) { return [0.0, numOf(it[2])]; } }']) assert.ok(fmc.includes(x), 'Flow.mc ' + x);
+});
