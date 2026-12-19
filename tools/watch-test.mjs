@@ -153,6 +153,17 @@ test('standard one-arm workouts: every exercise the watch sends comes back in th
     assert.deepEqual(e.s, [[0, it[2]]], `${it[0]} last time`); }
   assert.ok(JSON.stringify(S).length < 8000, 'the setup stays small');
 });
+test('1.14.4 the one-arm workouts\' new exercises keep name, type and the added kg; the retired ones (an older watch) keep theirs', async () => {
+  const { STD_OLD } = await import('../js/watchflow.js'), { catalog, toRecord } = await import('./watch-api.mjs');
+  const info = new Map((await catalog()).map(e => [e.k, e]));
+  const r = toRecord({ start: 1, sets: [{ ex: 'wpull', kg: 7.5, reps: 5, t: 1 }, { ex: 'oap_negr_r', kg: 0, reps: 4, t: 2 }, { ex: 'oap_hold_l', kg: 0, reps: 11, t: 3 }] }, info, []);
+  assert.deepEqual(r.ex.map(x => [x.k, x.n, x.t]), [['wpull', 'Weighted pull-ups', 'w'], ['oap_negr_r', 'OA neg reps right', 'bw'], ['oap_hold_l', 'One-arm lock-off hold (left)', 'time']]);
+  assert.deepEqual([r.ex[0].sets[0].kg, r.ex[0].sets[0].r, r.ex[2].sets[0].s], [7.5, 5, 11]);
+  for (const [k, n, t] of STD_OLD) { const x = toRecord({ start: 1, sets: [{ ex: k, kg: 0, reps: 6, t: 1 }] }, info, []).ex[0]; assert.equal(x.t, t, k); assert.notEqual(x.n, k, k + ': named'); }
+  const tk = await pairWith(A);
+  assert.equal((await call('POST', '/api/watch/strength', { bearer: tk, body: { id: 'onearm002', start: nowS() - 30, duration: 20, sets: [{ ex: 'wpush', kg: 10, reps: 8, t: 1 }] } })).status, 200);
+  const e = (await call('GET', '/api/watch/strength/setup', { bearer: tk })).j.ex.find(x => x.id === 'wpush'); assert.deepEqual([e.n, e.t, e.ls], ['Weighted push-ups', 'w', [10, 8]]);
+});
 
 test('summary: week points, change, sessions, streak', async () => {
   const t = await pairWith(A), r = await call('GET', '/api/watch/summary', { bearer: t });
