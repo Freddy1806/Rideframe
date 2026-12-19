@@ -112,7 +112,9 @@ export const GROUPS = ['Legs', 'Shoulders', 'Back', 'Chest', 'Arms', 'Core', 'Ot
 export const EX_GROUP = { squat: 'Legs', frontsquat: 'Legs', legpress: 'Legs', rdl: 'Legs', lunge: 'Legs', legcurl: 'Legs', calf: 'Legs',
   ohp: 'Shoulders', lateral: 'Shoulders',
   pull: 'Back', lat: 'Back', row: 'Back', cable: 'Back', dead: 'Back', oap_90_l: 'Back', oap_90_r: 'Back', oap_neg_l: 'Back', oap_neg_r: 'Back', oap_asst_l: 'Back', oap_asst_r: 'Back',
+  oap_hold_l: 'Back', oap_hold_r: 'Back', oap_negr_l: 'Back', oap_negr_r: 'Back', wpull: 'Back', // 1.14.4
   bench: 'Chest', incline: 'Chest', dip: 'Chest', push: 'Chest', oapu_inc_l: 'Chest', oapu_inc_r: 'Chest', archer_pu: 'Chest', oapu_neg_l: 'Chest', oapu_neg_r: 'Chest',
+  oapu_hold_l: 'Chest', oapu_hold_r: 'Chest', oapu_negr_l: 'Chest', oapu_negr_r: 'Chest', wpush: 'Chest', // 1.14.4
   curl: 'Arms', tri: 'Arms',
   plank: 'Core' };
 const STD_DEF = [
@@ -130,7 +132,12 @@ const STD_DEF = [
   ['std-oapush', 'One-arm push-up', [['push', 2, 10, 60, 'Push-ups', 'bw'], ['oapu_inc_l', 4, 4, 120, 'OA incline left', 'bw'], ['oapu_inc_r', 4, 4, 120, 'OA incline right', 'bw'],
     ['archer_pu', 3, 4, 90, 'Archer push-ups', 'bw'], ['oapu_neg_l', 3, 5, 90, 'OA negative left', 'time'], ['oapu_neg_r', 3, 5, 90, 'OA negative right', 'time']]]];
 /** the standard workouts' exercises that are not in TOP: { k, n, t }, for the server's exercise table (tools/watch-api.mjs catalog) */
-export const STD_EX = [...new Map(STD_DEF.flatMap(([, , l]) => l.filter(x => x[4] && !TOP.some(e => e.id === x[0])).map(x => [x[0], { k: x[0], n: x[4], t: x[5], g: EX_GROUP[x[0]] || 'Other' }]))).values()];
+/** 1.14.4: the exercises of the watch's new one-arm workouts (the watch's own flow is on branch watch-outdoor): negatives in reps, the weighted ones */
+export const STD_NEW = [['oap_negr_r', 'Negatives right', 'bw'], ['oap_negr_l', 'Negatives left', 'bw'], ['oapu_negr_r', 'Negatives right', 'bw'], ['oapu_negr_l', 'Negatives left', 'bw'],
+  ['wpull', 'Weighted pull-ups', 'w'], ['wpush', 'Weighted push-ups', 'w']];
+/** the retired list is empty here: the standard workouts on this branch still use the earlier one-arm exercises */
+export const STD_OLD = [];
+export const STD_EX = [...new Map([...STD_DEF.flatMap(([, , l]) => l), ...STD_NEW.map(([k, n, t]) => [k, 0, 0, 0, n, t])].filter(x => x[4] && !TOP.some(e => e.id === x[0])).map(x => [x[0], { k: x[0], n: x[4], t: x[5], g: EX_GROUP[x[0]] || 'Other' }])).values()];
 export const STD_W = STD_DEF.map(([id, n, l]) => ({ id, n, std: true, it: l.map(([ex, k, r, rest, nm, t]) => { const e = nm ? { n: nm, t } : TOP.find(x => x.id === ex); return [ex, k, r, 0, rest, e.n, e.t]; }) }));
 /** the strength list's workouts: the saved ones (account / watch) first, then the standard ones; a saved one with a standard one's name hides it */
 export const workouts = F => { const s = savedW(F), nm = new Set(s.map(w => String(w.n).toLowerCase())); return [...s, ...STD_W.filter(w => !nm.has(w.n.toLowerCase()))]; };
