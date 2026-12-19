@@ -185,25 +185,30 @@ const RECENT_MAX = 8;
 const EXG_ID = ["squat", "frontsquat", "legpress", "rdl", "lunge", "legcurl", "calf",
     "ohp", "lateral",
     "pull", "lat", "row", "cable", "dead", "oap_90_l", "oap_90_r", "oap_neg_l", "oap_neg_r", "oap_asst_l", "oap_asst_r",
+    "oap_hold_l", "oap_hold_r", "oap_negr_l", "oap_negr_r", "wpull",
     "bench", "incline", "dip", "push", "oapu_inc_l", "oapu_inc_r", "archer_pu", "oapu_neg_l", "oapu_neg_r",
+    "oapu_hold_l", "oapu_hold_r", "oapu_negr_l", "oapu_negr_r", "wpush",
     "curl", "tri",
     "plank"];
 const EXG_G = [0, 0, 0, 0, 0, 0, 0,
     1, 1,
     2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
+    2, 2, 2, 2, 2,
     3, 3, 3, 3, 3, 3, 3, 3, 3,
+    3, 3, 3, 3, 3,
     4, 4,
     5];
-const EXS_ID = ["lateral"];
-const EXS_KG = [7.5];
-const EXS_R = [12];
+// 1.14.4: the weighted pull-ups / push-ups start on 5 kg x 5 / 10 kg x 8 added (js EX_START)
+const EXS_ID = ["lateral", "wpull", "wpush"];
+const EXS_KG = [7.5, 5.0, 10.0];
+const EXS_R = [12, 5, 8];
 const WK_DONE_S = 30;                  // "Workout done" shows this long
 // 1.13.2 (js PAUSE_ROWS, PAUSE_CONF, CONF_MS): the pause list, its confirm step, the ms a tap is dropped after it opened / changed step
 const PAUSE_ROWS = ["Resume", "Save", "Discard"];
 const PAUSE_CONF = ["Keep", "Discard"];
 const CONF_MS = 600;
 // js/watchflow.js VERSION: the menu title shows it
-const RF_VERSION = "1.14.3";
+const RF_VERSION = "1.14.4";
 // pairing states / sum states
 const P_ENTER = 0;
 const P_SENDING = 1;
@@ -402,11 +407,11 @@ function stdWorkouts() as Array<Dictionary> {
             ["legcurl", 3, 12, 0, 60, "Leg curl", "w"], ["calf", 3, 15, 0, 60, "Calf raise", "w"]]),
         stdW("std-full", "Full body", [["squat", 3, 8, 0, 120, "Squat", "w"], ["bench", 3, 8, 0, 120, "Bench press", "w"], ["row", 3, 8, 0, 90, "Barbell row", "w"],
             ["ohp", 3, 10, 0, 90, "Overhead press", "w"], ["plank", 3, 60, 0, 60, "Plank", "time"]]),
-        stdW("std-oapull", "One-arm pull-up", [["pull", 2, 6, 0, 90, "Pull-ups", "bw"], ["oap_90_l", 3, 10, 0, 90, "OA hold 90 left", "time"], ["oap_90_r", 3, 10, 0, 90, "OA hold 90 right", "time"],
-            ["oap_neg_l", 3, 6, 0, 120, "OA negative left", "time"], ["oap_neg_r", 3, 6, 0, 120, "OA negative right", "time"],
-            ["oap_asst_l", 3, 3, 0, 120, "OA assisted left", "bw"], ["oap_asst_r", 3, 3, 0, 120, "OA assisted right", "bw"]]),
-        stdW("std-oapush", "One-arm push-up", [["push", 2, 10, 0, 60, "Push-ups", "bw"], ["oapu_inc_l", 4, 4, 0, 120, "OA incline left", "bw"], ["oapu_inc_r", 4, 4, 0, 120, "OA incline right", "bw"],
-            ["archer_pu", 3, 4, 0, 90, "Archer push-ups", "bw"], ["oapu_neg_l", 3, 5, 0, 90, "OA negative left", "time"], ["oapu_neg_r", 3, 5, 0, 90, "OA negative right", "time"]])
+        // 1.14.4 (the owner 19.12., js STD_DEF): an 8th value 1 = this item and the next alternate set by set (the arms, altOf)
+        stdW("std-oapull", "One-arm pull-up", [["pull", 2, 6, 0, 60, "Pull-ups", "bw"], ["oap_hold_r", 3, 10, 0, 30, "OA lock-off right", "time", 1], ["oap_hold_l", 3, 10, 0, 60, "OA lock-off left", "time"],
+            ["oap_negr_r", 3, 4, 0, 60, "OA neg reps right", "bw", 1], ["oap_negr_l", 3, 4, 0, 90, "OA neg reps left", "bw"], ["wpull", 3, 5, 0, 120, "Weighted pull-ups", "w"]]),
+        stdW("std-oapush", "One-arm push-up", [["push", 2, 10, 0, 60, "Push-ups", "bw"], ["oapu_hold_r", 3, 10, 0, 30, "OA hold right", "time", 1], ["oapu_hold_l", 3, 10, 0, 60, "OA hold left", "time"],
+            ["oapu_negr_r", 3, 4, 0, 60, "OA neg reps right", "bw", 1], ["oapu_negr_l", 3, 4, 0, 90, "OA neg reps left", "bw"], ["wpush", 3, 8, 0, 120, "Weighted push-ups", "w"]])
     ] as Array<Dictionary>;
     gStd = r;
     return r;
@@ -661,6 +666,24 @@ class Flow {
         if (p != null && planItem() != null) { return doneOf(p[1]) + 1; }
         return setsOf(strOf(curEx()["id"])).size() + 1;
     }
+    // js: altOf(F, j) (1.14.4, the owner 19.12.: "10 s right, a pause, then the other arm ... that 3 times"): the item that alternates
+    // with item j set by set, -1 none. An item with an 8th value 1 alternates with the next one; each keeps its own sets, reps and rest
+    function altOf(j as Number) as Number {
+        var a = itAt(j), b = itAt(j + 1), c = itAt(j - 1);
+        if (a != null && b != null) { if (a.size() > 7) { if (numOf(a[7]) == 1) { return j + 1; } } }
+        if (c != null) { if (c.size() > 7) { if (numOf(c[7]) == 1) { return j - 1; } } }
+        return -1;
+    }
+    // js: altNext(F) (1.14.4): after a set on the item now: its partner when that one has sets left (and is not skipped), else -1
+    function altNext() as Number {
+        var p = plan;
+        if (p == null) { return -1; }
+        var j = altOf(p[1]);
+        if (j < 0 || planSkip.indexOf(j) >= 0) { return -1; }
+        var x = itAt(j);
+        if (x == null) { return -1; }
+        return doneOf(j) < numOf(x[1]) ? j : -1;
+    }
     // js: nextOpen(F): the next item with sets left (after the one now, wrapping, skipped ones not), -1 = all done
     function nextOpen() as Number {
         var p = plan;
@@ -877,14 +900,16 @@ class Flow {
     // reps last used for it): the last set of this session, else the last set of its last session (lastUsed), whatever workout row it is
     // in; only an exercise never done takes a workout row's numbers (kg 0 = none: the start value) or the start value
     function prefillOf(e as Dictionary) as Array {
-        var id = strOf(e["id"]), t = exT(e), mine = setsOf(id), n = mine.size(), k = 0.0, r = 0;
+        var id = strOf(e["id"]), t = exT(e), mine = setsOf(id), n = mine.size(), k = 0.0, r = 0, it = planItem();
+        // 1.14.4: a timed exercise on its workout row aims at the row's seconds (the hold clock's target; the time logged runs on to the
+        // second START, so the last one would push the next target up round by round)
+        if (it != null && "time".equals(t)) { if (id.equals(it[0]) && numOf(it[2]) > 0) { return [0.0, numOf(it[2])]; } }
         if (n > 0) { return [fltOf(mine[n - 1]["kg"]), numOf(mine[n - 1]["reps"])]; }
         var lu = lastUsed(e);
         if (lu != null) { return lu; }
         k = "w".equals(t) ? 20.0 : 0.0; r = "time".equals(t) ? 60 : ("bw".equals(t) ? 10 : 8);
         var si = EXS_ID.indexOf(id);
         if (si >= 0) { k = EXS_KG[si]; r = EXS_R[si]; } // 1.14.3: js EX_START
-        var it = planItem();
         if (it != null) { if (id.equals(it[0])) { var pk = fltOf(it[3]); if (pk > 0.0 || !"w".equals(t)) { k = pk; } r = numOf(it[2]); } }
         return [k, r];
     }
@@ -1113,7 +1138,9 @@ class Flow {
         restLen = sr > 0 ? sr : 90;
         if (it != null && p != null) {
             if (numOf(it[4]) > 0) { restLen = numOf(it[4]); }
-            if (doneOf(p[1]) >= numOf(it[1])) { var j = nextOpen(); if (j < 0) { finish(now); return; } p[1] = j; } // the last planned set ends the workout
+            var an = altNext(); // 1.14.4: the other arm next
+            if (an >= 0) { p[1] = an; }
+            else if (doneOf(p[1]) >= numOf(it[1])) { var j = nextOpen(); if (j < 0) { finish(now); return; } p[1] = j; } // the last planned set ends the workout
         }
         restEnd = now + restLen;
         scr = S_REST;

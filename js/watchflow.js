@@ -73,7 +73,7 @@ export const FREE_SESS = 'Free session', AREAS = ['Push', 'Pull', 'Legs', 'Core'
 export const SMODE_SEL = 1;
 export const AREA_DONE = 'Done', AREA_SKIP = 'Skip', AREA_Q = 'What did you train?';
 /** shown in the menu title on the watch and in the preview, so the user can tell which file is on the watch; raise it with every watch file (garmin/source/Flow.mc VERSION) */
-export const VERSION = '1.14.3';
+export const VERSION = '1.14.4';
 /** BACK from the exercise list once sets are logged: nothing is lost without a second step */
 export const END_ROWS = ['Keep training', 'Finish & save', 'Discard'];
 /** 23.11.: every list in screen fractions (watchsim list / tapAt, garmin Draw.list / FlowDelegate.onTap): title, counter, rows [offset, y]
@@ -117,11 +117,14 @@ export const GROUPS = ['Legs', 'Shoulders', 'Back', 'Chest', 'Arms', 'Core', 'Ot
 export const EX_GROUP = { squat: 'Legs', frontsquat: 'Legs', legpress: 'Legs', rdl: 'Legs', lunge: 'Legs', legcurl: 'Legs', calf: 'Legs',
   ohp: 'Shoulders', lateral: 'Shoulders',
   pull: 'Back', lat: 'Back', row: 'Back', cable: 'Back', dead: 'Back', oap_90_l: 'Back', oap_90_r: 'Back', oap_neg_l: 'Back', oap_neg_r: 'Back', oap_asst_l: 'Back', oap_asst_r: 'Back',
+  oap_hold_l: 'Back', oap_hold_r: 'Back', oap_negr_l: 'Back', oap_negr_r: 'Back', wpull: 'Back', // 1.14.4
   bench: 'Chest', incline: 'Chest', dip: 'Chest', push: 'Chest', oapu_inc_l: 'Chest', oapu_inc_r: 'Chest', archer_pu: 'Chest', oapu_neg_l: 'Chest', oapu_neg_r: 'Chest',
+  oapu_hold_l: 'Chest', oapu_hold_r: 'Chest', oapu_negr_l: 'Chest', oapu_negr_r: 'Chest', wpush: 'Chest', // 1.14.4
   curl: 'Arms', tri: 'Arms',
   plank: 'Core' };
-/** 1.14.3: a never done exercise's start [kg, reps] where 20 kg x 8 does not fit (the owner: lateral raises; Flow.mc EXS_ID / EXS_KG / EXS_R) */
-export const EX_START = { lateral: [7.5, 12] };
+/** 1.14.3: a never done exercise's start [kg, reps] where 20 kg x 8 does not fit (the owner: lateral raises; Flow.mc EXS_ID / EXS_KG / EXS_R);
+ *  1.14.4: the weighted pull-ups / push-ups (kg = the weight added to the body) */
+export const EX_START = { lateral: [7.5, 12], wpull: [5, 5], wpush: [10, 8] };
 /** the free picker's order (indices into setup.ex): done lately, then the 20 standard exercises, then everything else (own ones) */
 export function order(setup) {
   const ex = setup.ex, at = id => ex.findIndex(e => e.id === id), out = [];
@@ -141,16 +144,22 @@ const STD_DEF = [
   ['std-upper', 'Upper body', [['bench', 3, 8, 120], ['row', 3, 8, 120], ['ohp', 3, 10, 90], ['lat', 3, 10, 90], ['curl', 3, 12, 60], ['tri', 3, 12, 60]]],
   ['std-lower', 'Lower body', [['frontsquat', 3, 8, 120], ['dead', 3, 5, 120], ['lunge', 3, 10, 90], ['legcurl', 3, 12, 60], ['calf', 3, 15, 60]]],
   ['std-full', 'Full body', [['squat', 3, 8, 120], ['bench', 3, 8, 120], ['row', 3, 8, 90], ['ohp', 3, 10, 90], ['plank', 3, 60, 60]]],
-  // 25.11. (Freddy: one-arm pull-up and one-arm push-up as standard workouts, his own plan revised). One exercise per arm with the keys of
-  // js/kraftguide.js (oap_neg_l …) so phone and watch share the history; holds and negatives are timed (seconds); a 5th / 6th value = name, type.
-  ['std-oapull', 'One-arm pull-up', [['pull', 2, 6, 90], ['oap_90_l', 3, 10, 90, 'OA hold 90 left', 'time'], ['oap_90_r', 3, 10, 90, 'OA hold 90 right', 'time'],
-    ['oap_neg_l', 3, 6, 120, 'OA negative left', 'time'], ['oap_neg_r', 3, 6, 120, 'OA negative right', 'time'],
-    ['oap_asst_l', 3, 3, 120, 'OA assisted left', 'bw'], ['oap_asst_r', 3, 3, 120, 'OA assisted right', 'bw']]],
-  ['std-oapush', 'One-arm push-up', [['push', 2, 10, 60, 'Push-ups', 'bw'], ['oapu_inc_l', 4, 4, 120, 'OA incline left', 'bw'], ['oapu_inc_r', 4, 4, 120, 'OA incline right', 'bw'],
-    ['archer_pu', 3, 4, 90, 'Archer push-ups', 'bw'], ['oapu_neg_l', 3, 5, 90, 'OA negative left', 'time'], ['oapu_neg_r', 3, 5, 90, 'OA negative right', 'time']]]];
+  // 1.14.4 (the owner 19.12., his own plan): one-arm pull-up = 2 x 6 pull-ups (warm-up), a 10 s one-arm hold right / 30 s / left / 60 s,
+  // 3 rounds, one-arm negatives with help (reps) right / 60 s / left / 90 s, 3 rounds of 4, then 3 x 5 weighted pull-ups; the push-up the
+  // same on the floor. A 5th / 6th value = name, type; a 7th (1) = this item and the next alternate set by set (the arms: altOf). The holds
+  // use the phone's keys (js/kraftguide.js oap_hold, oapu_hold: timed, shared history); negatives in reps and the weighted ones are new keys.
+  ['std-oapull', 'One-arm pull-up', [['pull', 2, 6, 60], ['oap_hold_r', 3, 10, 30, 'OA lock-off right', 'time', 1], ['oap_hold_l', 3, 10, 60, 'OA lock-off left', 'time'],
+    ['oap_negr_r', 3, 4, 60, 'OA neg reps right', 'bw', 1], ['oap_negr_l', 3, 4, 90, 'OA neg reps left', 'bw'], ['wpull', 3, 5, 120, 'Weighted pull-ups', 'w']]],
+  ['std-oapush', 'One-arm push-up', [['push', 2, 10, 60], ['oapu_hold_r', 3, 10, 30, 'OA hold right', 'time', 1], ['oapu_hold_l', 3, 10, 60, 'OA hold left', 'time'],
+    ['oapu_negr_r', 3, 4, 60, 'OA neg reps right', 'bw', 1], ['oapu_negr_l', 3, 4, 90, 'OA neg reps left', 'bw'], ['wpush', 3, 8, 120, 'Weighted push-ups', 'w']]]];
+/** 1.14.4: the exercises of the one-arm workouts before 1.14.4 (25.11.): no longer in a standard workout, but in the history of phone and
+ *  watch (an older watch may still send them), so the server keeps their names and types and the watch their groups */
+export const STD_OLD = [['oap_90_l', 'OA hold 90 left', 'time'], ['oap_90_r', 'OA hold 90 right', 'time'], ['oap_neg_l', 'OA negative left', 'time'], ['oap_neg_r', 'OA negative right', 'time'],
+  ['oap_asst_l', 'OA assisted left', 'bw'], ['oap_asst_r', 'OA assisted right', 'bw'], ['oapu_inc_l', 'OA incline left', 'bw'], ['oapu_inc_r', 'OA incline right', 'bw'],
+  ['archer_pu', 'Archer push-ups', 'bw'], ['oapu_neg_l', 'OA negative left', 'time'], ['oapu_neg_r', 'OA negative right', 'time']];
 /** the standard workouts' exercises that are not in TOP: { k, n, t }, for the server's exercise table (tools/watch-api.mjs catalog) */
-export const STD_EX = [...new Map(STD_DEF.flatMap(([, , l]) => l.filter(x => x[4] && !TOP.some(e => e.id === x[0])).map(x => [x[0], { k: x[0], n: x[4], t: x[5], g: EX_GROUP[x[0]] || 'Other' }]))).values()]; // 1.14.3: the group from EX_GROUP
-export const STD_W = STD_DEF.map(([id, n, l]) => ({ id, n, std: true, it: l.map(([ex, k, r, rest, nm, t]) => { const e = nm ? { n: nm, t } : TOP.find(x => x.id === ex); return [ex, k, r, 0, rest, e.n, e.t]; }) }));
+export const STD_EX = [...new Map([...STD_DEF.flatMap(([, , l]) => l), ...STD_OLD.map(([k, n, t]) => [k, 0, 0, 0, n, t])].filter(x => x[4] && !TOP.some(e => e.id === x[0])).map(x => [x[0], { k: x[0], n: x[4], t: x[5], g: EX_GROUP[x[0]] || 'Other' }])).values()]; // 1.14.3: the group from EX_GROUP; 1.14.4: STD_OLD too
+export const STD_W = STD_DEF.map(([id, n, l]) => ({ id, n, std: true, it: l.map(([ex, k, r, rest, nm, t, alt]) => { const e = nm ? { n: nm, t } : TOP.find(x => x.id === ex), x = [ex, k, r, 0, rest, e.n, e.t]; if (alt) x.push(1); return x; }) })); // 1.14.4: [.., 1] alternates with the next item
 /** the strength list's workouts: the saved ones (account / watch) first, then the standard ones; a saved one with a standard one's name hides it */
 export const workouts = F => { const s = savedW(F), nm = new Set(s.map(w => String(w.n).toLowerCase())); return [...s, ...STD_W.filter(w => !nm.has(w.n.toLowerCase()))]; };
 /** 23.11.: a workout in progress: plan = { w (index into workouts), i (the item now), on (false while a free exercise is done in between), skip: [items] };
@@ -162,6 +171,15 @@ export const planItem = F => F.plan && F.plan.on ? planIts(F)[F.plan.i] || null 
 export const doneOf = (F, i) => F.sets.filter(s => s.pi === i).length;
 /** the number of the set being entered (1 = first set of this exercise in this session; in a workout: of this item) */
 export const setNo = F => planItem(F) ? doneOf(F, F.plan.i) + 1 : F.sets.filter(s => s.ex === curEx(F).id).length + 1;
+/* ---- 1.14.4 (the owner 19.12.: "10 s right, a pause, then the other arm ... that 3 times"): two items that alternate set by set. An
+ *      item with an 8th value 1 alternates with the next one: after a set on either, the other comes next while it has sets left (and is
+ *      not skipped); each keeps its own sets, reps and rest (right: 30 s before the left arm, left: 60 s before the right arm). So the list
+ *      shows one row per arm with "1/3 sets", the set screen SET 2 OF 3, and the summary / "Save as workout" see two items. (Flow.mc altOf,
+ *      altNext) ---- */
+/** the item that alternates with item j, -1 none */
+export function altOf(F, j) { const a = planIts(F); if (a[j] && a[j][7] === 1 && a[j + 1]) return j + 1; if (j > 0 && a[j - 1] && a[j - 1][7] === 1) return j - 1; return -1; }
+/** after a set on the item now: its partner when that one has sets left, else -1 */
+function altNext(F) { const j = altOf(F, F.plan.i), a = planIts(F); return j >= 0 && !F.plan.skip.includes(j) && doneOf(F, j) < a[j][1] ? j : -1; }
 /** the next planned item with sets left (after the one now, wrapping; skipped ones not), -1 = all done */
 function nextOpen(F) { const it = planIts(F), n = it.length; for (let k = 1; k <= n; k++) { const j = (F.plan.i + k) % n; if (!F.plan.skip.includes(j) && doneOf(F, j) < it[j][1]) return j; } return -1; }
 /** the exercise list's rows, [setup index, planned item or -1]: in a workout its items first (in its order), then every other exercise in the free order */
@@ -256,12 +274,15 @@ export function prefillOf(F, e) {
   // 1.14.2 (the owner 18.12.: every exercise always starts with the weight and reps last used for it): the last set of this session, else
   // the last set of its last session (lastUsed), whatever workout row it is in; only an exercise never done takes a workout row's numbers
   // (kg 0 = none: the start value) or the start value
+  // 1.14.4: a timed exercise on its workout row aims at the row's seconds: they are the target of the hold clock (its cue), and the time
+  // logged runs on to the second START, so the last one would push the next target up round by round (10 s, 12 s, 13 s ...)
+  const it = planItem(F); if (e.t === 'time' && it && it[0] === e.id && it[2] > 0) return [0, it[2]];
   const mine = F.sets.filter(s => s.ex === e.id), n = mine.length;
   if (n) return [mine[n - 1].kg, mine[n - 1].reps];
   const lu = lastUsed(e); if (lu) return lu;
   let kg = e.t === 'w' ? 20 : 0, reps = e.t === 'time' ? 60 : e.t === 'bw' ? 10 : 8;
   if (EX_START[e.id]) [kg, reps] = EX_START[e.id]; // 1.14.3
-  const it = planItem(F); if (it && it[0] === e.id) { if (it[3] > 0 || e.t !== 'w') kg = it[3]; reps = it[2]; }
+  if (it && it[0] === e.id) { if (it[3] > 0 || e.t !== 'w') kg = it[3]; reps = it[2]; }
   return [kg, reps];
 }
 export function prefill(F) { [F.kg, F.reps] = prefillOf(F, curEx(F)); }
@@ -416,7 +437,9 @@ export function completeSet(F, now) {
   else F.cues.push('set');
   F.sets.push(set);
   F.restLen = it && it[4] > 0 ? it[4] : F.setup.rest || 90;
-  if (it && doneOf(F, F.plan.i) >= it[1]) { const j = nextOpen(F); if (j < 0) { finish(F, now); return; } F.plan.i = j; } // the last planned set ends the workout
+  const alt = it ? altNext(F) : -1; // 1.14.4: the other arm next
+  if (alt >= 0) F.plan.i = alt;
+  else if (it && doneOf(F, F.plan.i) >= it[1]) { const j = nextOpen(F); if (j < 0) { finish(F, now); return; } F.plan.i = j; } // the last planned set ends the workout
   F.restEnd = now + F.restLen; F.scr = SCR.REST;
 }
 function endRest(F, cue) { F.restEnd = 0; if (planItem(F)) goPlan(F); else choose(F, F.cur); if (cue) F.cues.push('rest'); }

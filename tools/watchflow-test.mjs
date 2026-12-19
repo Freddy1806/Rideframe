@@ -2,7 +2,7 @@
 // prefill, record detection, queue and retry. Usage: node --test tools/watchflow-test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newFlow, handle, SCR, MENU, setAcct, ACCT_MAX, END_ROWS, LIST_LAY, DRAG_ROW, curEx, setNo, doneOf, tplOf, saveOffer, pickRows, restLeft, sent, paired, setSetup, clock, homeItems, homeSub, HOME_FIT, HOME_LAY, homeTop, listItems, recPages, routeInfo, setRoute, NEXT_VER, setRoutes, routeFace, routeNav, setConfig, order, planItem, LAP_SECS, RESUME_MS, RESUME_N, PAUSE_MS, autoPause, ERR_ROW, ERR_MAX, PAUSE_ROWS, PAUSE_CONF, CONF_MS, pausedTime, lastSet, lastParts, lastTxt, keepLast, loading, stepOf, dragRow, DRAG_MENU, SWIPE_ROWS, STD_W, workouts, savedW, VERSION, healthBody, HEALTH_KEYS, DEMO_HEALTH, wheelOn, wheelVals, wheelAt, wheelTitle, WHEEL_TITLE, lastUsed, prefillOf, exGroup, GROUPS, PG_RECENT, EX_GROUP, EX_START, recentIdx, rowsOf, KG_STEP, KG_MAX, REPS_MAX, SEC_STEP, SEC_MAX } from '../js/watchflow.js';
+import { newFlow, handle, SCR, MENU, setAcct, ACCT_MAX, END_ROWS, LIST_LAY, DRAG_ROW, curEx, setNo, doneOf, tplOf, saveOffer, pickRows, restLeft, sent, paired, setSetup, clock, homeItems, homeSub, HOME_FIT, HOME_LAY, homeTop, listItems, recPages, routeInfo, setRoute, NEXT_VER, setRoutes, routeFace, routeNav, setConfig, order, planItem, LAP_SECS, RESUME_MS, RESUME_N, PAUSE_MS, autoPause, ERR_ROW, ERR_MAX, PAUSE_ROWS, PAUSE_CONF, CONF_MS, pausedTime, lastSet, lastParts, lastTxt, keepLast, loading, stepOf, dragRow, DRAG_MENU, SWIPE_ROWS, STD_W, workouts, savedW, VERSION, healthBody, HEALTH_KEYS, DEMO_HEALTH, wheelOn, wheelVals, wheelAt, wheelTitle, WHEEL_TITLE, lastUsed, prefillOf, exGroup, GROUPS, PG_RECENT, EX_GROUP, EX_START, recentIdx, rowsOf, KG_STEP, KG_MAX, REPS_MAX, SEC_STEP, SEC_MAX, STD_OLD, altOf } from '../js/watchflow.js';
 import { readFileSync } from 'node:fs';
 import { FIELDS, defaults, validate, compact, fieldText, zoneOf, MORE, TOP } from '../js/watchfields.js';
 
@@ -514,8 +514,9 @@ test('standard workouts: built in, sensible sets, reps and rest; kg 0; the same 
   assert.deepEqual(STD_W.map(w => w.n), ['Push day', 'Pull day', 'Leg day', 'Upper body', 'Lower body', 'Full body', 'One-arm pull-up', 'One-arm push-up']);
   const top = new Map(TOP.map(e => [e.id, e]));
   for (const w of STD_W) { assert.ok(w.std && /^std-/.test(w.id)); assert.ok(w.it.length >= 4 && w.it.length <= 7, w.n);
-    for (const [ex, k, r, kg, rest, nm, t] of w.it) { const e = top.get(ex); if (e) { assert.equal(nm, e.n); assert.equal(t, e.t); } else { assert.match(w.id, /^std-oap/); assert.ok(nm.length <= 18 && ['bw', 'time'].includes(t), `${w.n}: ${ex}`); }
-      assert.ok(k >= 2 && k <= 4 && kg === 0 && rest >= 60 && rest <= 120 && (t === 'time' ? r >= 5 && r <= 60 : r >= 3 && r <= 15), `${w.n}: ${ex} ${k}×${r} ${rest}s`); } }
+    for (const [ex, k, r, kg, rest, nm, t, alt] of w.it) { const e = top.get(ex); if (e) { assert.equal(nm, e.n); assert.equal(t, e.t); } else { assert.match(w.id, /^std-oap/); assert.ok(nm.length <= 18 && ['w', 'bw', 'time'].includes(t), `${w.n}: ${ex}`); }
+      assert.ok(alt === undefined || (alt === 1 && /^std-oap/.test(w.id)), `${w.n}: ${ex} alternates (1.14.4: the one-arm workouts only)`);
+      assert.ok(k >= 2 && k <= 4 && kg === 0 && rest >= (alt ? 30 : 60) && rest <= 120 && (t === 'time' ? r >= 5 && r <= 60 : r >= 3 && r <= 15), `${w.n}: ${ex} ${k}×${r} ${rest}s`); } }
   // the same six in garmin/source/Flow.mc stdWorkouts, item by item
   const mc = readFileSync(new URL('../garmin/source/Flow.mc', import.meta.url), 'utf8');
   for (const w of STD_W) { assert.ok(mc.includes(`stdW("${w.id}", "${w.n}", [`), `Flow.mc has ${w.n}`);
@@ -649,7 +650,7 @@ test('1.14.0 Free session: one row starts a timed recording; START = the pause l
 });
 /* ---- 1.14.3 the exercise list in groups ---- */
 test('1.14.3 every standard exercise has exactly one group, from one table; lateral raise is a standard exercise (Shoulders, 7.5 kg x 12)', () => {
-  const std = new Set([...TOP.map(e => e.id), ...STD_W.flatMap(w => w.it.map(x => x[0]))]);
+  const std = new Set([...TOP.map(e => e.id), ...STD_W.flatMap(w => w.it.map(x => x[0])), ...STD_OLD.map(x => x[0])]); // 1.14.4: the retired one-arm exercises keep their group
   for (const id of std) assert.ok(GROUPS.slice(0, 6).includes(EX_GROUP[id]), id + ': a group (not Other)');
   for (const id of Object.keys(EX_GROUP)) assert.ok(std.has(id), id + ': in the table but not a standard exercise');
   assert.deepEqual(GROUPS, ['Legs', 'Shoulders', 'Back', 'Chest', 'Arms', 'Core', 'Other']);
