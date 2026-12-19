@@ -75,7 +75,7 @@ checker is too strict at first, VS Code Settings → Monkey C → Type Check Lev
 random buttons, taps, swipes, drags and wheel turns plus scripted trips through the indoor trainer (a pretend FTMS trainer over
 `E_BLE`) and a saved run, and draws every screen with `Draw.screen` on the watch's own fonts (it fails when TREC, PAUSE, TSUM, RSUM
 or another main screen was never reached); `measureFonts` logs the fonts' height / ascent / descent and worst-case widths (to compare
-with `js/watchfontdata.js`); `layoutCheck` checks the layout helpers on worst-case texts. `ZzPauseTest.mc` (1.13.2): the pause list in four modes (run, trainer free ride, trainer workout, strength: Resume, Save with its upload, Discard → Keep, Discard → Discard), BACK = lap, the tap guard, and `KeyPad` (once per press; a late hold timer keeps the short press). `ZzWheelTest.mc` (1.14.2): the set screen's wheel (`wheelSet`) and the last used numbers (`wheelStartsLast`). Run them per watch, also with the fenix 8's
+with `js/watchfontdata.js`); `layoutCheck` checks the layout helpers on worst-case texts. `ZzPauseTest.mc` (1.13.2): the pause list in four modes (run, trainer free ride, trainer workout, strength: Resume, Save with its upload, Discard → Keep, Discard → Discard), BACK = lap, the tap guard, and `KeyPad` (once per press; a late hold timer keeps the short press). `ZzWheelTest.mc` (1.14.2): the set screen's wheel (`wheelSet`) and the last used numbers (`wheelStartsLast`). `ZzOneArmTest.mc` (1.14.4): the standard One-arm pull-up and One-arm push-up walked set by set (`oneArmPull`, `oneArmPush`: the hold clock and its cues, the arms alternating, the rests, the end, the summary) and their exercise list (`oneArmList`). Run them per watch, also with the fenix 8's
 font size setting at its largest:
 
 ```sh
@@ -243,8 +243,9 @@ Ported from `js/watchflow.js` / `js/watchfields.js` / `js/watchsim.js` / `js/wat
   the workout). A workout set may also be left for a free exercise and picked up again from the list. Events `E_SCROLL`,
   `E_DONE`, `E_START_HOLD`. Front squat (`frontsquat`) is in the top list and the phone catalogue.
 - **Timed exercises** (`t: "time"`, reps are seconds): watch only (the preview has no clock for it): the first START
-  starts the hold clock (counts up, "of 1:00" below), a triple vibration at the planned time, the second START logs
-  the seconds held; BACK while it runs cancels it.
+  starts the hold clock (counts up, "of 1:00" below) with a short vibration (`C_START`), a triple vibration at the planned time
+  (`C_HOLD`; the clock runs on), the second START logs the seconds held; BACK while it runs cancels it. 1.14.4: on its workout row a
+  timed exercise always aims at the row's seconds (`prefillOf`), so a hold logged a little late does not raise the next target.
 - **Route page and segment popup**: drawing and state (`Flow.setRoute`, `E_SEG` events, `Draw.routePage`,
   `Draw.segScreen`) like the preview, fed since 19.11. by the watch itself (see below). `DEMO_FEED` in `Recorder.mc`
   (`false`): set it `true` in the simulator without a phone to get the demo routes (Riverside 8k chosen) and a demo
@@ -433,7 +434,7 @@ the `(:glance)` app class so the glance does not load it. 19.11.: segments (8 ×
 kept as flat `Array<Float>` (x, y, metres along; the route also u, v), about 3 000 numbers at most; no per-second lists.
 The JSON answers (< 8 KB, < 12 KB) are dropped after they are turned into these arrays.
 
-## VERIFY items (55 + 1.14.2: Wheel.mc 3, Nav.mc 2, ZzWheelTest 1)
+## VERIFY items (55 + 1.14.2: Wheel.mc 3, Nav.mc 2, ZzWheelTest 1 + 1.14.4: Flow.mc 1, ZzOneArmTest 1)
 
 `grep -rn VERIFY source manifest.xml resources`
 
@@ -464,6 +465,8 @@ The JSON answers (< 8 KB, < 12 KB) are dropped after they are turned into these 
 - **Wheel.mc** (3, 1.14.2): the firmware places a `WatchUi.Text` from `getDrawable` in its row (centred by the layout constants) and the
   fonts fit; the `:title` Text sits in the title area and 16 characters of XTINY fit; `onAccept`'s values are the columns' `getValue`.
 - **Nav.mc** (1.14.2, 2 more): `pushView` from `onTap` shows the Picker at once; whether the firmware sends an accept right after the opening tap.
+- **Flow.mc** (1, 1.14.4): `C_HOLD` (the hold's triple vibration) is felt mid-hold and comes 9 to 10 s after the START of a 10 s hold.
+- **tests/ZzOneArmTest.mc** (1, 1.14.4): the casts of the plan's entries (`x[1] as Float`) pass the type checker.
 - **manifest.xml** (1): product ids.
 - **resources/drawables/drawables.xml** (1): launcher icon size.
 
@@ -546,6 +549,9 @@ becoming a second session.
     auto pause at traffic lights (it stays paused while the arm moves, resumes within about 3 s of riding off), the saved activity in Garmin Connect with the right sport and laps.
 12. A ride with a power meter and a cadence sensor paired on the watch: power, 3 s power, NP and cadence fields fill.
 13. A guided workout with a plank: the hold clock and its vibration at the planned time.
+    1.14.4: One-arm pull-up: START on "OA lock-off right" gives a short buzz, the triple buzz comes at 10 s and is felt while
+    hanging on one arm; START logs; the rest (30 s) says OA LOCK-OFF LEFT; after the left arm 60 s, then the right again, three
+    times; the negatives alternate the same way (60 / 90 s); Weighted pull-ups start on 5 kg x 5; the last set ends the workout.
 14. 1.14.3: the exercise list's two steps. A group row opens its exercises at once (a new menu, focus on the first row). BACK
     in a group lands on that group's row. MENU in the footer opens the menu on both steps. After a set, BACK shows the exercise
     focused in Recent, and one START picks it again.
@@ -563,6 +569,53 @@ becoming a second session.
    `Draw.screen`: the frame shows the time and ERR, the next frames recover.
 4. **After a real crash**: the start menu's first row (`crash? @mm:ss mem used/total k 1.13.4` or `closed @…`), and the
    simulator / `CIQ_LOG.YML` (GARMIN/APPS/LOGS on the watch) for the VM error and its line.
+
+## 1.14.4: the owner's one-arm pull-up and push-up plans; the arms alternate set by set
+
+**The plans** (the owner 19.12.: "twice 6 pull-ups as warm-up, then hold 10 s with the right arm, a pause, the other arm, always with
+vibration, that 3 times; then negatives with help, one arm each, 4 reps; at the end weighted pull-ups, 3 sets"; the same for push-ups).
+The two standard workouts keep their names and ids and get new items (js `STD_DEF` = `Flow.mc stdWorkouts`):
+
+| One-arm pull-up (`std-oapull`) | sets × reps | rest after | One-arm push-up (`std-oapush`) | sets × reps | rest after |
+| --- | --- | --- | --- | --- | --- |
+| Pull-ups (`pull`, bw) | 2 × 6 | 60 s | Push-ups (`push`, bw) | 2 × 10 | 60 s |
+| OA lock-off right (`oap_hold_r`, timed) | 3 × 10 s | 30 s | OA hold right (`oapu_hold_r`, timed) | 3 × 10 s | 30 s |
+| OA lock-off left (`oap_hold_l`, timed) | 3 × 10 s | 60 s | OA hold left (`oapu_hold_l`, timed) | 3 × 10 s | 60 s |
+| Negatives right (`oap_negr_r`, bw) | 3 × 4 | 60 s | Negatives right (`oapu_negr_r`, bw) | 3 × 4 | 60 s |
+| Negatives left (`oap_negr_l`, bw) | 3 × 4 | 90 s | Negatives left (`oapu_negr_l`, bw) | 3 × 4 | 90 s |
+| Weighted pull-ups (`wpull`, w) | 3 × 5 | 120 s | Weighted push-ups (`wpush`, w) | 3 × 8 | 120 s |
+
+The order done: warm-up, then R L R L R L holds, then R L R L R L negatives, then the weighted sets; the last set ends the workout
+(17 sets, 6 exercises).
+
+**Alternating items** (`altOf`, `altNext`, js and Flow.mc): an item with an 8th value `1` alternates with the next item set by set.
+After a set on either, the other comes next while it has sets left and is not skipped; else the usual rule (the same item while it has
+sets left, then `nextOpen`). Each arm stays one item with its own sets, reps and rest. So the exercise list has one row per arm ("0/3
+sets, 0:10"), the set screen says SET 2 OF 3, the rest screen names the other arm, undo / skip / Change exercise work as before, the
+summary has one page per exercise and "Save as workout?" is not asked when it was done as planned. Six repeated one-set items were the
+other way; they work too (every set carries its item, `pi`), but the list would show six nearly equal rows with "0/1 sets" and every
+hold would be SET 1 OF 1. Saved workouts (phone / "Save as workout") have no 8th value: a changed standard one-arm workout saved under
+its name runs its items one after the other.
+
+**Exercises.** History is shared with the phone by key, and a key has one type. The holds use the phone's guided keys (js/kraftguide.js:
+`oap_hold_*` "One-arm lock-off hold", `oapu_hold_*` "One-arm push-up hold", both timed); the server's short names were already "OA
+lock-off right" / "OA hold right". The timed `oap_neg_*` / `oapu_neg_*` could not take reps, so the reps negatives are new keys
+(`oap_negr_*`, `oapu_negr_*`, bodyweight: + kg possible). There was no weighted pull-up or push-up, so `wpull` / `wpush` are new
+(weighted, kg = the weight added; never done they start on 5 kg × 5 / 10 kg × 8: js `EX_START`, Flow.mc `EXS_*`). The old one-arm
+exercises (`oap_90_*`, `oap_neg_*`, `oap_asst_*`, `oapu_inc_*`, `archer_pu`, `oapu_neg_*`) are in no standard workout now; js
+`STD_OLD` keeps them in `STD_EX` (the server's catalogue: an older watch may still send them) and they keep their groups.
+
+**The hold's target.** A timed exercise on its workout row now starts on the row's seconds (js / Flow.mc `prefillOf`), not on the last
+time logged: the clock runs on after the 10 s cue until the second START, so "last used" pushed the target up round by round (10, 12,
+13 s ...). Outside a workout the last used seconds stay (1.14.2).
+
+**Rest screen.** "NEXT: <name>" that does not fit shows the name alone before it is cut (`drawRest`: "OA LOCK-OFF LEFT", not "NEXT:
+OA LOCK-OFF LE.").
+
+**Server** (tools/watch-api.mjs): the short names of the new keys in `SHORT`; the catalogue takes them from js `STD_EX` as before.
+Tests: `tools/watchflow-test.mjs` (both workouts walked set by set: order, prefill, SET n OF m, rests, the end, the summary, no save
+question; the list, undo, skip; the hold's target; names, types, groups; the rest screen's NEXT on four watches), `tools/watch-test.mjs`
+(names, types, added kg; the old keys still named), `tests/ZzOneArmTest.mc`.
 
 ## 1.14.3: the exercise list in groups (Recent on top); lateral raise starts on 7.5 kg × 12
 
@@ -590,8 +643,8 @@ trainer chooser (`tlev` / `tcat`). `Flow.pgrp` (js `F.pgrp`) holds the step: -1 
 | --- | --- |
 | Legs | squat, frontsquat, legpress, rdl, lunge, legcurl, calf |
 | Shoulders | ohp, lateral |
-| Back | pull, lat, row, cable, dead, oap_90_l / _r, oap_neg_l / _r, oap_asst_l / _r |
-| Chest | bench, incline, dip, push, oapu_inc_l / _r, archer_pu, oapu_neg_l / _r |
+| Back | pull, lat, row, cable, dead, oap_90_l / _r, oap_neg_l / _r, oap_asst_l / _r; 1.14.4: oap_hold_l / _r, oap_negr_l / _r, wpull |
+| Chest | bench, incline, dip, push, oapu_inc_l / _r, archer_pu, oapu_neg_l / _r; 1.14.4: oapu_hold_l / _r, oapu_negr_l / _r, wpush |
 | Arms | curl, tri |
 | Core | plank |
 

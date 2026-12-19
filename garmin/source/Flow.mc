@@ -2069,6 +2069,8 @@ class Flow {
             var g = seg;
             if (g != null) { if ("end".equals(g["k"]) && now >= numOf(g["until"])) { seg = null; } }
             if (scr == S_REST && now >= restEnd) { endRest(true); }
+            // VERIFY (1.14.4, the owner's 10 s one-arm holds): C_HOLD's triple vibration is felt mid-hold on the fenix 8; now and holdAt are
+            // whole seconds and the tick runs every TICK_MS, so it comes 9 to 10 s after the START (the seconds logged: until the second START)
             if (scr == S_SET && holdAt > 0 && !holdCued && now - holdAt >= reps) { holdCued = true; cues.add(C_HOLD); }
             return;
         }

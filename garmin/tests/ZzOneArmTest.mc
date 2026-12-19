@@ -43,6 +43,7 @@ module OneArmKit {
     }
     // one planned set x (the k-th): checked, held or logged, the rest checked and run out; the next second to go on with
     function step(F as Flow, x as Array, k as Number, now as Number) as Number {
+        // VERIFY (1.14.4): the casts of the plan's Array entries (x[1] as Float, x[2] as Number) pass the type checker
         var id = x[0] as String, m = id + " #" + (k + 1), it = F.planItem();
         Test.assertMessage(F.scr == S_SET && id.equals(strOf(F.curEx()["id"])), m + ": its set screen, got " + strOf(F.curEx()["id"]));
         Test.assertMessage(F.kg == (x[1] as Float) && F.reps == (x[2] as Number), m + ": prefilled, got " + F.kg + " x " + F.reps);
