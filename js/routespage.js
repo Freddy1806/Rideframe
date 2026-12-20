@@ -7,6 +7,7 @@ import { parseRoute, makeRoute } from './navroute.js';
 import { profilePath, etaSeconds, defaultSpeed, hm } from './navguide.js';
 import { nav, signedIn, ensureMan, preloadTiles, online } from './navapi.js';
 import { TILES, LABELS, ATTR, NATIVE_MAX } from './maptiles.js';
+import { voice } from './navui.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const SRC = { plan: 'Planned', komoot: 'Komoot', file: 'File', strava: 'Strava', ride: 'Ride' };
@@ -127,6 +128,7 @@ export function drawRoute(box, r) {
 }
 /** Navigate: this route on the ride screen; maneuvers and the offline map are fetched once more when still missing */
 export function navigate(r) {
+  voice.unlock(); // a tap: iOS lets the page speak from now on
   C.use(r); C.render(); C.flash(`Route: ${short(r.name, 24)}`);
   if (!r.man?.length || !r.offline?.ok) afterSave(r, () => C.refreshNav?.());
 }

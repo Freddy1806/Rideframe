@@ -134,6 +134,9 @@ function tile(z, x, y, labels, dark) {
   await p.click('.rhome .oroute .oinfo b'); await p.waitForSelector('.rprev #pvGo'); await p.clock.runFor(400);
   const pv = await p.textContent('.rprev'); ok(/1\.7/.test(pv) && /Turns/.test(pv) && /Street turns/.test(pv) && /Planned/.test(pv), 'preview: numbers, street turns, source');
   await shot('05_route_preview'); await noSide('preview');
+  await p.click('#pvEdit'); await p.waitForSelector('.rplan input[data-i="1"]'); await p.clock.runFor(300);
+  ok((await p.inputValue('.rplan input[data-i="1"]')) === 'Weimar Hauptbahnhof' && !(await p.isDisabled('#plGo')), 'Edit: the planner opens with the planned points and the route');
+  await p.click('#plBack'); await p.clock.runFor(200); await p.click('.rhome .oroute .oinfo b'); await p.waitForSelector('.rprev #pvGo'); await p.clock.runFor(300);
 
   // navigate
   await p.click('#pvGo'); await p.waitForSelector('#oStart'); await p.clock.runFor(300);
