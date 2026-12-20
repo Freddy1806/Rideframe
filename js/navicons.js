@@ -22,10 +22,10 @@ const P = {
 /** the roundabout: a ring, the way in from below, the way out at the exit's side; the exit number in the middle */
 function ring(exit) {
   const n = Math.max(1, Math.min(8, exit || 2)), a = -Math.min(n - 1, 3) * 90 + (n > 4 ? 30 : 0), r = a * Math.PI / 180; // 1st exit right, 2nd straight on, 3rd left, 4th back
-  const ex = 24 + 11 * Math.cos(r), ey = 22 + 11 * Math.sin(r), ox = 24 + 20 * Math.cos(r), oy = 22 + 20 * Math.sin(r);
-  return `<circle cx="24" cy="22" r="11" fill="none" stroke="currentColor" stroke-width="4" opacity=".45"/><path d="M24 46V33" ${S}/>`
+  const ex = 24 + 10 * Math.cos(r), ey = 26 + 10 * Math.sin(r), ox = 24 + 18 * Math.cos(r), oy = 26 + 18 * Math.sin(r);
+  return `<circle cx="24" cy="26" r="10" fill="none" stroke="currentColor" stroke-width="4" opacity=".45"/><path d="M24 47V36" ${S}/>`
     + `<path d="M${ex.toFixed(1)} ${ey.toFixed(1)}L${ox.toFixed(1)} ${oy.toFixed(1)}" ${S}/>${head(ox, oy, a + 90)}`
-    + (exit ? `<text x="24" y="27" text-anchor="middle" font-size="13" font-weight="900" fill="currentColor" stroke="none">${n}</text>` : '');
+    + (exit ? `<text x="24" y="30.5" text-anchor="middle" font-size="13" font-weight="900" fill="currentColor" stroke="none">${n}</text>` : '');
 }
 /** svg markup for a maneuver kind */
 export function manIcon(k, exit, cls = 'nico') {

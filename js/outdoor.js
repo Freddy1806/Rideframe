@@ -7,7 +7,12 @@ import { db, uid } from './db.js';
 import { fmtTime, fmtNum, esc, bestAvg, twoWeeks, weekStat, appHome } from './util.js';
 import { SegTracker } from './segtrack.js';
 import { applyTheme, icon } from './theme.js';
-import { RouteNav, SegAhead, parseRoute, makeRoute, bearing, deltaTxt, xomSec, needSpeed } from './navroute.js';
+import { SegAhead, makeRoute, bearing, deltaTxt, xomSec, needSpeed } from './navroute.js';
+import { NavGuide, usualSpeed, defaultSpeed } from './navguide.js';
+import { TILES, LABELS, ATTR, NATIVE_MAX } from './maptiles.js';
+import { banner, strip, voice, NavMap } from './navui.js';
+import { openRoutes } from './routespage.js';
+import { signedIn, reroute } from './navapi.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const params = new URLSearchParams(location.search), DEMO = params.has('demo');
@@ -17,8 +22,7 @@ const W = RUN ? { act: 'Run', acts: 'Runs', brand: 'Run', time: 'Time', go: 'Res
   : { act: 'Ride', acts: 'Rides', brand: 'Ride', time: 'Time', go: 'Resume', none: 'No outdoor ride recorded yet. Go back, press Start and off you go.', where: 'outdoors', dflt: 'Ride' };
 const pace = mps => mps > .3 ? (s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`)(1000 / mps) : '–:––';
 if (RUN) { document.title = 'RIDEFRAME Run'; document.documentElement.dataset.mode = 'run'; }
-// map tiles without an API key (16.11.: CARTO now answers every tile with an "API KEY REQUIRED" image): Esri grey canvas, dark or light
-const TILES = () => `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_${document.documentElement.dataset.theme === 'light' ? 'Light' : 'Dark'}_Gray_Base/MapServer/tile/{z}/{y}/{x}`, ATTR = 'Esri, HERE, Garmin, © OpenStreetMap';
+// map tiles: js/maptiles.js (Esri grey canvas without a key; with the label layer while a route is followed)
 const el = document.getElementById('out');
 let S = { riderKg: 75, ftp: 250 }, O = { tiles: RUN ? ['time', 'dist', 'avgPace', 'hr', 'gain', 'lastKm', 'lapPace', 'kcal', 'clock'] : ['time', 'dist', 'avgSpeed', 'gain', 'hr', 'power', 'cad', 'alt', 'maxSpeed'], autoPause: true, bigMap: false, n: 9, map: 'small', big: 'main', pg: 0 };
 // data pages like Cadence (Freddy 16.11.): 4, 6 or 9 fields per page, up to 3 pages to swipe, big field and map size selectable
@@ -34,16 +38,31 @@ function fresh() { return { kms: [], kmsAt: 0, state: 'ready', id: uid(), start:
 const segT = new SegTracker(); let segAt = null, segLayer = null;
 // routes to follow (17.11.): kv 'navRoutes' on this phone only; the chosen one per mode in the settings (O.route)
 let routes = [], route = null, nav = null, navS = null, routeLayer = null, heading = null;
+// navigating (20.12., js/navui.js): the map mover, voice on/off, the reroute state, the rider's usual speed for the ETA
+let nmap = null, rr = { busy: false, at: 0, err: '' }, usual = null;
 const ahead = new SegAhead(); let segWarn = null, detCalls = 0; const warned = new Map();
 const buzz = p => { try { navigator.vibrate?.(p); } catch {} };
 async function loadRoutes() { routes = (await db.kvGet('navRoutes').catch(() => null)) || []; useRoute(routes.find(r => r.id === O.route) || null, false); }
 const saveRoutes = () => db.kvSet('navRoutes', routes).catch(() => {});
-function useRoute(r, save = true) { route = r; nav = r ? new RouteNav(r, { hint: RUN ? 80 : 200 }) : null; navS = null; O.route = r?.id || null; if (save) saveSettings(); }
-function navEvents(ev) {
+function useRoute(r, save = true) { route = r; nav = r ? new NavGuide(r, { hint: RUN ? 80 : 200 }) : null; navS = null; rr = { busy: false, at: 0, err: '' }; O.route = r?.id || null; if (save) saveSettings(); }
+/** what the guide says after a fix: voice, vibration, and the reroute after 20 s off route (online and signed in) */
+function navEvents(s) {
+  const ev = s.events; voice.muted = !!O.navMute;
+  for (const t of s.say || []) voice.say(t, ev.includes('near') || ev.includes('off'));
   if (ev.includes('off')) buzz([200, 120, 200]);
-  if (ev.includes('on')) flash('Back on route');
-  if (ev.includes('turn')) buzz(150);
-  if (ev.includes('complete')) { flash('🏁 Route complete'); buzz([300, 150, 300]); } // the recording goes on
+  if (ev.includes('on')) { flash('Back on route'); rr.err = ''; }
+  if (ev.includes('near')) buzz([120, 60, 120]); else if (ev.includes('far')) buzz(80);
+  if (ev.includes('complete')) buzz([300, 150, 300]); // the banner says it; the recording goes on
+  if (s.off && s.offFor >= 20 && canReroute() && !rr.busy && Date.now() - rr.at > 30000) doReroute();
+}
+const canReroute = () => navigator.onLine !== false && signedIn();
+/** off route: a way back onto the route ahead from the server, spliced in; the saved route stays as it is */
+async function doReroute() {
+  if (!nav || !live.fix || rr.busy) return; rr = { busy: true, at: Date.now(), err: '' }; paintNav();
+  try { const n = await reroute(nav, route, live.fix.pt); nav = new NavGuide(n, { hint: RUN ? 80 : 200 }); voice.say('Route recalculated'); navS = nav.update(live.fix.pt, live.fix.t / 1000, R.v);
+    nmap?.setGuide(nav); navEvents(navS); flash('New way back'); }
+  catch (e) { rr.err = e.message || 'No way back found.'; }
+  rr.busy = false; paintNav();
 }
 /** PR and KOM of a segment the rider is approaching or on: a few detail calls per ride at most, none in the demo */
 async function segDetail(s) {
@@ -89,14 +108,19 @@ function startGPS() {
     { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 });
 }
 function onFix(p) {
+  onFix0(p); if (!nmap || !live.fix) return;
+  const c = p.coords, v = c.speed != null && c.speed >= 0 ? c.speed : R.v, h = Number.isFinite(c.heading) && v > 1 ? c.heading : heading;
+  nmap.update(live.fix.pt, h, v, navS); paintNav();
+}
+function onFix0(p) {
   const c = p.coords, pt = [c.latitude, c.longitude], t = p.timestamp || Date.now();
   live.gpsErr = ''; live.acc = c.accuracy; live.alt = c.altitude; const prev = live.fix; live.fix = { pt, t, speed: c.speed, alt: c.altitude, acc: c.accuracy };
-  if (dot) dot.setLatLng(pt); else if (map) onFixDot();
-  if (map && follow) map.setView(pt, Math.max(map.getZoom(), 15), { animate: false });
+  if (dot) dot.setLatLng(pt); else if (map && !nmap) onFixDot();
+  if (map && follow && !nmap) map.setView(pt, Math.max(map.getZoom(), 15), { animate: false });
   if (!prev || segAt) loadSegs(pt).catch(() => {});
   if (R.state !== 'run') { if (!prev && map && !(route && R.state === 'ready')) map.setView(pt, 16); return; }
   if (c.accuracy > 40) return; // too vague for distance
-  if (!R.last) { R.last = { pt, t }; R.track.push(pt); line?.addLatLng(pt); if (nav) navS = nav.update(pt, t / 1000); return; }
+  if (!R.last) { R.last = { pt, t }; R.track.push(pt); line?.addLatLng(pt); if (nav) { navS = nav.update(pt, t / 1000, c.speed || 0); navEvents(navS); } return; }
   const d = hav(R.last.pt, pt), dt = Math.max(.2, (t - R.last.t) / 1000);
   let v = c.speed != null && c.speed >= 0 ? c.speed : d / dt;
   if (d / dt > 33) return; // a jump (>120 km/h): ignore this fix
@@ -104,7 +128,7 @@ function onFix(p) {
   const moving = !O.autoPause || v > .8;
   if (d >= 3) heading = bearing(R.last.pt, pt);
   if (moving) { R.d += d; R.track.push(pt); line?.addLatLng(pt); segEvent(segT.update(pt, R.wall));
-    if (nav) { navS = nav.update(pt, t / 1000); navEvents(navS.events); } // GPS time: off route after 8 s of fixes
+    if (nav) { navS = nav.update(pt, t / 1000, v); navEvents(navS); } // GPS time: off route after 8 s of fixes
     const w = segT.active ? null : ahead.update(segT.segs.values(), pt, heading, v, nav, x => R.wall - (segT.cool.get(x.id) ?? -1e9) < 120);
     if (w && R.wall - (warned.get(w.seg.id) ?? -1e9) > 300) { warned.set(w.seg.id, R.wall); buzz(250); segDetail(w.seg); }
     segWarn = w ? { ...w, at: performance.now() } : null;
@@ -142,7 +166,7 @@ function tick(dt) {
 function start() {
   if (!live.fix && !DEMO && !confirm('No GPS signal yet. Start anyway? Distance counts from the first signal.')) return;
   if (R.state === 'ready') { R.start = Date.now(); follow = true; }
-  R.state = 'run'; R.last = null; lockScreen(); render();
+  R.state = 'run'; R.last = null; lockScreen(); if (route) voice.unlock(); render();
 }
 function pause() { R.state = 'pause'; render(); saveDraft(); }
 function lap() { if (R.state !== 'run') return; const t = R.moving - R.lapAt.t, d = R.d - R.lapAt.d; R.laps.push(Math.round(R.wall)); R.lapAt = { t: R.moving, d: R.d }; flash(`Lap ${R.laps.length}:  ${fmtTime(t)} · ${fmtNum(d / 1000, 2)} km`); }
@@ -196,15 +220,17 @@ window.addEventListener('beforeunload', e => { if (R.samples.length && R.state !
 
 const gpsTxt = () => live.gpsErr ? 'No GPS' : !live.fix ? 'GPS …' : live.acc > 40 ? `GPS ±${Math.round(live.acc)} m` : 'GPS';
 function render() {
-  if (map) { map.remove(); map = null; line = null; dot = null; routeLayer = null; }
+  if (map) { nmap?.destroy(); nmap = null; map.remove(); map = null; line = null; dot = null; routeLayer = null; }
   if (view === 'list') return listView();
+  el.classList.toggle('navon', !!route);
   el.innerHTML = `<header class="ptop"><a class="pback" href="${appHome()}" title="Back to app">‹</a><div class="pbrand"><b>RIDEFRAME </b><span>${W.brand}</span></div>
       <span class="ppill ${live.fix && live.acc <= 40 ? 'on' : ''}" id="oGps"><i></i>${gpsTxt()}</span>
       <button class="ppill ${nSens() ? 'on' : ''}" id="oSens"><i></i>Sensors${nSens() ? ' ' + nSens() : ''}</button>
       <button class="pgear" id="oSet" title="Settings" aria-label="Settings">${icon('gear', 'gico')}</button></header>
     ${live.gpsErr ? `<div class="pnote">${esc(live.gpsErr)}</div>` : ''}
-    ${cfg().map === 'off' ? '' : `<div class="omap ${cfg().map === 'big' ? 'big' : ''}" id="oMap"><button class="omapbtn" id="oFollow" title="Centre on me">◎</button><button class="omapbtn r" id="oBig" title="Map bigger/smaller">${cfg().map === 'big' ? '▴' : '▾'}</button>${R.state === 'run' ? '' : `<button class="omapchip" id="oRoute">${route ? `⤳ ${esc(short(route.name))} · ${fmtNum(route.len / 1000, 1)} km` : '⤳ Routes'}</button>`}</div>`}
     <div class="onav" id="oNav" hidden></div>
+    ${cfg().map === 'off' ? '' : `<div class="omap ${cfg().map === 'big' ? 'big' : ''}" id="oMapBox"><div id="oMap" class="omapin"></div><button class="omapbtn" id="oFollow" title="Centre on me" ${route ? 'hidden' : ''}>◎</button><button class="omapbtn r" id="oBig" title="Map bigger/smaller">${cfg().map === 'big' ? '▴' : '▾'}</button>${R.state === 'run' ? '' : `<button class="omapchip" id="oRoute">${route ? `⤳ ${esc(short(route.name))} · ${fmtNum(route.len / 1000, 1)} km` : '⤳ Routes'}</button>`}${route ? `<button class="omapbtn n ${O.northUp ? 'on' : ''}" id="oNorth" title="${O.northUp ? 'North up' : 'Heading up'}" aria-label="North up" aria-pressed="${!!O.northUp}"><svg viewBox="0 0 24 24"><path d="M12 3l5 15-5-3-5 3z"/></svg><i>N</i></button><span class="oattr">${ATTR}</span>` : ''}</div>`}
+    <div class="nstrip" id="oNavB" hidden></div>
     <div class="oseg" id="oSeg" hidden></div>
     ${cfg().big === 'off' ? '' : cfg().big === 'main' || !M[cfg().big] ? `<button class="pbig obig" id="oBigF"><div class="label">${RUN ? 'Pace' : 'Speed'}</div><div class="pbigv"><b id="oSpd">${RUN ? '–' : '0.0'}</b><small>${RUN ? 'min/km' : 'km/h'}</small></div></button>`
       : `<button class="pbig obig" id="oBigF"><div class="label">${M[cfg().big].l}</div><div class="pbigv"><b data-k="${cfg().big}">–</b><small>${M[cfg().big].u}</small></div></button>`}
@@ -216,7 +242,9 @@ function render() {
   const on = (id, f) => { const x = $(id); if (x) x.onclick = f; };
   on('#oStart', start); on('#oPause', pause); on('#oLap', lap); on('#oEnd', endSheet); on('#oList', () => { view = 'list'; render(); }); on('#oSet', settingsSheet);
   on('#oSens', sensorSheet); on('#oPocket', pocket); on('#oRoute', routesSheet);
-  on('#oFollow', () => { follow = true; if (live.fix && map) map.setView(live.fix.pt, Math.max(map.getZoom(), 15)); });
+  on('#oFollow', () => { follow = true; if (nmap) return nmap.recenter(); if (live.fix && map) map.setView(live.fix.pt, Math.max(map.getZoom(), 15)); });
+  on('#oNorth', () => { O.northUp = !O.northUp; saveSettings(); const b = $('#oNorth'); b.classList.toggle('on', O.northUp); b.setAttribute('aria-pressed', String(O.northUp)); b.title = O.northUp ? 'North up' : 'Heading up'; nmap?.setNorthUp(O.northUp); });
+  const nb = $('#oNav'); if (nb) nb.onclick = e => { if (e.target.closest('#oMute')) { O.navMute = !O.navMute; voice.muted = O.navMute; if (O.navMute) try { speechSynthesis.cancel(); } catch {} saveSettings(); paintNav(true); } else if (e.target.closest('#oReroute')) doReroute(); };
   on('#oBig', () => { cfg().map = cfg().map === 'big' ? 'small' : 'big'; saveSettings(); render(); });
   on('#oBigF', bigSheet);
   el.querySelectorAll('[data-pg]').forEach(b => b.onclick = () => { O.pg = +b.dataset.pg; saveSettings(); render(); });
@@ -226,15 +254,19 @@ function render() {
 }
 function initMap() {
   if (!window.L || !document.getElementById('oMap')) return;
-  map = L.map('oMap', { zoomControl: false, attributionControl: true }).setView(live.fix?.pt || R.track[R.track.length - 1] || [51.16, 10.45], live.fix || R.track.length ? 16 : 5);
-  L.tileLayer(TILES(), { attribution: ATTR, maxZoom: 19, maxNativeZoom: 16 }).addTo(map);
-  if (route) { routeLayer = L.polyline(route.pts.map(p => [p[0], p[1]]), { color: '#3d8bff', weight: 7, opacity: .6 }).addTo(map);
-    L.circleMarker(route.pts[0], { radius: 5, color: '#fff', weight: 2, fillColor: '#2fb36b', fillOpacity: 1 }).addTo(map);
-    if (R.state === 'ready') { map.fitBounds(routeLayer.getBounds(), { padding: [24, 24] }); follow = false; } }
+  map = L.map('oMap', { zoomControl: false, attributionControl: !route, zoomSnap: route ? .25 : 1 }).setView(live.fix?.pt || R.track[R.track.length - 1] || [51.16, 10.45], live.fix || R.track.length ? 16 : 5);
+  L.tileLayer(TILES(), { attribution: ATTR, maxZoom: 19, maxNativeZoom: NATIVE_MAX }).addTo(map);
   line = L.polyline(R.track, { color: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#ff5a1f', weight: 5, opacity: .95 }).addTo(map);
-  if (live.fix) onFixDot();
+  if (route) { // navigating: the label layer, the route (ahead orange, ridden dimmed), the map moved by js/navui.js
+    L.tileLayer(LABELS(), { maxZoom: 19, maxNativeZoom: NATIVE_MAX }).addTo(map);
+    nmap = new NavMap(map, document.getElementById('oMapBox'), nav, { northUp: !!O.northUp, onFollow: f => { const b = $('#oFollow'); if (b) b.hidden = f; follow = f; } });
+    routeLayer = nmap.ahead; L.circleMarker(route.pts[0], { radius: 5, color: '#fff', weight: 2, fillColor: '#2fb36b', fillOpacity: 1, interactive: false }).addTo(map);
+    if (R.state === 'ready') { nmap.follow = false; map.fitBounds(L.polyline(route.pts.map(p => [p[0], p[1]])).getBounds(), { padding: [24, 24] }); follow = false; const b = $('#oFollow'); if (b) b.hidden = false; }
+    else if (live.fix) nmap.update(live.fix.pt, heading, R.v, navS);
+  }
+  if (live.fix && !nmap) onFixDot();
   drawSegs();
-  map.on('dragstart', () => { follow = false; });
+  map.on('dragstart', () => { follow = false; if (nmap?.follow) { nmap.follow = false; const b = $('#oFollow'); if (b) b.hidden = false; } });
 }
 function onFixDot() { dot = L.circleMarker(live.fix.pt, { radius: 7, color: '#fff', weight: 2, fillColor: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#ff5a1f', fillOpacity: 1 }).addTo(map); }
 function paint() {
@@ -260,13 +292,13 @@ function paintSeg() {
   const eta = Math.max(0, w.eta - (performance.now() - w.at) / 1000), s = w.seg, len = s.len || s.dist;
   setHtml(sb, 'oseg warn', `<b>◆ Segment in</b><em>${fmtTime(eta)}</em><span>${esc(s.name)}${len ? ' · ' + kmTxt(len) : ''}${s.pr ? ` · PR ${fmtTime(s.pr)}` : ''}${needTxt(len, 0, s.pr, s.komS ?? xomSec(s.kom), 0)}</span>`);
 }
-/** one line for the route while riding: left and climb, a turn coming, off route with the way back, complete */
-function paintNav() {
-  const nb = $('#oNav'); if (!nb) return; nb.hidden = !nav || R.state === 'ready'; if (nb.hidden) return; const s = navS;
-  if (s?.off) return setHtml(nb, 'onav off', `<b>Off route · ${kmTxt(s.offD)}</b><i class="oarr" style="transform:rotate(${Math.round(s.back - (heading ?? 0))}deg)" title="Way back">↑</i>`);
-  if (s?.turn) return setHtml(nb, 'onav turn', `<i>${s.turn.dir === 'left' ? '↰' : s.turn.dir === 'right' ? '↱' : '↶'}</i><b>${s.turn.text}</b>`);
-  if (s?.done) return setHtml(nb, 'onav done', '<b>Route complete ✓</b>');
-  setHtml(nb, 'onav', `<span>Route</span><b>${kmTxt(s ? s.left : nav.len)}</b><span>left ·</span><b>${Math.round(s ? s.climbLeft : nav.climb)} m</b><span>climb</span>`);
+/** the navigation banner (next maneuver, off route with Reroute, arrived) and the strip (left, climb left, ETA, profile) */
+function paintNav(force = false) {
+  const nb = $('#oNav'), sb = $('#oNavB'); if (!nb) return;
+  nb.hidden = !nav || R.state === 'ready'; if (sb) sb.hidden = !nav;
+  if (!nav) return;
+  if (!nb.hidden) { const b = banner(navS, { muted: !!O.navMute, canReroute: canReroute(), rerouting: rr.busy, err: rr.err, heading }); if (force) nb.innerHTML = ''; setHtml(nb, b.cls, b.html); }
+  if (sb) { const v = R.moving > 300 && R.d > 1000 ? R.d / R.moving : usual || defaultSpeed(route?.profile); setHtml(sb, 'nstrip', strip(nav, navS, v)); }
 }
 /** pocket mode (Freddy 15.11.): browsers stop GPS when the screen goes off, so the screen stays on but black (an OLED
  *  screen then hardly uses power) and locked against pocket touches; hold the ring 1.5 s to come back */
@@ -330,44 +362,13 @@ async function watchRoutes(method, path = '', body) {
   const r = await fetch('/api/watch/routes' + path, { method, cache: 'no-store', headers: { 'Content-Type': 'application/json', 'X-RF-Token': a.token || '', ...(k ? { 'X-Strava-Key': k } : {}) }, body: body ? JSON.stringify(body) : undefined });
   const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Server is not answering.'); return j;
 }
-/** routes (17.11.): import a file or a Strava route, pick, rename, delete. Stored on this phone; "Send to watch" puts a copy on the host for the Garmin watch. */
-function routesSheet() {
-  const s = sheet(`<div class="label">Routes</div>
-    <label class="btn kbig ofile">Import route (.gpx, .tcx, .fit)<input type="file" id="rFile" accept=".gpx,.tcx,.fit,application/gpx+xml" hidden></label>
-    <button class="btn ghost" id="rStrava" hidden>Import from Strava routes</button>
-    <p class="hint" id="rMsg" hidden></p>
-    ${routes.length ? routes.map(r => `<div class="oroute ${route?.id === r.id ? 'on' : ''}" data-r="${esc(r.id)}">${shape(null, 52, 52, r.pts)}<div class="oinfo"><b>${esc(r.name)}</b>
-      <div class="khm"><span>${fmtNum(r.len / 1000, 1)} km</span><span>${fmtNum(r.climb)} m climb</span></div><button class="owsend" data-w="${esc(r.id)}" aria-pressed="false" hidden>Send to watch</button></div><button class="kx" data-ren="${esc(r.id)}" title="Rename" aria-label="Rename">✎</button><button class="kx" data-del="${esc(r.id)}" title="Delete" aria-label="Delete">✕</button></div>`).join('')
-      : `<p class="hint">No routes yet. Export one from Komoot, Strava, Garmin Connect or RideWithGPS as a file and import it here, or open a past ${W.act.toLowerCase()} and tap “Use as route”.</p>`}
-    <p class="hint">Routes stay on this phone. Turn hints come from the shape of the route, not from a street map.</p>
-    <div class="pfoot">${route ? '<button class="btn ghost" id="rNone">No route</button>' : ''}<button class="btn" id="rDone">Done</button></div>`);
-  const msg = t => { const m = $('#rMsg', s); m.textContent = t; m.hidden = !t; };
-  const again = () => { s.remove(); render(); routesSheet(); };
-  // "Send to watch" (19.11.): only signed in; the host keeps a simplified copy for the Garmin watch (tools/watch-feed.mjs)
-  const paintW = () => s.querySelectorAll('[data-w]').forEach(b => { const on = !!onWatch?.has(b.dataset.w); b.hidden = !onWatch; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.textContent = on ? 'On watch ✓' : 'Send to watch'; });
-  const sendW = async r => { await watchRoutes('PUT', '/' + encodeURIComponent(r.id), { name: r.name, pts: r.pts }); onWatch?.add(r.id); };
-  paintW(); watchRoutes('GET').then(j => { if (!j) return; onWatch = new Set(j.routes.map(x => x.id)); paintW(); }).catch(() => {});
-  s.querySelectorAll('[data-w]').forEach(b => b.onclick = async () => { const r = routes.find(x => x.id === b.dataset.w); if (!r || b.disabled) return; b.disabled = true; msg('');
-    try { if (onWatch.has(r.id)) { await watchRoutes('DELETE', '/' + encodeURIComponent(r.id)); onWatch.delete(r.id); } else await sendW(r); } catch (e) { msg(e.message); }
-    b.disabled = false; paintW(); });
-  const add = async (rt, dup) => { const old = dup && routes.find(dup); if (old) Object.assign(old, { pts: rt.pts, len: rt.len, climb: rt.climb, name: rt.name }); else routes.unshift(rt);
-    await saveRoutes(); useRoute(old || rt); return old || rt; };
-  $('#rFile', s).onchange = async e => { const f = e.target.files[0]; if (!f) return;
-    try { const p = parseRoute(f.name, new Uint8Array(await f.arrayBuffer())); const rt = await add(makeRoute(p.name, p.pts, { src: 'file' })); again(); flash(`Route: ${short(rt.name, 24)}`); }
-    catch (err) { msg(err.message || String(err)); } };
-  s.querySelectorAll('[data-r]').forEach(b => b.onclick = e => { if (e.target.closest('button')) return; useRoute(routes.find(r => r.id === b.dataset.r)); s.remove(); render(); });
-  s.querySelectorAll('[data-ren]').forEach(b => b.onclick = async () => { const r = routes.find(x => x.id === b.dataset.ren), n = prompt('Route name', r.name); if (!n?.trim()) return; r.name = n.trim().slice(0, 80); await saveRoutes();
-    if (onWatch?.has(r.id)) await sendW(r).catch(() => {}); again(); });
-  s.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { const r = routes.find(x => x.id === b.dataset.del); if (!confirm(`Delete the route “${r.name}”?`)) return;
-    routes = routes.filter(x => x !== r); await saveRoutes(); if (route === r) useRoute(null);
-    if (onWatch?.has(r.id)) { await watchRoutes('DELETE', '/' + encodeURIComponent(r.id)).catch(() => {}); onWatch.delete(r.id); } again(); });
-  const none = $('#rNone', s); if (none) none.onclick = () => { useRoute(null); s.remove(); render(); };
-  $('#rDone', s).onclick = () => { s.remove(); render(); };
-  import('./stravaup.js').then(async su => { const st = await su.stravaStatus(), b = $('#rStrava', s); if (!b || !st.configured || !st.connected) return; b.hidden = false;
-    b.onclick = () => stravaRoutesSheet(su, s, add); }).catch(() => {});
-}
+/** routes (17.11., 20.12. a full page with Plan / Komoot / file, js/routespage.js): stored on this phone; "Send to watch" puts a copy on the host for the Garmin watch */
+const routesCtx = () => ({ routes: () => routes, setRoutes: l => { routes = l; }, save: saveRoutes, use: useRoute, current: () => route, render: () => render(), flash, sheet, shape, watch: watchRoutes,
+  strava: (su, add) => stravaRoutesSheet(su, add), fix: () => live.fix?.pt || null, speed: p => usual || defaultSpeed(p),
+  refreshNav: () => { if (route && R.state === 'ready' && view === 'ride') { useRoute(route, false); if (!$('.rpage')) render(); } } });
+function routesSheet() { openRoutes(routesCtx()); }
 /** the rider's Strava routes, 50 at a time; a tap fetches the GPX and saves it (once per Strava route) */
-async function stravaRoutesSheet(su, parent, add) {
+async function stravaRoutesSheet(su, add) {
   const s = sheet(`<div class="label">Strava routes</div><div id="srList"><p class="hint">Reading Strava …</p></div><div class="pfoot"><button class="btn ghost" id="srBack">Back</button></div>`);
   $('#srBack', s).onclick = () => s.remove();
   let page = 1, all = [];
@@ -379,8 +380,8 @@ async function stravaRoutesSheet(su, parent, add) {
       + (j.more ? '<button class="btn ghost" id="srMore">More</button>' : '') : '<p class="hint">No routes on Strava yet.</p>';
     const more = $('#srMore', s); if (more) more.onclick = () => { page++; load(); };
     s.querySelectorAll('[data-sr]').forEach(b => b.onclick = async () => { const r = all.find(x => x.id === b.dataset.sr); b.disabled = true; b.querySelector('span').textContent = 'Loading …';
-      try { const p = parseRoute(r.name + '.gpx', await su.stravaRouteGpx(r.id)); const rt = await add(makeRoute(r.name, p.pts, { src: 'strava', stravaId: r.id }), x => String(x.stravaId) === String(r.id));
-        s.remove(); parent.remove(); render(); flash(`Route: ${short(rt.name, 24)}`); }
+      try { const { parseRoute } = await import('./navroute.js'), p = parseRoute(r.name + '.gpx', await su.stravaRouteGpx(r.id)); const rt = await add(makeRoute(r.name, p.pts, { src: 'strava', stravaId: r.id }), x => String(x.stravaId) === String(r.id));
+        s.remove(); document.querySelectorAll('.rpage').forEach(x => x.remove()); document.documentElement.classList.remove('rpage-open'); render(); flash(`Route: ${short(rt.name, 24)}`); }
       catch (e) { b.disabled = false; b.querySelector('span').textContent = e.message || String(e); } });
   };
   load();
@@ -472,7 +473,7 @@ function detail(r) {
     <div class="label" style="margin-top:10px">Altitude &amp; speed</div>${profile(r)}
     <div class="pfoot col"><button class="btn" id="dStrava">Upload to Strava</button>${pts.length > 1 ? '<button class="btn ghost" id="dRoute">Use as route</button>' : ''}<button class="btn ghost" id="dGpx">Download GPX</button><button class="btn danger" id="dDel">Delete</button></div>`);
   if (window.L && pts.length > 1) setTimeout(() => {
-    const m = L.map($('#dMap', s), { zoomControl: false }); L.tileLayer(TILES(), { attribution: ATTR, maxZoom: 19, maxNativeZoom: 16 }).addTo(m);
+    const m = L.map($('#dMap', s), { zoomControl: false }); L.tileLayer(TILES(), { attribution: ATTR, maxZoom: 19, maxNativeZoom: NATIVE_MAX }).addTo(m);
     const ln = L.polyline(pts.map(p => [p[6], p[7]]), { color: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(), weight: 4 }).addTo(m);
     L.circleMarker([pts[0][6], pts[0][7]], { radius: 6, color: '#fff', fillColor: '#2fb36b', fillOpacity: 1, weight: 2 }).addTo(m);
     L.circleMarker([pts[pts.length - 1][6], pts[pts.length - 1][7]], { radius: 6, color: '#fff', fillColor: '#ff4f3c', fillOpacity: 1, weight: 2 }).addTo(m);
@@ -481,7 +482,7 @@ function detail(r) {
   $('#dStrava', s).onclick = e => toStrava(r, e.target);
   $('#dGpx', s).onclick = () => gpx(r);
   const ur = $('#dRoute', s); if (ur) ur.onclick = async () => { let rt = routes.find(x => x.from === r.id);
-    if (!rt) { rt = makeRoute(r.workout || W.dflt, pts.map(p => [p[6], p[7], p[8]]), { from: r.id }); routes.unshift(rt); await saveRoutes(); }
+    if (!rt) { rt = makeRoute(r.workout || W.dflt, pts.map(p => [p[6], p[7], p[8]]), { from: r.id, src: 'ride' }); routes.unshift(rt); await saveRoutes(); }
     useRoute(rt); s.remove(); view = 'ride'; render(); flash(`Route: ${short(rt.name, 24)}`); };
   $('#dDel', s).onclick = async () => { if (!confirm(`Delete this ${W.act.toLowerCase()} for good?`)) return;
     try { const a = await import('./account.js'); await a.deleteRideRemote(r.id); } catch (e) { return flash('Server: ' + e.message); }
@@ -518,6 +519,7 @@ setInterval(() => {
 
 await loadSettings();
 await loadRoutes();
+db.ridesFor(MODE).then(l => { usual = RUN ? null : usualSpeed(l); }).catch(() => {});
 await hub.load(); hub.auto().catch(() => {});
 const draft = await db.kvGet(DRAFT).catch(() => null);
 render(); startGPS();

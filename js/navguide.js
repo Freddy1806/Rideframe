@@ -176,6 +176,8 @@ export function corridorPlan(pts, { cap = 1500, layers = 2, pad = 250 } = {}) {
 // ---------------- planner / numbers ----------------
 /** riding time in seconds: the distance at the usual speed plus a little for the climbing (1000 m up ≈ 1 h more) */
 export const etaSeconds = (len, climb, v) => Math.round(len / Math.max(1, v) + (climb || 0) * 3.6);
+/** riding time for a tile: { v: '1:25', u: 'h' } / { v: '25', u: 'min' } */
+export const hm = sec => { const m = Math.round(sec / 60); return m >= 60 ? { v: `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`, u: 'h' } : { v: String(m), u: 'min' }; };
 /** the default speed when the rider has no history: road 25, gravel 20, other bikes 20 km/h (m/s) */
 export const defaultSpeed = profile => (profile === 'road' ? 25 : 20) / 3.6;
 /** the rider's usual outdoor speed from past rides (moving average speed of the last ten rides over 10 km), m/s or null */
