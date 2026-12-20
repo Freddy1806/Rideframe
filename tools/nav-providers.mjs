@@ -66,7 +66,8 @@ export function parseValhalla(j) {
       const gi = (kd.k === 'arrive' ? sh.length - 1 : si) + off, p = pts[gi] || pts[pts.length - 1];
       const o = { at: Math.round(cum[gi] ?? cum[cum.length - 1]), k: kd.k, lat: p[0], lon: p[1], text: clean(m.instruction, 160).replace(/\.$/, '') };
       const st = (m.street_names || m.begin_street_names || []).map(x => clean(x, 60)).filter(Boolean)[0]; if (st) o.street = st;
-      if (kd.k === 'roundabout' && +m.roundabout_exit_count > 0) // VERIFY: roundabout_exit_count on a real roundabout (the sample answer has none) o.exit = Math.min(12, +m.roundabout_exit_count);
+      // VERIFY: roundabout_exit_count on a real roundabout (the sample answer has none)
+      if (kd.k === 'roundabout' && +m.roundabout_exit_count > 0) o.exit = Math.min(12, +m.roundabout_exit_count);
       if (kd.quiet) o.quiet = true;
       man.push(o);
     }

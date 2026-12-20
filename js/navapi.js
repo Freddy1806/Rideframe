@@ -34,7 +34,8 @@ export async function reroute(g, base, pos) {
   return splice({ ...base, pts: g.pts, man: g.man }, res.route, j.at);
 }
 
-/** map tiles along the route (both layers, this theme) into the offline cache. -> { n, ok } or { skip: 'long' } */
+/** map tiles along the route (both layers, this theme) into the offline cache (VERIFY: Esri sends CORS headers, so no opaque
+ *  answers that cost storage quota; a failed tile is left out). -> { n, ok } or { skip: 'long' } */
 export async function preloadTiles(r, onStep) {
   if (!online() || typeof caches === 'undefined') return null;
   const plan = corridorPlan(r.pts, { cap: 1500, layers: 2 }); if (!plan) return { skip: 'long' };
@@ -42,7 +43,7 @@ export async function preloadTiles(r, onStep) {
   for (const [z, x, y] of plan.tiles) for (const t of tpl) urls.push(tileUrl(t, z, x, y));
   let ok = 0, done = 0, i = 0;
   const work = async () => { while (i < urls.length) { const u = urls[i++];
-    try { if (await c.match(u)) ok++; else { const res = await fetch(u, { mode: 'cors', credentials: 'omit' }); // VERIFY: Esri sends CORS headers (no opaque answers, which cost quota) if (res.ok) { await c.put(u, res); ok++; } } } catch {}
+    try { if (await c.match(u)) ok++; else { const res = await fetch(u, { mode: 'cors', credentials: 'omit' }); if (res.ok) { await c.put(u, res); ok++; } } } catch {}
     done++; if (done % 25 === 0) onStep?.(done, urls.length); } };
   await Promise.all([...Array(6)].map(work));
   return { n: urls.length, ok, z: plan.zooms.at(-1), theme: document.documentElement.dataset.theme || 'dark', at: Date.now() };
