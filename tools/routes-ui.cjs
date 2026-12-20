@@ -42,22 +42,22 @@ const routeGpx = (a0, a1, name) => `<?xml version="1.0" encoding="UTF-8"?><gpx v
   await p.goto(BASE + '/outdoor.html?demo&feed'); await p.clock.runFor(800);
   ok(await p.isVisible('#oRoute') && (await p.textContent('#oRoute')).includes('Routes'), 'route chip on the map before the start');
   await p.click('#oRoute'); await p.waitForSelector('#rFile', { state: 'attached' });
-  ok(await p.textContent('.psheet').then(t => /No routes yet/.test(t)), 'empty list explains where routes come from');
+  ok(await p.textContent('.rpage').then(t => /No routes yet/.test(t)), 'routes page (20.12.): empty list');
   await p.clock.runFor(500); await p.waitForSelector('#rStrava', { state: 'visible', timeout: STRAVA_WAIT }).catch(() => {}); ok(await p.isVisible('#rStrava'), 'Import from Strava routes is offered (connected)');
   await p.setInputFiles('#rFile', gpx); await p.waitForSelector('.oroute');
-  const row = await p.textContent('.oroute'); ok(/Reine loop/.test(row) && /km/.test(row) && /climb/.test(row), 'imported route listed: ' + row.replace(/\s+/g, ' ').trim());
+  const row = await p.textContent('.oroute'); ok(/Reine loop/.test(row) && /km/.test(row) && /m ↑/.test(row), 'imported route listed: ' + row.replace(/\s+/g, ' ').trim());
   ok(await p.locator('.oroute.on').count() === 1 && await p.locator('.oroute svg path').count() === 1, 'it is selected, with its shape');
   ok(await p.locator('.owsend:not([hidden])').count() === 0, 'signed out: no Send to watch');
   await shot('01_routes_sheet'); await noSide('routes sheet');
   await p.click('#rDone');
-  const blue = () => p.evaluate(() => [...document.querySelectorAll('#oMap path.leaflet-interactive')].filter(x => x.getAttribute('stroke') === '#3d8bff').length);
+  const blue = () => p.evaluate(() => document.querySelectorAll('#oMap path.rt-ahead').length); // 20.12.: the route ahead in orange (js/navui.js)
   ok(await blue() === 1, 'route drawn on the map'); ok(/Reine loop/.test(await p.textContent('#oRoute')), 'chip names the route: ' + (await p.textContent('#oRoute')).trim());
   await p.clock.runFor(500); await shot('02_route_on_map');
 
   // ride: one fix a second at ~7 m/s along the loop, from a = -1
   let a = -1, t = Date.now(); const fix = async (pt, sp = 7) => { t += 1000; await p.evaluate(([pt, t, sp]) => window.__rfFix({ timestamp: t, coords: { latitude: pt[0], longitude: pt[1], accuracy: 5, altitude: 30, speed: sp } }), [pt, t, sp]); await p.clock.runFor(1000); };
   await fix(at(a)); await p.click('#oStart'); await p.clock.runFor(300);
-  const left = async () => p.evaluate(() => { const m = document.querySelector('#oNav')?.textContent.match(/([\d.]+)\s*(km|m)\s*left/); return m ? +m[1] * (m[2] === 'km' ? 1000 : 1) : null; });
+  const left = async () => p.evaluate(() => { const m = document.querySelector('#oNavB')?.textContent.match(/([\d.]+)\s*(km|m)\s*left/); return m ? +m[1] * (m[2] === 'km' ? 1000 : 1) : null; });
   for (let i = 0; i < 20; i++) await fix(at(a += .0105));
   const l1 = await left(); for (let i = 0; i < 30; i++) await fix(at(a += .0105)); const l2 = await left();
   ok(l1 > 0 && l2 < l1, `distance left on the route shrinks: ${l1} -> ${l2} m`);
@@ -87,7 +87,7 @@ const routeGpx = (a0, a1, name) => `<?xml version="1.0" encoding="UTF-8"?><gpx v
   ok(await p.locator('#oNav .oarr').count() === 1, 'arrow back to the route'); await shot('06_off_route'); await noSide('off route');
   for (let m = 165; m >= 0; m -= 15) await fix(outAt(a += .003, m), 4);
   for (let i = 0; i < 3; i++) await fix(at(a += .0105));
-  ok(!(await p.isVisible('#oNav.off')) && /left/.test(await p.textContent('#oNav')), 'back on route: ' + (await p.textContent('#oNav')).trim());
+  ok(!(await p.isVisible('#oNav.off')) && /left/.test(await p.textContent('#oNavB')), 'back on route: ' + (await p.textContent('#oNav')).trim());
   // tiles: Route left and Climb left can be chosen
   await p.click('[data-t="0"]'); ok(await p.locator('[data-k2="routeLeft"]').count() === 1 && await p.locator('[data-k2="climbLeft"]').count() === 1, 'Route left / Climb left in the field picker');
   await p.click('[data-k2="routeLeft"]'); const tile = await p.textContent('[data-t="0"]'); ok(/Route left/.test(tile) && /\d/.test(tile), 'Route left tile: ' + tile.replace(/\s+/g, ' ').trim());

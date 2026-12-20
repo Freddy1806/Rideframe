@@ -66,7 +66,7 @@ const short = (t, n = 18) => t.length > n ? t.slice(0, n - 1).trim() + '…' : t
 function card(r, cur) {
   const s = srcOf(r);
   return `<div class="oroute ${cur?.id === r.id ? 'on' : ''}" data-r="${esc(r.id)}">${C.shape(null, 52, 52, r.pts)}<div class="oinfo"><b>${esc(r.name)}</b>
-    <div class="rmeta"><span class="num">${fmtNum(r.len / 1000, 1)} km</span><span class="num">${fmtNum(r.climb)} m ↑</span><i class="rsrc ${s}">${SRC[s]}</i>${r.offline?.ok ? '<i class="roff" title="Offline ready">✓ Offline</i>' : ''}</div>
+    <div class="rmeta"><span class="num">${fmtNum(r.len / 1000, 1)} km</span><span class="num">${fmtNum(r.climb)} m ↑</span><i class="rsrc s-${s}">${SRC[s]}</i>${r.offline?.ok ? '<i class="roff" title="Offline ready">✓ Offline</i>' : ''}</div>
     <button class="owsend" data-w="${esc(r.id)}" aria-pressed="false" hidden>Send to watch</button></div>
     <button class="kx" data-ren="${esc(r.id)}" title="Rename" aria-label="Rename">✎</button><button class="kx" data-del="${esc(r.id)}" title="Delete" aria-label="Delete">✕</button></div>`;
 }
@@ -106,7 +106,7 @@ export function preview(r, back) {
     <div class="rstats"><div><span>Distance</span><b class="num">${fmtNum(r.len / 1000, 1)}<small>km</small></b></div><div><span>Climb</span><b class="num">${fmtNum(r.climb)}<small>m</small></b></div>
       <div><span>Time</span>${(t => `<b class="num">${t.v}<small>${t.u}</small></b>`)(hm(timeOf(r)))}</div><div><span>Turns</span><b class="num">${r.man?.length ? cnt : '–'}</b></div></div>
     ${pp ? `<svg class="rprof" viewBox="0 0 340 64" preserveAspectRatio="none"><path d="${pp.d}"/><path class="l" d="${pp.line}"/><text x="3" y="11">${pp.hi} m</text><text x="3" y="61">${pp.lo} m</text></svg>` : ''}
-    <div class="rtags"><i class="rsrc ${s}">${SRC[s]}</i>${r.man?.length ? '<i class="rtag">Street turns</i>' : '<i class="rtag dim" title="Turns from the shape of the line. Street names come once the phone is online and signed in.">Shape turns ⓘ</i>'}${r.offline?.ok ? '<i class="roff">✓ Offline ready</i>' : r.offline?.skip ? '<i class="rtag dim">Too long for the offline map</i>' : ''}</div>
+    <div class="rtags"><i class="rsrc s-${s}">${SRC[s]}</i>${r.man?.length ? '<i class="rtag">Street turns</i>' : '<i class="rtag dim" title="Turns from the shape of the line. Street names come once the phone is online and signed in.">Shape turns ⓘ</i>'}${r.offline?.ok ? '<i class="roff">✓ Offline ready</i>' : r.offline?.skip ? '<i class="rtag dim">Too long for the offline map</i>' : ''}</div>
     <footer class="rfoot">${r.plan ? '<button class="btn ghost" id="pvEdit">Edit</button>' : ''}${C.current()?.id === r.id ? '<button class="btn ghost" id="pvStop">Stop route</button>' : ''}<button class="btn" id="pvGo">Navigate</button></footer>`);
   setTimeout(() => drawRoute($('#pvMap', p), r), 20);
   $('#pvBack', p).onclick = () => { closePage(p); back?.(); };

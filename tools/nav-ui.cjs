@@ -43,14 +43,15 @@ function tile(z, x, y, labels, dark) {
   ok(!!reg.token, 'account');
   const b = await chromium.launch(), ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: SHOTS ? 2 : 1, hasTouch: false, serviceWorkers: 'block' });
   const p = await ctx.newPage(), errs = []; p.on('pageerror', e => errs.push(e.message)); p.setDefaultTimeout(8000);
-  const calls = [];
+  const calls = []; let tileHits = 0; p.on('dialog', d => d.accept());
   await p.route(/server\.arcgisonline\.com/, r => { const m = r.request().url().match(/World_(Dark|Light)_Gray_(Base|Reference)\/MapServer\/tile\/(\d+)\/(\d+)\/(\d+)/);
-    if (!m) return r.fulfill({ status: 404 }); r.fulfill({ status: 200, contentType: 'image/svg+xml', headers: { 'Access-Control-Allow-Origin': '*' }, body: tile(+m[3], +m[5], +m[4], m[2] === 'Reference', m[1] === 'Dark') }); });
+    if (!m) return r.fulfill({ status: 404 }); tileHits++; r.fulfill({ status: 200, contentType: 'image/svg+xml', headers: { 'Access-Control-Allow-Origin': '*' }, body: tile(+m[3], +m[5], +m[4], m[2] === 'Reference', m[1] === 'Dark') }); });
   await p.route(/\/api\/nav\//, async r => { const u = new URL(r.request().url()), op = u.pathname.split('/').pop(), body = r.request().postDataJSON?.() || null; calls.push({ op, body, q: u.search });
     const j = o => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(o) });
     if (op === 'search') return j({ places: PLACES });
     if (op === 'reverse') return j({ place: { name: 'Michaelisstraße 12', sub: '99084 Erfurt' } });
     if (op === 'match') return j({ man: MAN, len: 1700 });
+    if (op === 'komoot') return /999/.test(body.url) ? r.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ error: 'This tour is private. In Komoot set it to public or export it as GPX.' }) }) : j({ name: 'Gera loop', pts: PTS });
     if (op === 'route') { const w = body.wps; if (Math.abs(w[0][0] - C0[0]) < 1e-4 && Math.abs(w[0][1] - C0[1]) < 1e-4) return j({ route: ROUTE });
       // a reroute: from the position straight to the rejoin point
       return j({ route: { pts: [[...w[0], 200], [w[1][0], w[0][1], 200], [...w[1], 200]], man: [{ k: 'depart', quiet: true, lat: w[0][0], lon: w[0][1] }, { k: 'left', street: 'Kettenstraße', lat: w[1][0], lon: w[0][1] }, { k: 'arrive', lat: w[1][0], lon: w[1][1] }], len: 200, time: 40 } }); }
@@ -83,11 +84,25 @@ function tile(z, x, y, labels, dark) {
   ok(await p.locator('.owsend:not([hidden])').count() === 2, 'signed in: Send to watch per route');
   await shot('01_routes_home'); await noSide('routes home'); await within('.rhome .kx, .rhome .owsend', 'list buttons');
 
+  // Komoot link: a private one says why, a public one lands in the list; it gets street maneuvers (match) and the offline map
+  const tiles0 = tileHits; await p.click('#rKomoot'); await p.fill('#kUrl', 'https://www.komoot.com/tour/999?share_token=x'); await p.click('#kGo'); await p.waitForFunction(() => /private/.test(document.querySelector('#kMsg')?.textContent || ''));
+  ok(true, 'private Komoot tour: ' + await p.textContent('#kMsg'));
+  await p.fill('#kUrl', 'https://www.komoot.de/tour/123456?share_token=abc'); await p.click('#kGo'); await p.waitForFunction(() => !document.querySelector('#kUrl')); await p.clock.runFor(1500);
+  ok(/Gera loop/.test(await p.textContent('.rhome .oroute')) && calls.some(c => c.op === 'komoot' && /123456/.test(c.body.url)), 'Komoot tour imported on top');
+  for (let i = 0; i < 60; i++) { if (await p.evaluate(async () => { const { db } = await import('/js/db.js'); const r = (await db.kvGet('navRoutes'))[0]; return !!(r.man?.length && r.offline); })) break; await p.clock.runFor(250); await new Promise(r => setTimeout(r, 100)); }
+  const kr = await p.evaluate(async () => { const { db } = await import('/js/db.js'); return (await db.kvGet('navRoutes'))[0]; });
+  ok(kr.src === 'komoot' && kr.man?.length >= 3 && kr.manSrc === 'street' && calls.some(c => c.op === 'match'), 'street maneuvers from the server (map matching): ' + kr.man?.map(m => m.k).join(','));
+  ok(kr.offline?.ok && tileHits - tiles0 >= 20 && tileHits - tiles0 <= 1500, `offline map along the route loaded: ${tileHits - tiles0} tiles ${JSON.stringify(kr.offline)}`);
+  ok(await p.evaluate(async () => (await (await caches.open('rf-navtiles-1')).keys()).length) >= 20, 'tiles in the offline cache');
+  await p.click('.rhome .oroute [data-del]').catch(() => {}); // confirm() answered below
+  ok(await p.locator('.rhome .oroute').count() === 2, 'deleted again');
+
   // 2 planner empty
   await p.click('#rPlan'); await p.waitForSelector('.rplan #plF input'); await p.clock.runFor(400);
   ok((await p.inputValue('.rplan input[data-i="0"]')) === 'My position', 'start = my position');
   ok(await p.isDisabled('#plGo') && await p.isDisabled('#plSave'), 'Save / Start wait for a route');
   await shot('02_planner_empty'); await noSide('planner empty');
+  await p.setViewportSize({ width: 360, height: 740 }); await p.clock.runFor(200); await noSide('planner at 360 px'); await within('.plround, .plbtns button, #plGo', 'planner buttons at 360 px'); await p.setViewportSize({ width: 390, height: 844 }); await p.clock.runFor(200);
 
   // 3 search suggestions
   await p.click('.rplan input[data-i="1"]'); await p.keyboard.type('Weimar'); await p.clock.runFor(450); await p.waitForSelector('#plSug [data-s]');
