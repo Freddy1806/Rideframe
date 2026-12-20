@@ -8,7 +8,7 @@ const T = (layer, dark) => `https://${TILE_HOST}/ArcGIS/rest/services/Canvas/Wor
 const dark = () => document.documentElement.dataset.theme !== 'light';
 /** the grey base map (dark or light theme) */
 export const TILES = () => T('Base', dark());
-/** street and place names over it */
+/** street and place names over it (VERIFY: the Canvas *_Gray_Reference layer names, not reachable from the sandbox) */
 export const LABELS = () => T('Reference', dark());
 export const ATTR = 'Esri, HERE, Garmin, © OpenStreetMap';
 export const NATIVE_MAX = 16; // the canvas tiles exist up to zoom 16; closer ones are scaled up

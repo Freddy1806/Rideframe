@@ -42,7 +42,7 @@ export async function preloadTiles(r, onStep) {
   for (const [z, x, y] of plan.tiles) for (const t of tpl) urls.push(tileUrl(t, z, x, y));
   let ok = 0, done = 0, i = 0;
   const work = async () => { while (i < urls.length) { const u = urls[i++];
-    try { if (await c.match(u)) ok++; else { const res = await fetch(u, { mode: 'cors', credentials: 'omit' }); if (res.ok) { await c.put(u, res); ok++; } } } catch {}
+    try { if (await c.match(u)) ok++; else { const res = await fetch(u, { mode: 'cors', credentials: 'omit' }); // VERIFY: Esri sends CORS headers (no opaque answers, which cost quota) if (res.ok) { await c.put(u, res); ok++; } } } catch {}
     done++; if (done % 25 === 0) onStep?.(done, urls.length); } };
   await Promise.all([...Array(6)].map(work));
   return { n: urls.length, ok, z: plan.zooms.at(-1), theme: document.documentElement.dataset.theme || 'dark', at: Date.now() };
