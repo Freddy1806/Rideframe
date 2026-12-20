@@ -73,6 +73,21 @@ Werkzeuge zum Schreiben: `create_workout`, `update_workout`, `delete_workout`. N
 
 Die Uhr-App (`garmin/source/Health.mc`) liest bei jedem Start und vor jedem Hochladen Garmins eigene Werte (Schlafwert, Body Battery, Erholungszeit, Stress, Ruhepuls, VO2max, Trainingszustand, Atmung, SpO2, Schritte) und schickt sie an `POST /api/watch/health`. Der Server (`tools/health-api.mjs`) hält je lokalem Tag einen Eintrag (`users/<id>/health.json`, neuester Wert je Feld, 400 Tage), die App liest `GET /api/account/health?days=`; die Karte „Recovery“ auf der Startseite (`js/healthcard.js`) zeigt sie. Neue Uhr-Berechtigungen: `UserProfile`, `SensorHistory`, `ComplicationSubscriber`. Tests: `node --test tools/health-test.mjs`, UI: `NODE_PATH=$(npm root -g) RIDEFRAME_DATA=$(mktemp -d) node tools/healthcard-ui.cjs [shots]`.
 
+## Routen planen und navigieren (Handy, Draußen)
+
+Draußen-Aufnahme → Routen-Chip auf der Karte (oder Einstellungen → Route) öffnet **Routes**: eine Seite mit drei Wegen hinein und einer Liste.
+
+- **Plan**: Kartenplaner. Start = eigene Position (oder Suche / Tippen auf die Karte), Ziel per Ortssuche oder Tippen, beliebig viele Zwischenpunkte durch Tippen (landen dort, wo sie den Weg am wenigsten verlängern; „+“ für einen gesuchten Zwischenpunkt), Marker ziehen, Rückgängig, **Round trip**, Rad **Road / Gravel / Bike**. Jede Änderung rechnet die Route über unseren Server neu: Distanz, Anstieg, Zeit (aus der üblichen Geschwindigkeit der letzten Ausfahrten, sonst 25 km/h Rennrad, 20 km/h Gravel/Rad, plus 1 h je 1000 Hm), Höhenprofil. **Save** legt sie in die Liste, **Start** speichert und navigiert. Geplante Routen lassen sich in der Vorschau mit **Edit** weiterbearbeiten.
+- **Komoot**: Tour-Link einfügen (komoot.com/de, auch mit `share_token`). Geht nur für öffentliche oder geteilte Touren (inoffizielle Schnittstelle; private Touren: „This tour is private …“). Sonst als GPX exportieren und als Datei laden.
+- **File**: .gpx / .tcx / .fit wie bisher; **Strava** erscheint, wenn Strava verbunden ist.
+- **Liste**: Umriss, km, Hm, Quelle (Planned / Komoot / File / Strava / Ride), „✓ Offline“, Send to watch, Umbenennen, Löschen. Tippen = Vorschau (Karte, Zahlen, Profil, **Navigate**).
+
+**Navigation** ist eine Schicht auf dem Fahrbildschirm (die Aufnahme bleibt dieselbe): Banner mit gezeichnetem Pfeil (links, rechts, leicht, scharf, geradeaus, Wende, Kreisel mit Ausfahrt, Ziel), Distanz und Straße, „then“-Hinweis, wenn das nächste Manöver binnen 150 m folgt. Karte folgt in Fahrtrichtung (Norden-oben-Schalter, nach Verschieben ein Zentrieren-Knopf), Route vorne orange, gefahrener Teil gedimmt, Straßennamen-Ebene, Zoom nach Tempo und enger vor Abzweigen. Leiste darunter: Rest-km, Rest-Hm, Ankunftszeit, Profil mit Position. Ansagen auf Englisch (Web Speech, Stummschalter im Banner) bei ~300 m und ~50 m (früher bei schnellem Tempo), „You have left the route“, „Back on route“, „You have arrived“, dazu Vibration. Abseits der Route: Pfeil + Abstand zurück, **Reroute** (und automatisch nach 20 s, wenn online und angemeldet): Weg zurück auf die Route *voraus*, der Rest bleibt.
+
+Importierte Routen haben nur eine Linie: beim Speichern/ersten Navigieren holt der Server die Manöver per Map-Matching; offline oder ohne Anmeldung gibt es die Abzweige aus der Form der Linie. Beim Speichern/Navigieren werden die Kartenkacheln entlang der Route (Zoom 12–16, ±250 m, höchstens 1500 Kacheln, sonst ohne Zoom 16, sonst „Too long for the offline map“) in den Cache `rf-navtiles-1` geladen; der Service Worker liefert sie zuerst aus.
+
+Server (`tools/nav-api.mjs`, nur angemeldet, Anbieter-Parser in `tools/nav-providers.mjs`): `/api/nav/route`, `/match`, `/search`, `/reverse`, `/komoot`. Dahinter Valhalla (FOSSGIS, `NAV_VALHALLA`), Photon (`NAV_PHOTON`) und Komoot (`NAV_KOMOOT`); 1 Anfrage/s je Konto (5 auf einmal), 3/s für alle, 15 min Cache, User-Agent „RIDEFRAME (private app)“ ohne persönliche Daten, 12 s Timeout. Karten: Esri Canvas grau + Esri Label-Ebene, eine Stelle: `js/maptiles.js`. Tests: `node --test tools/nav-test.mjs` (mit echten Beispielantworten in `tools/fixtures/nav/`), `NODE_PATH=$(npm root -g) node tools/nav-ui.cjs`.
+
 ## Technik
 
 Reines HTML/CSS/JavaScript ohne Build-Schritt und ohne Abhängigkeiten.
