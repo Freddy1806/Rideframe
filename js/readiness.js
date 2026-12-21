@@ -5,7 +5,8 @@
 //
 // Inputs (each optional):
 //   bb    body battery 0-100 (the watch, GET /api/account/health)          part = bb                         weight 3
-//   sleep sleep score 0-100 (no source yet: the watch app cannot read it) part = score                      weight 3
+//   sleep sleep score 0-100 (Garmin's, from the watch when it has one)     part = score                      weight 3
+//   sleepMin minutes asleep last night (the phone's health store, 8.12.)  part = duration rule (below)       weight 3, only without a score
 //   rhr   { v, avg } resting HR today and its 7-day average (the watch)  part = 75 - 8 × (v - avg)         weight 2
 //   form  fitness minus fatigue (js/fitness.js), with recent training    part = 60 + 2 × form              weight 2 (see below)
 //   load  { y: yesterday's load points, ctl: fitness, min?: minutes trained yesterday, if?: intensity factor 0-1.5 }
@@ -26,6 +27,12 @@
 //    ctl < 40, the shape of a start): weight 1, part at least 40. Each such case is said in `notes`.
 //  · Training only (no body battery, sleep or resting HR): the value stays between 35 and 80, so never "Rest and recover" from
 //    the training numbers alone, unless they are really extreme: form ≤ -30 on an established history, or yesterday E ≥ 2.
+//
+// 8.12. Sleep by duration: Apple Health and Health Connect have the night's duration and stages but no sleep score. Without a score
+// the sleep part comes from the minutes asleep, one plain rule: 100 at 8 h or more, 0 at 4 h or less, linear in between (6 h = 50).
+// Its chip shows the duration ("7:32"), never a number that could pass for Garmin's sleep score.
+export const sleepPart = min => clamp((min - 240) / 240 * 100);
+export const hm = min => { const r = Math.round(min); return `${Math.floor(r / 60)}:${String(r % 60).padStart(2, '0')}`; };
 export const WEIGHTS = { bb: 3, sleep: 3, rhr: 2, form: 2, load: 1 };
 export const LABELS = { bb: 'Body battery', sleep: 'Sleep', rhr: 'Resting HR', form: 'Form', load: 'Yesterday' };
 const clamp = (v, lo = 0, hi = 100) => Math.max(lo, Math.min(hi, v));
@@ -60,6 +67,8 @@ export function parts(x = {}) {
   const out = [];
   if (num(x.bb) && x.bb >= 0 && x.bb <= 100) out.push({ k: 'bb', part: x.bb, value: String(Math.round(x.bb)), phrase: x.bb >= 60 ? `body battery is at ${Math.round(x.bb)}` : `body battery is only at ${Math.round(x.bb)}` });
   if (num(x.sleep) && x.sleep >= 0 && x.sleep <= 100) out.push({ k: 'sleep', part: x.sleep, value: String(Math.round(x.sleep)), phrase: x.sleep >= 70 ? `you slept well (score ${Math.round(x.sleep)})` : `sleep was short or restless (score ${Math.round(x.sleep)})` });
+  else if (num(x.sleepMin) && x.sleepMin > 0 && x.sleepMin <= 1440) out.push({ k: 'sleep', part: sleepPart(x.sleepMin), value: hm(x.sleepMin), by: 'duration',
+    phrase: x.sleepMin >= 420 ? `you slept ${hm(x.sleepMin)} h` : x.sleepMin >= 360 ? `you slept ${hm(x.sleepMin)} h, a little short` : `sleep was short (${hm(x.sleepMin)} h)` });
   if (x.rhr && num(x.rhr.v) && num(x.rhr.avg)) { const d = x.rhr.v - x.rhr.avg, dr = Math.round(d);
     out.push({ k: 'rhr', part: clamp(75 - 8 * d), value: `${Math.round(x.rhr.v)} (${dr === 0 ? '= 7 d' : sgn(dr) + ' vs 7 d'})`, phrase: dr <= -1 ? `resting heart rate is ${-dr} below its 7-day average` : dr >= 2 ? `resting heart rate is ${dr} above its 7-day average` : 'resting heart rate is at its usual level' }); }
   if (num(x.form)) { const T = formTrust(x), raw = clamp(60 + 2 * x.form), part = Math.max(raw, T.floor), held = part > raw;

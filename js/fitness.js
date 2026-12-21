@@ -85,10 +85,10 @@ export function totals(acts) {
   return o;
 }
 /** weeks in a row (ending with this one or the last) with at least `min` active days */
-export function streak(acts, min = 3) {
+export function streak(acts, min = 3, now = Date.now()) {
   const wk = t => { const d = new Date(dayKey(t)); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.getTime(); }, days = new Map();
   for (const a of acts) { const w = wk(a.date); (days.get(w) || days.set(w, new Set()).get(w)).add(dayKey(a.date)); }
-  let w = new Date(wk(Date.now())), n = 0; if ((days.get(w.getTime())?.size || 0) < min) w.setDate(w.getDate() - 7);
+  let w = new Date(wk(now)), n = 0; if ((days.get(w.getTime())?.size || 0) < min) w.setDate(w.getDate() - 7);
   while ((days.get(w.getTime())?.size || 0) >= min) { n++; w.setDate(w.getDate() - 7); }
   return n;
 }

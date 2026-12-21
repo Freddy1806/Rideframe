@@ -41,11 +41,15 @@ export function rhrCompare(days) {
   const avg = prev.reduce((s, r) => s + r.rhr, 0) / prev.length; return { v: l[0].rhr, avg: Math.round(avg * 10) / 10, d: Math.round(l[0].rhr - avg), day: l[0].day };
 }
 
+/** 8.12.: the days may also hold the phone's sleep (sl, sld …, tools/health-api.mjs): this card is the watch's, so it counts only days
+ *  the watch sent something on (the sleep's home is the Body page and the Today hero) */
+export const WATCH = ['ss', 'bb', 'rt', 'st', 'rhr', 'v2r', 'v2b', 'ts', 'rr', 'spo2', 'steps'];
+export const watchDays = days => (days || []).filter(d => WATCH.some(k => d[k] != null));
 /** data = GET /api/account/health ({ days: newest first, latest }) or null (signed out: nothing) */
 export function renderHealthCard(el, data, { now = Date.now() } = {}) {
   if (!el) return; if (!data) { el.innerHTML = ''; return; }
   style();
-  const days = data.days || [], L = data.latest || {};
+  const days = watchDays(data.days), L = data.latest || {};
   if (!days.length) { el.innerHTML = `<div class="hcard hcempty"><span class="hcico" aria-hidden="true">${ICON}</span><div><b>Recovery</b><small>Open the RIDEFRAME app on your watch once a day to sync these: sleep score, body battery, resting heart rate, recovery time.</small></div></div>`; return; }
   const top = days[0], fresh = top.day === dayKey(now), tiles = [];
   const tile = (label, v, unit, sub = '', cls = '') => tiles.push(`<div class="hct"><span>${label}</span><b>${v}${unit ? `<small> ${unit}</small>` : ''}</b>${sub ? `<em class="${cls}">${sub}</em>` : ''}</div>`);

@@ -18,7 +18,7 @@ import { join } from 'node:path';
 import { accountOf, userByKey, shared } from './accounts-api.mjs';
 import { exerciseData, editWorkouts, configOf, shortName } from './watch-api.mjs';
 import { athlete, listActivities, getActivity, fitness, weight, parseDay, when } from './coachdata.mjs';
-import { healthOf, latestOf, HEALTH } from './health-api.mjs';
+import { healthOf, latestOf, HEALTH, SLEEP_SOURCES } from './health-api.mjs';
 import { listPlan, addPlan, editPlan, deletePlan, PlanError } from './plan-api.mjs';
 import { KINDS, dayKey, addDays, MAX_RANGE } from '../js/planlib.js';
 
@@ -32,7 +32,7 @@ const SERVER = { name: 'rideframe-workouts', title: 'RIDEFRAME coach: training d
 const INSTRUCTIONS = 'RIDEFRAME is where the user\'s training data comes together: rides, runs and other sports (recorded in the app, on the Garmin watch or imported from Strava), '
   + 'strength sessions with every set, body weight from the scale, and the recovery values of the Garmin watch. You act as the user\'s coach. '
   + 'Read first, then advise: get_profile (FTP, heart rate, weight, goal), get_fitness (fitness, fatigue, form, weekly totals, VO2max estimate), list_activities / get_activity, '
-  + 'get_strength_history, get_weight and get_health (sleep score, body battery, resting heart rate, recovery time). Base advice on these numbers and say when data is missing. '
+  + 'get_strength_history, get_weight and get_health (sleep score, body battery, resting heart rate, recovery time; sleep duration and stages from the phone). Base advice on these numbers and say when data is missing. '
   + 'Everything is read-only except the watch strength workouts and the training plan. Workouts: call list_exercises first and use its ids; create_workout / update_workout / delete_workout change the workouts '
   + 'that the watch loads at its next sync and the RIDEFRAME app shows. Plan: list_plan shows the planned days (and which were done), plan_session adds a session or a rest day '
   + '(kind ride, run, strength, rest, other; ref = a watch workout id from list_workouts for strength, so the app\'s Start button opens exactly it), update_plan / delete_plan change it; '
@@ -137,7 +137,7 @@ export const TOOLS = [
     inputSchema: { type: 'object', additionalProperties: false, properties: { days: { type: 'integer', minimum: 1, maximum: 3650, description: 'Range in days (default 90).' },
       limit: { type: 'integer', minimum: 1, maximum: 200, description: 'Most measurements listed, 1 to 200 (default 60).' } } } },
   { name: 'get_health', title: 'Recovery values', annotations: { readOnlyHint: true, openWorldHint: false },
-    description: 'The Garmin watch\'s own recovery values, one row per day as the RIDEFRAME watch app read them: sleep score, body battery, recovery time (minutes), stress, resting heart rate, VO2max run / bike, training status, respiration, pulse ox, steps; plus the latest of each. Empty when the watch app was not opened.',
+    description: 'Recovery values, one row per day: the Garmin watch\'s own values as the RIDEFRAME watch app read them (sleep score, body battery, recovery time in minutes, stress, resting heart rate, VO2max run / bike, training status, respiration, pulse ox, steps) and the night\'s sleep from the phone\'s health store (Apple Health or Health Connect; the row of the day of waking up): sleep_min asleep, deep / rem / light_sleep_min, awake_in_night_min, sleep_start / sleep_end (local time), sleep_source. The phone has no sleep score. Plus the latest of each. Empty when neither sent anything.',
     inputSchema: { type: 'object', additionalProperties: false, properties: { days: { type: 'integer', minimum: 1, maximum: 90, description: 'Days, 1 to 90 (default 14).' } } } },
   // 25.11. (2): the training plan (tools/plan-api.mjs, js/planlib.js)
   { name: 'list_plan', title: 'Training plan', annotations: { readOnlyHint: true, openWorldHint: false },
@@ -201,8 +201,11 @@ const findW = (ws, q) => { const s = String(q).trim(), i = ws.findIndex(w => w.i
 const wMissing = (ws, q) => `No workout "${clean(q, 60)}". ${ws.length ? 'The workouts: ' + ws.map(w => `${w.id} (${w.name})`).join(', ') + '.' : 'There are no workouts yet.'}`;
 const newId = () => 'w' + Date.now().toString(36) + randomBytes(3).toString('hex').slice(0, 3);
 
-const HK = { ss: 'sleep_score', bb: 'body_battery', rt: 'recovery_time_min', st: 'stress', rhr: 'resting_hr', v2r: 'vo2max_run', v2b: 'vo2max_bike', ts: 'training_status', rr: 'respiration_rate', spo2: 'pulse_ox_pct', steps: 'steps' };
-const healthRow = r => { const o = { day: r.day, first_seen: when(r.first), last_seen: when(r.last) }; for (const k of Object.keys(HEALTH)) if (r[k] != null) o[HK[k]] = r[k]; return o; };
+const HK = { ss: 'sleep_score', bb: 'body_battery', rt: 'recovery_time_min', st: 'stress', rhr: 'resting_hr', v2r: 'vo2max_run', v2b: 'vo2max_bike', ts: 'training_status', rr: 'respiration_rate', spo2: 'pulse_ox_pct', steps: 'steps',
+  sl: 'sleep_min', sld: 'deep_sleep_min', slr: 'rem_sleep_min', sll: 'light_sleep_min', slw: 'awake_in_night_min', sls: 'sleep_start', sle: 'sleep_end', slsrc: 'sleep_source' };
+/** a stored value as the coach reads it: sleep start / end as local time, the phone's store by its name */
+const hv = (k, v) => k === 'sls' || k === 'sle' ? when(v * 1000) : k === 'slsrc' ? SLEEP_SOURCES[v] || v : v;
+const healthRow = r => { const o = { day: r.day, ...(r.first > 0 ? { first_seen: when(r.first), last_seen: when(r.last) } : {}) }; for (const k of Object.keys(HEALTH)) if (r[k] != null) o[HK[k]] = hv(k, r[k]); return o; };
 /** the read-only tools (25.11.) */
 async function readTool(u, name, a) {
   if (name === 'get_profile') return athlete(u.id, u.name);
@@ -219,9 +222,10 @@ async function readTool(u, name, a) {
   if (name === 'get_weight') { const r = await weight(u.id, { days: a.days ?? 90, limit: a.limit ?? 60 }); return r.empty ? { ...r, hint: 'No weigh-ins yet (scale or by hand on the Body page).' } : r; }
   if (name === 'get_health') {
     const days = await healthOf(u.id, a.days ?? 14), L = latestOf(days), latest = {};
-    for (const [k, x] of Object.entries(L)) latest[HK[k]] = { value: x.v, day: x.day };
-    return { count: days.length, latest, days: days.map(healthRow), units: { recovery_time_min: 'minutes until fully recovered', resting_hr: 'bpm', vo2max_run: 'ml/kg/min', vo2max_bike: 'ml/kg/min', body_battery: '0-100', sleep_score: '0-100', stress: '0-100' },
-      ...(!days.length ? { hint: 'No recovery values yet: they come when the user opens the RIDEFRAME app on the Garmin watch (once a day is enough).' } : {}) };
+    for (const [k, x] of Object.entries(L)) latest[HK[k]] = { value: hv(k, x.v), day: x.day };
+    return { count: days.length, latest, days: days.map(healthRow), units: { recovery_time_min: 'minutes until fully recovered', resting_hr: 'bpm', vo2max_run: 'ml/kg/min', vo2max_bike: 'ml/kg/min', body_battery: '0-100', sleep_score: '0-100 (Garmin, from the watch)', stress: '0-100',
+      sleep_min: 'minutes asleep in the night that ended on this day (phone health store)', deep_sleep_min: 'minutes', rem_sleep_min: 'minutes', light_sleep_min: 'minutes', awake_in_night_min: 'minutes awake between sleep_start and sleep_end', sleep_start: 'local time', sleep_end: 'local time', sleep_source: 'Apple Health or Health Connect' },
+      ...(!days.length ? { hint: 'No recovery values yet: they come when the user opens the RIDEFRAME app on the Garmin watch (once a day is enough), sleep when the RIDEFRAME phone app is connected to Apple Health or Health Connect.' } : {}) };
   }
 }
 
