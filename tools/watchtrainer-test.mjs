@@ -5,7 +5,7 @@
 // Usage: node --test tools/watchtrainer-test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newFlow, handle, SCR, homeItems, listItems, PAUSE_ROWS, PAUSE_CONF } from '../js/watchflow.js';
+import { newFlow, handle, SCR, homeItems, listItems, PAUSE_ROWS, PAUSE_CONF, wkRk, RK_WORK, RK_LAST, PRE_LONG, PRE_MIN } from '../js/watchflow.js';
 import { newLink, bleEv, linkTick, setTarget, shown, live, ibd, cpm, newRide, rideSec, rideSum, rideBody, nextTarget, nextStep, W_PAUSE, W_MIN, W_MAX, SER_MAX, CTL_S, REPAIR_S, CONN_S, OP_S } from '../js/watchtrainer.js';
 import { fakeKickr } from '../js/watchkickr.js';
 
@@ -252,7 +252,7 @@ test('1.14.1 choice first: Free ride (ERG) or a workout without a trainer; the t
   assert.deepEqual(rides(H).map(w => w.id), ['ss3x10', WK_FB_ID]); setRides(H, [srv[0]], 260); assert.deepEqual(rides(H).map(w => w.id), [WK_FB_ID, 'ss3x10'], 'without it: the built-in first');
   setRides(H, null, 0); assert.equal(rides(H).length, 2, 'an answer without a list keeps them'); assert.equal(H.ftp, 260);
 });
-test('riding the 30 / 15: steps by the clock, ramps once a second, short efforts jump, 3-2-1 before each hard one and one at its end, the end', () => {
+test('riding the 30 / 15: steps by the clock, ramps once a second, short efforts jump, 1.14.5: a cue at every round\'s start, 3-2-1 before every step ends, the end', () => {
   const [F, K] = wkRide(); const W = F.wk; assert.equal(F.tr.tgt, 100, 'the warm-up ramp starts at 40 % of 250'); assert.equal(K.tgt, 100);
   const w0 = tgtWrites(K).length; let c = secs(F, K, 480 + 180 - 1); const ramp = tgtWrites(K).slice(w0);
   assert.ok(ramp.length <= 660 && ramp.length >= 70, `the ramps 100 -> 188 -> 238 W: ${ramp.length} writes in 660 s`); assert.ok(ramp.every((x, i) => !i || x > ramp[i - 1]), 'rising only');
@@ -260,10 +260,16 @@ test('riding the 30 / 15: steps by the clock, ramps once a second, short efforts
   c.push(...secs(F, K, 1)); assert.equal(K.tgt, 130, 'then 2 min spin'); c.push(...secs(F, K, 120)); assert.equal(K.tgt, 300, 'the first opener'); c.push(...secs(F, K, 20)); assert.equal(K.tgt, 130);
   c.push(...secs(F, K, 70 + 20 + 70 + 20 + 190 - 3)); assert.equal(F.tr.t, 1167); assert.equal(K.tgt, 130, 'spin before the first 30 s');
   c.push(...secs(F, K, 3)); assert.equal(K.tgt, WK_FB_HARD, 'the first 30 s: the target jumps, no ramp'); assert.equal(wkShown(W), '1/13, SET 1/3');
-  assert.deepEqual(c.slice(-3), ['set', 'set', 'set'], '3-2-1 before it');
-  c = secs(F, K, 29); assert.equal(K.tgt, WK_FB_HARD); c.push(...secs(F, K, 1)); assert.equal(K.tgt, 125, 'the float: 125 W at once'); assert.deepEqual(c.filter(x => x !== 'set'), ['stop'], 'one cue at its end');
-  c = secs(F, K, W.tot - F.tr.t + 2); assert.equal(c.filter(x => x === 'set').length, 38 * 3, 'the other 38 30 s: 3-2-1 each'); assert.equal(c.filter(x => x === 'stop').length, 38);
-  assert.equal(F.wk, null, 'over'); assert.ok(c.includes('done')); assert.equal(F.tr.tgt, wkEasy(W)); assert.equal(K.tgt, 88, 'free ERG at the cool-down\'s end (35 % of 250), at most 100 W');
+  assert.deepEqual(c.slice(-4), ['pre', 'pre', 'pre', 'work'], '1.14.5: 3-2-1 before it (the 190 s spin), then the round of work');
+  c = secs(F, K, 29); assert.equal(K.tgt, WK_FB_HARD); c.push(...secs(F, K, 1)); assert.equal(K.tgt, 125, 'the float: 125 W at once');
+  assert.deepEqual(c, ['pre', 'pre', 'pre', 'recov'], '1.14.5: 3-2-1 before the 30 s ends, then recovery');
+  const i0 = W.i; c = secs(F, K, 15); assert.deepEqual(c, ['pre', 'work'], '1.14.5: a 15 s float ticks once (at 1 s), then round 2');
+  // the rest: every step's start cued by its kind, every step's end ticked by preCue (3 / 1 / 0 by its length), the end 'fin'
+  let wN = 0, lN = 0, rN = 0, pN = 0; for (let j = i0 + 1; j < W.dur.length; j++) { if (j > i0 + 1) { const k = wkRk(W, j); if (k === RK_WORK) wN++; else if (k === RK_LAST) lN++; else rN++; } pN += W.dur[j] > PRE_LONG ? 3 : (W.dur[j] > PRE_MIN ? 1 : 0); }
+  c = secs(F, K, W.tot - F.tr.t + 2); const n = x => c.filter(y => y === x).length;
+  assert.deepEqual([n('work'), n('last'), n('recov'), n('pre')], [wN, lN, rN, pN], `work ${wN}, last ${lN}, recovery ${rN}, ticks ${pN}`);
+  assert.equal(wN + lN, 39 - 2, 'every other 30 s is a round'); assert.equal(lN, 3, 'the 13th of each set is the last round');
+  assert.equal(F.wk, null, 'over'); assert.equal(c.at(-1), 'fin', '1.14.5: the workout is over: fin'); assert.ok(!c.includes('set') && !c.includes('stop'), 'the old cues are gone'); assert.equal(F.tr.tgt, wkEasy(W)); assert.equal(K.tgt, 88, 'free ERG at the cool-down\'s end (35 % of 250), at most 100 W');
   assert.ok(F.wkDone > F.tr.ts && F.wkDone <= F.tr.ts + WK_DONE_S, '"Workout done" for a while');
   wp(F); ev(F, K, F.tr.ts, P5); assert.equal(F.tr.tgt, 93, 'then the watt page as in a free ride (+5 exactly)');
 });
@@ -306,7 +312,7 @@ test('Monkey C: Trainer.mc TWork / Flow.mc have the JavaScript\'s constants, fun
     assert.deepEqual(mcS, js.s, `the 30 / 15 at FTP ${ftp}: Trainer.mc = js`);
   }
   assert.match(tmc, /"n" => "30\/15, 3 x 13", "c" => "v", "ri" => 3, "ro" => 2/); assert.deepEqual([wkFallback(1).n, wkFallback(1).ri, wkFallback(1).ro], ['30/15, 3 x 13', 3, 2]);
-  assert.match(fmc, new RegExp(`RF_VERSION = "${VERSION.replace(/\./g, '\\.')}"`)); assert.equal(VERSION, '1.14.4');
+  assert.match(fmc, new RegExp(`RF_VERSION = "${VERSION.replace(/\./g, '\\.')}"`)); assert.equal(VERSION, '1.14.5');
 });
 
 test('27.11.2 the heart rate step: a live heart rate goes on after 2 s (1.14.1: to the ride with the choice), none waits, START skips, BACK = the trainer; stale after 15 s', () => {

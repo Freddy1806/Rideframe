@@ -130,6 +130,13 @@ const C_HOLD = 10;
 const C_TICK = 11;         // 23.11.7: one wheel step (js 'tick'): a very short vibration
 const C_TAP = 12;          // 27.11.6: a tap taken (js 'tap'): a short light vibration
 const C_FUEL = 13;         // 1.12.: the drink / eat reminder (js 'fuel')
+// 1.14.5 (js 'work', 'recov', 'last', 'pre', 'fin'): a round of work starts, recovery / rest starts, the last round of a block starts, the
+// 3-2-1 tick before a timed step ends, the workout is over (cueVibe / cueTone: what each one plays)
+const C_WORK = 14;
+const C_RECOV = 15;
+const C_LASTR = 16;
+const C_PRE = 17;
+const C_FIN = 18;
 // requests
 const O_SEND = 1;
 const O_PAIR = 2;
@@ -153,6 +160,7 @@ const M_PAIR = "Pair with phone";
 const M_HIST = "History";             // 1.13.5
 const M_CONN = "Connected";           // 1.14.0 (js MENU.CONN): paired: the account's name as its sub line (Draw.subOf), nothing on select
 const M_REPAIR = "Pair again";        // 1.14.0 (js MENU.REPAIR): below Sync now, instead of "Pair with phone"
+const M_CUES = "Round cues";          // 1.14.5 (js MENU.CUES): History & settings, below History: START switches RC_LABS (Storage "rcue")
 const SET_ROW = "set";                // 1.14.0 (js SET_ROW, SET_LAB): the start list's last row, History & settings
 const SET_LAB = "History & settings";
 const ACCT_MAX = 40;                  // 1.14.0 (js ACCT_MAX)
@@ -208,7 +216,7 @@ const PAUSE_ROWS = ["Resume", "Save", "Discard"];
 const PAUSE_CONF = ["Keep", "Discard"];
 const CONF_MS = 600;
 // js/watchflow.js VERSION: the menu title shows it
-const RF_VERSION = "1.14.4";
+const RF_VERSION = "1.14.5";
 // pairing states / sum states
 const P_ENTER = 0;
 const P_SENDING = 1;
@@ -252,6 +260,24 @@ const O_ERRCLR = 12;       // 1.13.4: the last error was read (the menu row): th
 // trainer: kJ), laps (strength: exercises), sets, 1 = uploaded, the upload's id]
 const O_HIST = 13;
 const O_KREC = 14;         // 1.14.0 (js 'krec'): a free session started: the app records the native strength activity (even without recordActivity)
+const O_RCUE = 15;         // 1.14.5 (js 'rcue'): Round cues changed: the app keeps rcm in Storage "rcue"
+// 1.14.5 (js RC_*, RK_*, CARD_S, PRE_LONG, PRE_MIN, TN_*): the setting Round cues (Tone + vibration / Vibration only / Off), a round's kind
+// (recovery / rest, work, the last round of a block, the workout over), the card's seconds, the 3-2-1 rule, the built-in tones
+const RC_TV = 0;
+const RC_VIB = 1;
+const RC_OFF = 2;
+const RC_LABS = ["Tone + vibration", "Vibration only", "Off"];
+const RK_REST = 0;
+const RK_WORK = 1;
+const RK_LAST = 2;
+const RK_DONE = 3;
+const CARD_S = 4;
+const PRE_LONG = 20;
+const PRE_MIN = 5;
+const TN_HI = 1;
+const TN_LO = 2;
+const TN_KEY = 3;
+const TN_OK = 4;
 // 1.13.5 (js F.pcal '', 'ask', 'cal'): the power meter's calibration on S_PSCAN
 const PC_OFF = 0;
 const PC_ASK = 1;
@@ -310,6 +336,56 @@ function fltOf(v) as Float {
 }
 function strOf(v) as String { return v instanceof String ? v as String : ""; }
 function arrOf(v) as Array { return v instanceof Array ? v as Array : [] as Array; }
+// 1.14.5 (js roundCue): the cue when a round starts: p / c the step before / now (the same: none, -1), k its kind (RK_*), m the setting;
+// the end of a workout (C_FIN) cues in every setting, Off silences only the rounds
+function roundCue(p as Number, c as Number, k as Number, m as Number) as Number {
+    if (p == c) { return -1; }
+    if (k == RK_DONE) { return C_FIN; }
+    if (m == RC_OFF) { return -1; }
+    return k == RK_WORK ? C_WORK : (k == RK_LAST ? C_LASTR : C_RECOV);
+}
+// 1.14.5 (js preCue): the 3-2-1 before a timed step of d s ends (left = whole seconds left): 3, 2, 1 when d > PRE_LONG, only 1 when
+// PRE_MIN < d <= PRE_LONG, none for d <= PRE_MIN or with Off; C_PRE or -1
+function preCue(d as Number, left as Number, m as Number) as Number {
+    if (m == RC_OFF || d <= PRE_MIN || left < 1) { return -1; }
+    return (d > PRE_LONG ? left <= 3 : left == 1) ? C_PRE : -1;
+}
+// 1.14.5: THE cue table (js CUE_TAB): the vibration of cue c [duty %, ms, duty, ms, ...] (RideframeApp.vibe makes the VibeProfiles)
+function cueVibe(c as Number) as Array<Number> {
+    if (c == C_WORK) { return [100, 250, 0, 120, 100, 250] as Array<Number>; }
+    if (c == C_RECOV) { return [50, 300] as Array<Number>; }
+    if (c == C_LASTR) { return [100, 250, 0, 120, 100, 250, 0, 120, 100, 250] as Array<Number>; }
+    if (c == C_PRE) { return [40, 40] as Array<Number>; }
+    if (c == C_FIN) { return [100, 800] as Array<Number>; }
+    if (c == C_HOLD || c == C_REST) { return [80, 200, 0, 120, 80, 200, 0, 120, 80, 200] as Array<Number>; }
+    if (c == C_PR || c == C_LAP) { return [100, 300, 0, 150, 100, 300] as Array<Number>; }
+    if (c == C_DONE) { return [100, 500] as Array<Number>; }
+    if (c == C_ERROR) { return [50, 100, 0, 100, 50, 100] as Array<Number>; }
+    if (c == C_TICK) { return [30, 20] as Array<Number>; }
+    if (c == C_TAP) { return [50, 40] as Array<Number>; }
+    if (c == C_STOP || c == C_SEG) { return [80, 150, 0, 120, 80, 150] as Array<Number>; }
+    return [60, 150] as Array<Number>; // set, start, fuel
+}
+// 1.14.5 (js CUE_TAB): the tone of cue c [Hz, ms, ...] for Attention.ToneProfile ([] none); played only with Round cues = Tone + vibration
+function cueTone(c as Number) as Array<Number> {
+    if (c == C_WORK) { return [660, 90, 880, 90, 1320, 180] as Array<Number>; }
+    if (c == C_RECOV) { return [1320, 90, 880, 90, 587, 200] as Array<Number>; }
+    if (c == C_LASTR) { return [660, 90, 880, 90, 1320, 120, 1760, 220] as Array<Number>; }
+    if (c == C_PRE) { return [1760, 40] as Array<Number>; }
+    if (c == C_FIN) { return [880, 150, 1100, 150, 1320, 150, 1760, 400] as Array<Number>; }
+    if (c == C_HOLD) { return [1320, 90, 880, 90, 587, 200] as Array<Number>; }
+    return [] as Array<Number>;
+}
+// 1.14.5 (js CUE_TAB): the built-in tone where the watch has no ToneProfile (TN_*, 0 none)
+function cueTone0(c as Number) as Number {
+    if (c == C_WORK) { return TN_HI; }
+    if (c == C_RECOV) { return TN_LO; }
+    if (c == C_LASTR) { return TN_HI; }
+    if (c == C_PRE) { return TN_KEY; }
+    if (c == C_FIN) { return TN_OK; }
+    if (c == C_HOLD) { return TN_LO; }
+    return 0;
+}
 function rnd(x as Float) as Number { return x >= 0.0 ? (x + 0.5).toNumber() : -((0.5 - x).toNumber()); }
 function imax(a as Number, b as Number) as Number { return a > b ? a : b; }
 function imin(a as Number, b as Number) as Number { return a < b ? a : b; }
@@ -601,6 +677,14 @@ class Flow {
     var pcs as Number = 0;                                      // 1.13.5 (js F.pcs): PSCAN connected: the pill 0 NEXT, 1 CALIBRATE
     var pcal as Number = PC_OFF;                                // 1.13.5 (js F.pcal): the calibration's step: PC_OFF, PC_ASK (crank down), PC_CAL (under way / its result)
     var acct as String = "";                                    // 1.14.0 (js F.acct): the paired account's name (Storage "name"), "" none
+    // 1.14.5 (js F.rcm, F.rcU, F.rcI, F.sfU, F.sfN, F.preL): Round cues (Storage "rcue"), the trainer's card (until, its step), the set
+    // screen's marked lines (until, the exercise changed), the rest's last 3-2-1 second
+    var rcm as Number = RC_TV;
+    var rcU as Number = 0;
+    var rcI as Number = -1;
+    var sfU as Number = 0;
+    var sfN as Boolean = false;
+    var preL as Number = -1;
 
     // js: newFlow(setup, { paired, queue, cfg, last })
     function initialize(setupIn, isPaired as Boolean, q, cfgIn, lastIn, trainerIn, tgtIn, pmIn) {
@@ -1037,7 +1121,7 @@ class Flow {
         }
         // 1.14.0 (the owner 08.12.): History & settings: History, Sync now, Connected (the account), Pair again (not paired: Pair with
         // phone), the crash guard's error last; the version under the list (Draw.footOf)
-        var r = [M_HIST] as Array<String>;
+        var r = [M_HIST, M_CUES] as Array<String>; // 1.14.5: Round cues
         if (paired) { r.add(M_SYNC); r.add(M_CONN); r.add(M_REPAIR); }
         else { r.add(M_PAIR); }
         if (err.length() > 0) { r.add(ERR_ROW + err); }
@@ -1143,13 +1227,60 @@ class Flow {
             else if (doneOf(p[1]) >= numOf(it[1])) { var j = nextOpen(); if (j < 0) { finish(now); return; } p[1] = j; } // the last planned set ends the workout
         }
         restEnd = now + restLen;
-        scr = S_REST;
+        scr = S_REST; preL = -1;
     }
-    function endRest(vib as Boolean) as Void {
+    // js endRest(F, cue, now): the next set; 1.14.5: the round's cue (work, or the item's last set), the set screen marks what changed for
+    // CARD_S s (sfU; sfN: another exercise than the set before, e.g. the other arm)
+    function endRest(vib as Boolean, now as Number) as Void {
         restEnd = 0;
         if (planItem() != null) { goPlan(); } else { choose(cur); }
-        if (vib) { cues.add(C_REST); }
+        var it = planItem(), k = RK_WORK, n = sets.size();
+        if (it != null) { var m = numOf(it[1]); if (m > 1 && setNo() == m) { k = RK_LAST; } }
+        if (vib) { var c = roundCue(-1, 0, k, rcm); if (c >= 0) { cues.add(c); } }
+        sfU = now + CARD_S; sfN = n > 0 && !strOf(curEx()["id"]).equals(sets[n - 1]["ex"]);
     }
+    // 1.14.5 (js wkRk): step k of workout W as a round: RK_DONE after the last, a hard step RK_WORK (the last rep of a repeat of 2 or more:
+    // RK_LAST), else RK_REST
+    function wkRk(W as TWork, k as Number) as Number {
+        if (k >= W.dur.size()) { return RK_DONE; }
+        if (!W.hard[k]) { return RK_REST; }
+        var p = W.posOf(k);
+        return p[0] >= 0 && p[1] > 1 && p[0] == p[1] - 1 ? RK_LAST : RK_WORK;
+    }
+    function wkWatts(W as TWork, k as Number) as String {
+        return W.w2[k] >= 0 ? W.plat(k, 0).toString() + "-" + W.plat(k, W.dur[k]).toString() + " W" : W.plat(k, 0).toString() + " W";
+    }
+    // 1.14.5 (js roundCard): the card at the start of step k: [title ("long|short"), its time, its watts, the line under them, kind]
+    function roundCard(W as TWork, k as Number) as Array {
+        var n = W.dur.size(), rk = wkRk(W, k), p = W.posOf(k), inRep = p[0] >= 0 || p[2] >= 0, lb = W.lab[k].toUpper();
+        var t = "";
+        if (rk == RK_LAST) { t = "LAST ROUND"; }
+        else if (rk == RK_WORK) { t = p[0] >= 0 ? "ROUND " + (p[0] + 1).toString() + " OF " + p[1].toString() + "|ROUND " + (p[0] + 1).toString() + "/" + p[1].toString() : (lb.length() > 0 ? lb + "|WORK" : "WORK"); }
+        else if (W.kd[k] == WK_WARM) { t = "WARM-UP"; }
+        else if (W.kd[k] == WK_COOL) { t = "COOL-DOWN"; }
+        else { t = inRep || lb.length() == 0 ? "RECOVER" : lb + "|EASY"; }
+        var u = "last step";
+        if (k + 1 < n) {
+            var j = k + 1, q = W.posOf(j), kj = wkRk(W, j), d = Draw.clock(W.dur[j]), nx = d + ", " + wkWatts(W, j);
+            if (W.hard[k]) { u = "then " + nx + "|" + nx + "|then " + d; }
+            else if (kj == RK_LAST) { u = "next: last round|last round"; }
+            else if (kj == RK_WORK && q[0] >= 0) { u = "next: round " + (q[0] + 1).toString() + " of " + q[1].toString() + "|next: " + (q[0] + 1).toString() + "/" + q[1].toString(); }
+            else { u = "next: " + nx + "|" + nx + "|next: " + d; }
+        }
+        return [t, Draw.clock(W.dur[k]), wkWatts(W, k), u, rk] as Array;
+    }
+    // 1.14.5 (js wkRound): a round of the trainer's workout started (step i0 -> W.i): its cue (cue: by the clock) and its card
+    function wkRound(i0 as Number, now as Number, cue as Boolean) as Void {
+        var W = wk;
+        if (W == null) { return; }
+        if (cue) { var c = roundCue(i0, W.i, wkRk(W, W.i), rcm); if (c >= 0) { cues.add(c); } }
+        rcU = now + CARD_S; rcI = W.i;
+    }
+    // 1.14.5 (js cardOn, markOn): the trainer's card on screen; the set screen's lines marked
+    function cardOn(now as Number) as Boolean { var W = wk; return rcU > 0 && now < rcU && scr == S_TREC && W != null && rcI == W.i; }
+    function markOn(now as Number) as Boolean { return sfU > 0 && now < sfU && scr == S_SET; }
+    // 1.14.5: Round cues from Storage "rcue" (anything else: Tone + vibration)
+    function setRcm(v) as Void { var m = numOf(v); rcm = v instanceof Number && (m == RC_VIB || m == RC_OFF) ? m : RC_TV; }
     // js: undo(F): back on that set with its values, to fix and tick again (a workout: back on its item)
     function undo() as Void {
         var n = sets.size();
@@ -1747,18 +1878,19 @@ class Flow {
         if (W == null || R == null) { return; }
         var x = W.easy(); wk = null; wkDone = now + WK_DONE_S; R.tgt = x; R.pg = 0; R.newBlock(); R.lapN++; // the target page says "Workout done"
         if (R.st == RS_RUN) { link.setTarget(x, now); }
-        cues.add(C_DONE);
+        rcU = 0; cues.add(roundCue(-1, W.dur.size(), RK_DONE, rcm)); // 1.14.5: C_FIN
     }
-    // one second of the workout (after the ride counted it): the step, 3-2-1 before a hard one (C_SET), one at its end (C_STOP)
+    // one second of the workout (after the ride counted it): the step; 1.14.5: a new step = its round's cue and card (wkRound; the lap
+    // stays, Strava's intervals), the 3-2-1 before every timed step ends (preCue)
     function wkSec(now as Number) as Void {
         var W = wk, R = tr;
         if (W == null || R == null) { return; }
         var i0 = W.i; W.at(R.t);
         var n = W.dur.size();
         if (W.i >= n) { wkEnd(now); return; }
-        if (W.i != i0) { R.newBlock(); R.lapN++; if (W.hard[i0] && !W.hard[W.i]) { cues.add(C_STOP); } }
-        var lf = W.left(R.t);
-        if (W.i + 1 < n && lf >= 1 && lf <= 3) { if (W.hard[W.i + 1] && !W.hard[W.i]) { cues.add(C_SET); } }
+        if (W.i != i0) { R.newBlock(); R.lapN++; wkRound(i0, now, true); }
+        var pc = preCue(W.dur[W.i], W.left(R.t), rcm);
+        if (pc >= 0) { cues.add(pc); }
         wkApply(now);
     }
     // + / - in a workout: d W on the offset of the step now, sent at once (paused: on the resume)
@@ -1769,7 +1901,7 @@ class Flow {
         var W = wk, R = tr;
         if (W == null || R == null) { return; }
         if (!W.skip(R.t, hr)) { return; }
-        R.newBlock(); R.lapN++; cues.add(C_TAP); wkApply(now);
+        R.newBlock(); R.lapN++; cues.add(C_TAP); wkRound(-1, now, false); wkApply(now);
     }
     // 27.11.2 (js hrOn, tHr, onTHr): the heart rate step. A watch app cannot pair a strap (the watch's Sensors menu does), so the step only
     // waits for a heart rate; one is shown HR_SHOW_S seconds, then (1.14.1) the ride with the choice; START (a tap) at once; BACK = the trainer's state
@@ -1863,6 +1995,7 @@ class Flow {
         if (W != null) { w0 = clampW(W.target(0)); }
         var R = new TRide(now, w0); R.zb = hrZ; tr = R; tsum = null; tbody = null;
         link.setTarget(R.tgt, now); last = "trainer"; scr = S_TREC; cues.add(C_START);
+        if (W != null) { rcU = now + CARD_S; rcI = 0; } // 1.14.5: the first step's card too
     }
     // a new target: shown at once, sent when the line is free (latest wins); while paused it waits for the resume
     // js: tPlus(F, d, now) (27.11.5): + / - d W (the target page's + / -, the menu's + / - 5 W): a workout the offset of the step now, a
@@ -2068,12 +2201,16 @@ class Flow {
             if (f != null) { if (now >= numOf(f["until"])) { flash = null; } }
             var g = seg;
             if (g != null) { if ("end".equals(g["k"]) && now >= numOf(g["until"])) { seg = null; } }
-            if (scr == S_REST && now >= restEnd) { endRest(true); }
+            if (rcU != 0 && now >= rcU) { rcU = 0; } // 1.14.5: the card / the marked lines are over
+            if (sfU != 0 && now >= sfU) { sfU = 0; }
+            if (scr == S_REST) { var rl = restEnd - now; if (rl < 0) { rl = 0; } if (rl != preL) { preL = rl; var pc = rl > 0 ? preCue(restLen, rl, rcm) : -1; if (pc >= 0) { cues.add(pc); } } } // 1.14.5: 3-2-1 before the rest is over
+            if (scr == S_REST && now >= restEnd) { endRest(true, now); }
             // VERIFY (1.14.4, the owner's 10 s one-arm holds): C_HOLD's triple vibration is felt mid-hold on the fenix 8; now and holdAt are
             // whole seconds and the tick runs every TICK_MS, so it comes 9 to 10 s after the START (the seconds logged: until the second START)
             if (scr == S_SET && holdAt > 0 && !holdCued && now - holdAt >= reps) { holdCued = true; cues.add(C_HOLD); }
             return;
         }
+        rcU = 0; sfU = 0; // 1.14.5: any key, tap or swipe puts the card / the marks away, and still does what it does (never blocks the ride's controls)
         if (flash != null) { flash = null; if (ev != E_MENU && !(ev == E_START && (scr == S_REC || scr == S_TREC || scr == S_REST)) && !(pageEv(ev) && (scr == S_REC || scr == S_TREC))) { return; } } // 1.13.6: a recording's page change goes through the lap / PR flash // the first touch after a record only clears the flash (1.13.2: START still pauses; 1.13.4: on the rest too, a PR's flash swallowed it)
         // 1.13.6 (js): sideways on a recording's pages (REC, TREC) left = the next page, right = the page before (never a lap, a stop);
         // on the paged summaries (SUM, TSUM) left = the next page; elsewhere left = the menu, right = BACK (start screen: nothing, handle())
@@ -2181,7 +2318,7 @@ class Flow {
         }
         if (s == S_REST) {
             if (ev == E_START) { pause(now); }                // 1.13.2: START pauses (the pause list), a tap skips the rest
-            else if (ev == E_TAP) { endRest(false); }
+            else if (ev == E_TAP) { endRest(false, now); }
             else if (ev == E_BACK) { toPick(true); }
             else if (ev == E_UP) { restEnd += REST_STEP; restLen += REST_STEP; }
             else if (ev == E_DOWN) { var e2 = restEnd - REST_STEP; restEnd = e2 > now + 1 ? e2 : now + 1; }
@@ -2440,6 +2577,7 @@ class Flow {
         else if (M_FIN.equals(item)) { finish(now); }
         else if (M_PAUSE.equals(item)) { pause(now); }
         else if (M_HIST.equals(item)) { hi = 0; sel = 0; scr = S_HIST; } // 1.14.0: History is in History & settings
+        else if (M_CUES.equals(item)) { rcm = (rcm + 1) % 3; out.add({ "k" => O_RCUE } as Dictionary); var rc = roundCue(-1, 0, RK_WORK, rcm); if (rc >= 0) { cues.add(rc); } } // 1.14.5: the next setting, kept, felt / heard at once; the menu stays
         else if (M_SYNC.equals(item)) { out.add({ "k" => O_SETUP } as Dictionary); out.add({ "k" => O_SEND } as Dictionary); menuBack(); } // 1.14.0: back on its row
         else if (M_PAIR.equals(item) || M_REPAIR.equals(item)) { pairD = [0, 0, 0, 0, 0, 0] as Array<Number>; pairI = 0; pairSt = P_ENTER; scr = S_PAIR; }
         else if (item.find(ERR_ROW) == 0) { err = ""; out.add({ "k" => O_ERRCLR } as Dictionary); menuBack(); } // 1.13.4: read: gone

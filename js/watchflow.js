@@ -1,8 +1,9 @@
 // RIDEFRAME on a Garmin watch: the whole state machine, no DOM, no network (17.11. strength, 18.11. start menu, run / ride /
 // other sports, workouts). The browser preview (watch.html, js/watchsim.js) draws it, and garmin/source/Flow.mc is the same
 // machine in Monkey C, one function per function. Time is in seconds (Monkey C numbers are 32 bit, Unix ms would not fit).
-// Outputs the drawing layer drains: F.cues = vibrations ('set', 'pr', 'rest', 'done', 'start', 'stop', 'lap', 'seg', 'error'),
-// F.out = requests ('send', 'pair', 'setup', 'exit', 'saveAct', 'tpl', 'keep' = store the setup: a finished session changed last time's sets).
+// Outputs the drawing layer drains: F.cues = vibrations ('set', 'pr', 'rest', 'done', 'start', 'stop', 'lap', 'seg', 'error'; 1.14.5 the round cues
+// 'work', 'recov', 'last', 'pre', 'fin' with tones: CUE_TAB), F.out = requests ('send', 'pair', 'setup', 'exit', 'saveAct', 'tpl', 'keep' = store
+// the setup: a finished session changed last time's sets; 1.14.5 'rcue' = keep Round cues).
 // 23.11. (after the first fenix 8 run): START steps kg -> reps -> logs, DONE logs, START held switches; BACK set / rest -> list ->
 // END (Keep / Finish / Discard); one Strength list (Exercises + workouts); paged summary with heart rate; "Save as workout?".
 // Screens: HOME (start menu) -> SMODE (Exercises or a saved workout; 24.11.: no START ready screen any more) -> PICK <-> SET <-> REST -> SUM -> SAVEQ -> HOME;
@@ -26,7 +27,7 @@ import { compact, defaults, FIELDS, TOP, FUEL_DEF, LAY_VER, labelOf } from './wa
 /** 1.12.2: the twin draws what the next watch app draws (6 fields, the map screen, swim): the config in that version's form */
 export const NEXT_VER = LAY_VER.join('.');
 import { newLink, scan as tScan, connect as tConnect, stop as tStop, setTarget, bleEv, linkTick, live, hasCad, shown, newRide, nextTarget, newBlock, rideSec, rideSum, rideBody, W_START, W_MIN, W_MAX, W_PAUSE,
-  newWk, wkAt, wkTarget, wkTune, nextBy, wkLeft, wkEasy, wkFallback, WK_FB_ID, wkRec, wkClose, rideReport, hrZones, wkSkip, wkDur, calOn, calStart, wkStSec, wkBody } from './watchtrainer.js';
+  newWk, wkAt, wkTarget, wkTune, nextBy, wkLeft, wkEasy, wkFallback, WK_FB_ID, wkRec, wkClose, rideReport, hrZones, wkSkip, wkDur, calOn, calStart, wkStSec, wkBody, wkPos, wkPlat, WK_WARM, WK_COOL } from './watchtrainer.js';
 export const SCR = { HOME: 'home', START: 'start', SMODE: 'smode', PICK: 'pick', SET: 'set', REST: 'rest', MENU: 'menu', SUM: 'sum', PAIR: 'pair', GLANCE: 'glance',
   MORE: 'more', READY: 'ready', REC: 'rec', PAUSE: 'pause', RSUM: 'rsum', RPICK: 'rpick', END: 'end', SAVEQ: 'saveq', TSCAN: 'tscan', TREC: 'trec', TSUM: 'tsum', TPICK: 'tpick', THR: 'thr',
   TODAY: 'today', PSCAN: 'pscan', HIST: 'hist', HDET: 'hdet', KREC: 'krec', AREAS: 'areas' };
@@ -37,7 +38,7 @@ export const LAP_SECS = 5, SEG_SECS = 5, PAUSE_MS = .7; // the lap banner and th
  *  1.13.4: no auto lap any more (the owner: "die automatische Lap-Funktion soll raus"), laps only by BACK */
 export const RESUME_MS = 1.5, RESUME_N = 3;
 export const MENU = { EX: 'Change exercise', SKIP: 'Skip exercise', UNDO: 'Undo last set', FIN: 'Finish', PAUSE: 'Pause', SYNC: 'Sync now', PAIR: 'Pair with phone', HIST: 'History',
-  CONN: 'Connected', REPAIR: 'Pair again' }; // 1.14.0: paired, the menu says so (CONN, the account's name as its sub line), Pair again below Sync now
+  CONN: 'Connected', REPAIR: 'Pair again', CUES: 'Round cues' }; // 1.14.5: CUES (History & settings): START switches Tone + vibration / Vibration only / Off // 1.14.0: paired, the menu says so (CONN, the account's name as its sub line), Pair again below Sync now
 export const HOME = { run: 'Run', ride: 'Ride', trainer: 'Indoor trainer', kraft: 'Strength', more: 'More' };
 /** 1.13.2: the ride menu (TEND: Back to ride, +5 W, -5 W, Finish & save, Discard) is gone: START opens the pause screen (PAUSE_ROWS) like
  *  every other recording, the watts change on the target page only (its - / + zones, UP / DOWN held) */
@@ -73,7 +74,7 @@ export const FREE_SESS = 'Free session', AREAS = ['Push', 'Pull', 'Legs', 'Core'
 export const SMODE_SEL = 1;
 export const AREA_DONE = 'Done', AREA_SKIP = 'Skip', AREA_Q = 'What did you train?';
 /** shown in the menu title on the watch and in the preview, so the user can tell which file is on the watch; raise it with every watch file (garmin/source/Flow.mc VERSION) */
-export const VERSION = '1.14.4';
+export const VERSION = '1.14.5';
 /** BACK from the exercise list once sets are logged: nothing is lost without a second step */
 export const END_ROWS = ['Keep training', 'Finish & save', 'Discard'];
 /** 23.11.: every list in screen fractions (watchsim list / tapAt, garmin Draw.list / FlowDelegate.onTap): title, counter, rows [offset, y]
@@ -100,7 +101,8 @@ export function newFlow(setup, o = {}) {
     rides: [], ftp: 0, wk: null, tw: -1, wkDone: 0, wkSum: null, hrZ: null,
     tlev: 0, tcat: '', pgrp: -1,
     today: null, dsp: '', tnone: false, tgo: false, hrTo: 'trec', pm: newLink(o.pm || '', true), fuel: null, spw: -1, spwAt: -1e9,
-    frameMs: 0, lc: null, err: '', hist: [], hi: 0, pcs: 0, pcal: '', acct: '', free: false, areas: 0, fEnd: 0 }; // 1.13.1: the frame time (the timer's floor), the list model's cache // 1.12.: today, the power meter, the fuel banner; 1.12.1: the watch's own power (spw)
+    frameMs: 0, lc: null, err: '', hist: [], hi: 0, pcs: 0, pcal: '', acct: '', free: false, areas: 0, fEnd: 0,
+    rcm: o.rcm === RC_VIB || o.rcm === RC_OFF ? o.rcm : RC_TV, rcU: 0, rcI: -1, sfU: 0, sfN: false, preL: -1 }; // 1.14.5: Round cues (Storage "rcue"), the trainer's card, the set screen's marked lines, the rest's last 3-2-1 second // 1.13.1: the frame time (the timer's floor), the list model's cache // 1.12.: today, the power meter, the fuel banner; 1.12.1: the watch's own power (spw)
   setSetup(F, setup); setErr(F, o.err); setHist(F, o.hist); setAcct(F, o.acct); // 1.13.4: the crash guard's last error (Storage "err")
   return F; // 1.14.0: not paired the start list too (recording needs no phone); History & settings says Pair with phone
 }
@@ -397,7 +399,7 @@ function menuFor(F) {
   if (F.start) return [MENU.EX, ...(planItem(F) ? [MENU.SKIP] : []), ...(F.sets.length ? [MENU.UNDO] : []), MENU.FIN, MENU.PAUSE];
   // 1.14.0 (the owner 08.12.): History & settings: History, Sync now, Connected (the account), Pair again (not paired: Pair with phone),
   // the crash guard's error last; the version is under the list (footer)
-  return [MENU.HIST, ...(F.paired ? [MENU.SYNC, MENU.CONN, MENU.REPAIR] : [MENU.PAIR]), ...(F.err ? [ERR_ROW + F.err] : [])];
+  return [MENU.HIST, MENU.CUES, ...(F.paired ? [MENU.SYNC, MENU.CONN, MENU.REPAIR] : [MENU.PAIR]), ...(F.err ? [ERR_ROW + F.err] : [])]; // 1.14.5: Round cues
 }
 /** 1.13.4: the crash guard's last error (garmin/source/RideframeApp.mc guard: "<entry>: <message>", set by setErr) as the start menu's
  *  first menu row; START on it clears it (out 'errClr': the app deletes it from Storage) */
@@ -440,9 +442,95 @@ export function completeSet(F, now) {
   const alt = it ? altNext(F) : -1; // 1.14.4: the other arm next
   if (alt >= 0) F.plan.i = alt;
   else if (it && doneOf(F, F.plan.i) >= it[1]) { const j = nextOpen(F); if (j < 0) { finish(F, now); return; } F.plan.i = j; } // the last planned set ends the workout
-  F.restEnd = now + F.restLen; F.scr = SCR.REST;
+  F.restEnd = now + F.restLen; F.scr = SCR.REST; F.preL = -1;
 }
-function endRest(F, cue) { F.restEnd = 0; if (planItem(F)) goPlan(F); else choose(F, F.cur); if (cue) F.cues.push('rest'); }
+/** the rest is over (cue: by its timer; false: skipped by a tap): the next set. 1.14.5: the round's cue (work, or the last set of the item), and
+ *  the set screen marks what changed for CARD_S s (F.sfU; F.sfN: another exercise than the set before, e.g. the other arm) */
+function endRest(F, cue, now) {
+  F.restEnd = 0; if (planItem(F)) goPlan(F); else choose(F, F.cur);
+  const it = planItem(F), k = it && it[1] > 1 && setNo(F) === it[1] ? RK_LAST : RK_WORK, ls = F.sets[F.sets.length - 1];
+  if (cue) { const c = roundCue(-1, 0, k, F.rcm); if (c) F.cues.push(c); }
+  F.sfU = now + CARD_S; F.sfN = !!ls && ls.ex !== curEx(F).id;
+}
+/* ---- 1.14.5 (the owner 22.12.: the headphones said "lap 6, 20 seconds" when the round was over, but at the START of a round he wants to
+ *      know what comes; that voice is Garmin's own lap prompt, a Connect IQ app cannot speak): at the start of every round a tone and a
+ *      vibration that say which kind it is, a 3-2-1 before a timed step ends, and for CARD_S s what comes now in large type (the
+ *      trainer: roundCard over the page; strength: the set screen's changed lines inverted). ONE cue table (CUE_TAB = Flow.mc cueVibe /
+ *      cueTone / cueTone0), the setting Round cues (History & settings: Tone + vibration / Vibration only / Off, Storage "rcue"). ---- */
+export const RC_TV = 0, RC_VIB = 1, RC_OFF = 2, RC_LABS = ['Tone + vibration', 'Vibration only', 'Off'];
+/** a round's kind: recovery / rest (also warm-up, cool-down), work, the last round of a block (a repeat's last rep, a workout item's last
+ *  set), the workout over */
+export const RK_REST = 0, RK_WORK = 1, RK_LAST = 2, RK_DONE = 3;
+/** the card / the marked lines stay CARD_S s; steps longer than PRE_LONG s get 3-2-1, steps of PRE_MIN + 1 .. PRE_LONG s only the 1 */
+export const CARD_S = 4, PRE_LONG = 20, PRE_MIN = 5;
+/** the cue when a round starts: p / c the step before / now (the same: nothing), k its kind (RK_*), m the setting. The end of a workout
+ *  ('fin') cues in every setting (as 'done' did before; Off only silences the rounds); Vibration only: the app plays no tone */
+export function roundCue(p, c, k, m) {
+  if (p === c) return '';
+  if (k === RK_DONE) return 'fin';
+  if (m === RC_OFF) return '';
+  return k === RK_WORK ? 'work' : (k === RK_LAST ? 'last' : 'recov');
+}
+/** the 3-2-1 before a timed step of d s ends (left = whole seconds left): a tick at 3, 2 and 1 s when d > PRE_LONG (a 30 s interval, a rest),
+ *  only at 1 s when PRE_MIN < d <= PRE_LONG (a 15 s float: one tick, not three), none for d <= PRE_MIN or with the setting Off */
+export function preCue(d, left, m) {
+  if (m === RC_OFF || d <= PRE_MIN || left < 1) return '';
+  return (d > PRE_LONG ? left <= 3 : left === 1) ? 'pre' : '';
+}
+/** THE cue table: per cue [vibration: duty %, ms, duty, ms, ...], [tone: Hz, ms, ...] (empty: none), the built-in tone where the watch has no
+ *  ToneProfile (TN_*: 0 none, 1 TONE_ALERT_HI, 2 TONE_ALERT_LO, 3 TONE_KEY, 4 TONE_SUCCESS). Tones only with Round cues = Tone + vibration
+ *  (and the watch's own tone setting on). The ones before 1.14.5 keep their vibration and get no tone (C_HOLD: the falling one, the hold is over) */
+export const TN_HI = 1, TN_LO = 2, TN_KEY = 3, TN_OK = 4;
+export const CUE_TAB = {
+  work: [[100, 250, 0, 120, 100, 250], [660, 90, 880, 90, 1320, 180], TN_HI], // a round of work starts: strong double, rising
+  recov: [[50, 300], [1320, 90, 880, 90, 587, 200], TN_LO], // recovery / rest starts: one soft, falling
+  last: [[100, 250, 0, 120, 100, 250, 0, 120, 100, 250], [660, 90, 880, 90, 1320, 120, 1760, 220], TN_HI], // the last round: work + one pulse, one note higher
+  pre: [[40, 40], [1760, 40], TN_KEY], // the 3-2-1 tick
+  fin: [[100, 800], [880, 150, 1100, 150, 1320, 150, 1760, 400], TN_OK], // the workout is over: one long, a rising run
+  hold: [[80, 200, 0, 120, 80, 200, 0, 120, 80, 200], [1320, 90, 880, 90, 587, 200], TN_LO], // the hold reached its seconds (watch only)
+  rest: [[80, 200, 0, 120, 80, 200, 0, 120, 80, 200], [], 0],
+  pr: [[100, 300, 0, 150, 100, 300], [], 0], lap: [[100, 300, 0, 150, 100, 300], [], 0],
+  done: [[100, 500], [], 0], error: [[50, 100, 0, 100, 50, 100], [], 0], tick: [[30, 20], [], 0], tap: [[50, 40], [], 0],
+  stop: [[80, 150, 0, 120, 80, 150], [], 0], seg: [[80, 150, 0, 120, 80, 150], [], 0],
+  set: [[60, 150], [], 0], start: [[60, 150], [], 0], fuel: [[60, 150], [], 0] };
+/** what the app plays for cue c with the setting m: { vibe, tone (ToneProfile pairs), tone0 (built-in) } (RideframeApp.vibe) */
+export function cuePlay(c, m) { const e = CUE_TAB[c] || CUE_TAB.set, t = m === RC_TV; return { vibe: e[0], tone: t ? e[1] : [], tone0: t ? e[2] : 0 }; }
+/** step i of workout W as a round: RK_DONE after the last, a hard step RK_WORK (the last rep of a repeat of 2 or more: RK_LAST), else RK_REST */
+export function wkRk(W, i) {
+  if (i >= W.dur.length) return RK_DONE;
+  if (!W.hard[i]) return RK_REST;
+  const p = wkPos(W, i); return p[0] >= 0 && p[1] > 1 && p[0] === p[1] - 1 ? RK_LAST : RK_WORK;
+}
+const wkWatts = (W, i) => W.w2[i] >= 0 ? wkPlat(W, i, 0) + '-' + wkPlat(W, i, W.dur[i]) + ' W' : wkPlat(W, i, 0) + ' W';
+/** the card at the start of step i: [title ("long|short"), its time, its watts, the line under them, kind]. Work in a repeat "ROUND 7 OF 13",
+ *  its last rep "LAST ROUND", other hard steps their label (WORK); recovery "RECOVER" (in a repeat, or no label), else WARM-UP / COOL-DOWN /
+ *  the label; under them work: "then 0:15, 125 W", recovery: "next: round 8 of 13" (or the next step's time and watts), "last step" */
+export function roundCard(W, i) {
+  const n = W.dur.length, k = wkRk(W, i), p = wkPos(W, i), inRep = p[0] >= 0 || p[2] >= 0, lab = W.lab[i].toUpperCase();
+  let t = '';
+  if (k === RK_LAST) t = 'LAST ROUND';
+  else if (k === RK_WORK) t = p[0] >= 0 ? 'ROUND ' + (p[0] + 1) + ' OF ' + p[1] + '|ROUND ' + (p[0] + 1) + '/' + p[1] : (lab.length > 0 ? lab + '|WORK' : 'WORK');
+  else if (W.kd[i] === WK_WARM) t = 'WARM-UP';
+  else if (W.kd[i] === WK_COOL) t = 'COOL-DOWN';
+  else t = inRep || lab.length === 0 ? 'RECOVER' : lab + '|EASY';
+  let u = 'last step';
+  if (i + 1 < n) {
+    const j = i + 1, q = wkPos(W, j), kj = wkRk(W, j), d = clock(W.dur[j]), nx = d + ', ' + wkWatts(W, j);
+    if (W.hard[i]) u = 'then ' + nx + '|' + nx + '|then ' + d;
+    else if (kj === RK_LAST) u = 'next: last round|last round';
+    else if (kj === RK_WORK && q[0] >= 0) u = 'next: round ' + (q[0] + 1) + ' of ' + q[1] + '|next: ' + (q[0] + 1) + '/' + q[1];
+    else u = 'next: ' + nx + '|' + nx + '|next: ' + d;
+  }
+  return [t, clock(W.dur[i]), wkWatts(W, i), u, k];
+}
+/** a round of the trainer's workout started (step i0 -> W.i): its cue and its card (also skipped into: the card only, the tap was felt) */
+function wkRound(F, i0, now, cue) {
+  const W = F.wk; if (cue) { const c = roundCue(i0, W.i, wkRk(W, W.i), F.rcm); if (c) F.cues.push(c); }
+  F.rcU = now + CARD_S; F.rcI = W.i;
+}
+/** the card on screen: the trainer's (F.rcU) while it lasts */
+export const cardOn = (F, now) => F.rcU > 0 && now < F.rcU && F.scr === SCR.TREC && !!F.wk && F.rcI === F.wk.i;
+export const markOn = (F, now) => F.sfU > 0 && now < F.sfU && F.scr === SCR.SET;
 /** back on the last set with its values, to fix and tick again (a workout: back on its item) */
 export function undo(F) {
   const s = F.sets.pop(); if (!s) return;
@@ -906,27 +994,27 @@ function tSkip(F, now) { tStop(F.link); F.tnone = true; F.tgo = false; tHr(F, no
 function tBegin(F, now) {
   const k = F.tw, l = rides(F), W = k > 0 && k <= l.length ? newWk(l[k - 1]) : null; F.tw = -1; F.wk = W; F.wkSum = W; F.wkDone = 0;
   F.tr = newRide(now, W ? clamp(wkTarget(W, 0), W_MIN, W_MAX) : F.tTgt); F.tr.zb = F.hrZ; F.tsum = null; F.tbody = null; setTarget(F.link, F.tr.tgt, now); F.last = 'trainer'; F.scr = SCR.TREC; F.cues.push('start');
+  if (W) { F.rcU = now + CARD_S; F.rcI = 0; } // 1.14.5: the first step's card too
 }
 /* ---- 27.11.: a workout on the trainer (js/watchtrainer.js newWk ...): the watch steps through it by the ride's clock (R.t, so a pause keeps
  *      the place), each new target goes to the trainer at once (a ramp once a second), 3-2-1 before a hard step ('set'), one at its end
  *      ('stop'); + / - move the hard or the easy offset; at the end free ERG at an easy target and "Workout done". ---- */
 function wkApply(F, now) { const W = F.wk, R = F.tr; const w = clamp(wkTarget(W, R.t), W_MIN, W_MAX); if (w !== R.tgt) { R.tgt = w; if (R.st === 'run') setTarget(F.link, w, now); } }
-function wkEnd(F, now) { const W = F.wk, R = F.tr, w = wkEasy(W); F.wk = null; F.wkDone = now + WK_DONE_S; R.tgt = w; R.pg = 0; newBlock(R); R.lapN++; if (R.st === 'run') setTarget(F.link, w, now); F.cues.push('done'); } // the target page says "Workout done" (the workout page is gone)
+function wkEnd(F, now) { const W = F.wk, R = F.tr, w = wkEasy(W); F.wk = null; F.wkDone = now + WK_DONE_S; R.tgt = w; R.pg = 0; newBlock(R); R.lapN++; if (R.st === 'run') setTarget(F.link, w, now); F.rcU = 0; F.cues.push(roundCue(-1, W.dur.length, RK_DONE, F.rcm)); } // the target page says "Workout done" (the workout page is gone)
 /** one second of the workout (after the ride counted it) */
 function wkSec(F, now) {
   const W = F.wk, R = F.tr; if (!W || !R) return;
   const i0 = W.i; wkAt(W, R.t);
   if (W.i >= W.dur.length) { wkEnd(F, now); return; }
-  if (W.i !== i0) { newBlock(R); R.lapN++; if (W.hard[i0] && !W.hard[W.i]) F.cues.push('stop'); }
-  const left = wkLeft(W, R.t);
-  if (W.i + 1 < W.dur.length && W.hard[W.i + 1] && !W.hard[W.i] && left >= 1 && left <= 3) F.cues.push('set');
+  if (W.i !== i0) { newBlock(R); R.lapN++; wkRound(F, i0, now, true); } // 1.14.5: the round's cue and card (the lap stays: Strava's intervals)
+  const pc = preCue(W.dur[W.i], wkLeft(W, R.t), F.rcm); if (pc) F.cues.push(pc); // 1.14.5: 3-2-1 before the step ends (was: only before a hard one)
   wkApply(F, now);
 }
 /** + / - in a workout: d W on the offset of the step now (hard or easy), sent at once (paused: on the resume) */
 function wkStep(F, d, now) { wkTune(F.wk, d); wkApply(F, now); }
 /** 1.13.1: the SKIP page's pill: the step now ends, the next one starts at once (its target to the trainer, a tap felt); the page stays,
  *  so more steps can be skipped; on the last step nothing (js/watchtrainer.js wkSkip: ended early, not done) */
-function wkSkipNow(F, now) { const W = F.wk, R = F.tr; if (!W || !R || !wkSkip(W, R.t, F.hr)) return; newBlock(R); R.lapN++; F.cues.push('tap'); wkApply(F, now); }
+function wkSkipNow(F, now) { const W = F.wk, R = F.tr; if (!W || !R || !wkSkip(W, R.t, F.hr)) return; newBlock(R); R.lapN++; F.cues.push('tap'); wkRound(F, -1, now, false); wkApply(F, now); }
 /** + / - d W (the target page's + / -, UP / DOWN held): a workout the offset of the step now (27.11.), a free ride the target on
  *  the grid of |d| */
 function tPlus(F, d, now) { const R = F.tr; if (F.wk) wkStep(F, d, now); else tTarget(F, nextBy(R.tgt, d > 0 ? 1 : -1, d > 0 ? d : -d), now); }
@@ -1069,9 +1157,12 @@ function step(F, ev, now, arg) {
     if (F.fuel && now >= F.fuel.until) F.fuel = null;
     if (F.flash && now >= F.flash.until) F.flash = null;
     if (F.seg && F.seg.k === 'end' && now >= F.seg.until) F.seg = null;
-    if (F.scr === SCR.REST && now >= F.restEnd) endRest(F, true);
+    if (F.rcU && now >= F.rcU) F.rcU = 0; if (F.sfU && now >= F.sfU) F.sfU = 0; // 1.14.5: the card / the marked lines are over
+    if (F.scr === SCR.REST) { const l = restLeft(F, now); if (l !== F.preL) { F.preL = l; const pc = l > 0 ? preCue(F.restLen, l, F.rcm) : ''; if (pc) F.cues.push(pc); } } // 1.14.5: 3-2-1 before the rest is over
+    if (F.scr === SCR.REST && now >= F.restEnd) endRest(F, true, now);
     return;
   }
+  F.rcU = 0; F.sfU = 0; // 1.14.5: any key, tap or swipe puts the card / the marks away, and still does what it does (never blocks the ride's controls)
   if (F.flash) { F.flash = null; if (ev !== 'menu' && !(ev === 'start' && (F.scr === SCR.REC || F.scr === SCR.TREC || F.scr === SCR.REST)) && !(PAGE_EVS.includes(ev) && (F.scr === SCR.REC || F.scr === SCR.TREC))) return; }
   // 1.13.6: on a recording a page change goes through the lap / PR flash too (the first swipe after a lap only cleared the flash) // the first touch after a record only clears the flash
   // 1.13.4: also on the rest (a PR's flash swallowed the START that pauses: garmin/tests/ZzPauseTest.mc "START: the pause list", strength)
@@ -1156,7 +1247,7 @@ function step(F, ev, now, arg) {
   }
   if (s === SCR.REST) {
     if (ev === 'start') pause(F, now); // 1.13.2: START stops the session (the pause screen); a tap still ends the rest
-    else if (ev === 'tap') endRest(F, false);
+    else if (ev === 'tap') endRest(F, false, now);
     else if (ev === 'back') toPick(F, true);
     else if (ev === 'up') { F.restEnd += REST_STEP; F.restLen += REST_STEP; }
     else if (ev === 'down') F.restEnd = Math.max(now + 1, F.restEnd - REST_STEP);
@@ -1276,6 +1367,7 @@ function act(F, item, now) {
   else if (item === MENU.FIN) finish(F, now);
   else if (item === MENU.PAUSE) pause(F, now);
   else if (item === MENU.HIST) { F.hi = 0; F.sel = 0; F.scr = SCR.HIST; } // 1.14.0: History is in History & settings
+  else if (item === MENU.CUES) { F.rcm = (F.rcm + 1) % 3; F.out.push({ k: 'rcue' }); const c = roundCue(-1, 0, RK_WORK, F.rcm); if (c) F.cues.push(c); } // 1.14.5: the next setting, kept (Storage "rcue"), felt / heard at once; the menu stays
   else if (item === MENU.SYNC) { F.out.push({ k: 'setup' }, { k: 'send' }); menuBack(F); } // 1.14.0: back on the row it came from (menuBack)
   else if (item === MENU.PAIR || item === MENU.REPAIR) { F.pair = { d: [0, 0, 0, 0, 0, 0], i: 0, st: 'enter' }; F.scr = SCR.PAIR; }
   else if (item.startsWith(ERR_ROW)) { F.err = ''; F.out.push({ k: 'errClr' }); menuBack(F); } // 1.13.4: read: gone

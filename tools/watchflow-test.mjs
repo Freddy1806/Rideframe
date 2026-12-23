@@ -119,7 +119,7 @@ test('set done -> rest with the rest setting, auto return with a vibration, next
   handle(F, 'done', 1010); assert.equal(F.scr, SCR.REST); assert.deepEqual(F.sets, [{ ex: 'bench', kg: 82.5, reps: 8, t: 10 }]); assert.deepEqual(F.cues, ['set']);
   assert.equal(restLeft(F, 1010), 90); assert.equal(restLeft(F, 1050.2), 50);
   handle(F, 'tick', 1099); assert.equal(F.scr, SCR.REST);
-  handle(F, 'tick', 1100); assert.equal(F.scr, SCR.SET); assert.deepEqual(F.cues, ['set', 'rest']); assert.equal(setNo(F), 2); assert.deepEqual([F.kg, F.reps], [82.5, 8]);
+  handle(F, 'tick', 1100); assert.equal(F.scr, SCR.SET); assert.deepEqual(F.cues, ['set', 'pre', 'work'], '1.14.5: the 3-2-1 tick at 1 s (one tick sampled here), then the round\'s work cue'); assert.equal(setNo(F), 2); assert.deepEqual([F.kg, F.reps], [82.5, 8]);
 });
 test('rest: a tap skips without a cue (1.13.2: START = the pause screen), UP / DOWN ±15 s, BACK goes to the exercise list', () => {
   const F = go(mk(), ['start', 'start', pk('bench'), 'done']); F.cues = [];
@@ -150,7 +150,7 @@ test('menu on BACK hold or swipe left: change exercise, undo, finish', () => {
   go(F, ['menu', 'start']); assert.equal(F.scr, SCR.PICK); assert.equal(F.pgrp, PG_RECENT, '1.14.3: Change exercise: Recent, on bench'); assert.equal(listItems(F)[F.sel], 'Bench press'); go(F, [pk('squat')]); assert.equal(curEx(F).id, 'squat'); assert.deepEqual([F.kg, F.reps], [100, 5]);
   const G = go(mk(), ['start', 'start', pk('bench'), 'menu']); assert.deepEqual(G.menu, [MENU.EX, MENU.FIN, MENU.PAUSE], 'no undo without sets');
   go(G, ['down', 'start']); assert.equal(G.scr, SCR.HOME, 'finish without sets saves nothing'); assert.equal(G.queue.length, 0);
-  const S = go(mk(), ['menu']); assert.deepEqual(S.menu, [MENU.HIST, MENU.SYNC, MENU.CONN, MENU.REPAIR], '1.14.0: History & settings'); go(S, ['down', 'down', 'start']); assert.equal(S.scr, SCR.MENU, 'Connected only says so'); assert.deepEqual(S.out, []);
+  const S = go(mk(), ['menu']); assert.deepEqual(S.menu, [MENU.HIST, MENU.CUES, MENU.SYNC, MENU.CONN, MENU.REPAIR], '1.14.0: History & settings (1.14.5: Round cues)'); go(S, ['down', 'down', 'down', 'start']); assert.equal(S.scr, SCR.MENU, 'Connected only says so'); assert.deepEqual(S.out, []);
   go(S, ['up', 'start']); assert.deepEqual(S.out.map(o => o.k), ['setup', 'send']); assert.equal(S.scr, SCR.HOME);
 });
 test('undo of a set of another exercise goes back to that exercise', () => {
@@ -177,14 +177,14 @@ test('queue: no phone -> queued and kept, retried later, refused -> dropped', ()
   const G = newFlow(SETUP, { queue: [{ id: 'old1' }] }); assert.equal(G.queue.length, 1, 'a stored queue survives a restart');
 });
 test('pairing: 6 digits with UP / DOWN / START, BACK one digit back, wrong code -> retry, ok -> start + setup', () => {
-  const F = newFlow(null, { paired: false }); assert.equal(F.scr, SCR.HOME, '1.14.0: not paired: the start list too'); go(F, ['menu']); assert.deepEqual(F.menu, [MENU.HIST, MENU.PAIR]); go(F, ['down', 'start']); assert.equal(F.scr, SCR.PAIR);
+  const F = newFlow(null, { paired: false }); assert.equal(F.scr, SCR.HOME, '1.14.0: not paired: the start list too'); go(F, ['menu']); assert.deepEqual(F.menu, [MENU.HIST, MENU.CUES, MENU.PAIR]); go(F, ['down', 'down', 'start']); assert.equal(F.scr, SCR.PAIR);
   go(F, ['up', 'up', 'start', 'down', 'start', 'start', 'back', 'up', 'start', 'start', 'start', 'up']);
   assert.deepEqual(F.pair.d, [2, 9, 1, 0, 0, 1]); assert.equal(F.pair.i, 5);
   go(F, [['focus', 0], 'up', ['focus', 5], 'start']); assert.equal(F.pair.st, 'sending'); assert.deepEqual(F.out.at(-1), { k: 'pair', code: '391001' });
   go(F, ['up']); assert.equal(F.pair.d[5], 1, 'no input while sending');
   paired(F, false); assert.equal(F.pair.st, 'fail'); go(F, ['up']); assert.equal(F.pair.st, 'enter'); assert.equal(F.pair.d[5], 2);
   go(F, ['start']); paired(F, true, SETUP); assert.equal(F.scr, SCR.HOME, 'paired: the start menu'); assert.ok(F.paired); assert.deepEqual(F.out.slice(-2).map(o => o.k), ['setup', 'send']);
-  const G = newFlow(null, { paired: false }); go(G, ['menu', 'down', 'start', 'back']); assert.equal(G.scr, SCR.MENU, '1.14.0: BACK on the code: History & settings'); go(G, ['back']); assert.equal(G.scr, SCR.HOME); go(G, ['back']); assert.deepEqual(G.out, [{ k: 'exit' }]);
+  const G = newFlow(null, { paired: false }); go(G, ['menu', 'down', 'down', 'start', 'back']); assert.equal(G.scr, SCR.MENU, '1.14.0: BACK on the code: History & settings'); go(G, ['back']); assert.equal(G.scr, SCR.HOME); go(G, ['back']); assert.deepEqual(G.out, [{ k: 'exit' }]);
   const H = mk(); go(H, ['start']); assert.equal(H.scr, SCR.SMODE); const E = newFlow({ ex: [] }, { scr: SCR.HOME, last: 'kraft' }); go(E, ['start']); assert.equal(E.scr, SCR.SMODE, 'empty setup: the standard workouts are there'); go(E, ['start']); assert.equal(E.scr, SCR.PICK, 'Free: the list (loading)'); assert.ok(loading(E)); assert.deepEqual(E.out, [{ k: 'setup' }]); setSetup(E, structuredClone(SETUP)); assert.ok(!loading(E)); assert.deepEqual(listItems(E), ['Legs', 'Back', 'Chest', 'Arms'], 'it fills when the setup comes (1.14.3: its groups)');
 });
 test('glance opens the app; new setup keeps the current exercise; clock', () => {
@@ -215,7 +215,7 @@ test('start menu: run, ride, indoor trainer, strength, more with the last used o
   go(G, ['back']); assert.deepEqual(G.out.at(-1), { k: 'exit' });
   assert.deepEqual(homeItems(fl({ last: 'trainer' })).slice(0, 2), ['trainer', 'run'], 'the trainer used last is on top');
   go(F, [['item', 4]]); assert.equal(F.scr, SCR.MORE); assert.deepEqual(listItems(F), ['Basketball', 'Yoga']); go(F, ['back']); assert.equal(F.scr, SCR.HOME);
-  go(F, ['menu']); assert.equal(F.scr, SCR.MENU); assert.deepEqual(F.menu, [MENU.HIST, MENU.SYNC, MENU.CONN, MENU.REPAIR]); go(F, ['back']); assert.equal(F.scr, SCR.HOME);
+  go(F, ['menu']); assert.equal(F.scr, SCR.MENU); assert.deepEqual(F.menu, [MENU.HIST, MENU.CUES, MENU.SYNC, MENU.CONN, MENU.REPAIR]); go(F, ['back']); assert.equal(F.scr, SCR.HOME);
   go(F, [['item', 5]]); assert.equal(F.scr, SCR.MENU, '1.14.0: the History & settings row opens it'); go(F, ['back']); assert.equal(F.scr, SCR.HOME); assert.equal(F.sel, 5, 'back on its row');
   assert.deepEqual(homeItems(fl({ last: 'more' })), ['run', 'ride', 'trainer', 'kraft', 'more', 'set'], '1.14.0: More stays the last sport row');
 });
@@ -270,9 +270,9 @@ test('1.13.4 auto pause: pauses at once below PAUSE_MS; an arm-move blip of 1 or
 });
 test('1.13.4 the crash guard\'s last error: the first row of the start menu, START on it clears it (errClr); at most ERR_MAX characters', () => {
   const F = fl({ err: 'onTick: UnexpectedTypeException ' + 'x'.repeat(100) }); assert.equal(F.err.length, ERR_MAX);
-  go(F, ['menu']); assert.equal(F.scr, SCR.MENU); assert.equal(F.menu.length, 5); assert.ok(F.menu[4].startsWith(ERR_ROW + 'onTick: Unexpected'), '1.14.0: the error row last'); assert.deepEqual(F.menu.slice(0, 4), [MENU.HIST, MENU.SYNC, MENU.CONN, MENU.REPAIR]);
-  go(F, [['item', 4]]); assert.equal(F.err, ''); assert.equal(F.scr, SCR.HOME); assert.deepEqual(F.out.at(-1), { k: 'errClr' });
-  go(F, ['menu']); assert.deepEqual(F.menu, [MENU.HIST, MENU.SYNC, MENU.CONN, MENU.REPAIR], 'read: gone');
+  go(F, ['menu']); assert.equal(F.scr, SCR.MENU); assert.equal(F.menu.length, 6); assert.ok(F.menu[5].startsWith(ERR_ROW + 'onTick: Unexpected'), '1.14.0: the error row last'); assert.deepEqual(F.menu.slice(0, 5), [MENU.HIST, MENU.CUES, MENU.SYNC, MENU.CONN, MENU.REPAIR]);
+  go(F, [['item', 5]]); assert.equal(F.err, ''); assert.equal(F.scr, SCR.HOME); assert.deepEqual(F.out.at(-1), { k: 'errClr' });
+  go(F, ['menu']); assert.deepEqual(F.menu, [MENU.HIST, MENU.CUES, MENU.SYNC, MENU.CONN, MENU.REPAIR], 'read: gone');
   const G = fl({ err: 42 }); assert.equal(G.err, '', 'not a text: none');
 });
 test('1.13.2 BACK on a recording is a lap and never ends anything; START after a lap (its banner) still stops; no hold to finish', () => {
@@ -607,10 +607,10 @@ test('25.11.: the recovery snapshot (healthBody = garmin/source/Health.mc health
 
 test('1.14.0 pairing rows: paired = Connected (the account as its line), Sync now, Pair again; not paired = Pair with phone; the same in Monkey C', () => {
   const F = newFlow(null, { id: () => 'x', acct: 'Gary ' + 'x'.repeat(60) }); assert.equal(F.acct.length, ACCT_MAX);
-  go(F, ['menu']); assert.deepEqual(F.menu, [MENU.HIST, MENU.SYNC, MENU.CONN, MENU.REPAIR]);
+  go(F, ['menu']); assert.deepEqual(F.menu, [MENU.HIST, MENU.CUES, MENU.SYNC, MENU.CONN, MENU.REPAIR]);
   go(F, ['up', 'start']); assert.equal(F.scr, SCR.PAIR, 'Pair again: the code screen'); go(F, ['back']); assert.equal(F.scr, SCR.MENU, 'BACK: still paired, History & settings'); assert.ok(F.paired);
   const U = newFlow(null, { id: () => 'x', paired: false }); assert.equal(U.scr, SCR.HOME); assert.equal(homeSub(U, 'set'), MENU.PAIR, 'the settings row says Pair with phone'); paired(U, true, null, 'Ann'); assert.equal(U.acct, 'Ann'); assert.equal(U.scr, SCR.HOME);
-  U.paired = false; U.scr = SCR.HOME; go(U, ['menu']); assert.deepEqual(U.menu, [MENU.HIST, MENU.PAIR], 'not paired: History, Pair with phone'); assert.equal(homeSub(U, 'set'), MENU.PAIR);
+  U.paired = false; U.scr = SCR.HOME; go(U, ['menu']); assert.deepEqual(U.menu, [MENU.HIST, MENU.CUES, MENU.PAIR], 'not paired: History, Round cues, Pair with phone'); assert.equal(homeSub(U, 'set'), MENU.PAIR);
   setAcct(U, 7); assert.equal(U.acct, '', 'not a text: none');
   const rd = f => readFileSync(new URL('../garmin/source/' + f, import.meta.url), 'utf8'), mc = rd('Flow.mc'), app = rd('RideframeApp.mc'), api = rd('Api.mc');
   for (const t of ['const M_CONN = "Connected";', 'const M_REPAIR = "Pair again";', `const ACCT_MAX = ${ACCT_MAX};`, 'if (paired) { r.add(M_SYNC); r.add(M_CONN); r.add(M_REPAIR); }', 'else { r.add(M_PAIR); }', 'M_PAIR.equals(item) || M_REPAIR.equals(item)']) assert.ok(mc.includes(t), 'Flow.mc ' + t);

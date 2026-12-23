@@ -297,6 +297,12 @@ module Draw {
     }
     // the first part of "long|shorter|short"
     function first(t as String) as String { var i = t.find("|"); return i == null ? t : t.substring(0, i) as String; }
+    // 1.14.5: the last part of "long|shorter|short"
+    function lastOf(t as String) as String {
+        var r = t, i = r.find("|");
+        while (i != null) { r = r.substring(i + 1, r.length()) as String; i = r.find("|"); }
+        return r;
+    }
     // the first of the variants "long|shorter|short" of t at most w wide in font f (else the last); a name (u) is never split
     function pick(dc as Dc, t as String, f, w, u as Boolean) as String {
         if (u) { return t; }
@@ -715,7 +721,9 @@ module Draw {
         hrClock(dc, F, S, P, hy, now, hf, true);
         var yb = hy + dn(dc, XT, "0");
         var nm = strOf(e["n"]), nf = byInk(dc, [SM, XT], S * 0.11), ny = below(dc, yb, nf, S * 0.22);
-        put(dc, c, ny, nf, nm, (S * 0.74).toNumber(), P.fg, true, R0); yb = ny + dn(dc, nf, nm);
+        var mk = F.markOn(now); // 1.14.5: after the rest the changed lines on an orange band for CARD_S s (the set, the exercise when it is another one)
+        if (mk && F.sfN) { markTxt(dc, c, ny, nf, nm, (S * 0.74).toNumber(), P, true); } else { put(dc, c, ny, nf, nm, (S * 0.74).toNumber(), P.fg, true, R0); }
+        yb = ny + dn(dc, nf, nm);
         // SET n OF m (short: SET n/m) with last time's numbers beside it; the numbers go where there is no room
         var sy = below(dc, yb, XT, S * 0.315), lp = lastSet(F, e), xs = [S * 0.285, S * 0.735] as Array<Float>;
         var ls = ["", ""] as Array<String>;
@@ -727,7 +735,7 @@ module Draw {
         var no = "SET " + F.setNo().toString() + (it != null ? " OF " + numOf(it[1]).toString() : ""), side = lw[0] > lw[1] ? lw[0] : lw[1];
         if (dc.getTextWidthInPixels(no, XT) + 2 * (side + S * 0.06) > m) { no = "SET " + F.setNo().toString() + (it != null ? "/" + numOf(it[1]).toString() : ""); }
         var nw = dc.getTextWidthInPixels(no, XT), lastOn = lp != null && nw + 2 * (side + S * 0.06) <= m;
-        txt(dc, c, sy, XT, no, P.acc);
+        if (mk) { markTxt(dc, c, sy, XT, no, S, P, false); } else { txt(dc, c, sy, XT, no, P.acc); }
         if (lastOn) {
             for (var i = 0; i < 2; i++) {
                 if (ls[i].length() == 0) { continue; }
@@ -1315,6 +1323,7 @@ module Draw {
         var R = F.tr;
         if (R == null) { return; }
         var pg = F.tPages(), n = pg.size(), id = pg[R.pg % n], W = F.wk, wn = id.equals("target") && W != null && W.i < W.dur.size(); // 1.14.0: a workout's first page: trNow
+        if (F.cardOn(now)) { trCard(dc, F, S, P); return; } // 1.14.5: a round just started: what comes now, over every page
         if (id.equals("watts")) { trWatts(dc, F, S, P, now, n, R.pg % n); return; } // 1.14.0: the dial (its own dots and marks)
         if (!wn) { trRing(dc, F, S, P, n, id.equals("wk")); }
         pageDots(dc, S, P, n, R.pg % n); linkMarks(dc, F, S, P, now, wn ? S * 0.125 : S * 0.046);
@@ -1407,6 +1416,30 @@ module Draw {
     // orange, to come dark grey; the rest between sets: the sets; outside repeats: the workout's entries, TWork.count); the counter on
     // top, the time left in the step the biggest number, the watts ridden with "/ target" (orange when more than 5 % off), heart rate
     // left, cadence right, what comes next at the bottom. No buttons (the watt page has them). A free ride keeps trTarget
+    // 1.14.5 (js trCard): the round's card, CARD_S s from a step's start over the whole page (Flow.cardOn; any input puts it away and still
+    // acts): the step counting down on the bezel (orange in work), the title orange in work, the step's time biggest, its watts, what follows
+    function trCard(dc as Dc, F as Flow, S as Number, P as Palette) as Void {
+        var R = F.tr, W = F.wk;
+        if (R == null || W == null) { return; }
+        var i = W.i, c = S / 2, G = gap(S), q = F.roundCard(W, i), k = q[4] as Number, work = k == RK_WORK || k == RK_LAST, rn = 0.44;
+        var bw = pw(S * 0.036), br = S / 2 - bw / 2.0;
+        arcR(dc, S, P.faint, 0, 360, 0, br, bw);
+        arcR(dc, S, work ? P.acc : P.dim, 360 - 360.0 * W.left(R.t) / W.dur[i], 360, 0, br, bw);
+        var t0 = q[0] as String, ty = S * 0.26, tf = fontIn(dc, lastOf(t0), [LA, ME, SM, XT], roomC(dc, c, ty, ME, "W", rn), S * 0.12); // the largest font for the shortest variant (put takes the longest that fits it)
+        put(dc, c, ty, tf, t0, (S * 0.76).toNumber(), work ? P.acc : P.fg, false, rn);
+        var uy = S * 0.79; put(dc, c, uy, XT, q[3] as String, (S * 0.66).toNumber(), P.lbl, false, rn);
+        var w0 = q[2] as String, wf = fontIn(dc, w0, [LA, ME, SM, XT], (S * 0.66).toNumber(), S * 0.11), wy = above(dc, uy - up(dc, XT), wf, "W", S * 0.67);
+        put(dc, c, wy, wf, w0, (S * 0.7).toNumber(), P.fg, false, rn);
+        var top = ty + dn(dc, tf, "W") + 2 * G, bot = wy - up(dc, wf) - 2 * G, d0 = q[1] as String;
+        var nf = numIn(dc, [d0], [NTH, NHO, NME, NMI], [(S * 0.7).toNumber()], [c], top, bot, rn);
+        txt(dc, c, numY(dc, nf, top, bot), nf, d0, P.fg);
+    }
+    // 1.14.5 (js markTxt): a line marked for CARD_S s after the rest (Flow.markOn): its text in ink on an orange band as wide as the text that fits
+    function markTxt(dc as Dc, x, y, f, t as String, w, P as Palette, u as Boolean) as Void {
+        var S = dc.getWidth(), G = gap(S), m = roomC(dc, x, y, f, t, R0) - (S * 0.06).toNumber(), v = pf(dc, t, f, w < m ? w : m, u), tw = dc.getTextWidthInPixels(v, f) + (S * 0.05).toNumber();
+        dc.setColor(P.acc, Graphics.COLOR_TRANSPARENT); dc.fillRoundedRectangle(x - tw / 2.0, y - up(dc, f) - G, tw, up(dc, f) + dn(dc, f, v) + 2 * G, S * 0.02);
+        txt(dc, x, y, f, v, P.ink);
+    }
     function trNow(dc as Dc, F as Flow, S as Number, P as Palette, now as Number, n as Number) as Void {
         var R = F.tr, W = F.wk;
         if (R == null || W == null) { return; }
@@ -2404,7 +2437,11 @@ module Draw {
         if (s == S_TSCAN) { var L = F.link; return i >= L.list.size() ? "Ride without a trainer|No trainer" : (L.list[i]["ftms"] == true ? "Smart trainer, ERG|Smart trainer" : "Power only, no ERG|Power only"); }
         if (s == S_PSCAN) { return i >= F.pm.list.size() ? "Ride without power|No power" : "Power meter, START connects|Power meter"; }
         if (s == S_TPICK) { return F.tSub(i); }
-        if (s == S_MENU) { return i >= 0 && i < F.menu.size() && M_CONN.equals(F.menu[i]) && F.acct.length() > 0 ? F.acct : null; } // 1.14.0: the account's name
+        if (s == S_MENU) { // 1.14.0: the account's name; 1.14.5: Round cues' setting
+            if (i < 0 || i >= F.menu.size()) { return null; }
+            if (M_CONN.equals(F.menu[i]) && F.acct.length() > 0) { return F.acct; }
+            return M_CUES.equals(F.menu[i]) ? RC_LABS[F.rcm] : null;
+        }
         if (s == S_TODAY) { var e = F.todayOf(F.dsp); return e != null && i == 0 ? F.daySub(e) : null; } // 1.14.0: a name
         if (s == S_HOME) { var k = F.homeItems(); return i >= 0 && i < k.size() ? F.homeSub(k[i] as String) : null; } // 1.14.0: today's entry / Pair with phone
         return null;

@@ -98,7 +98,7 @@ test('1.13.5 history is mirrored in garmin/source (Flow.mc, Draw.mc, RideframeAp
   const fmc = rd('garmin/source/Flow.mc'), dmc = rd('garmin/source/Draw.mc'), app = rd('garmin/source/RideframeApp.mc'), del = rd('garmin/source/FlowDelegate.mc');
   for (const s of ['const S_HIST = 27;', 'const S_HDET = 28;', 'const O_HIST = 13;', 'const M_HIST = "History";', 'const HIST_MAX = 10;', 'const HN = 15;',
     'function setHist(', 'function histEntry(', 'function histAdd(', 'function histUp(', 'function histLab(', 'function histSub(', 'function histBack(', 'function onHdet(',
-    'o.add("more"); o.add(SET_ROW);', 'var r = [M_HIST] as Array<String>;', 'else if (M_HIST.equals(item)) { hi = 0; sel = 0; scr = S_HIST; }', '"w" => HW_REC', '"w" => HW_TR', '"w" => HW_SUM', 'if (res == R_OK) { histUp(id); }', 'if (R.hr > R.hx) { R.hx = R.hr; }'])
+    'o.add("more"); o.add(SET_ROW);', 'var r = [M_HIST, M_CUES] as Array<String>;', 'else if (M_HIST.equals(item)) { hi = 0; sel = 0; scr = S_HIST; }', '"w" => HW_REC', '"w" => HW_TR', '"w" => HW_SUM', 'if (res == R_OK) { histUp(id); }', 'if (R.hr > R.hx) { R.hx = R.hr; }'])
     assert.ok(fmc.includes(s), 'Flow.mc ' + s);
   const H = { H_K, H_N, H_AT, H_LT, H_T, H_D, H_HR, H_HX, H_PW, H_NP, H_KC, H_LAPS, H_SETS, H_UP, H_ID };
   for (const [k, v] of Object.entries(H)) assert.ok(fmc.includes(`const ${k} = ${v};`), 'Flow.mc ' + k);

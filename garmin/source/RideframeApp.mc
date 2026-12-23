@@ -83,6 +83,7 @@ class RideframeApp extends Application.AppBase {
         try { loadErr(f); } catch (ex) { System.println("err: not loaded"); } // 1.13.4
         try { f.setHist(Application.Storage.getValue("hist")); } catch (ex) { System.println("hist: not loaded"); } // 1.13.5
         f.setAcct(Application.Storage.getValue("name")); // 1.14.0: the paired account's name (the menu's Connected row)
+        f.setRcm(Application.Storage.getValue("rcue")); // 1.14.5: Round cues (History & settings)
         var rd = Application.Storage.getValue("rides"); // 27.11.: the trainer's workouts (GET /api/watch/rides), kept for the next start
         if (rd instanceof Dictionary) { f.setRides((rd as Dictionary)["rides"], (rd as Dictionary)["ftp"]); }
         f.setHrZones(bikeZones()); // 27.11.4: the trainer summary's heart rate zones (only the profile's)
@@ -357,6 +358,7 @@ class RideframeApp extends Application.AppBase {
             else if (k == O_ERRCLR) { errN = 0; try { Application.Storage.deleteValue("err"); } catch (ex) { System.println("storage: err not deleted"); } } // 1.13.4
             else if (k == O_PM) { Application.Storage.setValue("pm", flow.pm.want); } // 1.12.: the power meter used last
             else if (k == O_HIST) { histKeep(numOf(o["w"])); } // 1.13.5: after the native save (O_SAVEACT / O_KEEP came first)
+            else if (k == O_RCUE) { try { Application.Storage.setValue("rcue", flow.rcm); } catch (ex) { System.println("storage: rcue not kept"); } } // 1.14.5
             else if (k == O_KREC) { if (rec == null) { startRecording(true); } } // 1.14.0: a free session is a recording of its own
         }
         if (flow.routeId == null) { recorder.track = null; }
@@ -387,18 +389,32 @@ class RideframeApp extends Application.AppBase {
         // VERIFY (Toybox.Application.Storage): the size limit of one value; a queue of a few sessions (~2 KB each) should fit
         Application.Storage.setValue("queue", flow.queue);
     }
+    // 1.14.5: cue c from THE cue table (Flow.mc cueVibe / cueTone / cueTone0 = js CUE_TAB): its vibration, and its tone with Round cues =
+    // Tone + vibration while the watch's own tones are on (DeviceSettings.tonesOn); a ToneProfile run where the watch has it, else the
+    // built-in tone. VERIFY (1.14.5): the tones come from the watch's speaker / buzzer; whether a fenix 8 also plays them on paired
+    // Bluetooth headphones is not documented (Garmin's own spoken prompts go there, an app's tone may not)
     function vibe(c as Number) as Void {
-        if (!(Attention has :vibrate)) { return; }
-        var p;
-        if (c == C_PR || c == C_LAP) { p = [new Attention.VibeProfile(100, 300), new Attention.VibeProfile(0, 150), new Attention.VibeProfile(100, 300)]; }
-        else if (c == C_REST || c == C_HOLD) { p = [new Attention.VibeProfile(80, 200), new Attention.VibeProfile(0, 120), new Attention.VibeProfile(80, 200), new Attention.VibeProfile(0, 120), new Attention.VibeProfile(80, 200)]; }
-        else if (c == C_DONE) { p = [new Attention.VibeProfile(100, 500)]; }
-        else if (c == C_ERROR) { p = [new Attention.VibeProfile(50, 100), new Attention.VibeProfile(0, 100), new Attention.VibeProfile(50, 100)]; }
-        else if (c == C_TICK) { p = [new Attention.VibeProfile(30, 20)]; } // 23.11.7: one wheel step, as short as the motor allows
-        else if (c == C_TAP) { p = [new Attention.VibeProfile(50, 40)]; } // 27.11.6: a tap taken (VERIFY on the fenix 8: felt, not annoying)
-        else if (c == C_STOP || c == C_SEG) { p = [new Attention.VibeProfile(80, 150), new Attention.VibeProfile(0, 120), new Attention.VibeProfile(80, 150)]; }
-        else { p = [new Attention.VibeProfile(60, 150)]; } // set, start
-        Attention.vibrate(p);
+        if (Attention has :vibrate) {
+            var v = cueVibe(c), p = [] as Array<Attention.VibeProfile>;
+            for (var i = 0; i + 1 < v.size(); i += 2) { p.add(new Attention.VibeProfile(v[i], v[i + 1])); }
+            Attention.vibrate(p);
+        }
+        if (flow.rcm == RC_TV) { tone(c); }
+    }
+    function tone(c as Number) as Void {
+        if (!(Attention has :playTone) || !System.getDeviceSettings().tonesOn) { return; }
+        var t = cueTone(c), t0 = cueTone0(c);
+        try {
+            // VERIFY (1.14.5): playTone with the options form { :toneProfile, :repeatCount } (API 3.1.0) and ToneProfile(frequency Hz, ms)
+            if ((Attention has :ToneProfile) && t.size() >= 2) {
+                var tp = [] as Array<Attention.ToneProfile>;
+                for (var j = 0; j + 1 < t.size(); j += 2) { tp.add(new Attention.ToneProfile(t[j], t[j + 1])); }
+                Attention.playTone({ :toneProfile => tp, :repeatCount => 0 });
+            } else if (t0 == TN_HI) { Attention.playTone(Attention.TONE_ALERT_HI); }
+            else if (t0 == TN_LO) { Attention.playTone(Attention.TONE_ALERT_LO); }
+            else if (t0 == TN_KEY) { Attention.playTone(Attention.TONE_KEY); }
+            else if (t0 == TN_OK) { Attention.playTone(Attention.TONE_SUCCESS); }
+        } catch (ex) { System.println("tone: not played"); }
     }
 
     // ---- server ----
