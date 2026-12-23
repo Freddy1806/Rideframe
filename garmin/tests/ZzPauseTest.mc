@@ -24,7 +24,7 @@ module PauseKit {
     // (SmokeKit.smokeTrainer), then START until the ride runs
     function toRide(F as Flow, wk as Boolean) as Void {
         PauseKit.ev(F, E_ITEM, F.homeItems().indexOf("trainer"));
-        if (wk) { PauseKit.ev(F, E_DOWN, null); }
+        if (wk) { PauseKit.ev(F, E_DOWN, null); PauseKit.ev(F, E_DOWN, null); } // 1.15.0: Route is between them
         for (var k = 0; k < 4 && F.scr == S_TPICK; k++) { PauseKit.ev(F, E_START, null); }
         Test.assertMessage(F.scr == S_TSCAN, "the choice made: the trainer step");
         SmokeKit.smokeTrainer(F, dc as Dc, pal as Palette, {} as Dictionary, t);

@@ -163,7 +163,7 @@ function smokeWalkWorkout(logger as Logger) as Boolean { // 2b. trainer workout 
     // 1.14.1: the chooser first: Training (under Free ride), its only category (VO2max), the 30 / 15; BACK one step up; then the trainer
     var backed = false;
     for (var k = 0; k < 9 && U.scr == S_TPICK; k++) {
-        if (U.tlev == 0 && U.sel == 0) { SmokeKit.smokeEv(U, dc, P, seen, E_DOWN, un, null); }
+        if (U.tlev == 0 && U.sel == 0) { SmokeKit.smokeEv(U, dc, P, seen, E_DOWN, un, null); SmokeKit.smokeEv(U, dc, P, seen, E_DOWN, un, null); } // 1.15.0: Route is between them
         if (U.tlev == 2 && !backed) {
             backed = true;
             Test.assertMessage(U.tcat.equals("v") && U.listItems().size() == 1, "the built-in 30 / 15 under VO2max");
@@ -289,7 +289,7 @@ function smokeWalkToday(logger as Logger) as Boolean { // 4. training of today
     Test.assertMessage(D.homeSub("run") == null && D.homeSub("ride") == null, "1.14.1: a suggestion's sport says nothing (no Suggested line)");
     SmokeKit.smokeEv(D, dc, P, seen, E_TICK, qn, System.getTimer());             // the start list
     SmokeKit.smokeEv(D, dc, P, seen, E_ITEM, qn, 0);
-    Test.assertMessage(D.scr == S_TPICK && D.tlev == 0 && D.sel == 0 && "Today's workout".equals(D.listItems()[0]) && D.listItems().size() == 3, "1.14.1: Indoor trainer: the choice first, Today's workout first, selected");
+    Test.assertMessage(D.scr == S_TPICK && D.tlev == 0 && D.sel == 0 && "Today's workout".equals(D.listItems()[0]) && D.listItems().size() == 4, "1.14.1: Indoor trainer: the choice first, Today's workout first, selected");
     Test.assertMessage(Draw.hotOf(D, 0) && !Draw.hotOf(D, 1), "today's row is the highlighted one");
     SmokeKit.smokeEv(D, dc, P, seen, E_START, qn, null);
     Test.assertMessage(D.scr == S_TSCAN && D.tw > 0, "today's workout chosen: the trainer step");
