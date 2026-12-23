@@ -115,3 +115,9 @@ test('Strava descriptions: strength per exercise (sets × reps @ kg, seconds), f
   assert.equal(noteOf({ sportType: 'Ride', source: 'watch' }), null, 'outdoor: nothing');
   assert.equal(kraftText(kraft({ ex: [] }), 'Strength'), 'Strength\nTime 45:00\n\nRecorded with the RIDEFRAME watch app.');
 });
+
+test('the Strength card\'s "Last:" shows the same title (js/cardlib.js strengthSummary)', async () => {
+  const { strengthSummary } = await import('../js/cardlib.js');
+  assert.equal(strengthSummary([kraft({ free: true, areas: ['core'] })], { now: T0 + 864e5 }).last.name, 'RIDEFRAME · Strength: Core');
+  assert.equal(strengthSummary([{ kraft: true, id: 'k', name: 'Push day', date: T0, dur: 600, ex: [] }], { now: T0 + 864e5 }).last.name, 'Push day', 'a phone session as before');
+});

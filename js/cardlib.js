@@ -5,6 +5,7 @@
 import { loadOf, pmcLoads, sportOf, isBike, vo2, runBests, formWords } from './fitness.js';
 import { e1rm, nm, doneSets, sessVol } from './kraftlib.js';
 import { weekStart } from './util.js';
+import { watchTitle } from './watchtitle.js';
 
 const DAY = 864e5;
 export const durOf = a => a.kraft ? a.dur || 0 : a.duration || 0;
@@ -47,7 +48,7 @@ export function strengthSummary(acts, { now = Date.now(), n = 3 } = {}) {
   for (const a of k) for (const x of a.ex || []) for (const y of x.sets || []) if (y.pr && y.done !== false && !seen.has(x.k || x.n) && recs.length < n) {
     seen.add(x.k || x.n); recs.push({ t: a.date, name: nm(x), type: x.t, kg: +y.kg || 0, r: +y.r || 0, s: +y.s || 0, e1rm: x.t === 'w' ? e1rm(+y.kg, +y.r) : 0 }); }
   const last = k[0];
-  return { empty: false, last: { id: last.id, name: last.name || 'Workout', t: last.date, sec: last.dur || 0, sets: doneSets(last), kg: sessVol(last), prs: last.prs || 0 },
+  return { empty: false, last: { id: last.id, name: watchTitle(last) || last.name || 'Workout', t: last.date, sec: last.dur || 0, sets: doneSets(last), kg: sessVol(last), prs: last.prs || 0 },
     setsWeek: sets(k.filter(a => a.date >= w0)), setsPrev: sets(k.filter(a => a.date >= w1 && a.date < w0)), sessionsWeek: k.filter(a => a.date >= w0).length, records: recs };
 }
 
