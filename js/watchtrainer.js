@@ -5,6 +5,8 @@
 //     0x00 request control, 0x07 start / resume, 0x05 + watts (uint16 LE) = ERG target; answers 0x80, op, result (0x01 = ok).
 //   Wahoo fallback (Cycling Power 0x1818 + a026e005-0a7d-4ab3-97fa-f1500f9feb8b): Cycling Power Measurement 0x2A63 (notify),
 //     unlock 0x20 0xEE 0xFC, ERG 0x42 + watts LE.
+//   1.15.0 (a route ride: the trainer follows a gradient instead of watts, setGrade): FTMS 0x11 (Set Indoor Bike Simulation Parameters),
+//     Wahoo 0x43 (weight, rolling, air: once per connection) and 0x46 (gradient).
 // The link: L (newLink) takes BLE events (bleEv: found, conn, drop, done, ind) and the 200 ms tick, and puts what the radio must do
 // into L.act: { k: 'scan', on }, { k: 'pair', name }, { k: 'unpair' }, { k: 'cccd', ch, v: [1, 0] | [2, 0] }, { k: 'write', ch, v }.
 // Channels: 'ibd' (0x2AD2), 'fcp' (0x2AD9), 'cpm' (0x2A63), 'wcp' (Wahoo). One GATT operation at a time (Connect IQ throws
@@ -24,7 +26,8 @@ const le = w => [w & 255, (w >> 8) & 255];
  *  meter for the outdoor ride (js/watchflow.js PSCAN): only Cycling Power devices, never controlled, its battery (Battery Level 0x2A19) */
 export function newLink(want = '', pm = false) {
   return { st: LST.OFF, list: [], name: '', want: want || '', pm: !!pm, batt: -1, mode: '', ever: false, q: [], op: null, opAt: 0, erg: false, tgt: W_START, sent: -1, ctl: false,
-    pw: 0, cad: 0, at: -1e9, crank: null, cadAt: -1e9, icAt: -1e9, ccAt: -1e9, t0: 0, setAt: 0, lostAt: 0, ctlAt: 0, act: [], cpc: false, cal: '', calOff: null, calAt: 0 }; // 1.13.5: calibration
+    pw: 0, cad: 0, at: -1e9, crank: null, cadAt: -1e9, icAt: -1e9, ccAt: -1e9, t0: 0, setAt: 0, lostAt: 0, ctlAt: 0, act: [], cpc: false, cal: '', calOff: null, calAt: 0, // 1.13.5: calibration
+    sim: false, gt: 0, gs: G_NONE, smp: null, smS: false }; // 1.15.0: the gradient (setGrade): wanted / sent in 0.1 %, the bike's numbers, sent (Wahoo)
 }
 function act(L, a) { L.act.push(a); }
 /** start searching: FTMS trainers, else Cycling Power devices with a name */
@@ -35,13 +38,32 @@ export function connect(L, name, now) { act(L, { k: 'scan', on: false }); act(L,
 export function stop(L) {
   if (L.st === LST.SCAN || L.st === LST.LOST) act(L, { k: 'scan', on: false });
   if (L.st !== LST.OFF && L.st !== LST.SCAN) act(L, { k: 'unpair' });
-  L.st = LST.OFF; L.q = []; L.op = null; L.erg = false; L.sent = -1; L.ctl = false; L.ever = false; L.pw = 0; L.cad = 0; L.list = []; L.batt = -1; L.cal = ''; L.calOff = null;
+  L.st = LST.OFF; L.q = []; L.op = null; L.erg = false; L.sent = -1; L.sim = false; L.gs = G_NONE; L.smp = null; L.smS = false; L.ctl = false; L.ever = false; L.pw = 0; L.cad = 0; L.list = []; L.batt = -1; L.cal = ''; L.calOff = null;
 }
 /** the rider's target (the flow keeps it inside 30..1000 W, pause sends W_PAUSE): goes out when the line is free, the newest wins.
  *  Nothing is sent before the first target (connected on the list = no ERG yet). */
-export function setTarget(L, w, now) { L.tgt = clamp(Math.round(w), 0, 2000); L.erg = true; pump(L, now); }
+export function setTarget(L, w, now) { L.tgt = clamp(Math.round(w), 0, 2000); L.erg = true; L.sim = false; L.gs = G_NONE; pump(L, now); }
+/* ---- 1.15.0: the route ride: the trainer's other target, a gradient (js/watchroute.js). Latest wins exactly like the watts: L.gt is what the
+ *      ride wants (0.1 % steps), at most one write is under way, and it goes out only when the trainer has another one (L.gs; forgotten with the
+ *      connection, so it is sent again after a reconnect or a refusal). A link has one kind of target at a time: setTarget ends the gradient,
+ *      setGrade the watts. The bytes are js/trainer.js setGrade / setSim (they run on the owner's KICKR):
+ *        FTMS 0x11: wind 0 (sint16, 0.001 m/s), gradient (sint16, 0.01 %), rolling (uint8, 0.0001), air (uint8, 0.01 kg/m)
+ *        Wahoo 0x46: the gradient -100 .. 100 % as 0 .. 65535; once per connection before it 0x43: kg x100, rolling x10000, air x1000 ---- */
+export const G_NONE = -9999, G_MIN = -20, G_MAX = 20;
+/** the bike of the ride: weight (kg), rolling and air (0.6 x cda) for the trainer's own flywheel feel */
+export function setBike(L, kg, crr, cda) { L.smp = [Math.round(kg * 100), Math.round(crr * 10000), .6 * cda]; L.smS = false; }
+/** the gradient the trainer shall have (percent) */
+export function setGrade(L, pct, now) { L.gt = Math.round(clamp(pct, G_MIN, G_MAX) * 10); L.sim = true; L.erg = false; L.sent = -1; pump(L, now); }
+/** its write for g (0.1 %) */
+export function gradeBytes(L, g) {
+  const b = L.smp || [8500, 40, .2];
+  if (L.mode === 'ftms') return [0x11, 0, 0, ...le(g * 10), Math.min(255, b[1]), Math.min(255, Math.round(b[2] * 100))];
+  return [0x46, ...le(Math.round((g / 1000 + 1) * 65535 / 2))];
+}
+/** Wahoo's 0x43 */
+export function bikeBytes(L) { const b = L.smp || [8500, 40, .2]; return [0x43, ...le(b[0]), ...le(b[1]), ...le(Math.round(b[2] * 1000))]; }
 /** the trainer has the target the rider wants (or there is nothing to control) */
-export const applied = L => !L.ctl || L.sent === L.tgt && !(L.op && L.op.k === 'tgt');
+export const applied = L => !L.ctl || (L.sim ? L.gs === L.gt : L.sent === L.tgt) && !(L.op && L.op.k === 'tgt');
 /** the live values, 0 when the trainer has been silent for DATA_S */
 export const live = (L, now) => now - L.at > DATA_S ? { pw: 0, cad: 0 } : { pw: L.pw, cad: L.cad };
 /** 28.11. (the owner saw no cadence on his KICKR CORE 2): a cadence value came in the last DATA_S s (FTMS Indoor Bike Data with the
@@ -57,14 +79,22 @@ export function shown(L) {
 function pump(L, now) {
   if (L.op) return;
   if (L.q.length) { L.op = L.q.shift(); L.opAt = now; act(L, L.op.k === 'cccd' ? { k: 'cccd', ch: L.op.ch, v: L.op.v } : { k: 'write', ch: L.op.ch, v: L.op.v }); return; }
+  if (L.sim) { pumpG(L, now); return; } // 1.15.0
   if (!L.erg || L.st !== LST.READY || !L.ctl || (L.mode !== 'ftms' && L.mode !== 'wahoo') || L.tgt === L.sent) return;
   const w = L.tgt, v = [L.mode === 'ftms' ? 0x05 : 0x42, ...le(w)], ch = L.mode === 'ftms' ? 'fcp' : 'wcp';
   L.op = { k: 'tgt', ch, v, w }; L.opAt = now; L.sent = w; act(L, { k: 'write', ch, v });
 }
+/** the newest gradient when the trainer does not have it yet (Wahoo: the bike's numbers first) */
+function pumpG(L, now) {
+  if (L.st !== LST.READY || !L.ctl || (L.mode !== 'ftms' && L.mode !== 'wahoo') || L.gt === L.gs) return;
+  const ch = L.mode === 'ftms' ? 'fcp' : 'wcp', bk = L.mode === 'wahoo' && !L.smS, v = bk ? bikeBytes(L) : gradeBytes(L, L.gt);
+  if (bk) L.smS = true; else L.gs = L.gt;
+  L.op = { k: bk ? 'bike' : 'tgt', ch, v, w: L.gt }; L.opAt = now; act(L, { k: 'write', ch, v });
+}
 const step = (k, ch, v) => ({ k, ch, v });
 /** connected: subscribe, take control, start; the target goes out again by itself (sent = -1) */
 function setup(L, e, now) {
-  L.st = LST.SETUP; L.setAt = now; L.sent = -1; L.ctl = false; L.op = null; L.crank = null;
+  L.st = LST.SETUP; L.setAt = now; L.sent = -1; L.gs = G_NONE; L.smS = false; L.ctl = false; L.op = null; L.crank = null;
   L.mode = L.pm ? 'pm' : e.ftms ? 'ftms' : e.wahoo ? 'wahoo' : 'pm'; L.cpc = !!e.cpc; // 1.13.5: the Cycling Power Control Point is there
   // 28.11.: an FTMS trainer that also has Cycling Power: its measurement too (after control), for the crank revolutions: a KICKR may send
   // no cadence (or 0) in Indoor Bike Data and the cadence only there; a failed subscription is no data from it, the ride goes on
@@ -75,8 +105,8 @@ function setup(L, e, now) {
 }
 function ready(L) { L.st = LST.READY; L.ever = true; L.want = L.name; }
 /** the trainer did not take the last command: say so, ask for control again later, send the target again */
-function refused(L, now) { L.st = LST.REFUSED; L.ctl = false; L.sent = -1; L.ctlAt = now + CTL_S; }
-function lost(L, now) { L.st = LST.LOST; L.lostAt = now; L.q = []; L.op = null; L.sent = -1; L.ctl = false; L.pw = 0; L.cad = 0; L.crank = null; if (L.cal === 'run') L.cal = 'lost'; }
+function refused(L, now) { L.st = LST.REFUSED; L.ctl = false; L.sent = -1; L.gs = G_NONE; L.ctlAt = now + CTL_S; }
+function lost(L, now) { L.st = LST.LOST; L.lostAt = now; L.q = []; L.op = null; L.sent = -1; L.gs = G_NONE; L.ctl = false; L.pw = 0; L.cad = 0; L.crank = null; if (L.cal === 'run') L.cal = 'lost'; }
 
 /** one event from the radio:
  *  { k: 'found', list: [{ name, ftms, cps, rssi }] }    scan results (only trainers: FTMS, or Cycling Power with a name)
@@ -104,7 +134,7 @@ export function bleEv(L, now, e) {
     const v = e.v || [];
     if (e.ch === 'fcp' && v[0] === 0x80 && v.length >= 3) {
       if (v[1] === 0x00) { if (v[2] === 0x01) { L.ctl = true; if (L.st === LST.SETUP || L.st === LST.REFUSED) ready(L); } else refused(L, now); }
-      else if (v[1] === 0x05) { if (v[2] === 0x01) { if (L.st === LST.REFUSED) { L.ctl = true; ready(L); } } else refused(L, now); }
+      else if (v[1] === 0x05 || v[1] === 0x11) { if (v[2] === 0x01) { if (L.st === LST.REFUSED) { L.ctl = true; ready(L); } } else refused(L, now); }
       pump(L, now);
     } else if (e.ch === 'ibd') ibd(L, v, now);
     else if (e.ch === 'cpm') cpm(L, v, now);
