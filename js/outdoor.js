@@ -364,7 +364,7 @@ async function watchRoutes(method, path = '', body) {
 }
 /** routes (17.11., 20.12. a full page with Plan / Komoot / file, js/routespage.js): stored on this phone; "Send to watch" puts a copy on the host for the Garmin watch */
 const routesCtx = () => ({ routes: () => routes, setRoutes: l => { routes = l; }, save: saveRoutes, use: useRoute, current: () => route, render: () => render(), flash, sheet, shape, watch: watchRoutes,
-  strava: (su, add) => stravaRoutesSheet(su, add), fix: () => live.fix?.pt || null, speed: p => usual || defaultSpeed(p),
+  strava: (su, add) => stravaRoutesSheet(su, add), rider: () => ({ riderKg: S.riderKg, ftp: S.ftp }), fix: () => live.fix?.pt || null, speed: p => usual || defaultSpeed(p),
   refreshNav: () => { if (route && R.state === 'ready' && view === 'ride') { useRoute(route, false); if (!$('.rpage')) render(); } } });
 function routesSheet() { openRoutes(routesCtx()); }
 /** the rider's Strava routes, 50 at a time; a tap fetches the GPX and saves it (once per Strava route) */

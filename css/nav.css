@@ -154,3 +154,55 @@ html.rpage-open body { overflow: hidden; }
 #out.navon .obig { padding-top: 4px; padding-bottom: 6px; }
 #out.navon .obig .pbigv b { font-size: clamp(44px, 13vw, 84px); }
 @media (max-height: 780px) { #out.navon .omap:not(.big) { height: 25dvh; min-height: 150px; } #out.navon .onav.nban { min-height: 72px; } #out.navon .nbig { font-size: 40px; } #out.navon .nicw { height: 56px; } }
+
+/* ---- 23.12.: stages and the e-bike (js/planner.js, js/routespage.js, js/ebikeui.js) ---- */
+button.pldot { padding: 0; cursor: pointer; }
+.pldot.st { background: var(--nav); border-color: #fff; border-radius: 5px; color: #0b0b0b; }
+.plpin.st { background: var(--nav); border-color: #fff; border-radius: 8px; }
+.rprof line.st { stroke: var(--paper); stroke-width: 1; stroke-dasharray: 3 3; opacity: .55; vector-effect: non-scaling-stroke; }
+.rstages { display: flex; flex-direction: column; background: var(--ink-2); border: 1px solid var(--line); border-radius: 10px; }
+.plpanel .rstages { background: var(--ink-3); max-height: 96px; overflow-y: auto; }
+.rstage { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto 76px; align-items: center; gap: 8px; padding: 0 10px; height: 32px; font-size: 13.5px; }
+.rstage + .rstage { border-top: 1px solid var(--line); }
+.rstage i { width: 18px; height: 18px; border-radius: 5px; background: var(--nav); color: #0b0b0b; display: grid; place-items: center; font-style: normal; font-size: 10px; font-weight: 900; }
+.rstage b { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rstage span { color: var(--muted); font-weight: 700; text-align: right; white-space: nowrap; }
+.rebike { display: grid; grid-template-columns: 26px auto minmax(0, 1fr) 14px; align-items: center; gap: 10px; height: 50px; padding: 0 12px; background: var(--ink-2); border: 1px solid var(--line); border-radius: 10px; color: var(--paper); text-align: left; cursor: pointer; }
+.rebike svg { width: 24px; height: 24px; fill: none; stroke: var(--muted); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.rebike.on svg { stroke: var(--nav); }
+.rebike b { font-size: 15px; font-weight: 800; }
+.rebike span { color: var(--muted); font-size: 13.5px; font-weight: 700; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rebike.on span { color: var(--paper); }
+.rebike i { font-style: normal; color: var(--muted); font-size: 20px; line-height: 1; }
+.rebk .rhead { position: relative; }
+.ebinfo { margin-left: auto; width: 36px; height: 36px; display: grid; place-items: center; font-style: normal; font-size: 18px; color: var(--muted); cursor: help; }
+.ebform { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 10px; }
+.ebf { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ebf.wide { grid-column: 1 / -1; }
+.ebf > span { font-size: 10px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.ebf .ksearch { margin-bottom: 0; font-weight: 800; }
+.ebf select.ksearch { background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 18px) 19px, calc(100% - 13px) 19px; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 30px; text-overflow: ellipsis; }
+.ebin { position: relative; display: flex; align-items: center; }
+.ebin input.ksearch { padding-right: 40px; }
+.ebin small { position: absolute; right: 12px; color: var(--muted); font-weight: 700; font-size: 13px; pointer-events: none; }
+.ebext .ebin { height: 44px; justify-content: space-between; padding: 0 2px 0 14px; background: var(--ink-3); border: 1px solid var(--line-2); border-radius: 8px; }
+.ebext .ebin b { font-size: 16px; font-weight: 800; }
+.ebext .ebin .toggle { margin-right: 8px; }
+.ebfc { display: flex; flex-direction: column; background: var(--ink-2); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.ebhead { display: flex; justify-content: space-between; gap: 8px; padding: 8px 12px; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.ebhead.foot { border-top: 1px solid var(--line); text-transform: none; letter-spacing: 0; font-size: 13px; }
+.ebrow { display: grid; grid-template-columns: 62px 58px minmax(0, 1fr) 68px; align-items: center; gap: 6px; height: 44px; padding: 0 12px 0 9px; border-top: 1px solid var(--line); border-left: 3px solid transparent; color: var(--paper); text-align: left; cursor: pointer; }
+.ebrow[aria-pressed="true"] { border-left-color: var(--nav); background: rgba(255, 90, 31, .1); }
+.ebrow b { font-size: 15px; font-weight: 800; }
+.ebrow small { color: var(--muted); font-size: 12.5px; font-weight: 700; }
+.ebrow span { font-size: 14.5px; font-weight: 800; white-space: nowrap; }
+.ebrow em { font-style: normal; color: var(--muted); font-size: 13px; font-weight: 700; text-align: right; white-space: nowrap; }
+.ebrow.bad span { color: #ff6b5e; } .ebrow.low span { color: #f2b63c; }
+.ebrow.best b::after { content: '✓'; color: #2fd36b; margin-left: 5px; font-size: 13px; }
+.ebmode button { padding: 0 2px; font-size: 13.5px; min-width: 0; }
+
+/* 23.12.: the preview's four tiles hold a four-digit climb with its unit */
+.rprev .rstats { gap: 6px; }
+.rprev .rstats > div { padding: 7px 8px 8px; }
+.rprev .rstats b { font-size: 19px; }
+.rprev .rstats small { font-size: 11px; margin-left: 2px; }

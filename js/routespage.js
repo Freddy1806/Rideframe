@@ -3,8 +3,9 @@
 // opens its preview (map, numbers, profile, Navigate). Routes stay on this phone (kv 'navRoutes'); "Send to watch" keeps a
 // copy on the host for the Garmin watch. The planner: js/planner.js; navigating: js/navui.js on the ride screen.
 import { esc, fmtNum } from './util.js';
-import { parseRoute, makeRoute } from './navroute.js';
-import { profilePath, etaSeconds, defaultSpeed, hm } from './navguide.js';
+import { parseRoute, makeRoute, profOf } from './navroute.js';
+import { profileSvg, stages } from './elevation.js';
+import { etaSeconds, defaultSpeed, hm } from './navguide.js';
 import { nav, signedIn, ensureMan, preloadTiles, online } from './navapi.js';
 import { TILES, LABELS, ATTR, NATIVE_MAX } from './maptiles.js';
 import { voice } from './navui.js';
@@ -74,7 +75,21 @@ function card(r, cur) {
 /** "Send to watch" (19.11.): only signed in; the host keeps a simplified copy for the Garmin watch (tools/watch-feed.mjs) */
 let onWatch = null;
 const paintW = p => p.querySelectorAll('[data-w]').forEach(b => { const on = !!onWatch?.has(b.dataset.w); b.hidden = !onWatch; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.textContent = on ? 'On watch ✓' : 'Send to watch'; });
-const sendW = async r => { await C.watch('PUT', '/' + encodeURIComponent(r.id), { name: r.name, pts: r.pts }); onWatch?.add(r.id); };
+/** 23.12.: with the route's height profile, its stages and (when the route is ridden as an e-bike) the e-bike plan, for the
+ *  watch's route ride on the trainer (tools/watch-feed.mjs validateRoute, GET /api/watch/profile) */
+const sendW = async r => {
+  const pf = profOf(r), body = { name: r.name, pts: r.pts };
+  if (pf) { body.prof = { d: pf.d, e: pf.e }; const legs = (r.legs || []).map(l => Math.round(l.at)).filter(x => x > 0 && x < pf.len).slice(0, 12); if (legs.length) body.legs = legs;
+    if (r.eb) { const { watchPlan } = await import('./ebike.js'), { bikeSetup } = await import('./ebikeui.js'); body.eb = watchPlan(pf, { ...bikeSetup(), mode: r.eb.mode ?? 'auto' }, C.rider?.() || {}); } }
+  await C.watch('PUT', '/' + encodeURIComponent(r.id), body); onWatch?.add(r.id);
+};
+/** the stage rows under a profile: number, where it ends, length, climb */
+export const stageRows = st => st.map((x, i) => `<div class="rstage"><i>${i + 1}</i><b>${esc(x.name)}</b><span class="num">${fmtNum(x.len / 1000, 1)} km</span><span class="num">${fmtNum(x.up)} m ↑</span></div>`).join('');
+/** is this route on the watch? (null = not known: signed out or not asked yet) */
+export const isOnWatch = id => !!onWatch?.has(id);
+export const resend = r => isOnWatch(r.id) ? sendW(r).catch(() => {}) : Promise.resolve();
+/** the stages of a stored route: [{ from, to, len, up, down, name }], one or none without stops / heights */
+export function stagesOf(r, pf = profOf(r)) { if (!pf) return []; const l = r.legs || []; return stages(pf, l.map(x => x.at)).map((x, i) => ({ ...x, name: l[i]?.name || `Stage ${i + 1}` })); }
 
 /** after a route is stored: street maneuvers and the offline map in the background (both only online) */
 export function afterSave(r, repaint) {
@@ -101,14 +116,20 @@ function komootSheet(add, repaint) {
 /** the preview of one route: map, numbers, profile, Navigate */
 export function preview(r, back) {
   if (!r) return;
-  const s = srcOf(r), pp = profilePath(r.pts, 340, 64), cnt = (r.man || []).filter(m => !m.quiet && m.k !== 'depart' && m.k !== 'arrive').length;
+  const s = srcOf(r), pf = profOf(r), pp = pf ? profileSvg(pf, 340, 64) : null, stg = stagesOf(r, pf), cnt = (r.man || []).filter(m => !m.quiet && m.k !== 'depart' && m.k !== 'arrive').length;
   const p = page('rprev', `<header class="rhead"><button class="pback" id="pvBack" aria-label="Back">‹</button><h1>${esc(r.name)}</h1></header>
     <div class="rmap" id="pvMap"></div>
     <div class="rstats"><div><span>Distance</span><b class="num">${fmtNum(r.len / 1000, 1)}<small>km</small></b></div><div><span>Climb</span><b class="num">${fmtNum(r.climb)}<small>m</small></b></div>
       <div><span>Time</span>${(t => `<b class="num">${t.v}<small>${t.u}</small></b>`)(hm(timeOf(r)))}</div><div><span>Turns</span><b class="num">${r.man?.length ? cnt : '–'}</b></div></div>
-    ${pp ? `<svg class="rprof" viewBox="0 0 340 64" preserveAspectRatio="none"><path d="${pp.d}"/><path class="l" d="${pp.line}"/><text x="3" y="11">${pp.hi} m</text><text x="3" y="61">${pp.lo} m</text></svg>` : ''}
+    ${pp ? `<svg class="rprof" viewBox="0 0 340 64" preserveAspectRatio="none"><path d="${pp.d}"/><path class="l" d="${pp.line}"/>${stg.slice(0, -1).map(x => `<line class="st" x1="${pp.x(x.to).toFixed(1)}" x2="${pp.x(x.to).toFixed(1)}" y1="0" y2="64"/>`).join('')}<text x="3" y="11">${pp.hi} m</text><text x="3" y="61">${pp.lo} m</text></svg>` : ''}
+    ${stg.length > 1 ? `<div class="rstages">${stageRows(stg)}</div>` : ''}
+    ${pf ? `<button class="rebike ${r.eb ? 'on' : ''}" id="pvEb"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="16" height="9" rx="2"/><path d="M21 11v3M11.5 9.5l-2 3.2h3l-2 3.3"/></svg><b>E-bike</b><span id="pvEbT">${r.eb ? '…' : ''}</span><i>›</i></button>` : ''}
     <div class="rtags"><i class="rsrc s-${s}">${SRC[s]}</i>${r.man?.length ? '<i class="rtag">Street turns</i>' : '<i class="rtag dim" title="Turns from the shape of the line. Street names come once the phone is online and signed in.">Shape turns ⓘ</i>'}${r.offline?.ok ? '<i class="roff">✓ Offline ready</i>' : r.offline?.skip ? '<i class="rtag dim">Too long for the offline map</i>' : ''}</div>
     <footer class="rfoot">${r.plan ? '<button class="btn ghost" id="pvEdit">Edit</button>' : ''}${C.current()?.id === r.id ? '<button class="btn ghost" id="pvStop">Stop route</button>' : ''}<button class="btn" id="pvGo">Navigate</button></footer>`);
+  const eb = $('#pvEb', p);
+  if (eb) { const again = () => { closePage(p); preview(r, back); };
+    eb.onclick = async () => { const { openEbike } = await import('./ebikeui.js'); openEbike(C, r, pf, { page, closePage, onDone: async () => { await C.save(); await resend(r); again(); } }); };
+    if (r.eb) import('./ebikeui.js').then(u => { const t = $('#pvEbT', p); if (t) t.textContent = u.ebLine(pf, r, C.rider?.() || {}); }).catch(() => {}); }
   setTimeout(() => drawRoute($('#pvMap', p), r), 20);
   $('#pvBack', p).onclick = () => { closePage(p); back?.(); };
   $('#pvGo', p).onclick = () => { document.querySelectorAll('.rpage').forEach(closePage); navigate(r); };

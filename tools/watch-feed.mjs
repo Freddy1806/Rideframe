@@ -194,7 +194,7 @@ export async function validateRoute(id, b) {
     prof = { d: [...d], e: e.map(x => Math.round(x * 10) / 10) };
   } else { const p = E.buildProfile(pts); if (p) prof = { d: p.d, e: p.e }; }
   const out = { id, name, dist: Math.round(len), climb: Math.round(cl[cl.length - 1]), at: Date.now(), pts: s };
-  if (prof) { out.prof = prof; out.climb = E.totals(prof).up; }
+  if (prof) { out.prof = prof; out.climb = E.totals(prof).up; if (b.prof != null) out.dist = prof.d[prof.d.length - 1]; } // the phone's own profile: its length is the route's (the kept points cut corners)
   if (b.legs != null) {
     if (!Array.isArray(b.legs) || b.legs.length > MAX_LEGS || !b.legs.every((x, i) => Number.isInteger(x) && x > 0 && x <= 2e6 && (i === 0 || x > b.legs[i - 1]))) return { error: `legs: up to ${MAX_LEGS} ascending metres.` };
     if (b.legs.length) out.legs = [...b.legs];
