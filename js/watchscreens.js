@@ -5,7 +5,7 @@
 import { G } from './watchdc.js';
 import { SCR, HOME, MENU, curEx, setNo, restLeft, clock, homeItems, homeTop, listItems, workouts, planItem, pickRows, doneOf, prefillOf, lastSet, lastTxt, recPages, routeInfo,
   pausedTime, HOME_FIT, SET_LAB, VERSION, loading, rides, hrOn, tPages, tsPages, dragRow, tCats, catOf, catName, tRows,
-  homeLabel, homeSub, todayOf, dayLab, daySub, SET_ROW, lapView, spwOn, tSub, pcalShown, histSub, histLab, histWhen, H_K, H_N, H_LT, H_T, H_D, H_HR, H_HX, H_PW, H_NP, H_KC, H_LAPS, H_SETS, H_UP, AREAS, AREA_Q, wheelVals, wheelAt, wheelTitle, GROUPS, PG_RECENT, RECENT_LAB, rowsOf, T_ROUTE, T_RT, tSkipOn } from './watchflow.js';
+  homeLabel, homeSub, todayOf, dayLab, daySub, SET_ROW, lapView, spwOn, tSub, pcalShown, histSub, histLab, histWhen, H_K, H_N, H_LT, H_T, H_D, H_HR, H_HX, H_PW, H_NP, H_KC, H_LAPS, H_SETS, H_UP, AREAS, AREA_Q, wheelVals, wheelAt, wheelTitle, GROUPS, PG_RECENT, RECENT_LAB, rowsOf, T_ROUTE, T_RT, tSkipOn, RC_LABS, roundCard, cardOn, markOn, RK_WORK, RK_LAST } from './watchflow.js';
 import { RM_OFF, RM_AUTO, rrName, rrLeft, rrUpLeft, rrPct, rrNeed, rrEmpty, profCols } from './watchroute.js'; // 1.15.0: the route ride
 import { FIELDS, fieldText, labelOf, isWidget } from './watchfields.js';
 import { shown, live as tLive, hasCad, wkLeft, wkTotLeft, wkShown, wkNextW, wkAdj, wkRamp, wkPlat, newWk, REC_NONE, calOn, wkPos, wkCount, wkLastRep, WK_COOL } from './watchtrainer.js';
@@ -516,7 +516,9 @@ function drawSet(dc, F, S, P, now, ui) {
   hrClock(dc, F, S, P, hy, now, hf, true);
   let yb = hy + dn(dc, XT, '0');
   const nf = byInk(dc, [SM, XT], S * .11), ny = below(dc, yb, nf, S * .22);
-  put(dc, c, ny, nf, e.n, T(S * .74), P.fg, true, R0); yb = ny + dn(dc, nf, e.n);
+  const mk = markOn(F, now); // 1.14.5: after the rest the changed lines on an orange band for CARD_S s (the set, the exercise when it is another one)
+  if (mk && F.sfN) markTxt(dc, c, ny, nf, e.n, T(S * .74), P, true); else put(dc, c, ny, nf, e.n, T(S * .74), P.fg, true, R0);
+  yb = ny + dn(dc, nf, e.n);
   // SET n OF m (short: SET n/m) with last time's numbers beside it; the numbers go where there is no room
   const sy = below(dc, yb, XT, S * .315), lp = lastSet(F, e), xs = [S * .285, S * .735];
   const ls = lp ? (timed ? ['', clock(lp[1])] : [bw && +lp[0] === 0 ? 'BW' : kgTxt(+lp[0]), String(lp[1] | 0)]) : ['', ''];
@@ -524,7 +526,7 @@ function drawSet(dc, F, S, P, now, ui) {
   let no = 'SET ' + setNo(F) + (it ? ' OF ' + it[1] : ''), side = lw[0] > lw[1] ? lw[0] : lw[1];
   if (dc.getTextWidthInPixels(no, XT) + 2 * (side + S * .06) > m) no = 'SET ' + setNo(F) + (it ? '/' + it[1] : '');
   const nw = dc.getTextWidthInPixels(no, XT), lastOn = lp != null && nw + 2 * (side + S * .06) <= m;
-  txt(dc, c, sy, XT, no, P.acc);
+  if (mk) markTxt(dc, c, sy, XT, no, S, P, false); else txt(dc, c, sy, XT, no, P.acc);
   if (lastOn) {
     for (let i = 0; i < 2; i++) {
       if (ls[i].length === 0) continue;
@@ -1036,6 +1038,7 @@ const avgPw = R => R.t ? Math.round(R.pwSum / R.t) : 0;
 function drawTRec(dc, F, S, P, now, ui) {
   const R = F.tr; if (!R) return;
   const pg = tPages(F), n = pg.length, id = pg[R.pg % n], W = F.wk, wn = id === 'target' && W != null && W.i < W.dur.length; // 1.14.0: a workout's first page: trNow
+  if (cardOn(F, now)) { trCard(dc, F, S, P); return; } // 1.14.5: a round just started: what comes now, over every page
   if (id === 'watts') { trWatts(dc, F, S, P, now, n, R.pg % n); return; } // 1.14.0: the dial (its own dots and marks)
   if (!wn) trRing(dc, F, S, P, n, id === 'wk');
   pageDots(dc, S, P, n, R.pg % n); linkMarks(dc, F, S, P, now, wn ? S * .125 : S * .046);
@@ -1160,6 +1163,31 @@ function trNow(dc, F, S, P, now, n) {
   if (wkLastRep(W)) nx = 'LAST REP|LAST';
   else if (nw) { const d = clock(W.dur[i + 1]), l = W.kd[i + 1] === WK_COOL ? 'COOL-DOWN' : (W.lab[i + 1].length > 0 ? W.lab[i + 1].toUpperCase() : (W.hard[i + 1] ? 'WORK' : 'EASY')); nx = 'NEXT ' + d + ' ' + l + '|' + d + ' ' + l + '|NEXT ' + d + '|' + d; }
   put(dc, c, ny, XT, nx, T(S * .7), P.lbl, false, rn);
+}
+// 1.14.5 (the owner 22.12.: at the start of a round he wants to know what comes): the round's card, CARD_S s from a step's start over the
+// whole page (cardOn; any key, tap or swipe puts it away and still acts). The bezel: the step counting down as on trNow (orange in work,
+// grey otherwise); the title (ROUND 7 OF 13, LAST ROUND, RECOVER, WARM-UP ...) orange in work; the step's time the biggest; its watts;
+// under them what follows (then 0:15, 125 W / next: round 8 of 13) grey. The regular first page shows the round small and the target
+// as "/ 370": the card says it in large type
+function trCard(dc, F, S, P) {
+  const R = F.tr, W = F.wk, i = W.i, c = S / 2, G = gap(S), q = roundCard(W, i), work = q[4] === RK_WORK || q[4] === RK_LAST, rn = .44;
+  const bw = pw(S * .036), br = S / 2 - bw / 2;
+  arcR(dc, S, P.faint, 0, 360, 0, br, bw);
+  arcR(dc, S, work ? P.acc : P.dim, 360 - 360.0 * wkLeft(W, R.t) / W.dur[i], 360, 0, br, bw);
+  const ty = S * .26, tf = fontIn(dc, q[0].split('|').at(-1), [LA, ME, SM, XT], roomC(dc, c, ty, ME, 'W', rn), S * .12); // the largest font for the shortest variant (put takes the longest that fits it)
+  put(dc, c, ty, tf, q[0], T(S * .76), work ? P.acc : P.fg, false, rn);
+  const uy = S * .79; put(dc, c, uy, XT, q[3], T(S * .66), P.lbl, false, rn);
+  const wf = fontIn(dc, q[2], [LA, ME, SM, XT], T(S * .66), S * .11), wy = above(dc, uy - up(dc, XT), wf, 'W', S * .67);
+  put(dc, c, wy, wf, q[2], T(S * .7), P.fg, false, rn);
+  const top = ty + dn(dc, tf, 'W') + 2 * G, bot = wy - up(dc, wf) - 2 * G;
+  const nf = numIn(dc, [q[1]], [NTH, NHO, NME, NMI], [T(S * .7)], [c], top, bot, rn);
+  txt(dc, c, numY(dc, nf, top, bot), nf, q[1], P.fg);
+}
+// 1.14.5: a line marked for CARD_S s after the rest (markOn): its text in ink on an orange band, the band as wide as the text that fits
+function markTxt(dc, x, y, f, t, w, P, u) {
+  const S = dc.getWidth(), G = gap(S), m = roomC(dc, x, y, f, t, R0) - T(S * .06), v = pf(dc, t, f, w < m ? w : m, u), tw = dc.getTextWidthInPixels(v, f) + T(S * .05);
+  dc.setColor(P.acc); dc.fillRoundedRectangle(x - tw / 2, y - up(dc, f) - G, tw, up(dc, f) + dn(dc, f, v) + 2 * G, S * .02);
+  txt(dc, x, y, f, v, P.ink);
 }
 // the target page, the overview (the owner: "one sheet with everything"): the time left in the step (a free ride: the ride's time) with the
 // ring, the step's label (a ramp: "WARM-UP 100 TO 180 W"), the target big (1.14.0: no - / + here, the watt page has them), the offset under it
@@ -2021,7 +2049,7 @@ export function navSub(F, i, dc, S) {
   if (s === SCR.TODAY) { const e = todayOf(F, F.dsp); return e && i === 0 ? daySub(e) : null; }
   if (s === SCR.TPICK) return tSub(F, i);
   if (s === SCR.SUPP) { const E = F.rr && F.rr.P.eb; return !E || i <= 0 ? null : (i > E.md.length ? 'Lasts to the finish' : E.md[i - 1][1] + ' %'); } // 1.15.0
-  if (s === SCR.MENU) return F.menu[i] === MENU.CONN && F.acct ? F.acct : null;
+  if (s === SCR.MENU) return F.menu[i] === MENU.CONN && F.acct ? F.acct : (F.menu[i] === MENU.CUES ? RC_LABS[F.rcm] : null); // 1.14.5: Round cues' setting
   return null;
 }
 export function navIcon(F, i) {

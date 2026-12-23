@@ -76,7 +76,7 @@ checker is too strict at first, VS Code Settings → Monkey C → Type Check Lev
 random buttons, taps, swipes, drags and wheel turns plus scripted trips through the indoor trainer (a pretend FTMS trainer over
 `E_BLE`) and a saved run, and draws every screen with `Draw.screen` on the watch's own fonts (it fails when TREC, PAUSE, TSUM, RSUM
 or another main screen was never reached); `measureFonts` logs the fonts' height / ascent / descent and worst-case widths (to compare
-with `js/watchfontdata.js`); `layoutCheck` checks the layout helpers on worst-case texts. `ZzPauseTest.mc` (1.13.2): the pause list in four modes (run, trainer free ride, trainer workout, strength: Resume, Save with its upload, Discard → Keep, Discard → Discard), BACK = lap, the tap guard, and `KeyPad` (once per press; a late hold timer keeps the short press). `ZzWheelTest.mc` (1.14.2): the set screen's wheel (`wheelSet`) and the last used numbers (`wheelStartsLast`). `ZzOneArmTest.mc` (1.14.4): the standard One-arm pull-up and One-arm push-up walked set by set (`oneArmPull`, `oneArmPush`: the hold clock and its cues, the arms alternating, the rests, the end, the summary) and their exercise list (`oneArmList`). `ZzRouteRideTest.mc` (1.15.0): the e-bike model and a 60 s ride on the numbers of `tools/watchroute-test.mjs` (`routeModel`), the gradient's bytes (`routeLink`), a whole route ride from the row Route to the summary (`routeWalk`). Run them per watch, also with the fenix 8's
+with `js/watchfontdata.js`); `layoutCheck` checks the layout helpers on worst-case texts. `ZzPauseTest.mc` (1.13.2): the pause list in four modes (run, trainer free ride, trainer workout, strength: Resume, Save with its upload, Discard → Keep, Discard → Discard), BACK = lap, the tap guard, and `KeyPad` (once per press; a late hold timer keeps the short press). `ZzWheelTest.mc` (1.14.2): the set screen's wheel (`wheelSet`) and the last used numbers (`wheelStartsLast`). `ZzCueTest.mc` (1.14.5): the round cues (`cueDecide`, `cuePre`, `cueTable`, `cueCard`: the 30 / 15 ridden second by second, `cueStrength`: the rest, the marks, the setting). `ZzOneArmTest.mc` (1.14.4): the standard One-arm pull-up and One-arm push-up walked set by set (`oneArmPull`, `oneArmPush`: the hold clock and its cues, the arms alternating, the rests, the end, the summary) and their exercise list (`oneArmList`). `ZzRouteRideTest.mc` (1.15.0): the e-bike model and a 60 s ride on the numbers of `tools/watchroute-test.mjs` (`routeModel`), the gradient's bytes (`routeLink`), a whole route ride from the row Route to the summary (`routeWalk`). Run them per watch, also with the fenix 8's
 font size setting at its largest:
 
 ```sh
@@ -435,7 +435,7 @@ the `(:glance)` app class so the glance does not load it. 19.11.: segments (8 ×
 kept as flat `Array<Float>` (x, y, metres along; the route also u, v), about 3 000 numbers at most; no per-second lists.
 The JSON answers (< 8 KB, < 12 KB) are dropped after they are turned into these arrays.
 
-## VERIFY items (55 + 1.14.2: Wheel.mc 3, Nav.mc 2, ZzWheelTest 1 + 1.14.4: Flow.mc 1, ZzOneArmTest 1 + 1.15.0: Trainer.mc 1, Api.mc 1, Recorder.mc 1, Draw.mc 1)
+## VERIFY items (55 + 1.14.2: Wheel.mc 3, Nav.mc 2, ZzWheelTest 1 + 1.14.4: Flow.mc 1, ZzOneArmTest 1 + 1.14.5: RideframeApp.mc 2, Flow.mc 1 + 1.15.0: Trainer.mc 1, Api.mc 1, Recorder.mc 1, Draw.mc 1)
 
 `grep -rn VERIFY source manifest.xml resources`
 
@@ -467,6 +467,9 @@ The JSON answers (< 8 KB, < 12 KB) are dropped after they are turned into these 
   fonts fit; the `:title` Text sits in the title area and 16 characters of XTINY fit; `onAccept`'s values are the columns' `getValue`.
 - **Nav.mc** (1.14.2, 2 more): `pushView` from `onTap` shows the Picker at once; whether the firmware sends an accept right after the opening tap.
 - **Flow.mc** (1, 1.14.4): `C_HOLD` (the hold's triple vibration) is felt mid-hold and comes 9 to 10 s after the START of a 10 s hold.
+- **RideframeApp.mc** (2, 1.14.5): `Attention.playTone({ :toneProfile, :repeatCount })` with `ToneProfile(Hz, ms)` (API 3.1.0); whether the tones
+  reach paired Bluetooth headphones or only the watch's speaker.
+- **Flow.mc** (1, 1.14.5, `cueVibe`): the 40 ms tick and the 50 % soft pulse are felt while riding and told from the strong double.
 - **tests/ZzOneArmTest.mc** (1, 1.14.4): the casts of the plan's entries (`x[1] as Float`) pass the type checker.
 - **manifest.xml** (1): product ids.
 - **resources/drawables/drawables.xml** (1): launcher icon size.
@@ -556,6 +559,9 @@ becoming a second session.
 14. 1.14.3: the exercise list's two steps. A group row opens its exercises at once (a new menu, focus on the first row). BACK
     in a group lands on that group's row. MENU in the footer opens the menu on both steps. After a set, BACK shows the exercise
     focused in Recent, and one START picks it again.
+15. 1.14.5: Garmin's own lap prompt off (activity / audio prompts); a trainer workout: at every step's start the tone + vibration
+    (work: double rising, recovery: soft falling, the 13th rep: one more), the 3-2-1 ticks, the card for 4 s, any key puts it away;
+    whether the tones are heard over Bluetooth headphones or only from the watch; Round cues Off / Vibration only in History & settings.
 
 ## VERIFY on the device (1.13.4, the crash guard; the app closed itself on an outdoor ride about 30 min in)
 
@@ -629,6 +635,57 @@ ride. FIT: speed and distance (nativeNum 6, 5) and the gradient as developer fie
    ride in Activities and in Garmin Connect.
 
 Tests: `tools/watchroute-test.mjs`, `tools/watchtrainer-test.mjs`, `tools/watch-layout-test.mjs`, `tests/ZzRouteRideTest.mc`.
+
+## 1.14.5: round cues at the start of every round (tone + vibration), the 3-2-1, the trainer's round card; the strength upload's name
+
+**Why** (the owner 22.12.): "when the round is done the headphones say 'lap 6, 20 seconds' although the next round is due: it is the wrong
+way round". That voice is Garmin's own audio prompt for a finished lap (the app marks a lap per step / set: `Recorder.mc`, `TRide.lapN`,
+`RideframeApp.lap`); a Connect IQ app cannot speak. The owner switches Garmin's lap prompt off; the laps stay (Strava's intervals).
+
+**THE cue table** (js `CUE_TAB` = `Flow.mc` `cueVibe` / `cueTone` / `cueTone0`; `RideframeApp.vibe` / `tone` play it, no pattern elsewhere):
+
+| Cue (js / Monkey C) | When | Vibration (duty %, ms) | Tone (Hz, ms) | Built-in fallback |
+| --- | --- | --- | --- | --- |
+| `work` / `C_WORK` | a round of work starts (a hard trainer step, the next strength set) | 100/250, 0/120, 100/250 | 660/90, 880/90, 1320/180 (rising) | `TONE_ALERT_HI` |
+| `recov` / `C_RECOV` | recovery / rest starts (also warm-up, cool-down, any easy step) | 50/300 | 1320/90, 880/90, 587/200 (falling) | `TONE_ALERT_LO` |
+| `last` / `C_LASTR` | the last round of a block (a repeat's last rep of 2+, a workout item's last set) | work + 0/120, 100/250 | work's + 1760/220 | `TONE_ALERT_HI` |
+| `pre` / `C_PRE` | 3-2-1 before a timed step ends (trainer steps, strength rests) | 40/40 | 1760/40 | `TONE_KEY` |
+| `fin` / `C_FIN` | the trainer workout is over (was `done`) | 100/800 | 880, 1100, 1320 (150 each), 1760/400 | `TONE_SUCCESS` |
+| `hold` / `C_HOLD` | a hold reached its seconds (unchanged triple) | 80/200 x 3 | the falling one | `TONE_ALERT_LO` |
+| every other cue | as before | as before | none | none |
+
+**Decisions** (pure, tested in both): `roundCue(p, c, kind, setting)` (the step before / now; none when equal; `RK_DONE` = `fin` in every
+setting; Off: none), `preCue(d, left, setting)`: d > 20 s ticks at 3, 2, 1 s; 6 .. 20 s only at 1 s (a 15 s float: one tick, not three);
+<= 5 s none; Off none. Fired: trainer `wkSec` (every step change: `wkRound`; every second: `preCue`), `wkEnd` (`fin`), `wkSkipNow` (the
+card, the tap's cue as before), `tBegin` (the first step's card); strength `step` tick (the rest's 3-2-1 by whole seconds left, `preL`),
+`endRest` (the next set's cue only when the rest ran out; a tapped skip: none). The old trainer cues (3-2-1 `set` before a hard step,
+`stop` at its end) and strength's `rest` triple are gone. Outdoor run / ride have no steps (the watch does not guide them).
+
+**Round cues** (History & settings, below History; js `MENU.CUES` = `M_CUES`): START switches **Tone + vibration** (default) / **Vibration
+only** / **Off**, plays a sample (`work`), the sub line says the setting; kept in Storage `"rcue"` (`O_RCUE`, `Flow.setRcm`). Tones only
+with Tone + vibration and the watch's own tones on (`DeviceSettings.tonesOn`), `ToneProfile` where `Attention has :ToneProfile`, else
+the built-in tone.
+
+**The trainer's round card** (`Draw.trCard` = js `trCard`, `Flow.roundCard` = js `roundCard`, `cardOn`): 4 s (`CARD_S`) from a step's start
+over whichever page shows: the step counting down on the bezel (orange in work, grey otherwise), the title (`ROUND 7 OF 13` / `ROUND 7/13`,
+`LAST ROUND`, `RECOVER`, `WARM-UP`, `COOL-DOWN`, a step's label outside repeats, else `WORK` / `EASY`; orange in work), the step's time
+biggest, its watts (with the rider's offset; a ramp `100-188 W`), under it `then 0:15, 125 W` (work) or `next: round 8 of 13` / `next: last
+round` / `next: 3:00, 188-238 W` (recovery), `last step`. Chosen over flashing the regular page because that page shows the round only in
+XTINY (`SET 1/3, REP 7/13`) and the target only as a small `/ 370`, and nothing says work or recovery but the colour. Any key, tap or
+swipe puts it away and still does what it does (pages, ± 5 W, the pause list); the timer, heart rate and the radio do not.
+
+**Strength** (`Draw.drawSet` + `markTxt`, js `markOn`): the set screen already shows the exercise, SET n OF m and kg x reps large, so no card:
+for 4 s after a rest SET n OF m (and the exercise's name when it is another one than the set before, e.g. the other arm) is ink on an
+orange band. Any input puts it away.
+
+**The strength upload's name**: a session started from a workout sends `"name"` (the workout's name, at most `SESS_NAME` 40) in
+`POST /api/watch/strength`, so the server can title it; free sessions and sessions without a workout send none.
+
+**Server / phone**: nothing new needed (the server already takes `name`).
+
+Tests: `tools/watchcue-test.mjs` (table = Flow.mc, decisions, the 30 / 15 ridden, card content, Off / Vibration only, strength, the menu,
+the name), `tools/watchtrainer-test.mjs` (the 30 / 15's cues), `tests/ZzCueTest.mc`; scenes `trec-card-*`, `set-mark*`, `menu-cues*`.
+VERIFY: `RideframeApp.mc` tone options / headphones, `Flow.mc cueVibe` strength of the short ones (see the list above).
 
 ## 1.14.4: the owner's one-arm pull-up and push-up plans; the arms alternate set by set
 
