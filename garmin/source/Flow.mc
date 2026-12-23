@@ -260,6 +260,7 @@ const O_ERRCLR = 12;       // 1.13.4: the last error was read (the menu row): th
 // trainer: kJ), laps (strength: exercises), sets, 1 = uploaded, the upload's id]
 const O_HIST = 13;
 const O_KREC = 14;         // 1.14.0 (js 'krec'): a free session started: the app records the native strength activity (even without recordActivity)
+const SESS_NAME = 40;      // 1.14.5 (js SESS_NAME): the most characters of a workout's name in the strength upload ("name")
 const O_RCUE = 15;         // 1.14.5 (js 'rcue'): Round cues changed: the app keeps rcm in Storage "rcue"
 // 1.14.5 (js RC_*, RK_*, CARD_S, PRE_LONG, PRE_MIN, TN_*): the setting Round cues (Tone + vibration / Vibration only / Off), a round's kind
 // (recovery / rest, work, the last round of a block, the workout over), the card's seconds, the 3-2-1 rule, the built-in tones
@@ -1372,6 +1373,8 @@ class Flow {
             if (s["pr"] == true) { prs++; }
         }
         var sess = { "id" => id, "start" => start, "duration" => dur, "sets" => l } as Dictionary, h = null;
+        var pn = plan, wl = workouts(); // 1.14.5 (js finish): a workout's name, so the server can title the session (at most SESS_NAME)
+        if (pn != null) { if (pn[0] >= 0 && pn[0] < wl.size()) { var wn = strOf(wl[pn[0]]["n"]); if (wn.length() > 0) { sess["name"] = wn.length() > SESS_NAME ? wn.substring(0, SESS_NAME) as String : wn; } } }
         if (hrN > 0) { h = { "avg" => rnd(hrSum.toFloat() / hrN), "max" => hrMax } as Dictionary; sess["hr"] = h; }
         queue.add(sess);
         keepLast(setup, sess); list = order(setup); // 24.11.: the next session shows these sets as last time's, phone or not

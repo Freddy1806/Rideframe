@@ -457,6 +457,8 @@ function endRest(F, cue, now) {
  *      vibration that say which kind it is, a 3-2-1 before a timed step ends, and for CARD_S s what comes now in large type (the
  *      trainer: roundCard over the page; strength: the set screen's changed lines inverted). ONE cue table (CUE_TAB = Flow.mc cueVibe /
  *      cueTone / cueTone0), the setting Round cues (History & settings: Tone + vibration / Vibration only / Off, Storage "rcue"). ---- */
+/** 1.14.5: the most characters of a workout's name in the strength upload ("name"; Flow.mc SESS_NAME) */
+export const SESS_NAME = 40;
 export const RC_TV = 0, RC_VIB = 1, RC_OFF = 2, RC_LABS = ['Tone + vibration', 'Vibration only', 'Off'];
 /** a round's kind: recovery / rest (also warm-up, cool-down), work, the last round of a block (a repeat's last rep, a workout item's last
  *  set), the workout over */
@@ -572,6 +574,7 @@ export function finish(F, now) {
   if (!F.sets.length) { reset(F); return; }
   const id = F.newId(), dur = Math.max(1, Math.round(now - F.start - F.pauseT)), sess = { id, start: Math.round(F.start), duration: dur, sets: F.sets.map(({ ex, kg, reps, t }) => ({ ex, kg, reps, t })) };
   const hr = F.hrN ? { avg: Math.round(F.hrSum / F.hrN), max: F.hrMax } : null; if (hr) sess.hr = hr;
+  const pw = F.plan ? workouts(F)[F.plan.w] : null, wn = pw && typeof pw.n === 'string' ? pw.n : ''; if (wn) sess.name = wn.slice(0, SESS_NAME); // 1.14.5: the workout's name (the server titles the session)
   F.queue.push(sess); keepLast(F.setup, sess); F.list = order(F.setup); // 24.11.: the next session shows these sets as last time's, phone or not
   F.sum = { id, dur, sets: F.sets.length, vol: volume(F.sets), exs: exCount(F.sets), prs: F.sets.filter(s => s.pr).length, st: F.paired ? 'sending' : 'queued', hr, ex: sumEx(F), at: Math.round(F.start) };
   F.saveq = saveOffer(F);

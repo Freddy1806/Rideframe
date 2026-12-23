@@ -160,3 +160,14 @@ test('1.14.5 Flow.mc fires the cues where js does; Draw.mc draws the card and th
   for (const s of ['function cueDecide(', 'function cuePre(', 'function cueCard(', 'function cueStrength(', 'function cueTable(']) assert.ok(zt.includes(s), 'ZzCueTest.mc ' + s);
   assert.equal(VERSION, '1.14.5'); assert.ok(mc.includes('const RF_VERSION = "1.14.5";'));
 });
+test('1.14.5 the strength upload carries the workout\'s name (the server titles the session); a session without a workout none; the same in Flow.mc', async () => {
+  const { SESS_NAME } = await import('../js/watchflow.js');
+  const F = oaPush(); handle(F, 'done', 2000); handle(F, 'menu', 2001); handle(F, 'item', 2001, F.menu.indexOf(MENU.FIN));
+  assert.equal(F.scr, SCR.SUM); assert.equal(F.queue.at(-1).name, 'One-arm push-up');
+  const L = newFlow(SETUP(), { id: () => 'y', last: 'kraft', scr: SCR.HOME }); L.setup.workouts = [{ id: 'w9', n: 'N'.repeat(60), it: [['bench', 1, 8, 50, 60]] }]; L.setup.ex.push({ id: 'bench', n: 'Bench press', t: 'w' });
+  handle(L, 'start', 1000); handle(L, 'item', 1000, workouts(L).findIndex(w => w.id === 'w9') + 2); handle(L, 'done', 1010);
+  assert.equal(L.queue.at(-1).name, 'N'.repeat(SESS_NAME), 'at most SESS_NAME characters');
+  const P = newFlow(SETUP(), { id: () => 'z', last: 'kraft', scr: SCR.HOME }); handle(P, 'start', 1000); handle(P, 'start', 1000); handle(P, 'item', 1000, 0); handle(P, 'item', 1000, 0); handle(P, 'done', 1010); handle(P, 'menu', 1011); handle(P, 'item', 1011, P.menu.indexOf(MENU.FIN));
+  assert.equal(P.scr, SCR.SUM); assert.ok(!('name' in P.queue.at(-1)), 'no workout: no name');
+  const mc = rd('garmin/source/Flow.mc'); assert.ok(mc.includes(`const SESS_NAME = ${SESS_NAME};`) && mc.includes('sess["name"] = wn.length() > SESS_NAME ? wn.substring(0, SESS_NAME) as String : wn;'), 'Flow.mc finish');
+});
