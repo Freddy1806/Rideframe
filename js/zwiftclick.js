@@ -11,8 +11,13 @@ const RIDE_ON = [0x52, 0x69, 0x64, 0x65, 0x4f, 0x6e]; // "RideOn"
 const T_EMPTY = 0x15, T_BATTERY = 0x19, T_RIDE_KEYS = 0x23, T_CLICK_KEYS = 0x37;
 
 /** Ride / Click v2 button bits: a 0 bit means pressed (idle frame: 08 ff ff ff ff 0f) */
-export const MASK = { LEFT: 0x1, UP: 0x2, RIGHT: 0x4, DOWN: 0x8, A: 0x10, B: 0x20, Y: 0x40, Z: 0x100,
-  SHFT_UP_L: 0x200, SHFT_DN_L: 0x400, POWERUP_L: 0x800, ONOFF_L: 0x1000, SHFT_UP_R: 0x2000, SHFT_DN_R: 0x4000, POWERUP_R: 0x10000, ONOFF_R: 0x20000 };
+// The bits as BikeControl reads them off real controllers (its zwift_ride.dart, one bit per button without gaps).
+// Until 23.12. this table had a gap after Y (Z 0x100, SHFT_UP_L 0x200, SHFT_UP_R 0x2000 …, the generated protobuf enum):
+// on Freddy's real Click v2 "+" and "−" then arrived as other buttons and never shifted.
+export const MASK = { LEFT: 0x1, UP: 0x2, RIGHT: 0x4, DOWN: 0x8, A: 0x10, B: 0x20, Y: 0x40, Z: 0x80,
+  SHFT_UP_L: 0x100, SHFT_DN_L: 0x200, POWERUP_L: 0x400, ONOFF_L: 0x800, SHFT_UP_R: 0x1000, SHFT_DN_R: 0x2000, POWERUP_R: 0x4000, ONOFF_R: 0x8000 };
+/** what the rider sees on the controller, for the Devices row ("last button: +") */
+export const LABEL = { PLUS: '+', MINUS: '−', SHFT_UP_R: '+', SHFT_DN_R: '+', SHFT_UP_L: '−', SHFT_DN_L: '−', LEFT: '←', RIGHT: '→', UP: '↑', DOWN: '↓' };
 /** which buttons shift: v1 + / −, v2 right puck harder, left puck easier. A/B/Y/Z and the arrows stay free (still sent as 'button') */
 export const SHIFT = { PLUS: 1, SHFT_UP_R: 1, SHFT_DN_R: 1, MINUS: -1, SHFT_UP_L: -1, SHFT_DN_L: -1 };
 
@@ -77,6 +82,7 @@ export class KeyState {
     return out;
   }
 }
+const LEFT_SIDE = ['LEFT', 'UP', 'RIGHT', 'DOWN', 'SHFT_UP_L', 'SHFT_DN_L', 'POWERUP_L', 'ONOFF_L', 'MINUS'];
 const startsWith = (b, p) => p.every((x, i) => b[i] === x);
 const BACKOFF = [1000, 2000, 5000], RETRY_EVERY = 10000, RETRY_FOR = 120000;
 
@@ -84,6 +90,7 @@ export class ZwiftClick {
   constructor() {
     this.device = null; this.battery = null; this.status = 'off'; // off | connecting | on | reconnecting | lost
     this.model = ''; this.locked = false; this._h = {}; this.keys = new KeyState();
+    this.lastKey = ''; this.frames = 0; this.peer = null; // peer: the other half of a Click v2 (two separate Bluetooth devices)
     this._onValue = this._onValue.bind(this); this._onDrop = this._onDrop.bind(this);
   }
   /** on('shift', dir => …) with dir +1 harder / −1 easier; on('button', name => …); on('state', click => …). Returns the unsubscribe */
@@ -104,7 +111,7 @@ export class ZwiftClick {
   }
   disconnect() {
     this._wanted = false; clearTimeout(this._hsT);
-    const d = this.device; this.device = null; this.battery = null; this.model = '';
+    const d = this.device; this.device = null; this.battery = null; this.model = ''; this.lastKey = ''; this.frames = 0; this.sawLeft = false;
     d?.removeEventListener('gattserverdisconnected', this._onDrop);
     try { d?.gatt?.disconnect(); } catch {}
     this._set('off');
@@ -153,10 +160,16 @@ export class ZwiftClick {
     if (startsWith(b, RIDE_ON)) { this.handshake = true; this.model = b[6] === 2 ? 'Click v2' : b[6] === 1 ? 'Click' : this.model; this._emit('state', this); return; }
     // the Click v2 says "stopped" (ff 05 00 ea|fa 05) when Zwift has not unlocked it lately
     if (b[0] === 0xff && b[1] === 0x05 && b[2] === 0x00 && (b[3] === 0xea || b[3] === 0xfa) && b[4] === 0x05) { this.locked = true; this._emit('state', this); return; }
+    this.frames++;
     const r = this.keys.feed(b);
     if (r.battery != null && r.battery !== this.battery) { this.battery = r.battery; this._emit('state', this); }
+    if (r.pressed.length) { this.lastKey = r.pressed[r.pressed.length - 1]; this._emit('state', this); }
     for (const k of r.pressed) this._emit('button', k);
     for (const d of r.shifts) this._emit('shift', d);
+    // only the right half connected (the left one is the half Zwift locks): B shifts easier, as BikeControl's "right side only"
+    // (a Ride or a left half has its own "−": once a left-side button was seen here, B stays a plain button)
+    if (r.pressed.some(k => LEFT_SIDE.includes(k))) this.sawLeft = true;
+    if (r.pressed.includes('B') && !r.shifts.length && !this.sawLeft && !this.peer?.connected) this._emit('shift', -1);
   }
 
   /** dropped (the Click v2 does that after about a minute when Zwift has not unlocked it): reconnect without a tap, 1 s, 2 s, 5 s, then every 10 s for 2 min */
@@ -178,3 +191,8 @@ export class ZwiftClick {
 }
 /** one Click for the whole page: connected in Settings, used by the ride (same page) */
 export const click = new ZwiftClick();
+/** the other half of a Click v2: its shifts and buttons come out of `click`, so the ride listens in one place */
+export const click2 = new ZwiftClick();
+click.peer = click2; click2.peer = click;
+for (const t of ['shift', 'button']) click2.on(t, v => click._emit(t, v));
+click2.on('state', () => click._emit('state', click));
