@@ -89,6 +89,13 @@ test('activity: stored once as a normal ride record (like + Add activity), sourc
   assert.equal(ride.status, 200); assert.equal((await call('GET', '/api/account/rides/watch-ride12345', { token: A })).j.avgPower, 221);
   assert.deepEqual((await call('GET', '/api/account/rides', { token: O })).j.ids, [], 'nothing lands in another account');
 });
+test('a planned route ridden on the trainer (23.12., watch 1.15.0): rt, distance and climb, the e-bike\'s battery; strict', async () => {
+  const A = await register('Route Rider'), t = await pairWith(A), post = b => call('POST', '/api/watch/activity', { bearer: t, body: b });
+  const b = ACT({ id: 'rte1234567', type: 'VirtualRide', start: nowS() - 9000, duration: 4900, moving: 4800, dist: 13550, climb: 1116, power: 204, rt: 'r_abc-1', eb: { n: 'Cube Nuroad', used: 212, left: 44 } });
+  for (const [x, re] of [[{ rt: 'a b' }, /rt/], [{ rt: 5 }, /rt/], [{ eb: [] }, /eb/], [{ eb: { n: 'x', used: 1, left: 101 } }, /left/], [{ eb: { n: 'x', used: -1, left: 1 } }, /used/], [{ eb: { used: 1, left: 1 } }, /eb\.n/], [{ eb: { ...b.eb, z: 1 } }, /unknown/]]) { const e = await post({ ...b, ...x }); assert.equal(e.status, 400, JSON.stringify(x)); assert.match(e.j.error, re); }
+  assert.equal((await post(b)).status, 200); const w = (await call('GET', '/api/account/rides/watch-rte1234567', { token: A })).j;
+  assert.deepEqual([w.distance, w.gain, w.wRoute, w.ebike, w.outdoor], [13550, 1116, 'r_abc-1', { n: 'Cube Nuroad', used: 212, left: 44 }, false]);
+});
 test('indoor trainer (23.11.): a VirtualRide with avg / max power, NP, kJ, cadence and the series stored as samples; strict series check', async () => {
   const A = await register('Trainer Rider'), t = await pairWith(A), post = b => call('POST', '/api/watch/activity', { bearer: t, body: b });
   const n = 240, s = { dt: 20, pw: [...Array(n)].map((_, i) => 180 + (i % 50)), cad: Array(n).fill(88), hr: Array(n).fill(141), tgt: Array(n).fill(200) };
