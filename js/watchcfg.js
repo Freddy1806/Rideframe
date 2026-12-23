@@ -29,7 +29,7 @@ const DEVS = { watch: { n: 'Watch', sub: 'fenix 8', kind: 'round', dev: 'fenix8s
 const ACTS = { watch: [['trainer', 'Indoor trainer', 'trainer'], ['ride', 'Ride', 'ride'], ['run', 'Run', 'run'], ['swim', 'Swim', 'swim'], ['kraft', 'Strength', 'kraft'], ['other', 'More sports', 'other']],
   edge: [['ride', 'Ride', 'ride'], ['other', 'More sports', 'other']] };
 const ACT_N = Object.fromEntries(Object.values(ACTS).flat().map(([k, n]) => [k, n]));
-const OPT_N = { segWarn: 'Segment alerts', autoLap: 'Auto lap', autoPause: 'Auto pause', vibrate: 'Vibration', drink: 'Drink reminder', eat: 'Eat reminder', pool: 'Pool length' };
+const OPT_N = { segWarn: 'Segment alerts', autoPause: 'Auto pause', vibrate: 'Vibration', drink: 'Drink reminder', eat: 'Eat reminder', pool: 'Pool length' };
 const SVG = p => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
 const I_BACK = SVG('<path d="M15 5l-7 7 7 7"/>'), I_BIN = SVG('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>'), I_L = SVG('<path d="M14 6l-6 6 6 6"/>'), I_R = SVG('<path d="M10 6l6 6-6 6"/>'), I_INFO = SVG('<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>');
 

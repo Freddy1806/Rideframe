@@ -1,5 +1,5 @@
 // RIDEFRAME on a Garmin watch, 23.11.: the indoor trainer (ERG) as pure state machines, no Bluetooth, no DOM. garmin/source/Trainer.mc
-// is the same code in Monkey C, one function per function; js/watchflow.js drives it (screens TSCAN, TREC, TEND, TSUM) and
+// is the same code in Monkey C, one function per function; js/watchflow.js drives it (screens TSCAN, TREC, TSUM; 1.13.2: the ride menu TEND is gone) and
 // tools/watchtrainer-test.mjs tests it. The protocol is the one js/trainer.js speaks over Web Bluetooth:
 //   FTMS (0x1826): Indoor Bike Data 0x2AD2 (notify), Fitness Machine Control Point 0x2AD9 (write with response + indicate):
 //     0x00 request control, 0x07 start / resume, 0x05 + watts (uint16 LE) = ERG target; answers 0x80, op, result (0x01 = ok).
@@ -24,7 +24,7 @@ const le = w => [w & 255, (w >> 8) & 255];
  *  meter for the outdoor ride (js/watchflow.js PSCAN): only Cycling Power devices, never controlled, its battery (Battery Level 0x2A19) */
 export function newLink(want = '', pm = false) {
   return { st: LST.OFF, list: [], name: '', want: want || '', pm: !!pm, batt: -1, mode: '', ever: false, q: [], op: null, opAt: 0, erg: false, tgt: W_START, sent: -1, ctl: false,
-    pw: 0, cad: 0, at: -1e9, crank: null, cadAt: -1e9, icAt: -1e9, ccAt: -1e9, t0: 0, setAt: 0, lostAt: 0, ctlAt: 0, act: [] };
+    pw: 0, cad: 0, at: -1e9, crank: null, cadAt: -1e9, icAt: -1e9, ccAt: -1e9, t0: 0, setAt: 0, lostAt: 0, ctlAt: 0, act: [], cpc: false, cal: '', calOff: null, calAt: 0 }; // 1.13.5: calibration
 }
 function act(L, a) { L.act.push(a); }
 /** start searching: FTMS trainers, else Cycling Power devices with a name */
@@ -35,7 +35,7 @@ export function connect(L, name, now) { act(L, { k: 'scan', on: false }); act(L,
 export function stop(L) {
   if (L.st === LST.SCAN || L.st === LST.LOST) act(L, { k: 'scan', on: false });
   if (L.st !== LST.OFF && L.st !== LST.SCAN) act(L, { k: 'unpair' });
-  L.st = LST.OFF; L.q = []; L.op = null; L.erg = false; L.sent = -1; L.ctl = false; L.ever = false; L.pw = 0; L.cad = 0; L.list = []; L.batt = -1;
+  L.st = LST.OFF; L.q = []; L.op = null; L.erg = false; L.sent = -1; L.ctl = false; L.ever = false; L.pw = 0; L.cad = 0; L.list = []; L.batt = -1; L.cal = ''; L.calOff = null;
 }
 /** the rider's target (the flow keeps it inside 30..1000 W, pause sends W_PAUSE): goes out when the line is free, the newest wins.
  *  Nothing is sent before the first target (connected on the list = no ERG yet). */
@@ -65,7 +65,7 @@ const step = (k, ch, v) => ({ k, ch, v });
 /** connected: subscribe, take control, start; the target goes out again by itself (sent = -1) */
 function setup(L, e, now) {
   L.st = LST.SETUP; L.setAt = now; L.sent = -1; L.ctl = false; L.op = null; L.crank = null;
-  L.mode = L.pm ? 'pm' : e.ftms ? 'ftms' : e.wahoo ? 'wahoo' : 'pm';
+  L.mode = L.pm ? 'pm' : e.ftms ? 'ftms' : e.wahoo ? 'wahoo' : 'pm'; L.cpc = !!e.cpc; // 1.13.5: the Cycling Power Control Point is there
   // 28.11.: an FTMS trainer that also has Cycling Power: its measurement too (after control), for the crank revolutions: a KICKR may send
   // no cadence (or 0) in Indoor Bike Data and the cadence only there; a failed subscription is no data from it, the ride goes on
   if (L.mode === 'ftms') { L.q = [step('cccd', 'ibd', [1, 0]), step('cccd', 'fcp', [2, 0]), step('write', 'fcp', [0x00]), step('write', 'fcp', [0x07])]; if (e.cps) L.q.push(step('cccd', 'cpm', [1, 0])); }
@@ -76,7 +76,7 @@ function setup(L, e, now) {
 function ready(L) { L.st = LST.READY; L.ever = true; L.want = L.name; }
 /** the trainer did not take the last command: say so, ask for control again later, send the target again */
 function refused(L, now) { L.st = LST.REFUSED; L.ctl = false; L.sent = -1; L.ctlAt = now + CTL_S; }
-function lost(L, now) { L.st = LST.LOST; L.lostAt = now; L.q = []; L.op = null; L.sent = -1; L.ctl = false; L.pw = 0; L.cad = 0; L.crank = null; }
+function lost(L, now) { L.st = LST.LOST; L.lostAt = now; L.q = []; L.op = null; L.sent = -1; L.ctl = false; L.pw = 0; L.cad = 0; L.crank = null; if (L.cal === 'run') L.cal = 'lost'; }
 
 /** one event from the radio:
  *  { k: 'found', list: [{ name, ftms, cps, rssi }] }    scan results (only trainers: FTMS, or Cycling Power with a name)
@@ -109,11 +109,13 @@ export function bleEv(L, now, e) {
     } else if (e.ch === 'ibd') ibd(L, v, now);
     else if (e.ch === 'cpm') cpm(L, v, now);
     else if (e.ch === 'bat' && v.length > 0 && v[0] <= 100) L.batt = v[0] | 0; // 1.12.: the power meter's battery, %
+    else if (e.ch === 'cpc') calAns(L, v); // 1.13.5
   }
 }
 /** the operation under way is over; a failed one: a target or the control request = refused, a subscription = no data from it */
 function done(L, now, ok) {
   const o = L.op; if (!o) return; L.op = null;
+  if (!ok && o.ch === 'cpc') calEnd(L, 'fail'); // 1.13.5: the control point refused the subscription or the request
   if (!ok && (o.k === 'tgt' || (o.ch === 'fcp' && o.v[0] === 0x00) || (o.ch === 'wcp' && o.v[0] === 0x20))) { L.q = []; refused(L, now); }
   if (L.st === LST.SETUP && !L.q.length && !L.op && L.mode !== 'ftms' && ok) { L.ctl = L.mode === 'wahoo'; ready(L); } // Wahoo / power only: no answer to wait for
   pump(L, now);
@@ -127,8 +129,34 @@ export function linkTick(L, now) {
   if (L.st === LST.REFUSED && L.mode === 'ftms' && !L.op && !L.q.length && now >= L.ctlAt) { L.ctlAt = now + CTL_S; L.q = [step('write', 'fcp', [0x00]), step('write', 'fcp', [0x07])]; }
   if (L.st === LST.REFUSED && L.mode === 'wahoo' && !L.op && !L.q.length && now >= L.ctlAt) { L.ctlAt = now + CTL_S; L.q = [step('write', 'wcp', [0x20, 0xee, 0xfc])]; L.ctl = true; L.st = LST.READY; }
   // lost: the watch reconnects a paired device by itself (VERIFY); if it is not back in REPAIR_S, pair it again from a new scan
+  if (L.cal === 'run' && now - L.calAt > CAL_S) calEnd(L, 'fail'); // 1.13.5: no answer
   if (L.st === LST.LOST && now - L.lostAt >= REPAIR_S) { L.lostAt = now; L.list = []; act(L, { k: 'unpair' }); act(L, { k: 'scan', on: true }); }
   pump(L, now);
+}
+
+/* ---- 1.13.5 (the owner has a Stages left crank): a power meter's zero offset on its own link (the outdoor ride's PSCAN). Cycling
+ *      Power Control Point 0x2A66 ('cpc', write with response + indicate; garmin/source/TrainerBle.mc): subscribe (CCCD 02 00), write
+ *      0x0C (Request Offset Compensation: a crank's zero offset, crank down, no weight on the pedals); the answer 0x20 0x0C result
+ *      [sint16 LE offset], result 0x01 = success, 0x02 = not supported. Queued like every other step (one GATT operation at a time).
+ *      L.cal: '' none, 'run' under way, 'ok' (L.calOff the offset, null without one), 'fail' (refused, or no answer in CAL_S s), 'none'
+ *      (no control point, or the meter does not support it: the option goes), 'lost' (the link dropped). Trainer.mc calStart ... ---- */
+export const CAL_S = 10;
+/** the calibration can be offered: the app's own power meter link, connected, with a control point */
+export const calOn = L => L.pm && L.cpc && L.st === LST.READY;
+/** starts it; false: the link is not connected (nothing done) */
+export function calStart(L, now) {
+  if (!L.pm || L.st !== LST.READY) return false;
+  L.calAt = now; L.calOff = null;
+  if (!L.cpc) { L.cal = 'none'; return true; }
+  L.cal = 'run'; L.q = L.q.filter(x => x.ch !== 'cpc'); L.q.push(step('cccd', 'cpc', [2, 0]), step('write', 'cpc', [0x0C])); pump(L, now);
+  return true;
+}
+/** its end: no step of it left waiting; 'none' takes the option away */
+function calEnd(L, r) { if (L.cal !== 'run') return; L.cal = r; L.q = L.q.filter(x => x.ch !== 'cpc'); if (r === 'none') L.cpc = false; }
+/** the control point's indication: 0x20 (response) 0x0C result [offset] */
+function calAns(L, v) {
+  if (v.length < 3 || v[0] !== 0x20 || v[1] !== 0x0C || L.cal !== 'run') return;
+  if (v[2] === 0x01) { L.calOff = v.length >= 5 ? s16(v, 3) : null; calEnd(L, 'ok'); } else calEnd(L, v[2] === 0x02 ? 'none' : 'fail');
 }
 
 /* ---- the trainer's data ---- */
@@ -164,7 +192,7 @@ export function cpm(L, v, now) {
 /** the series sent with the upload: one value per dt seconds (10 s), at most SER_MAX; when full, two become one and dt doubles */
 export const SER_DT = 10, SER_MAX = 240;
 export function newRide(now, tgt) {
-  return { st: 'run', start: Math.round(now), ts: Math.floor(now), t: 0, tgt: clamp(tgt || W_START, W_MIN, W_MAX), step: STEPS[0], pg: 0,
+  return { st: 'run', start: Math.round(now), ts: Math.floor(now), t: 0, tgt: clamp(tgt || W_START, W_MIN, W_MAX), step: STEPS[0], pg: 0, wq: -1, wqT: 0, lapN: 0,
     pwSum: 0, pwMax: 0, cadSum: 0, cadN: 0, hrSum: 0, hrN: 0, hrMax: 0, kj: 0, p30: [], np4: 0, npN: 0, bT0: 0, bSum: 0, bN: 0,
     dt: SER_DT, s: { pw: [], cad: [], hr: [], tgt: [] }, a: { pw: 0, cad: 0, hr: 0, tgt: 0, n: 0 },
     bw: new Array(BEST_N).fill(0), bwI: 0, b30: 0, b60: 0, b300: 0, best30: 0, best60: 0, best300: 0, zb: null, zs: [0, 0, 0, 0, 0] };
@@ -237,6 +265,29 @@ function wkCnt(ctx) {
   const k = ctx.length; if (!k) return '';
   return (ctx[k - 1][0] + 1) + '/' + ctx[k - 1][1] + (k > 1 ? ', SET ' + (ctx[k - 2][0] + 1) + '/' + ctx[k - 2][1] : '');
 }
+/** 1.14.0 (the owner: "how many reps / sets are left at one glance"): a step's place in the workout's repeats, one number per step
+ *  (W.pos): rp + 1 | rn << 7 | (sp + 1) << 14 | sn << 21 with rp / rn its rep (round of the innermost repeat of steps) and their
+ *  count, sp / sn its set (round of the innermost repeat of repeats) and their count, -1 / 0 none. The server folds runs of the same
+ *  steps into repeats (wkCompact, GET /api/watch/rides), so the watch reads them from the structure, no guessing */
+function wkPack(ctx) {
+  let rp = -1, rn = 0, sp = -1, sn = 0;
+  for (let k = ctx.length - 1; k >= 0; k--) { const c = ctx[k]; if (c[3] === 1) { if (sp < 0) { sp = c[0]; sn = c[1]; } } else if (rp < 0 && sp < 0) { rp = c[0]; rn = c[1]; } }
+  return (rp + 1) | (rn << 7) | ((sp + 1) << 14) | (sn << 21);
+}
+/** step i's [rp, rn, sp, sn] (wkPack) */
+export function wkPos(W, i) { const v = i < W.pos.length ? W.pos[i] : 0; return [(v & 127) - 1, (v >> 7) & 127, ((v >> 14) & 127) - 1, (v >> 21) & 127]; }
+/** 1.14.0: the counter at the top of the workout's first page: "SET 2/3, REP 7/13" (a short form where it does not fit), "REP 2/5" (one
+ *  set), "SET 1/3" (the rest between sets), "STEP 3/7" outside repeats */
+export function wkCount(W) {
+  const i = W.i; if (i >= W.dur.length) return '';
+  const p = wkPos(W, i), r = p[0] >= 0 ? 'REP ' + (p[0] + 1) + '/' + p[1] : '', st = p[2] >= 0 ? 'SET ' + (p[2] + 1) + '/' + p[3] : '';
+  if (r.length > 0 && st.length > 0) return st + ', ' + r + '|' + st + ' ' + r + '|' + r;
+  if (r.length > 0) return r;
+  if (st.length > 0) return st;
+  return 'STEP ' + (W.top[i] + 1) + '/' + W.topN; // the workout's entries, a repeat counted once
+}
+/** 1.14.0: the last rep of the workout's last set (the step now) */
+export function wkLastRep(W) { const p = wkPos(W, W.i); return p[0] >= 0 && p[0] === p[1] - 1 && (p[2] < 0 || p[2] === p[3] - 1); }
 /** 28.11.: a step's kind, for its colour (the workout builder's step types, js/myworkouts.js STEP_TYPES): 1 work (hard), 2 warm-up (its label,
  *  or a ramp up), 3 cool-down (its label, or a ramp down), 0 recovery / rest / anything else easy */
 export const WK_WORK = 1, WK_WARM = 2, WK_COOL = 3;
@@ -250,23 +301,26 @@ function wkKind(X, i) {
 }
 function wkAdd(X, l, ctx) {
   for (let j = 0; j < l.length; j++) {
-    const e = l[j];
+    const e = l[j], d0 = X.dur.length;
     if (X.dur.length >= WK_STEPS) return;
     if (isRep(e)) {
       const n = Math.max(0, Math.min(100, Math.round(e[0]))), sub = e[1], trim = e[2] === 1;
-      for (let r = 0; r < n; r++) { ctx.push([r, n, X.rc++]); wkAdd(X, trim && r === n - 1 ? sub.slice(0, sub.length - 1) : sub, ctx); ctx.pop(); }
+      const set = sub.some(isRep) ? 1 : 0; // 1.14.0: a repeat of repeats is a set, a repeat of steps the reps
+      for (let r = 0; r < n; r++) { ctx.push([r, n, X.rc++, set]); wkAdd(X, trim && r === n - 1 ? sub.slice(0, sub.length - 1) : sub, ctx); ctx.pop(); }
     } else if (isStep(e)) {
       const sec = Math.round(e[0]); if (!(sec >= 1 && sec <= 36000)) continue;
       X.dur.push(sec); X.w.push(Math.max(0, Math.min(2000, Math.round(e[1])))); X.w2.push(typeof e[2] === 'number' && e[2] >= 0 ? Math.min(2000, Math.round(e[2])) : -1);
       X.hard.push(e[3] === 1 || e[3] === true); X.lab.push(wkLab(e[4])); X.cnt.push(wkCnt(ctx)); X.kd.push(wkKind(X, X.dur.length - 1));
       X.sk.push(ctx.length >= 2 ? ctx[ctx.length - 2][2] : -1); // 27.11.4: the set it belongs to (the repeat round around its own repeat)
+      X.pos.push(wkPack(ctx)); X.top.push(X.topN); // 1.14.0: the entry of the workout it belongs to (a repeat is one)
     }
+    if (!ctx.length && X.dur.length > d0) X.topN++;
   }
 }
 /** one workout from the server (or the built-in one), ready to ride: its steps as flat lists; null when it has no step */
 export function newWk(def) {
   if (!def || !Array.isArray(def.s)) return null;
-  const W = { id: String(def.id || ''), n: wkLab(def.n), dur: [], w: [], w2: [], hard: [], lab: [], cnt: [], kd: [], sk: [], rc: 0, tot: 0, i: 0, s0: 0, ha: 0, ea: 0, ri: WK_RI, ro: WK_RO };
+  const W = { id: String(def.id || ''), n: wkLab(def.n), dur: [], w: [], w2: [], hard: [], lab: [], cnt: [], kd: [], sk: [], pos: [], top: [], topN: 0, sq: [], ca: -1, cAt: 0, cT: 0, cW: 0, cP: 0, cH: 0, cHn: 0, cC: 0, cCn: 0, rc: 0, tot: 0, skp: 0, i: 0, s0: 0, ha: 0, ea: 0, ri: WK_RI, ro: WK_RO };
   if (typeof def.ri === 'number') W.ri = Math.max(0, Math.round(def.ri));
   if (typeof def.ro === 'number') W.ro = Math.max(0, Math.round(def.ro));
   wkAdd(W, def.s, []);
@@ -322,7 +376,65 @@ function wkFlush(W) {
   W.cPw = 0; W.cPn = 0; W.cTg = 0; W.cK = -1;
 }
 /** the ride ends: an interval under way counts as ridden in part (the last bar, iw.length > ivD), a recovery not yet 60 s old is none */
-export function wkClose(W) { wkFlush(W); W.recU = -1; }
+export function wkClose(W) { wkFlush(W); W.recU = -1; wkStShut(W); }
+/** 1.13.1 (the owner: "a screen where I can skip a lap by tapping, when I am warmed up already"; garmin Trainer.mc TWork.skip): the step
+ *  now ends at ride second t (W.s0 = t, the next one starts) and its seconds left are left out of the workout (W.skp: the time left and
+ *  the ring count without them). Ended early, not done: an interval under way counts as ridden in part (wkFlush, like wkClose) but not in
+ *  ivD / uDn (the summary shows its unit cut short); a recovery measurement under way stops (none: the easy time was cut), a unit's last
+ *  interval starts its own one (hr = the heart rate now). false (nothing) on the last step */
+export function wkSkip(W, t, hr) {
+  const k = W.i; if (k + 1 >= W.dur.length) return false;
+  W.recU = -1;
+  if (W.un[k] >= 0) { const u = W.un[k]; wkFlush(W); if (k === W.uEnd[u] && W.uGap[u] >= HRR_S) { W.recU = u; W.recH = hr; W.recT = t + HRR_S; } }
+  if (W.ca !== k) { wkStShut(W); wkStOpen(W); } wkStShut(W); // 1.14.0: its row as ridden (t may be 0)
+  W.skp += W.s0 + W.dur[k] - t; W.s0 = t; W.i = k + 1;
+  return true;
+}
+/* ---- 1.14.0 (the owner: Strava shows a workout ridden on the watch with its title and intervals): the steps as ridden for POST
+ *      /api/watch/activity "st" (the server's check: tools/watch-feed.mjs validateAct on the strava-workout branch). The step under way
+ *      sums integers (no per-second arrays), a row per step once it ends: [at, t, d, w, k, aw, ahr, acad, label?] = the ride second it
+ *      started (R.t, the series' clock; -1 never ridden), seconds ridden, planned seconds, target W held (time-weighted, with the offsets),
+ *      the kind (0 rest, 1 work, 2 warm-up, 3 cool-down: W.kd), average W / bpm / rpm measured in it (0 unknown), its label (24). Pauses
+ *      do not count (R.t stands). The rows stay under ST_JSON characters of JSON: the labels go first, then the steps (wk / wid stay) ---- */
+export const ST_JSON = 6000, ST_LAB = 24, ST_HI = [86400, 86400, 86400, 3000, 3, 3000, 250, 250];
+function wkStOpen(W) { Object.assign(W, { ca: W.i, cAt: W.s0, cT: 0, cW: 0, cP: 0, cH: 0, cHn: 0, cC: 0, cCn: 0 }); }
+function wkStShut(W) {
+  const k = W.ca, t = W.cT; if (k < 0) return;
+  W.sq[k] = [W.cAt, t, W.dur[k], t > 0 ? Math.round(W.cW / t) : wkPlat(W, k, 0), W.kd[k], t > 0 ? Math.round(W.cP / t) : 0, W.cHn > 0 ? Math.round(W.cH / W.cHn) : 0, W.cCn > 0 ? Math.round(W.cC / W.cCn) : 0];
+  W.ca = -1;
+}
+/** one second of the ride in the step now (W.i, before wkAt moves on): pw, cad (-1: none from the trainer), hr (0 none), tg the target */
+export function wkStSec(W, pw, cad, hr, tg) {
+  if (W.ca >= 0 && W.ca !== W.i) wkStShut(W);
+  if (W.i >= W.dur.length) return;
+  if (W.ca < 0) wkStOpen(W);
+  W.cT++; W.cW += tg; if (pw > 0) W.cP += pw; if (hr > 0) { W.cH += hr; W.cHn++; } if (cad >= 0) { W.cC += cad; W.cCn++; }
+}
+/** the rows of every planned step (lab: with the labels): ridden ones as summed, the others [-1, 0, d, planned W, k, 0, 0, 0] */
+export function wkSteps(W, lab) {
+  const r = [];
+  for (let k = 0; k < W.dur.length; k++) {
+    const q = W.sq[k] ? W.sq[k].slice() : [-1, 0, W.dur[k], W.w[k], W.kd[k], 0, 0, 0];
+    for (let j = 0; j < 8; j++) q[j] = Math.max(j === 0 ? -1 : 0, Math.min(ST_HI[j], q[j]));
+    const l = W.lab[k]; if (lab && l.length > 0 && l.indexOf('"') < 0 && l.indexOf('\\') < 0) q.push(l.slice(0, ST_LAB));
+    r.push(q);
+  }
+  return r;
+}
+/** the rows' length as JSON (no spaces; the labels need no escape: wkSteps leaves out those that would) */
+export function stLen(r) {
+  let n = 2 + (r.length > 0 ? r.length - 1 : 0);
+  for (const x of r) { n += 2 + x.length - 1; for (let j = 0; j < x.length; j++) n += typeof x[j] === 'string' ? x[j].length + 2 : String(x[j]).length; }
+  return n;
+}
+/** the workout into the upload body b: wk (its title, 60), wid (its id where the server takes it), st (wkSteps, labels left out above ST_JSON, none above it) */
+export function wkBody(b, W) {
+  b.wk = W.n.length > 0 ? W.n.slice(0, 60) : 'Workout';
+  if (/^[\w-]{1,64}$/.test(W.id)) b.wid = W.id;
+  let r = wkSteps(W, true); if (stLen(r) > ST_JSON) r = wkSteps(W, false);
+  if (r.length > 0 && stLen(r) <= ST_JSON) b.st = r;
+  return b;
+}
 /** 27.11.4: the summary (js/watchflow.js tFinish, F.tsum; garmin tReport): o = rideSum + name, with the workout W (null = a free ride):
  *  wn, wt (s), wd (s ridden of it), ivN / ivD (intervals in it / done), uS (sets), uN / uD (units / done), per interval iw, it, iu, per unit
  *  uw, ut (average watts / target without the ramp seconds, 0 = not ridden), uhp (peak heart rate), urec (the drop, REC_NONE none);
@@ -373,7 +485,7 @@ export function wkTune(W, d) {
 export const wkAdj = W => W.i < W.dur.length && W.hard[W.i] ? W.ha : W.ea;
 /** seconds left in the step now and in the whole workout at second t */
 export const wkLeft = (W, t) => W.i < W.dur.length ? W.s0 + W.dur[W.i] - t : 0;
-export const wkTotLeft = (W, t) => Math.max(0, W.tot - t);
+export const wkTotLeft = (W, t) => Math.max(0, W.tot - W.skp - t); // 1.13.1: without the seconds skipped (wkSkip)
 /** the easy watts after the end: the last step's end watts, at most WK_EASY */
 export function wkEasy(W) { const k = W.dur.length - 1, b = wkBase(W, k, W.dur[k]); return Math.max(W_MIN, Math.min(WK_EASY, b)); }
 

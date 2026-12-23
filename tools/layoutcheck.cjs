@@ -96,8 +96,8 @@ const SCREENS = [
     ['uhr-setup-uebungen', async p => { await w('kraft')(p); await p.click('[data-w="0"]'); await p.click('#wcAddEx'); await p.waitForSelector('#wcEx'); }],
     ['uhr-setup-mehr', async p => { await w('other')(p); await p.click('#wcSports'); }]].map(([nm, act]) => [nm, '/handy.html', async p => {
     const W = { id: 'wl', name: 'Oberkörper schwer und lang benannt xx', items: [{ ex: 'bench', sets: 10, reps: 100, kg: 487.75, rest: 600 }, { ex: 'my_x', sets: 4, reps: 12, kg: 140, rest: 150 }, { ex: 'plank', sets: 3, reps: 95, kg: 0, rest: 45 }] };
-    const cfg = { v: 1, sports: { run: { pages: [{ fields: ['lapPace', 'avgPace', 'lapDist', 'hrZone'] }, { fields: ['pace'] }, { fields: ['kcal', 'climb'] }, { fields: ['clock', 'cadence', 'lapTime'] }], map: true, segWarn: true, autoLap: true, autoPause: false, vibrate: true },
-      ride: { pages: [{ fields: ['power3s', 'avgSpeed', 'avgPower', 'time'] }], map: false, segWarn: true, autoLap: false, autoPause: true, vibrate: true }, other: { pages: [{ fields: ['hr', 'time', 'clock', 'kcal'] }] } },
+    const cfg = { v: 1, sports: { run: { pages: [{ fields: ['lapPace', 'avgPace', 'lapDist', 'hrZone'] }, { fields: ['pace'] }, { fields: ['kcal', 'climb'] }, { fields: ['clock', 'cadence', 'lapTime'] }], map: true, segWarn: true, autoPause: false, vibrate: true },
+      ride: { pages: [{ fields: ['power3s', 'avgSpeed', 'avgPower', 'time'] }], map: false, segWarn: true, autoPause: true, vibrate: true }, other: { pages: [{ fields: ['hr', 'time', 'clock', 'kcal'] }] } },
       more: ['HighIntensityIntervalTraining', 'StandUpPaddling', 'BackcountrySki'], workouts: [W, { ...W, id: 'w2', name: 'Beine' }] };
     await p.route(/\/api\/watch\/config$/, r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ config: cfg, at: Date.now(), stored: true }) }));
     await p.route(/\/api\/watch\/devices$/, r => r.fulfill({ status: 200, contentType: 'application/json', body: '{"watches":[]}' }));

@@ -4,16 +4,18 @@
 // has control (result 0x05 "control not permitted"); hold = write answers wait until release() (a slow trainer, for latest-wins).
 export function fakeKickr(o = {}) {
   const K = { name: o.name || 'KICKR CORE 2 5A1F', ftms: o.ftms !== false, wahoo: !!o.wahoo, others: o.others || [], on: true, paired: false, scanning: false,
-    refuse: !!o.refuse, cps: o.cps !== false, hold: false, pend: [], tgt: 0, writes: [], sub: {} };
+    refuse: !!o.refuse, cps: o.cps !== false, hold: false, pend: [], tgt: 0, writes: [], sub: {},
+    cpc: o.cpc !== false, calRes: o.calRes ?? 0x01, calOff: o.calOff ?? 812, calSilent: !!o.calSilent }; // 1.13.5: a power meter's control point (0x0C: its zero offset)
   const ok = { k: 'done', ok: true };
   /** the events one radio action causes (the watch's BleDelegate callbacks) */
   K.handle = a => {
     if (a.k === 'scan') { K.scanning = a.on; return a.on && K.on ? [{ k: 'found', list: [{ name: K.name, ftms: K.ftms, cps: true, rssi: -58 }, ...K.others] }] : []; }
-    if (a.k === 'pair') { if (!K.on || a.name !== K.name) return []; K.paired = true; return [{ k: 'conn', ftms: K.ftms, wahoo: K.wahoo, cps: K.cps }]; }
+    if (a.k === 'pair') { if (!K.on || a.name !== K.name) return []; K.paired = true; return [{ k: 'conn', ftms: K.ftms, wahoo: K.wahoo, cps: K.cps, cpc: K.cpc }]; }
     if (a.k === 'unpair') { K.paired = false; K.sub = {}; return []; }
     if (a.k === 'cccd') { K.sub[a.ch] = a.v[0]; return [ok]; }
     if (a.k !== 'write') return [];
     K.writes.push([a.ch, ...a.v]);
+    if (a.ch === 'cpc') return K.calSilent ? [ok] : [ok, { k: 'ind', ch: 'cpc', v: [0x20, a.v[0], K.calRes, ...(K.calRes === 0x01 ? [K.calOff & 255, (K.calOff >> 8) & 255] : [])] }];
     const res = K.refuse ? 0x05 : 0x01;
     if (!K.refuse && (a.v[0] === 0x05 || a.v[0] === 0x42)) K.tgt = a.v[1] + (a.v[2] << 8);
     const ev = a.ch === 'fcp' ? [ok, { k: 'ind', ch: 'fcp', v: [0x80, a.v[0], res] }] : [{ k: 'done', ok: !K.refuse }];

@@ -64,9 +64,11 @@ test('inputs: yesterday\'s and the day before\'s hardness, form only with recent
   const K = inputsOf([], ld, h, { empty: true }, now); assert.equal(K.x.bb, 80); assert.deepEqual(K.x.rhr, { v: 50, avg: 55 });
 });
 
-test('the twin keeps what the server sends (setToday): shape, why, steps of a workout not in the list', () => {
+test('the twin keeps what the server sends (setToday): the planned workout\'s shape; 1.14.1: the suggestions are ignored (the owner: not on the watch for now)', () => {
   const r = pick({ score: 80, entries: [{ id: 'p1', day: 'x', kind: 'run', title: 'Easy run' }] }), F = newFlow({});
+  assert.ok(r.sug.length > 0, 'the server still sends suggestions');
   setToday(F, r.today, [...r.sug, { id: 'z2_45', n: 'Endurance 45 min', sp: 'trainer', min: 45, why: 'Easy aerobic', s: [[2700, 160, null, 0, '']], c: 'e' }]);
-  assert.equal(todayList(F).length, 3, 'planned + two (SUG_MAX)'); assert.deepEqual(F.today, r.today);
-  assert.deepEqual(F.sug.map(x => x.why), r.sug.map(x => x.why));
+  assert.equal(todayList(F).length, 1, 'only the planned workout'); assert.deepEqual(F.today, r.today); assert.ok(!('sug' in F));
+  const W = { id: 'z2_45', n: 'Endurance 45 min', sp: 'trainer', min: 45, s: [[2700, 160, null, 0, '']], c: 'e' };
+  setToday(F, W, r.sug); assert.deepEqual(F.today, W, 'a planned workout not in the list keeps its steps and category');
 });

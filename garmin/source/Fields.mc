@@ -82,16 +82,16 @@ module Fields {
         return "";
     }
 
-    // js: compact(defaults(), null, NEXT_VER) - must stay identical (tools/watchoutdoor-test.mjs compares it). 1.13.0: the map screen
+    // js: compact(defaults(), null, NEXT_VER) - must stay identical (1.13.4: no "lap": no auto lap; a cached config's "lap" is ignored) (tools/watchoutdoor-test.mjs compares it). 1.13.0: the map screen
     // (["map"]) last for run and ride, other with map / vib, the pool swim (kept; the watch has no swim recording yet)
     function defaultCfg() as Dictionary {
         return {
             "v" => 1,
-            "run" => { "p" => [["pace", "dist", "time", "hr"], ["lapPace", "lapDist", "avgPace", "hrZone"], ["map"]], "map" => 1, "seg" => 1, "lap" => 1, "pause" => 0, "vib" => 1 },
+            "run" => { "p" => [["pace", "dist", "time", "hr"], ["lapPace", "lapDist", "avgPace", "hrZone"], ["map"]], "map" => 1, "seg" => 1, "pause" => 0, "vib" => 1 },
             // 1.12. (js RIDE_PAGES): main, training, terrain, overview, the lap page; the fuel reminder's minutes
             "ride" => { "p" => [["time", "power3s", "speed", "hr", "dist"], ["lapPower", "hrBar", "lapTime", "cadence"], ["grade", "elev", "climb", "dist"],
                                 ["clock", "fuel", "kcal", "batt", "pmBatt"], ["lapNo", "lapPower", "lapTime", "lapHrMax", "lapHr"], ["map"]],
-                        "map" => 1, "seg" => 1, "lap" => 1, "pause" => 1, "vib" => 1, "dr" => FUEL_DR, "ea" => FUEL_EA },
+                        "map" => 1, "seg" => 1, "pause" => 1, "vib" => 1, "dr" => FUEL_DR, "ea" => FUEL_EA },
             "other" => { "p" => [["hr", "time", "clock", "kcal"]], "map" => 0, "vib" => 1 },
             "swim" => { "p" => [["time", "swDist", "pace100", "lengths"], ["restT", "hr", "strokeRate", "clock"]], "vib" => 1, "pool" => POOL_DEF },
             "more" => [["Walk", "Walk"], ["Hike", "Hike"], ["Yoga", "Yoga"], ["Workout", "Workout"]],

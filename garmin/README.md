@@ -23,7 +23,9 @@ Target watches: Forerunner 265 / 265S (416 / 360 px round AMOLED, touch + 5 butt
 | `source/Fields.mc` | field ids, labels, units per sport, the built-in config (= `compact(defaults(), null, NEXT_VER)`), `fieldText` (= `js/watchfields.js`) |
 | `source/Sports.mc` | Strava type of a "more" sport → Garmin `Activity.SPORT_*` / `SUB_SPORT_*`, GPS or not, group name |
 | `source/Draw.mc` | every screen drawn with `dc` calls, sizes as fractions of the screen (= `DRAW` in `js/watchsim.js`, `js/watchdraw.js`) |
-| `source/FlowView.mc`, `source/FlowDelegate.mc` | one view, one BehaviorDelegate: buttons, holds, taps, swipes to flow events |
+| `source/FlowView.mc`, `source/FlowDelegate.mc` | the self-drawn screens' view and BehaviorDelegate: buttons, holds, taps (at once), swipes (one page each) to flow events; 1.14.0: no drag handling |
+| `source/Nav.mc` | 1.14.0: every list screen as the firmware's own `WatchUi.CustomMenu` (one `RowItem` per row, drawn by `Draw.mc`'s row builders), `MenuDel` (`Menu2InputDelegate`: a row = `E_ITEM`, BACK = `E_BACK`), and `Nav.sync()`, which switches between the menu and `FlowView` after every input (the view stack stays one deep) |
+| `source/Wheel.mc` | 1.14.2: the set screen's wheel: the firmware's own `WatchUi.Picker` (one `WheelFactory` column over `Flow.wheelVals`, title `Flow.wheelTitle`), `WheelDel` (`PickerDelegate`: accept = `E_SETVAL`, cancel = nothing); pushed by `Nav.openWheel`, popped by `Nav.wheelDone` |
 | `source/Api.mc` | `Communications.makeWebRequest` client, bearer token from `Application.Storage` |
 | `source/Recorder.mc` | run / ride / more: `ActivityRecording` session, GPS (`Position`), one sample a second, the activity body, segment and route following once a second, the demo feed flag |
 | `source/Feed.mc` | 19.11.: segment timing (`SegFeed`) and route following (`RouteTrack`) on the watch, flat arrays of local metres (= `js/watchfeed.js`, tests: `tools/watchfeed-test.mjs`) |
@@ -33,8 +35,9 @@ Target watches: Forerunner 265 / 265S (416 / 360 px round AMOLED, touch + 5 butt
 | `source/Trainer.mc` | 23.11.: the indoor trainer as pure state machines: `TLink` (scan, connect, FTMS / Wahoo setup, latest-wins target, lost / refused) and `TRide` (target steps, seconds, NP, the upload's series) (= `js/watchtrainer.js`, tests: `tools/watchtrainer-test.mjs`) |
 | `source/TrainerBle.mc` | 23.11.: the radio: `TLink.act` to `Toybox.BluetoothLowEnergy`, the `BleDelegate` callbacks back as `E_BLE` events (the preview's twin is the pretend KICKR `js/watchkickr.js`) |
 
-One view for all screens on purpose: the flow decides the screen (exactly like the preview), so there is no view
-stack to keep in step with it. BACK on the start screen leaves the app.
+The flow decides the screen (exactly like the preview). 1.14.0: the list screens are native menus (`Nav.mc`), the rest is
+`FlowView`; `Nav.sync()` replaces whatever is shown (`switchToView`), so the view stack is always one deep. BACK on the start
+list leaves the app.
 
 ## Set up on a Mac
 
@@ -70,9 +73,9 @@ checker is too strict at first, VS Code Settings → Monkey C → Type Check Lev
 
 **On-device tests (23.11.8).** `tests/` holds only `(:test)` code (left out of the app build): `smokeWalk` drives the flow with
 random buttons, taps, swipes, drags and wheel turns plus scripted trips through the indoor trainer (a pretend FTMS trainer over
-`E_BLE`) and a saved run, and draws every screen with `Draw.screen` on the watch's own fonts (it fails when TREC, TEND, TSUM, RSUM
+`E_BLE`) and a saved run, and draws every screen with `Draw.screen` on the watch's own fonts (it fails when TREC, PAUSE, TSUM, RSUM
 or another main screen was never reached); `measureFonts` logs the fonts' height / ascent / descent and worst-case widths (to compare
-with `js/watchfontdata.js`); `layoutCheck` checks the layout helpers on worst-case texts. Run them per watch, also with the fenix 8's
+with `js/watchfontdata.js`); `layoutCheck` checks the layout helpers on worst-case texts. `ZzPauseTest.mc` (1.13.2): the pause list in four modes (run, trainer free ride, trainer workout, strength: Resume, Save with its upload, Discard → Keep, Discard → Discard), BACK = lap, the tap guard, and `KeyPad` (once per press; a late hold timer keeps the short press). `ZzWheelTest.mc` (1.14.2): the set screen's wheel (`wheelSet`) and the last used numbers (`wheelStartsLast`). `ZzOneArmTest.mc` (1.14.4): the standard One-arm pull-up and One-arm push-up walked set by set (`oneArmPull`, `oneArmPush`: the hold clock and its cues, the arms alternating, the rests, the end, the summary) and their exercise list (`oneArmList`). Run them per watch, also with the fenix 8's
 font size setting at its largest:
 
 ```sh
@@ -142,35 +145,72 @@ API:
   `{ v: 1, run: { p: [["pace", "dist", "time", "hr"], …], map, seg, lap, pause, vib }, ride: { … }, other: { p: [[…]] },
   more: [["Basketball", "Basketball"], …], w: [{ id, n, it: [[ex, sets, reps, kg, rest], …] }], at }` (flags 0 / 1, at = Unix s).
   Up to 4 pages per sport, 1 to 4 field ids per page (field ids per sport in `FIELDS`), up to 40 more sports, 30 workouts × 20 items.
-  1.13.0: the watch asks `GET /api/watch/config?v=1.13.0` (`RF_VERSION`); from `LAY_VER` on the server sends the screens as they are
+  1.13.0: the watch asks `GET /api/watch/config?v=1.13.1` (`RF_VERSION`); from `LAY_VER` on the server sends the screens as they are
   (`compact(cfg, null, ver)`): up to 8 pages of 1 to 6 fields (6 = rows 1 + 2 + 2 + 1, `Draw.gridPage`), a graphic alone
   (`widgetPage`), the map screen as `["map"]` (with a route the route page, else the track so far: `trackPage`, the track from the
   samples' x / y, at most `TRK_MAX` points), `other` with `map` / `vib`, `swim` (kept; no swim recording on the watch yet). A cached
   1.12.1 config (no `["map"]` page, `map: 1`) still works: its route page comes last while a route is loaded.
-- `GET /api/watch/strength/setup` also brings `workouts` (the same `w`), `top` (the 20 standard exercise ids) and `recent`
-  (ids done in the last 90 days, newest first, up to 8); every id in them is described in `ex`. Plank comes as `t: "time"`:
+- `GET /api/watch/strength/setup` also brings `workouts` (the same `w`), `top` (the standard exercise ids, 21 with plank) and `recent`
+  (ids done in the last 90 days, newest first, up to 8); every id in them is described in `ex`. 1.14.3: an exercise outside the
+  watch's group table carries `g` (Legs, Shoulders, Back, Chest, Arms or Core) when it has one. Plank comes as `t: "time"`:
   its `reps` are seconds (stored as seconds in the strength record).
 - Phone only (login token): `GET /api/watch/config` → `{ config, at, stored }`, `PUT /api/watch/config` (strict check, 400 with
   the reason, 413 over 64 KB).
 
 Flow additions (`SCR`): `HOME` (start menu: Run, Ride, Strength, More, the last used on top, week points) → `READY` (GPS ready,
 START) → `REC` (data pages from `cfg`, then the fixed route page when `map` is on and a route is loaded; UP / DOWN = page,
-START = pause, BACK = lap, or first closes the segment popup) ⇄ `PAUSE` → `RSUM`. `PAUSE` is one screen in every mode (strength:
-the menu's Pause; its clock and a running rest stop): START resumes, BACK held 3 s saves (an orange ring with 3-2-1, released
-early = nothing; on the touch face also a finger on the "Hold to finish" pill; events `holdStart` / `holdEnd`), a short BACK
-only shows the hint, DOWN / a tap reaches Discard with a confirm step (START yes, BACK no). `MORE` lists
-`cfg.more`, its sports record one fixed page. Strength (23.11.): `HOME` → `START` → `SMODE` (one list: **Exercises**, then the saved workouts; skipped when there are none) →
+START = pause, BACK = lap, or first closes the segment popup) ⇄ `PAUSE` → `RSUM`. `PAUSE` (1.13.2) is one list in every
+mode (run, ride, more, the trainer, strength: START on the rest or the menu's Pause; its clock and a running rest stop):
+**Resume** (selected) / **Save** / **Discard**, the title the sport and the time. Save saves at once (the summary); Discard asks
+once on the same screen (**Keep** selected / Discard). No hold to finish. See the key table below. `MORE` lists
+`cfg.more`, its sports record one fixed page. Strength (23.11.): `HOME` → `START` → `SMODE` (one list: 1.14.0 **Free session**, **Exercises** (selected), then the saved workouts; skipped when there are none) →
 `PICK` (a workout's exercises first with "1/4 sets", then the rest: recent, top 21, the others) ⇄ `SET` → `REST` → `SET` ….
 `SET`: START on kg goes to reps, START on reps logs; the DONE pill (touch) logs at once; START held 0.7 s (`startHold`)
 switches kg / reps; a tap on a value focuses it. BACK in `SET` / `REST` → `PICK` (the exercise just done selected); BACK in
 `PICK` → `END` (Keep training / Finish & save / Discard, Discard asks again) when sets are logged, else back to `SMODE`.
 Finish → `SUM` (paged: totals with avg / max heart rate, then one page per exercise) → `SAVEQ` "Save as workout?" (Update
-<name> / Save as new / No; not asked when a saved workout was done exactly as planned) → `HOME`. Lists scroll with the finger
-(`scroll` event, one row per 0.1 of the screen dragged, `DRAG_ROW`); a swipe still moves one row.
-Events: `sample` `{ dt, v, hr, pw, cad, up }` once a second from Position / Sensor (auto lap, auto pause, NP),
+<name> / Save as new / No; not asked when a saved workout was done exactly as planned) → `HOME`. 1.14.0: the lists are the
+firmware's own menus on the watch (they scroll like Garmin's); the preview moves them row by row (`scroll`).
+**Keys and gestures while recording (1.13.2).** A key with no hold meaning on the screen acts when it goes down (START
+everywhere but `SET`; BACK on `REC`, `TREC`, `PAUSE`); the others on the release; a hold only counts when its timer came on time
+(`KeyPad` in `FlowDelegate.mc`, `keyDown` / `keyTimer` / `keyUp` in `js/watchflow.js`), so a short press is never lost.
+
+| Screen | START | BACK | BACK held | UP / DOWN | UP / DOWN held | tap | swipe up / down |
+|---|---|---|---|---|---|---|---|
+| `REC` (run, ride, more) | pause list | lap (first closes the fuel banner / segment popup) | nothing | page | page | closes the banner / popup (else nothing) | page (1.13.6: also left = next, right = before) |
+| `TREC` (trainer) | pause list | nothing (no laps by key; 1.14.0: a workout laps by itself at every step boundary) | nothing | page | + / − 5 W (a workout: its offset) | 1.14.0: the watt page (page 2): −5 / +5 / −1 / +1 by quadrant; SKIP page: the SKIP pill; other pages (the first too): nothing | page (also left = next, right = before) |
+| `REST` (strength) | pause list | exercise list | menu (Pause in it) | rest + / − 15 s | – | skips the rest | – |
+| `SET` (strength) | kg → reps → logged | exercise list | menu | value | value fast | DONE / a value | – |
+| `PAUSE` list | the row | Resume | nothing | row | row | the row (dropped within 600 ms of the screen opening / changing) | rows |
+| `PAUSE` confirm | the row | Keep | nothing | row | row | the row (the same 600 ms guard) | rows |
+
+**One way to operate (1.13.3, `tools/watch-design.cjs` → `8_concept.png`).** START confirms or stops, BACK goes back (a lap while
+recording), UP / DOWN move or page, touch is optional. Where the screens still differ: `TREC` changes the watts only with UP / DOWN
+held (5 W) or (1.14.0) the watt dial's four quarters, BACK does nothing there and the SKIP pill is touch only; `SET` switches kg ↔ reps with START held; the
+strength menu (Undo last set, Skip exercise, Change exercise) opens with BACK held or a swipe; on `REST` only a tap skips the rest
+(buttons: BACK, exercise list); the summaries take a tap differently (`TSUM`: next page, `SUM` / `RSUM`: done).
+**Frame caches (1.13.3, `Draw.mc` `gFm`, `gPf`, `gMx`, `gPs`, `cacheFor`; `js/watchscreens.js` `FM`, `PF`, `MX`, `LC.ps`).** The font
+metrics, the fitted texts and the value / column choices (keyed by the value's shape: digits as 0) are kept between frames and emptied
+on another screen width or font size; once warm the recording pages call no font metric and 2 to 13 text widths a frame
+(`tools/watch-perf.mjs`, `garmin/tests/ZzPerfTest.mc`: a PERF line for every screen type).
+
+Events: `sample` `{ dt, v, hr, pw, cad, up }` once a second from Position / Sensor (auto pause, NP; `v` is `Activity.Info.currentSpeed`, `Recorder.tick`),
 `seg` `{ k: "warn" | "live" | "end" | "none", name, len, eta, done, delta, need, time, pr, ref }` for the segment popup (result 5 s).
 Outputs: cues `start`, `stop`, `lap`, `seg` (suppressed while recording with `vib: 0`), `out` `saveAct` (save the activity),
 `routes` / `route` (19.11., the Route choice; answered with `setRoutes` / `setRoute`).
+
+**Crash guard (1.13.4, `RideframeApp.guard`).** Every entry point the system calls runs in one shallow `try`: the timer (`onTick`,
+and inside it the flow's tick and the sample apart), `input`, `onSensor`, `bleEv` and the `TrainerBle` callbacks, `Recorder.onPosition`,
+every web answer (`Api.onResponse` around the handler; the next request goes either way), the delegate's keys / taps / swipes /
+drags and `FlowView.onUpdate` (a frame that throws draws the ride's time and "ERR" instead). An exception is printed, counted and kept
+as the last error: `flow.err` (the first row of the start screen's menu: its Menu row (1.13.6), BACK held or a swipe left, `Error: <entry>: <message> @<ride time> #<n>`; START on it clears it, out
+`errClr` / `O_ERRCLR` deletes it) and Storage `err` `{ e, v, t, n, at }` (at most every 10 s). The app never exits and never stops
+the recording for it. The next health snapshot (`POST /api/watch/health`, before an upload) carries it as `err`; the server drops
+keys it does not know, so it needs a change to keep it (see below). Only `Lang.Exception` can be caught: the VM's own errors (null
+reference, unexpected type, array index, out of memory, stack overflow, watchdog) end the app whatever the `try`. For those, Storage
+`crumb` `{ t, at, v, scr, mem, free, stop? }` is written every `CRUMB_S` (30) s while a ride records and deleted when it ends;
+`onStop` adds `stop`. Found at the next start, it becomes the last error: `closed @29:58 mem …` (the system closed the app, `onStop`
+ran) or `crash? @29:58 mem …` (it did not).
 
 ## Port status (step 2)
 
@@ -183,11 +223,14 @@ Ported from `js/watchflow.js` / `js/watchfields.js` / `js/watchsim.js` / `js/wat
   as `cfg` in Storage; until then (or when the cache is unusable) `Fields.defaultCfg()`, identical to
   `compact(defaults(), null, NEXT_VER)` in `js/watchfields.js` (tools/watchoutdoor-test.mjs compares them). A new config changes the pages only while nothing records.
 - **Run, Ride, More sports**: READY (GPS state for outdoor sports, heart rate for indoor ones, START) → REC → PAUSE
-  (START resume, BACK held 3 s = save, Discard with a confirm) → RSUM. Data pages from the config with the 1 to 4 field layouts of `js/watchdraw.js`, UP /
+  (Resume / Save / Discard, Discard asks once) → RSUM. Data pages from the config with the 1 to 4 field layouts of `js/watchdraw.js`, UP /
   DOWN (and swipe up / down) switch pages, START pauses, BACK = manual lap, BACK held = nothing while recording.
-  Auto lap (1 km run, 5 km ride; the more sports have none, like the preview) with the 5 s banner and a vibration, auto pause below
-  0.7 m/s when switched on (run / ride only). `Recorder.mc` keeps an `ActivityRecording` session in step: started on
-  START, stopped while paused or auto paused, `addLap()` per flow lap, `save()` on Save (a normal Garmin activity,
+  A lap shows the 5 s banner (or the lap page) and vibrates. 1.13.4: no auto lap in any sport (the "lap" flag is gone from the
+  defaults, config v2 and the configurator; an older config's `"lap"` / `"autoLap"` still loads and is ignored). Auto pause (run / ride,
+  when switched on) pauses below `PAUSE_MS` (0.7 m/s) at once and resumes only after `RESUME_N` (3) samples in a row at `RESUME_MS`
+  (1.5 m/s) or more (`Flow.autoPause`, js `autoPause`): an arm swing at a light no longer resumes it. `Recorder.mc` keeps an
+  `ActivityRecording` session in step: started on START, stopped while paused or auto paused, `addLap()` per flow lap (1.13.4: a lap
+  taken while the session is stopped is added when it records again; start / stop / lap in a try), `save()` on Save (a normal Garmin activity,
   synced by Garmin Connect), `discard()` on Discard. Sport / sub sport per type in `Sports.mc` (generic fallback).
   Once a second (on the 200 ms timer) one `sample` from `Activity.getActivityInfo()`: speed, heart rate, cadence,
   power, ascent (delta of `totalAscent`), distance (delta of `elapsedDistance`, `dd`) and calories (`calories`); the
@@ -200,8 +243,9 @@ Ported from `js/watchflow.js` / `js/watchfields.js` / `js/watchsim.js` / `js/wat
   the workout). A workout set may also be left for a free exercise and picked up again from the list. Events `E_SCROLL`,
   `E_DONE`, `E_START_HOLD`. Front squat (`frontsquat`) is in the top list and the phone catalogue.
 - **Timed exercises** (`t: "time"`, reps are seconds): watch only (the preview has no clock for it): the first START
-  starts the hold clock (counts up, "of 1:00" below), a triple vibration at the planned time, the second START logs
-  the seconds held; BACK while it runs cancels it.
+  starts the hold clock (counts up, "of 1:00" below) with a short vibration (`C_START`), a triple vibration at the planned time
+  (`C_HOLD`; the clock runs on), the second START logs the seconds held; BACK while it runs cancels it. 1.14.4: on its workout row a
+  timed exercise always aims at the row's seconds (`prefillOf`), so a hold logged a little late does not raise the next target.
 - **Route page and segment popup**: drawing and state (`Flow.setRoute`, `E_SEG` events, `Draw.routePage`,
   `Draw.segScreen`) like the preview, fed since 19.11. by the watch itself (see below). `DEMO_FEED` in `Recorder.mc`
   (`false`): set it `true` in the simulator without a phone to get the demo routes (Riverside 8k chosen) and a demo
@@ -235,7 +279,17 @@ POST /api/watch/activity            Authorization: Bearer <watch token>, body at
   "hr": 151, "maxHr": 178,           bpm, 0 = no sensor
   "kcal": 712,
   "power": 221,                      W, optional (rides)
-  "laps": 11 }                       optional, a count (stored as nLaps)
+  "laps": 11,                        optional, a count (stored as nLaps)
+  "wk": "30/15, 3 x 13",             1.14.0, trainer workouts only: the title (60)
+  "wid": "c_30_15_3x13",             1.14.0: the workout's id ([A-Za-z0-9_-], 1 to 64; left out otherwise)
+  "st": [[0, 480, 480, 144, 2, 151, 128, 88, "Warm-up"], …] }
+                                     1.14.0: one row per planned step, in order: [at, t, d, w, k, aw, ahr, acad, label?]
+                                     at = ride second it started (the series' clock, pauses not counted; -1 never ridden),
+                                     t = seconds ridden (a skipped step: as ridden, may be 0), d = planned s, w = target W held
+                                     (time-weighted, with the offsets), k = 0 rest / 1 work / 2 warm-up / 3 cool-down, aw / ahr /
+                                     acad = averages measured in it (0 unknown), label (24, optional). Under 6000 characters
+                                     (ST_JSON): the labels go first, then st (wk / wid stay). Checked by tools/watch-feed.mjs
+                                     validateAct on the branch strava-workout (not on this branch yet).
 → { "ok": true, "id": "watch-…", "dup"?: true, "merged"?: true }
 ```
 
@@ -283,15 +337,18 @@ ERG rides on the watch against a smart trainer (the owner's Wahoo KICKR Core 2),
 in `js/watchtrainer.js` + `js/watchflow.js` (tested, `tools/watchtrainer-test.mjs`) and ported to `Trainer.mc` + `Flow.mc`; the
 preview (`watch.html`) runs it against a pretend KICKR (`js/watchkickr.js`, panel: "in range", "Another app controls the trainer").
 
-**Use.** Home → **Indoor trainer** (5th entry, after Ride). The watch searches (FTMS trainers first, then power-only devices
+**Use.** Home → **Indoor trainer** (5th entry, after Ride). 1.14.1: the choice comes first (Free ride or a workout, see "1.14.1" below),
+then the trainer step. The watch searches (FTMS trainers first, then power-only devices
 with Cycling Power and a name); a tap or START connects; the trainer used last connects by itself. States: Searching,
 Connecting, Connected (ERG ready, or "Power only, no ERG"), **Refuses control** (another app has it: close it, or ride without
 ERG), **Lost · reconnecting** (keeps trying the whole ride, the target is sent again when it is back). START rides:
-the target big (start = the last target, default 100 W, 30 to 1000 W), UP / DOWN = ± the step (held: 25 W), a tap on the
-left / right half = − / +, a tap on the target = step 5 / 10 / 25 W; power, cadence, heart rate and the time below. START =
-pause (the clock stops, the trainer goes to 30 W) / resume. Swipe up / down = the stats page (this target's time and
-average, the ride's avg / max / NP / kJ / cadence / heart rate). BACK = the menu (Resume, Stats page, Finish & save,
-Discard with a second step); the menu does not pause. Finish & save: the summary (time, avg / max power, kJ, cadence,
+page 1 a free ride: the target big (start = the last target, default 100 W, 30 to 1000 W), power, cadence, heart rate and
+the time; page 1 in a workout (1.14.0, `trNow`): the step counting down on the bezel, the reps as segments, SET / REP, the time
+left big, watts ridden / target, heart rate, cadence, what comes next. Page 2 (1.14.0, fixed, the config cannot remove it): the
+watt page, a dial: the screen is four quarters (−5 top left, +5 top right, −1 bottom left, +1 bottom right; the only touch control
+of the watts; orange for the second one was pressed) around an ink disc with the watts ridden and TARGET. UP / DOWN held = ± 5 W on any page. START =
+pause (the clock stops, the trainer goes to 30 W) and the pause list (Resume / Save / Discard). UP / DOWN and swipe up / down =
+the pages. BACK does nothing (1.13.2: the ride menu is gone; the watts change only on the target page). Save: the summary (time, avg / max power, kJ, cadence,
 avg / max heart rate), the trainer is let go (the laptop can take it).
 
 **Recording.** `Recorder.openTrainer`: a native `ActivityRecording` session, `SPORT_CYCLING` / `SUB_SPORT_INDOOR_CYCLING`,
@@ -377,7 +434,7 @@ the `(:glance)` app class so the glance does not load it. 19.11.: segments (8 ×
 kept as flat `Array<Float>` (x, y, metres along; the route also u, v), about 3 000 numbers at most; no per-second lists.
 The JSON answers (< 8 KB, < 12 KB) are dropped after they are turned into these arrays.
 
-## VERIFY items (50)
+## VERIFY items (55 + 1.14.2: Wheel.mc 3, Nav.mc 2, ZzWheelTest 1 + 1.14.4: Flow.mc 1, ZzOneArmTest 1)
 
 `grep -rn VERIFY source manifest.xml resources`
 
@@ -392,7 +449,7 @@ The JSON answers (< 8 KB, < 12 KB) are dropped after they are turned into these 
 - **Feed.mc** (1): the `d` suffix for Double literals.
 - **Sports.mc** (1): run sub sport `SUB_SPORT_STREET` or `SUB_SPORT_GENERIC` (what the watch's Run app writes).
 - **Fields.mc** (1): `Math.pow` result type for NP.
-- **Draw.mc** (12): `isTouchScreen` is true on the fenix 8 (23.11.); the rest screen's clock font and its three XTINY set rows
+- **Draw.mc** (14): 1.13.3: `StringUtil.charArrayToString` / `Char.toNumber` in `shape` (the cache keys; the digits one width in every font); a Dictionary keyed by the font enum (`gFm`); `isTouchScreen` is true on the fenix 8 (23.11.); the rest screen's clock font and its three XTINY set rows
   fit on 260 px (23.11., 2×); `requiresBurnInProtection` tells AMOLED from MIP; `Gregorian.info(...).day_of_week` is a String with
   `FORMAT_MEDIUM`; the glyphs of `FONT_NUMBER_*` (digits, `:`, `.`, `-`; anything else uses text fonts) (2×); "PR"
   in `FONT_LARGE` may look small; the unit's vertical place next to a number; the two XTINY lines on the ready screen
@@ -400,11 +457,16 @@ The JSON answers (< 8 KB, < 12 KB) are dropped after they are turned into these 
 - **Api.mc** (3): device label; JSON body / GET without body / negative codes in `makeWebRequest`; a query string in
   the URL of a GET with null params.
 - **FlowDelegate.mc** (4): returning true from `onKeyPressed` / `onKeyReleased` stops onSelect / onBack / onNextPage;
-  `onHold` / `onRelease`; 23.11.: START held (`KEY_ENTER`) reaches the app; `onDrag` / `DragEvent` (API 3.3.0) on the fenix 8.
+  1.13.2: `onKeyPressed` always comes before its `onKeyReleased`; the START key is `KEY_ENTER` on the fenix 8; 23.11.: START held (`KEY_ENTER`) reaches the app; `onDrag` / `DragEvent` (API 3.3.0) on the fenix 8.
 - **RideframeApp.mc** (8): pause / resume of the strength `ActivityRecording`; `(:glance)` on the app class; what onStart may do in the glance; the system closing the app
   mid-workout; the size limit of one Storage value (queue); which exception a too large value throws (`store`, `saveActs`);
   sets as laps in the native strength activity.
 - **Glance.mc** (2): Storage readable in the glance; glance colours.
+- **Wheel.mc** (3, 1.14.2): the firmware places a `WatchUi.Text` from `getDrawable` in its row (centred by the layout constants) and the
+  fonts fit; the `:title` Text sits in the title area and 16 characters of XTINY fit; `onAccept`'s values are the columns' `getValue`.
+- **Nav.mc** (1.14.2, 2 more): `pushView` from `onTap` shows the Picker at once; whether the firmware sends an accept right after the opening tap.
+- **Flow.mc** (1, 1.14.4): `C_HOLD` (the hold's triple vibration) is felt mid-hold and comes 9 to 10 s after the START of a 10 s hold.
+- **tests/ZzOneArmTest.mc** (1, 1.14.4): the casts of the plan's entries (`x[1] as Float`) pass the type checker.
 - **manifest.xml** (1): product ids.
 - **resources/drawables/drawables.xml** (1): launcher icon size.
 
@@ -427,10 +489,10 @@ Build for `fr265` and again for `fenix7xpro`, run, pair (or put a `token` into F
 3. **Run**: Simulation → Activity Data (or File → playback of a FIT / GPX file of a run): READY shows "GPS search",
    then "GPS ready" with a fix (Simulation → Set Position / GPS quality if the menu has it). START: the page with pace,
    distance, time, heart rate; UP / DOWN and swipe up / down: page 2; BACK: lap banner "LAP 1" for 5 s with a long
-   vibration; after 1 km of playback: an auto lap. START: the PAUSED screen; START resumes; START, then BACK held 3 s (the ring fills, 3-2-1): SAVED with time, km,
+   vibration; after 1 km of playback: no lap (1.13.4: no auto lap). START: the pause list (Resume / Save / Discard); START resumes; START, DOWN, START (Save): SAVED with time, km,
    pace, kcal; the simulator writes the FIT file of the saved activity (check where on the Mac).
 4. **Ride**: as 3 with a ride FIT file (power, cadence): auto pause shows "AUTO PAUSE" and the ring turns dim while the
-   playback stands still; auto lap at 5 km; the summary shows km/h and AVG W. Discard: back on the start menu, nothing saved.
+   playback stands still, and it stays paused through a 1 to 2 s speed blip (1.13.4); no lap at 5 km; the summary shows km/h and AVG W. Discard: back on the start menu, nothing saved.
 5. **More**: More → Yoga (indoor: heart rate, no GPS) and Hike (GPS): one page heart rate, time, clock, calories;
    Save: the summary shows KCAL and LAPS, the activity's sport is Training / Yoga and Hiking.
 6. **Strength, workout**: needs a workout set up on the phone. Strength → START → the workout (second row): "SET 1 OF 3"
@@ -474,8 +536,7 @@ becoming a second session.
 2. The launcher icon shows (size per device), the app opens, BACK on the start screen closes it.
 3. Buttons: UP / DOWN step once on a press and keep stepping when held (10 kg); START on kg goes to reps, START on reps
    logs the set; START held 0.7 s switches kg / reps; BACK leaves the set for the exercise list; BACK held opens the menu. No double events (a press must not also trigger onSelect / onNextPage).
-4. Touch: tap a value, swipe up / down to change it, tap DONE; swipe left opens the menu; swipe right is not taken by
-   the system as "leave the app". See "VERIFY on the device (23.11.)" below for the fenix 8.
+4. Touch: see "1.13.6: Touch, one concept" (the gesture table and what to check on the fenix 8).
 5. Pairing with the code over Garmin Connect Mobile on the iPhone (HTTPS to the ts.net host works, no certificate error).
 6. A whole session with the phone away: "Will send when the phone is near", then it arrives after the phone is back
    and shows on the phone under Activities with "Recorded on watch".
@@ -484,10 +545,390 @@ becoming a second session.
    not stay on full brightness longer than needed.
 9. The glance shows the week points after the app ran once.
 10. Battery over a 60 minute session (the 200 ms timer and the heart rate sensor are the main cost).
-11. A real run and ride: GPS fix time on the ready screen, pace / distance against the watch's own Run app, auto lap
-    at 1 km / 5 km, auto pause at traffic lights, the saved activity in Garmin Connect with the right sport and laps.
+11. A real run and ride: GPS fix time on the ready screen, pace / distance against the watch's own Run app, no auto lap,
+    auto pause at traffic lights (it stays paused while the arm moves, resumes within about 3 s of riding off), the saved activity in Garmin Connect with the right sport and laps.
 12. A ride with a power meter and a cadence sensor paired on the watch: power, 3 s power, NP and cadence fields fill.
 13. A guided workout with a plank: the hold clock and its vibration at the planned time.
+    1.14.4: One-arm pull-up: START on "OA lock-off right" gives a short buzz, the triple buzz comes at 10 s and is felt while
+    hanging on one arm; START logs; the rest (30 s) says OA LOCK-OFF LEFT; after the left arm 60 s, then the right again, three
+    times; the negatives alternate the same way (60 / 90 s); Weighted pull-ups start on 5 kg x 5; the last set ends the workout.
+14. 1.14.3: the exercise list's two steps. A group row opens its exercises at once (a new menu, focus on the first row). BACK
+    in a group lands on that group's row. MENU in the footer opens the menu on both steps. After a set, BACK shows the exercise
+    focused in Recent, and one START picks it again.
+
+## VERIFY on the device (1.13.4, the crash guard; the app closed itself on an outdoor ride about 30 min in)
+
+1. **Compile** (the new code: `RideframeApp.guard` / `crumb` / `loadErr`, the wrappers in `FlowDelegate`, `TrainerBle`,
+   `Recorder.onPosition`, `Api.onResponse`, `FlowView.fallback`): `catch (ex)` with `ex instanceof Lang.Exception`,
+   `getErrorMessage()` / `printStackTrace()`; `return` inside `try`; `getApp()` called from `Recorder` and `Api`; `Draw.clock` from the
+   `(:glance)` app class (like the other non-glance symbols there).
+2. **Test** (`monkeyc -t`): `smokeOutdoorLong` (1.13.5: 45 min of moving time on the default pages, every second drawn: check it stays under the 10 minute limit; it logs
+   the memory before / after) and the fixed `pauseBackLap` / `pauseResume` (ZzPauseTest).
+3. **A throw on purpose**: put `throw new Lang.InvalidValueException("test");` at the top of `Flow.handle` for `E_SAMPLE` once:
+   the ride goes on, the menu (the start list's Menu row) shows `Error: sample: test @m:ss #1`, START on it clears it; in
+   `Draw.screen`: the frame shows the time and ERR, the next frames recover.
+4. **After a real crash**: the start menu's first row (`crash? @mm:ss mem used/total k 1.13.4` or `closed @…`), and the
+   simulator / `CIQ_LOG.YML` (GARMIN/APPS/LOGS on the watch) for the VM error and its line.
+
+## 1.14.4: the owner's one-arm pull-up and push-up plans; the arms alternate set by set
+
+**The plans** (the owner 19.12.: "twice 6 pull-ups as warm-up, then hold 10 s with the right arm, a pause, the other arm, always with
+vibration, that 3 times; then negatives with help, one arm each, 4 reps; at the end weighted pull-ups, 3 sets"; the same for push-ups).
+The two standard workouts keep their names and ids and get new items (js `STD_DEF` = `Flow.mc stdWorkouts`):
+
+| One-arm pull-up (`std-oapull`) | sets × reps | rest after | One-arm push-up (`std-oapush`) | sets × reps | rest after |
+| --- | --- | --- | --- | --- | --- |
+| Pull-ups (`pull`, bw) | 2 × 6 | 60 s | Push-ups (`push`, bw) | 2 × 10 | 60 s |
+| OA lock-off right (`oap_hold_r`, timed) | 3 × 10 s | 30 s | OA hold right (`oapu_hold_r`, timed) | 3 × 10 s | 30 s |
+| OA lock-off left (`oap_hold_l`, timed) | 3 × 10 s | 60 s | OA hold left (`oapu_hold_l`, timed) | 3 × 10 s | 60 s |
+| Negatives right (`oap_negr_r`, bw) | 3 × 4 | 60 s | Negatives right (`oapu_negr_r`, bw) | 3 × 4 | 60 s |
+| Negatives left (`oap_negr_l`, bw) | 3 × 4 | 90 s | Negatives left (`oapu_negr_l`, bw) | 3 × 4 | 90 s |
+| Weighted pull-ups (`wpull`, w) | 3 × 5 | 120 s | Weighted push-ups (`wpush`, w) | 3 × 8 | 120 s |
+
+The order done: warm-up, then R L R L R L holds, then R L R L R L negatives, then the weighted sets; the last set ends the workout
+(17 sets, 6 exercises).
+
+**Alternating items** (`altOf`, `altNext`, js and Flow.mc): an item with an 8th value `1` alternates with the next item set by set.
+After a set on either, the other comes next while it has sets left and is not skipped; else the usual rule (the same item while it has
+sets left, then `nextOpen`). Each arm stays one item with its own sets, reps and rest. So the exercise list has one row per arm ("0/3
+sets, 0:10"), the set screen says SET 2 OF 3, the rest screen names the other arm, undo / skip / Change exercise work as before, the
+summary has one page per exercise and "Save as workout?" is not asked when it was done as planned. Six repeated one-set items were the
+other way; they work too (every set carries its item, `pi`), but the list would show six nearly equal rows with "0/1 sets" and every
+hold would be SET 1 OF 1. Saved workouts (phone / "Save as workout") have no 8th value: a changed standard one-arm workout saved under
+its name runs its items one after the other.
+
+**Exercises.** History is shared with the phone by key, and a key has one type. The holds use the phone's guided keys (js/kraftguide.js:
+`oap_hold_*` "One-arm lock-off hold", `oapu_hold_*` "One-arm push-up hold", both timed); the server's short names were already "OA
+lock-off right" / "OA hold right". The timed `oap_neg_*` / `oapu_neg_*` could not take reps, so the reps negatives are new keys
+(`oap_negr_*`, `oapu_negr_*`, bodyweight: + kg possible). There was no weighted pull-up or push-up, so `wpull` / `wpush` are new
+(weighted, kg = the weight added; never done they start on 5 kg × 5 / 10 kg × 8: js `EX_START`, Flow.mc `EXS_*`). The old one-arm
+exercises (`oap_90_*`, `oap_neg_*`, `oap_asst_*`, `oapu_inc_*`, `archer_pu`, `oapu_neg_*`) are in no standard workout now; js
+`STD_OLD` keeps them in `STD_EX` (the server's catalogue: an older watch may still send them) and they keep their groups.
+
+**The hold's target.** A timed exercise on its workout row now starts on the row's seconds (js / Flow.mc `prefillOf`), not on the last
+time logged: the clock runs on after the 10 s cue until the second START, so "last used" pushed the target up round by round (10, 12,
+13 s ...). Outside a workout the last used seconds stay (1.14.2).
+
+**Rest screen.** "NEXT: <name>" that does not fit shows the name alone before it is cut (`drawRest`: "OA LOCK-OFF LEFT", not "NEXT:
+OA LOCK-OFF LE.").
+
+**Server** (tools/watch-api.mjs): the short names of the new keys in `SHORT`; the catalogue takes them from js `STD_EX` as before.
+Tests: `tools/watchflow-test.mjs` (both workouts walked set by set: order, prefill, SET n OF m, rests, the end, the summary, no save
+question; the list, undo, skip; the hold's target; names, types, groups; the rest screen's NEXT on four watches), `tools/watch-test.mjs`
+(names, types, added kg; the old keys still named), `tests/ZzOneArmTest.mc`.
+
+## 1.14.3: the exercise list in groups (Recent on top); lateral raise starts on 7.5 kg × 12
+
+**Two steps** (the owner 18.12.: "put the exercises into groups: legs, shoulders, back, chest and arms"). `S_PICK` works like the
+trainer chooser (`tlev` / `tcat`). `Flow.pgrp` (js `F.pgrp`) holds the step: -1 is the first step, 0 … 6 a group, `PG_RECENT` Recent.
+- The first step shows a running workout's items first (as before), then **Recent**, then one row per group that has exercises. The
+  groups come in a fixed order: Legs, Shoulders, Back, Chest, Arms, Core, Other.
+- Recent (`recentIdx`): this session's exercises newest first, then `setup.recent`, at most `RECENT_MAX` (8). Its row is left out when
+  all of its exercises are in the running workout.
+- A group row's sub line counts the group's exercises. Recent's sub line names its exercises, newest first (`grpSub`, as many as fit).
+- The title (`pickTitle`) is the group's name in a group (`SHOULDERS`, `RECENT`), else the workout's name or `EXERCISES`.
+- BACK in a group goes to the first step, focused on that group's row (`pickUp`). BACK on the first step does what it did before:
+  END when sets are logged, else the strength list.
+- After a set, BACK or Change exercise open the step that holds the exercise now, focused on it: its workout item, else Recent, else
+  its group (`toPick`). One START picks it again; from the first step it takes two (Recent, then the exercise).
+- The footer MENU works on both steps.
+- `Nav.keyOf` includes `pgrp`, so each step is a new `CustomMenu` (`switchToView`, as for the trainer chooser's steps).
+- A row is `[setup index, item or -1]`. A group row is `[-1 - g, -1]` (`rowsOf`). The rows are kept with the list model
+  (`pRows` / js `pkR`, dropped by `lInval`).
+
+**One group table** for the standard exercises: js `EX_GROUP` in `js/watchflow.js`, the same as `Flow.mc` `EXG_ID` / `EXG_G`
+(`tools/watchflow-test.mjs` compares them):
+
+| Group | Exercises (ids) |
+| --- | --- |
+| Legs | squat, frontsquat, legpress, rdl, lunge, legcurl, calf |
+| Shoulders | ohp, lateral |
+| Back | pull, lat, row, cable, dead, oap_90_l / _r, oap_neg_l / _r, oap_asst_l / _r; 1.14.4: oap_hold_l / _r, oap_negr_l / _r, wpull |
+| Chest | bench, incline, dip, push, oapu_inc_l / _r, archer_pu, oapu_neg_l / _r; 1.14.4: oapu_hold_l / _r, oapu_negr_l / _r, wpush |
+| Arms | curl, tri |
+| Core | plank |
+
+An exercise outside the table takes the `g` that `GET /api/watch/strength/setup` sends: the catalogue's group, or an own exercise's
+group (an old German one mapped). The server sends `g` only when it is one of the six; everything else is Other.
+
+**Lateral raise** was already a standard exercise: id `lateral`, "Lateral raise", weighted. It is in watchfields `TOP`, the server's
+`SHORT`, kraftlib's catalogue and the standard Push day. It was hard to find at the end of the long flat list. Now it is in Shoulders.
+It was not added again under a new id, because a second id would split its history. Never done, it starts on 7.5 kg × 12 (js
+`EX_START`, `Flow.mc` `EXS_ID` / `EXS_KG` / `EXS_R`). Once it has been done, the last used numbers win as for every exercise.
+
+Tests: `tools/watchflow-test.mjs` (the table and its Monkey C copy, own exercises, the steps, BACK, MENU, Recent; every older strength
+test now walks the steps with `pk`), `tools/watchperf-test.mjs` (titles and sub lines), `tools/watch-test.mjs` (the server's `g`),
+`tests/ZzNavTest.mc` `navLists` (Recent → Bench press, Chest and BACK, each step its own menu) and `pickGroups`. `SmokeKit.pickEx` walks
+the steps in `ZzWheelTest` and `ZzTouchTest`.
+
+## 1.14.2: weight and reps on the firmware's wheel; every exercise starts on its last used numbers
+
+**The wheel** (the owner 18.12.: weight and reps "by scrolling, really nice", the buttons as before). On the set screen a tap on the
+weight or the reps focuses it as before (`E_FOCUS`; UP / DOWN, START, START held, DONE unchanged) and opens the firmware's own wheel
+for it at once (`Wheel.mc`): a `WatchUi.Picker` with one `PickerFactory` column, which the firmware scrolls smoothly by touch and by
+UP / DOWN (no hand-built finger-following: CIQQA-4206). Tap targets (`FlowDelegate.tapAt`, unchanged areas): the number band
+(0.36 < v < 0.72), left half (u < 0.51) = the weight wheel, right half = the reps wheel; a timed exercise: either half = its seconds
+(`E_FOCUS` now sets focus 1 there), and no wheel while its hold clock runs. Values (`Flow.wheelVals`, js `wheelVals`): the weight
+0 … 500 kg in 2.5 kg (`KG_STEP`, the buttons' step), the reps 1 … 100, a timed exercise's seconds 5 … 600 in 5; a value now off that
+grid (a prefill of 21 kg, a hold of 37 s) gets its own place, so the wheel opens on it (`Flow.wheelAt`). Title (`Flow.wheelTitle`):
+`<exercise> · kg` (bodyweight `+kg`) up to 16 characters (`WHEEL_TITLE`), else `kg`; `Reps`; `Seconds`. Rows: `WatchUi.Text`, the
+selected one `FONT_NUMBER_MEDIUM` white, the others `FONT_MEDIUM` grey, the title `FONT_XTINY` orange; a bodyweight 0 is `BW`.
+START (or the picker's confirm) accepts: `Nav.wheelDone` pops the picker and sends `E_SETVAL [column, value]` (js `'setval'`), which
+`Flow.setVal` clamps like the buttons (kg to 0.01, 0 … 500; reps 0 … 100; seconds 0 … 600); the focus stays. BACK cancels: popped,
+nothing changes. The view stack: the picker is the only view ever pushed (on top of `FlowView`); `Nav.sync()` switches nothing while
+`Nav.wheel >= 0`; the timer keeps ticking (heart rate, the hold clock's cue) and redraws the picker. An accept within `NAV_GUARD_MS`
+of opening is dropped (the end of the opening tap). The preview has a drawn stand-in (`js/watchscreens.js` `wheelStandIn`, `ui.wheel`;
+the firmware draws the real one). Tests: `tools/watchflow-test.mjs` (values, start, clamping, focus kept, cancel), `tools/watchtouch-test.mjs`
+(only the wheel is pushed / popped), `tests/ZzWheelTest.mc` `wheelSet` (factory size / values / start / drawables, titles, `E_SETVAL`,
+Nav's guards; the Picker itself is not pushed), `ZzTouchTest.mc` (a tap asks for the tapped value's wheel).
+
+**Last used numbers** (the owner 18.12.: every exercise always starts on the weight and reps last used for it). `Flow.prefillOf`
+(js `prefillOf`): the exercise's previous set in this session, else the last set of its last session (`lastUsed`: `"ls"`, written by
+`keepLast` and by `GET /api/watch/strength/setup`; an old setup without it: the last of `"s"`, which keeps only the first 6 sets), in a
+workout row too; only an exercise never done takes the row's numbers (kg 0: the start value) or the start value (20 kg × 8, bodyweight
+10, timed 60 s). Before 1.14.2 the first set came from last time's first set (`s[0]`), and a workout row's reps (and its kg when > 0)
+overrode it. A session finished without phone / pairing is the next start at once (`keepLast` at the finish, and over the server's
+setup while it is queued). Undo still restores the undone set's numbers. Test: `ZzWheelTest.mc` `wheelStartsLast`.
+
+## 1.14.1: a quiet focus, no suggestions, the trainer choice first
+
+**The focus is a marker, not a pill** (the owner 09.12. on the fenix 8: scrolling is smooth now, but the orange pill "jumps after" the
+finger: the firmware reports the new focus only once its scroll is done, and a filled pill appearing late reads as a jump; the firmware
+owns the scroll, so it cannot be animated). Every native list row (`Nav.drawRow`, the preview's `drawRow`) is drawn the same, in the same
+place and size, focused or not: no filled background. The focused row has a white label (the others grey: MIP #aaaaaa, AMOLED #8b8b85),
+its icon orange (the others grey) and a short orange bar (0.014 S + 1 px wide, 0.7 of the label's height) left of its content. A late
+focus change is then a quiet change of colours. The settings row stays set apart (a line above, XTINY, a gear); today's workout on its
+sport's choice stays orange while it is not focused. A label too wide for SMALL takes TINY before it is cut ("Indoor trainer", "Full
+body" on a narrow row or at a big font size). The self-drawn fallback lists (`Draw.list`, `drawHome`; only when a list has no native
+menu, e.g. a flash) lost their pill too: the orange marker and a white label. The preview (`js/watchscreens.js` `navOn`) now draws every
+list the watch shows natively (pause list, strength lists, end / save questions, More, Route, History, the scan lists) as the native list,
+and takes a row's width where its label is (not at the corners of its box, which the bezel clips without touching the text).
+
+**No suggestions on the watch** (the owner 09.12.: "Suggestion kann erstmal raus"). Only a workout actually planned for today is shown
+(its sport's sub line `Today · <name>`, on top for the day, `Today's workout` first on its choice); the automatic suggestions
+(`Suggested · …`, `Suggested workout`) are gone from the start list, the sport's choice and the trainer's choice. `GET /api/watch/today`
+may still send `sug`: `Flow.setToday(today, sg)` (js `setToday`) ignores it, `todayList()` is the planned workout or nothing, and the
+app no longer stores `sug` with the day.
+
+**The trainer: choose first, connect second** (the owner 09.12.: it makes no sense to find the trainer first and only then see the
+workouts). Start list → **Indoor trainer** → the choice (`S_TPICK`, at once, the radio still off): `Today's workout` (when one is
+planned) / `Free ride (ERG)` / `Training` → categories → workouts, as before. A choice made (`tw`) → the trainer step (`S_TSCAN`; the
+scan starts only here): pick the trainer from the list (or SKIP: a ride without a trainer). It does not stop there when the trainer is
+ready already or the one used last reconnects by itself: once ready it goes on to the heart rate step (`S_THR`, `tgo` / `tAuto`, on the
+radio event or the tick), then START (or a heart rate for 2 s) starts `S_TREC` with the choice. Refuses control: it waits for START (ride
+anyway). BACK: `S_THR` → the trainer's state (no going on by itself again; START goes on), the trainer's list → the choice with the one
+made focused (the trainer let go), the choice's first step → the start list. The choice survives the scan step (`tw` is cleared only by
+the ride's start, the start list, a discard). The outdoor ride's power meter step (`S_PSCAN` → `S_THR` → READY) and calibration are
+unchanged. The choice's footer "Still connecting" is gone (nothing connects before it).
+
+## 1.14.0: native lists, one page per swipe, the trainer's watt page and workout page
+
+**Lists are Garmin's own** (`Nav.mc`; Connect IQ API, docs checked on developer.garmin.com: `WatchUi.CustomMenu` (`initialize(itemHeight,
+backgroundColor, {:title, :footer, :focus})`), `WatchUi.CustomMenuItem` (`draw(dc)`, `isFocused()`, a `:drawable` is required),
+`WatchUi.Menu2InputDelegate` (`onSelect`, `onBack`, `onFooter`), `Menu2.addItem` / `deleteItem`, `WatchUi.switchToView`). Every list
+screen (start list, More, strength mode / exercises / end, route choice, History, History & settings, the strength menu, pause list and its
+confirm step, trainer list / chooser, power meters, a sport's choice with today's workout) is a `CustomMenu`; each row is a `RowItem` that draws itself from the flow with `Draw.mc`'s row builders
+(`labelOf`, `subOf`, `iconOf`, `rightOf`): ink background, paper text, the focused row on an orange (#ff5a1f) pill (1.14.1: no pill any more, see below). Scrolling, focus,
+inertia and the key / touch handling are the firmware's. A row chosen = `E_ITEM [index, ms]`, BACK = `E_BACK` (the start list: the app
+closes). `Nav.sync()` runs after every input, web answer and BLE event: same screen = rows added / removed in place (`patch`), another
+screen or step = a new menu, a screen that is no list = `FlowView`. A select within `NAV_GUARD_MS` (350) of a menu appearing is the key
+that opened it and is dropped. The pause list's 600 ms guard (`pzGuard`) still applies. MENU from the exercise list: its footer "MENU"
+(touch) or the set screen (Menu2InputDelegate has no `onMenu`).
+
+**The start list** (the owner 08.12.: "suggestions, then activities, then History and Menu at the very bottom: nobody else does it like
+this"): ONE kind of row, like Garmin's own activity list. Title RIDEFRAME; the sports (the one used last on top, then Run, Ride, Indoor
+trainer, Strength), **More** (the other sports; it stays the last sport row even when used last), and one last row set apart: **History &
+settings** (a thin line above it, smaller grey text, a gear; focused: a grey bar). Each sport row: its icon, its name, an optional grey sub
+line. **Today's training** has no row of its own: the sport it belongs to says it (`Today · 4 x 8 min Threshold`, a suggestion
+`Suggested · …` until 1.14.1) and moves to the top for the day (the first entry of today: the plan's, else the first suggestion; 1.14.1: the plan's only). Choosing that sport
+shows it as the first, highlighted (orange) row of its choice: the trainer's chooser (1.14.1: the first step after the start list) is `Today's workout` (sub
+line `58 min · <name>`) / `Free ride (ERG)` / `Training` (the trainer has no route choice, so no Routes row); run, ride, strength get a
+choice of their own (`S_TODAY`, title the sport): `Today's workout` / `Start`. Outdoors the watch records the run or ride, it does not
+guide the workout, so both rows start the same recording there; strength's starts the workout by its id. BACK on that choice: the start
+list on the sport. **History & settings** (a native menu; title `HISTORY & SETTINGS`): History, Sync now, Connected (the account's name
+as its sub line), Pair again; not paired: History, Pair with phone; the crash guard's `Error: …` row last (START clears it); the version
+(and the frame time) under the list. BACK from History: this menu, History selected; BACK here: the start list on its row. **Not paired**
+(first launch, glance, a token the server refused): the start list as always (recording needs no phone), the settings row's sub line
+says `Pair with phone`; BACK on the code screen: History & settings. A refused token no longer switches a running trainer ride or strength
+session to the code screen. During a strength session MENU is the strength menu as before (Change exercise, Skip, Undo, Finish, Pause).
+
+**No finger-following.** The drag recogniser, the kg / reps and trainer wheels, smooth / step list modes, `E_DRAG*`, `E_ANIM`, `E_PRESS`
+and the frame-time thresholds are gone. The self-drawn screens take: `onTap` at once (`FlowDelegate.tapAt`), one page per swipe (`onSwipe`,
+`onNextPage` / `onPreviousPage`, `onBack` without the key; `PAGE_DEDUP_MS` 300 drops the same swipe's second report; `onNextPage` /
+`onPreviousPage` within `KEY_PAGE_MS` 600 of a key are that key's), UP / DOWN one page. Up / left = next, down / right = before. No swipe
+laps, pauses, saves or exits.
+
+| Screen | tap | swipe up / down | swipe left | swipe right | keys |
+|---|---|---|---|---|---|
+| Lists (native menus) | the row | the firmware's scrolling | the firmware's | the firmware's (may be BACK: VERIFY) | UP / DOWN move, START the row, BACK back (start list: exit) |
+| Start list | the sport (today's: its choice) / History & settings | the firmware's scrolling | the firmware's | the firmware's | UP / DOWN move, START the row, MENU (UP held) History & settings, BACK exit |
+| Data pages (REC) | closes the banner / popup, else nothing | next / before | next page | page before (never a lap) | START pause list, BACK lap |
+| Trainer ride (TREC) | watt page: −5 / +5 / −1 / +1 by quadrant; SKIP page: the pill; other pages: nothing | next / before | next page | page before | START pause list, BACK nothing, UP / DOWN held ± 5 W |
+| Set (strength) | DONE logs, a value focuses | – | menu | exercise list | as before (no wheel) |
+| Free session (KREC) | nothing | nothing | nothing | nothing | START pause list; BACK, UP, DOWN nothing |
+| What did you train? (native Menu2) | a toggle / Done / Skip | the firmware's scrolling | the firmware's | the firmware's (may be BACK: VERIFY) | UP / DOWN move, START the row, BACK = Skip |
+| Rest, summaries, Ready, Pair, History entry | as in 1.13.6 | page / value as before | – | – | as before |
+
+**The trainer's watt page** (page 2, `tPages` = target, watts, then the config's; `trWatts`, `FlowDelegate.wattQ` = `js/watchtouch.js
+wattQ`) is a dial (the owner 08.12.: "no buttons, areas"): the round screen is four quarters that are the touch areas themselves,
+filled out to the bezel (each one `Dc.fillPolygon` of 26 points, `wqPoly`; the API's limit is 64), split by a thin ink cross
+(0.016 S), the label large towards the outer corner. Greys: AMOLED −5 #2e2e2b, +5 #63635e, −1 #232321, +1 #52524e (all between ink
+#0b0b0b and #8b8b85); a MIP watch (fenix 8, the 64-colour palette) has only two greys between black and white, so there −5 / −1 are
+#555555 with white labels and +5 / +1 #aaaaaa with black labels (the 5 W and 1 W quarters look the same there; the labels tell them
+apart). The pressed quarter is orange for that second. In the middle an ink disc (radius 0.28 S) holds the trainer / heart marks, the
+watts ridden (largest) and `TARGET 370 W` (a workout: `, +10 W`; short `TGT …` when it does not fit); the page dots sit on an ink notch
+at 9 o'clock. A tap anywhere in a quarter outside the disc and inside the circle is that quarter: `E_ITEM 4..7`; a tap in the disc
+does nothing. −1 / +1 are exact (a free ride: target ± 1 in 30..1000; a workout: the offset ± 1 in ±150);
+−5 / +5 are exact too (no 5 W grid). The first page has no buttons any more. There is no ride menu with watts (gone since 1.13.2).
+
+**Free session** (the owner 08.12.; strength's choice, first row; the choice still opens on Exercises, so START, START is unchanged):
+one row (a tap, or UP then START) starts a timed strength recording at once (`S_KREC`, `drawKrec`): FREE SESSION, the time without
+the pauses large, the heart rate. The native activity is `ActivityRecording` SPORT_TRAINING / SUB_SPORT_STRENGTH_TRAINING (`O_KREC`:
+recorded even without the `recordActivity` setting, a free session being a timed recording by design). START = the pause list
+(Resume / Save / Discard; Discard asks once); BACK, UP, DOWN, taps and swipes do nothing. No sets. Save asks once **What did you
+train?** (`S_AREAS`): the firmware's own list, a `WatchUi.Menu2` titled "What did you train?" of six `ToggleMenuItem`s (Push, Pull,
+Legs, Core, Full body, Mobility; several at once), then `MenuItem`s Done and Skip (`Nav.buildAreas`; CheckboxMenu would take only
+CheckboxMenuItems, so Done and Skip would need boxes). Done saves the ticked areas; Skip or BACK saves none: it never blocks the save.
+The recording is paused while it asks. Then the summary (`drawFsum`: the state, the time, the areas, avg / max heart rate, DONE; no
+"Save as workout?") → the start list. The upload: `POST /api/watch/strength` `{ id, start, duration, sets: [], free: true, areas:
+["legs", "core"], hr }`; the server takes it only with `free: true` (tools/watch-api.mjs `validate`, its own commit: roll it out on the
+host first, else the watch gets 400 and drops the session, "NOT SAVED"). The phone's strength list does not show the areas yet.
+
+**A workout's first page** (`trNow`): bezel = the step now counting down (orange in work, grey otherwise); inner ring = one segment per rep
+of the set (done paper, now orange, to come dark grey), the sets in the rest between sets, the workout's entries outside repeats; top
+`SET 2/3, REP 7/13` / `REP 2/5` / `STEP 3/11`; the time left biggest; `362 / 370` (orange when more than 5 % off while riding); heart rate,
+cadence; `NEXT 0:15 FLOAT` / `LAST REP` / `LAST STEP`. Counters from the repeat structure (`TWork.posOf`, `count`, `lastRep`): a repeat of
+repeats is a set, a repeat of steps the reps; the server's `wkCompact` folds flat runs into repeats, so the watch does not guess.
+
+**Laps and the upload of a workout.** A lap in the FIT at every step boundary (natural, skipped, the end; `TRide.lapN`,
+`Recorder.sync` → `Session.addLap`), so Garmin Connect and Strava show the intervals. BACK takes no lap on the trainer (it does nothing
+there, as since 1.13.2). The upload gets `wk`, `wid`, `st` (see the activity format above).
+
+## 1.13.6: Touch, one concept (superseded by 1.14.0 for lists, drags and the trainer's buttons)
+
+The owner on the fenix 8 Solar 47 mm with 1.13.5: "Touch works fluidly now, but it does not FEEL fluid. Switching between the menus
+[the data pages while riding] is stuttery, and touch basically does not work for it at all"; and "I have no menu yet that shows what I
+rode". A fresh simulator draws a frame in 8 to 21 ms (home 8, pick 19, menu 9, data page 16): five times faster than the numbers that made
+1.13.1 put every MIP watch into step mode.
+
+**One recogniser for every screen** (`js/watchtouch.js` = `FlowDelegate.mc` class `Touch`, function by function; the preview drives it with
+pointer events, the watch with `onDrag`). A gesture is finger down (`DRAG_TYPE_START`) .. up (`DRAG_TYPE_STOP`), in screen fractions:
+
+- **down**: the list row under the finger lights at once (`E_TOUCH`, drawn like a pressed row); a list that still coasts is caught.
+- **moves past `TAP_SLOP` (0.05 S = 13 px on 260)**: decided once, by the main direction and where it started: up / down over a list = the
+  list (smooth: by its pixels, `E_DRAG`; step: whole rows, `E_SCROLL`), over kg / reps or the trainer's target = the wheel, sideways = a
+  swipe candidate. The lit row goes dark.
+- **up**: sideways `SWIPE_X` (0.16 S = 42 px) or more and at least `SWIPE_RATIO` (1.2) times the vertical travel (about 40 degrees of
+  drift) = **swipe left / right, from anywhere**, also when the list moved a little first; a gesture that moved nothing and went `SWIPE_X`
+  up / down = swipe up / down; a list in smooth mode coasts and snaps (`E_DRAG_END`); never past `TAP_SLOP` and shorter than `TAP_MAX_MS`
+  (800 ms) = **a tap where the finger went down** (jitter never loses a tap; a long touch is no tap).
+- **the system's own** `onTap`, `onSwipe` and `onBack` without the BACK key (the fenix 8 sends a swipe right as the BACK behaviour) count
+  only while the gesture has done nothing yet, whichever order they come in (`SYS_DEDUP_MS` 400 after it ended): one action per gesture.
+  A device that sends no drag events at all still works through them.
+
+**Taps act without a fixed delay.** A row lit since the finger went down acts on the release at once. A tap without that (no drag events)
+flashes the row; its action runs at the next timer tick once a frame showed it (`prSeen`), at most `PRESS_MS` (130) later. Until 1.13.5 every
+row tap waited 130 ms plus the timer (150 to 300 ms on a slow-measured watch).
+
+**Smooth or step by the measured frame time, not by the display.** `Flow.frameDone` (every frame, `FlowView.onUpdate`): `frameMs` = the
+smoothed time of all frames (the timer's floor, the menu title); `listMs` = the lists' frames only, each counted at most `FRAME_CAP` (120 ms,
+so one GC or radio hiccup never decides). `listMs` over `STEP_MS` (60) = step mode, `SMOOTH_MS` (40) or less = smooth again (hysteresis),
+never while a list moves. Every watch starts smooth. While a finger drags, one sample per frame goes to the flow (samples merge while a frame
+is pending), only the rows move: no list model rebuilt, no font metric, 1 to 8 text measurements a frame (`tools/watch-perf.mjs` "PERF drag",
+`garmin/tests/ZzTouchTest.mc` `perfTouch`). Screen changes stay instant (no transition: it would cost frames on a slow watch).
+
+**The menu title** shows the version, the frame time and the mode: `v1.13.6 18ms S` (S smooth, ST step); shorter forms (`1.13.6 18ms S`,
+`1.13.6 18 S`) where it does not fit.
+
+**Start list.** Run, Ride, Indoor trainer, Strength, More (the last used on top), then **History** and **Menu** (Sync now, Pair with phone,
+an error row): no hold and no hidden gesture needed. BACK on History / the menu comes back to its row. (1.14.0: replaced by one History & settings row, see the 1.14.0 section.)
+
+| Screen | tap | drag up / down | flick | swipe up / down | swipe left | swipe right |
+|---|---|---|---|---|---|---|
+| Home (start list) | the row (lit on touch) | the list follows | coasts, snaps on a row | rows | Menu | nothing (BACK key exits) |
+| Menu | the row | the list | coasts | rows | nothing | back (to its row) |
+| More, exercise list, workouts, route, trainer list / chooser, power meters, History | the row | the list | coasts | rows | exercise list (strength): menu; else nothing | back |
+| Pause list (Resume / Save / Discard) | the row (not within 600 ms of it opening) | the list | coasts | rows | nothing | Resume (confirm step: Keep) |
+| End, Save as workout | the row | the list | coasts | rows | nothing | back (Keep training / No) |
+| Ready | START (the route line: route choice) | nothing | nothing | route choice | nothing | back |
+| Data pages (REC) | closes the banner / popup, else nothing | nothing | page | up = next, down = before | next page | page before (never a lap) |
+| Trainer ride (TREC) | target page: − / + / step size; SKIP page: the pill; other pages: nothing | target page: the wheel | page | up = next, down = before | next page | page before |
+| Set (strength) | kg / reps focus, DONE | kg / reps wheel | wheel | the focused value ± (outside the numbers) | menu | exercise list |
+| Rest | skips the rest | nothing | nothing | rest ± | menu | exercise list |
+| Summaries SUM / TSUM | SUM: done; TSUM: next page (last page DONE: done) | SUM: rows | page | page | next page | done |
+| Run / ride summary (RSUM) | done | nothing | nothing | nothing | nothing | done |
+| History entry | the list | nothing | nothing | entry before / after | nothing | the list |
+| Today | the row | nothing | nothing | move | nothing | start list |
+| Pair | a digit | nothing | nothing | digit ± | nothing | the digit before (never exits) |
+
+While recording no swipe laps, pauses, saves, discards or exits; a page change goes through the lap / PR flash (the first swipe after a lap
+used to only clear it). BACK (the key) is the only way out of the app.
+
+**What Connect IQ delivers (Toybox.WatchUi.BehaviorDelegate / InputDelegate; on the fenix 8 partly unverified).** A behaviour comes first;
+returning false passes the input on to `onTap` / `onSwipe` (23.11.: returning true from `onSelect` ate every tap on the fenix 8).
+Tap: `onSelect` (false) then `onTap` (`CLICK_TYPE_TAP`). Drag: `onDrag` START / CONTINUE / STOP, about 15 a second on the fenix 8 / tactix
+(forum CIQQA-4206). Flick / swipe up / down: the drags, then `onNextPage` / `onPreviousPage` (false) and `onSwipe`. Swipe right: the BACK
+behaviour `onBack` (true: else the system leaves the app), no `onSwipe`. Swipe left: `onSwipe(SWIPE_LEFT)`. Hold: `onHold` / `onRelease`,
+maybe `onMenu` (dropped while a finger is down). VERIFY: whether `DRAG_TYPE_START` comes at the touch (then rows light at once) or only once
+the finger moves; whether `onTap` comes before or after `DRAG_TYPE_STOP` (both handled); the system's own swipe travel.
+
+**Why paging while riding failed with 1.13.5** (code at a3d5fcc): (1) a swipe right came as `onBack` and was `E_BACK`
+(`FlowDelegate.mc:199-200`, `Flow.mc:1913`), a **lap** on a data page (`Flow.mc:1955`) with its flash or lap page; (2) the next swipe only
+cleared that flash (`Flow.mc:1910`); (3) a swipe left was `E_MENU`, nothing on a data page (`Flow.mc:1912`, `1936`), and on the trainer both
+sideways swipes did nothing (`Flow.mc:1912-1918`); (4) sideways finger movement was dropped (`FlowDelegate.mc:279`): only the system's own
+swipe recognition could page; (5) on lists a diagonal locked as a list drag at 8 px (`FlowDelegate.mc:274`) and the swipe was swallowed once
+a row moved (`FlowDelegate.mc:222`, `244-246`, 500 ms); (6) feel: every MIP watch in step mode by display type (`RideframeApp.mc:96`), for
+good (`RideframeApp.mc:212`), and row taps waited `PRESS_MS` plus the timer (`Flow.mc:120`, `FlowDelegate.mc:314`, `RideframeApp.mc:219`).
+
+**Check on the fenix 8:**
+1. MENU (start list, last row): the title's number and mode. `S` with about 10 to 30 ms is the expected case; `ST` means the lists' frames
+   are slower than 60 ms (tell the number).
+2. Start list: the row lights when the finger goes down (or flashes on the release); Ride opens right on the release.
+3. A data page while riding: short swipes left / right / up / down, also slanted, each one page; a swipe right never laps (no lap banner,
+   the lap count stays); BACK still laps.
+4. History and Menu rows; a swipe right on the start list never leaves the app.
+5. A flick on the exercise list coasts and stops on a row; a finger on it stops it.
+6. Tests: `smokeTouch`, `perfTouch` (`ZzTouchTest.mc`), `perfInputs` (now with `touch`).
+
+## 1.13.5: History, Calibrate, flat banners
+
+**History.** 1.14.0: the first row of **History & settings** (1.13.6 – 1.13.x: a row of the start list). It is a list of
+the last 10 activities, newest first. Each row shows the sport, and the centre row shows its day, time and distance (the trainer:
+avg W; strength: sets). START (or a tap) opens one entry in the run / ride summary's layout: the day and time on top, three
+numbers, the name, SENT / SAVED. UP / DOWN show the entry before / after. BACK or START returns to the list. BACK on the list
+returns to the start list with History selected (1.13.6). An empty list shows "Nothing yet".
+- After a save, the flow asks for the entry with `O_HIST` (after `O_SAVEACT` / `O_KEEP`). `RideframeApp.histKeep` makes it in its
+  own `try` (`guard("hist", …)` on a throw) and writes Storage `"hist"`. The native save has already happened, so nothing here can
+  block it.
+- An entry is an Array of 15 values (`Flow.mc` `H_*`): `[sport, name, start s, local MMDDhhmm, moving s, m, avg HR, max HR,
+  avg W, NP, kcal|kJ, laps|exercises, sets, uploaded 0/1, upload id]`. That is about 80 bytes each and under 1.2 KB for all ten.
+  `setHist` drops anything not in this exact shape.
+- SENT: `onActSent(200)` → `flow.histUp(id)` (the activity body's id), and strength's `sent(id, R_OK)`.
+
+**Calibrate** (the power meter on the outdoor ride's own link, not the watch's own sensor). On PSCAN, once Connected, with a
+meter that has the Cycling Power Control Point:
+- UP / DOWN switch the one pill between NEXT and CALIBRATE, and the side arc shows 1 / 2.
+- CALIBRATE opens "Crank down / No weight on the pedals". START sends it: CCCD 02 00 on 0x2A66, then write 0x0C, both queued like
+  every other step.
+- The screen shows "Calibrating", then either "OK / Offset n" (NEXT) or "Failed" with a reason (RETRY). The reason is "Try again",
+  "Connection lost" or "Not supported"; Not supported shows NEXT and hides the option.
+- Failed covers: no answer in `CAL_S` = 10 s, a refused write or subscription, answer result ≠ 1, or the link dropped.
+- BACK returns to the connected screen.
+
+**Banners.** The fuel banner, lap flash and PR flash draw from a cached layout (`gFb` / `gFl`): no per-frame allocation, no
+`bigHead`. `smokeOutdoorLong` now rides the default pages (lap page and map page included) to 45:00 of moving time. At the second
+each fuel banner appears (15:00, 30:00, 45:00), at the segment popup and at the first lap flashes, it draws every page.
+
+VERIFY (1.13.5):
+1. Compile: `Flow.histEntry` (array literals with mixed types), `RideframeApp.localStamp` (`Gregorian.info` FORMAT_SHORT `month as
+   Number`), `TLink.calAns` (`v` a ByteArray), `Draw.drawHdet` / `sumBody`, `menu.indexOf(M_HIST)`.
+2. BLE: does `registerProfile` take a third characteristic in the Cycling Power profile (cpm, Wahoo, 0x2A66)? If a profile is limited
+   to fewer, drop the Wahoo one for the power meter. Do `getCharacteristic(uCpc)` and its CCCD exist on a Stages? Does the indication
+   arrive through `onCharacteristicChanged`?
+3. Does a Stages accept 0x0C over BLE (Stages documents "zero offset" from the Garmin head unit, which uses ANT+ or BLE CPS)? What
+   offset range does it answer with?
+4. `smokeOutdoorLong` (about 3000 s simulated, plus about 30 extra frames over all pages): does it stay under the simulator's
+   10-minute test limit?
 
 ## VERIFY on the device (23.11., strength rework after the first fenix 8 run)
 
@@ -499,7 +940,7 @@ Not compiled here; the JS mirror (`js/watchflow.js`, `tools/watchflow-test.mjs`,
    `ds has :isTouchScreen` in `Draw.hasTouch`; Dictionary / Array casts in `Flow.saveOffer`, `Flow.sumEx`, `Flow.saveTpl`.
 2. **Touch on the fenix 8 at all**: first the watch's own setting (Settings → System → Touch, and the per-activity /
    per-app touch toggle; a "touch off during activities" setting would explain the first run). `Draw.hasTouch()`
-   (`DeviceSettings.isTouchScreen`) decides the DONE / "Hold to finish" pills.
+   (`DeviceSettings.isTouchScreen`) decides the DONE pill.
 3. **Taps**: every list row (4 rows, tap zones ≥ 44 px), the DONE pill, kg / reps on the set screen, the rows of END, SAVEQ and the menu.
 4. **Drag scroll** (`onDrag`, API 3.3.0): a list follows the finger, one row per 26 px on 260 px; lifting the finger does
    not also count as a tap or a swipe (`dragEnd`, 500 ms). If the fenix 8 sends no drag events, swipes still step one row.

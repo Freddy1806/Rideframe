@@ -17,7 +17,7 @@ const PROFILES = 3;
 
 class TrainerBle extends BluetoothLowEnergy.BleDelegate {
     var app;
-    var uFtms; var uIbd; var uFcp; var uCps; var uCpm; var uWcp; var uBas; var uBat;
+    var uFtms; var uIbd; var uFcp; var uCps; var uCpm; var uWcp; var uBas; var uBat; var uCpc;
     var regs as Number = 0;                 // profiles registered (FTMS, then Cycling Power + Wahoo, 1.12.: then Battery); one at a time
     var regOk as Boolean = false;
     var scanning as Boolean = false;
@@ -35,6 +35,7 @@ class TrainerBle extends BluetoothLowEnergy.BleDelegate {
         uCps = B.stringToUuid("00001818-0000-1000-8000-00805f9b34fb");
         uCpm = B.stringToUuid("00002a63-0000-1000-8000-00805f9b34fb");
         uWcp = B.stringToUuid("a026e005-0a7d-4ab3-97fa-f1500f9feb8b");
+        uCpc = B.stringToUuid("00002a66-0000-1000-8000-00805f9b34fb"); // 1.13.5: Cycling Power Control Point (the power meter's calibration)
         uBas = B.stringToUuid("0000180f-0000-1000-8000-00805f9b34fb");
         uBat = B.stringToUuid("00002a19-0000-1000-8000-00805f9b34fb");
         B.setDelegate(self);
@@ -50,13 +51,14 @@ class TrainerBle extends BluetoothLowEnergy.BleDelegate {
             if (regs == 0) {
                 B.registerProfile({ :uuid => uFtms, :characteristics => [{ :uuid => uIbd, :descriptors => c }, { :uuid => uFcp, :descriptors => c }] });
             } else if (regs == 1) {
-                B.registerProfile({ :uuid => uCps, :characteristics => [{ :uuid => uCpm, :descriptors => c }, { :uuid => uWcp, :descriptors => c }] });
+                // 1.13.5: + the Cycling Power Control Point with its CCCD (indications: the answer to 0x0C, the zero offset)
+                B.registerProfile({ :uuid => uCps, :characteristics => [{ :uuid => uCpm, :descriptors => c }, { :uuid => uWcp, :descriptors => c }, { :uuid => uCpc, :descriptors => c }] });
             } else if (regs == 2) {
                 B.registerProfile({ :uuid => uBas, :characteristics => [{ :uuid => uBat, :descriptors => c }] });
             }
         } catch (e) { System.println("ble: profile " + regs.toString() + " not registered"); regs = PROFILES; regOk = false; }
     }
-    function onProfileRegister(uuid, status) as Void {
+    function profileGo(uuid, status) as Void {
         regs++;
         if (status == BluetoothLowEnergy.STATUS_SUCCESS) { regOk = true; } else { System.println("ble: profile status " + status.toString()); }
         if (regs < PROFILES) { register(); return; }
@@ -118,6 +120,7 @@ class TrainerBle extends BluetoothLowEnergy.BleDelegate {
         else if (ch.equals("fcp")) { s = d.getService(uFtms); u = uFcp; }
         else if (ch.equals("cpm")) { s = d.getService(uCps); u = uCpm; }
         else if (ch.equals("wcp")) { s = d.getService(uCps); u = uWcp; }
+        else if (ch.equals("cpc")) { s = d.getService(uCps); u = uCpc; } // 1.13.5
         else if (ch.equals("bat")) { s = d.getService(uBas); u = uBat; }
         return s != null ? s.getCharacteristic(u) : null;
     }
@@ -137,13 +140,19 @@ class TrainerBle extends BluetoothLowEnergy.BleDelegate {
     }
 
     // ---- the callbacks ----
+    // 1.13.4: each in the crash guard (RideframeApp.guard); bleEv has its own (the flow's part)
+    function onProfileRegister(uuid, status) as Void { try { profileGo(uuid, status); } catch (ex) { app.guard("ble reg", ex); } }
+    function onScanResults(results) as Void { try { scanGo(results); } catch (ex) { app.guard("ble scan", ex); } }
+    function onConnectedStateChanged(device, state) as Void { try { connGo(device, state); } catch (ex) { app.guard("ble conn", ex); } }
+    function onCharacteristicChanged(characteristic, value) as Void { try { changedGo(characteristic, value); } catch (ex) { app.guard("ble data", ex); } }
     // VERIFY on the fenix 8: the KICKR Core 2 advertises 0x1826 in its advertising data and its name in the scan response (getDeviceName may be
     // null on the first result; the next one has it)
-    function onScanResults(results) as Void {
+    function scanGo(results) as Void {
         var l = [] as Array<Dictionary>;
         for (var r = results.next(); r != null; r = results.next()) {
             var sr = r as BluetoothLowEnergy.ScanResult, n = sr.getDeviceName(), ftms = false, cps = false;
             var us = sr.getServiceUuids();
+            if (us == null) { continue; } // 1.13.1: an advertisement without service UUIDs
             for (var u = us.next(); u != null; u = us.next()) { if (u.equals(uFtms)) { ftms = true; } else if (u.equals(uCps)) { cps = true; } }
             if (n == null || !(ftms || cps)) { continue; }
             seen[n] = sr;
@@ -151,13 +160,13 @@ class TrainerBle extends BluetoothLowEnergy.BleDelegate {
         }
         if (l.size() > 0) { app.bleEv({ "k" => "found", "list" => l }); }
     }
-    function onConnectedStateChanged(device, state) as Void {
+    function connGo(device, state) as Void {
         if (dev == null || !device.equals(dev)) { return; } // VERIFY: Device.equals tells the same device (else compare names)
         if (state == BluetoothLowEnergy.CONNECTION_STATE_CONNECTED) {
-            var w = false, s = device.getService(uCps);
-            if (s != null) { w = s.getCharacteristic(uWcp) != null; }
+            var w = false, cp = false, s = device.getService(uCps);
+            if (s != null) { w = s.getCharacteristic(uWcp) != null; cp = s.getCharacteristic(uCpc) != null; }
             // 28.11.: "cps": the trainer has Cycling Power too (an FTMS trainer's cadence may come only as crank revolutions there)
-            app.bleEv({ "k" => "conn", "ftms" => device.getService(uFtms) != null, "wahoo" => w, "cps" => s != null });
+            app.bleEv({ "k" => "conn", "ftms" => device.getService(uFtms) != null, "wahoo" => w, "cps" => s != null, "cpc" => cp }); // 1.13.5: "cpc" the control point
         } else {
             app.bleEv({ "k" => "drop" });
         }
@@ -165,9 +174,9 @@ class TrainerBle extends BluetoothLowEnergy.BleDelegate {
     function onDescriptorWrite(descriptor, status) as Void { app.bleEv({ "k" => "done", "ok" => status == BluetoothLowEnergy.STATUS_SUCCESS }); }
     function onCharacteristicWrite(characteristic, status) as Void { app.bleEv({ "k" => "done", "ok" => status == BluetoothLowEnergy.STATUS_SUCCESS }); }
     // notifications (Indoor Bike Data, Cycling Power) and indications (the control point's answers)
-    function onCharacteristicChanged(characteristic, value) as Void {
+    function changedGo(characteristic, value) as Void {
         var u = characteristic.getUuid(), ch = "";
-        if (u.equals(uIbd)) { ch = "ibd"; } else if (u.equals(uFcp)) { ch = "fcp"; } else if (u.equals(uCpm)) { ch = "cpm"; } else if (u.equals(uWcp)) { ch = "wcp"; } else if (u.equals(uBat)) { ch = "bat"; }
+        if (u.equals(uIbd)) { ch = "ibd"; } else if (u.equals(uFcp)) { ch = "fcp"; } else if (u.equals(uCpm)) { ch = "cpm"; } else if (u.equals(uWcp)) { ch = "wcp"; } else if (u.equals(uBat)) { ch = "bat"; } else if (u.equals(uCpc)) { ch = "cpc"; }
         if (ch.length() > 0) { app.bleEv({ "k" => "ind", "ch" => ch, "v" => value }); }
     }
     // the app closes: no scan, no trainer held (another app can take it)

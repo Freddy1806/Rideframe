@@ -5,7 +5,7 @@
 // Usage: node --test tools/watchtrainer-test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newFlow, handle, SCR, homeItems, listItems, TEND_ROWS } from '../js/watchflow.js';
+import { newFlow, handle, SCR, homeItems, listItems, PAUSE_ROWS, PAUSE_CONF } from '../js/watchflow.js';
 import { newLink, bleEv, linkTick, setTarget, shown, live, ibd, cpm, newRide, rideSec, rideSum, rideBody, nextTarget, nextStep, W_PAUSE, W_MIN, W_MAX, SER_MAX, CTL_S, REPAIR_S, CONN_S, OP_S } from '../js/watchtrainer.js';
 import { fakeKickr } from '../js/watchkickr.js';
 
@@ -14,77 +14,93 @@ const fl = (o = {}) => newFlow(null, { id: () => 'tr' + (++n), ...o });
 /** the radio: every action of the link goes to the pretend trainer, its answers come back as 'ble' events, until nothing is left */
 const radio = (F, K, now) => { for (let i = 0; i < 100 && F.link.act.length; i++) for (const a of F.link.act.splice(0)) for (const e of K.handle(a)) handle(F, 'ble', now, e); };
 const ev = (F, K, now, ...evs) => { for (const e of evs) { if (Array.isArray(e)) handle(F, e[0], now, e[1]); else handle(F, e, now); radio(F, K, now); } };
+/** 1.14.0: the watt page's buttons (js/watchflow.js WQ_ITEM + quadrant) and the page itself */
+const M5 = ['item', 4], P5 = ['item', 5], M1 = ['item', 6], P1 = ['item', 7];
+const wp = F => { F.tr.pg = tPages(F).indexOf('watts'); assert.equal(tPage(F), 'watts'); };
 const tgtWrites = K => K.writes.filter(w => w[0] === 'fcp' && w[1] === 0x05).map(w => w[2] + (w[3] << 8));
 /** HOME -> Indoor trainer -> the list -> START: connected; then START, START (27.11.: the choice, Free ride on top): riding at the start target */
+/** 1.14.1 (the owner: choose first, connect second): the trainer from the start list: the choice first (TPICK, no radio yet), o.pick
+ *  chooses (default: Free ride), then the trainer step (find), the heart rate step (THR: there by itself once the trainer is ready),
+ *  START = the ride. o.ride false: on TPICK, nothing chosen; o.go false: after the trainer step (THR, or TSCAN when it is not ready) */
 function ride(o = {}, K = fakeKickr(o.k)) {
-  const F = fl(o.f); ev(F, K, 1000, ['item', homeItems(F).indexOf('trainer')]);
-  if (shown(F.link) === 'scan') ev(F, K, 1000, 'start');
-  handle(F, 'tick', 1000 + OP_S + .5); radio(F, K, 1000 + OP_S + .5);
-  if (o.ride !== false) ev(F, K, 1005, 'start', 'start', 'start'); // the choice, Free ride, the heart rate step skipped
+  const F = fl(o.f); ev(F, K, 1000, ['item', homeItems(F).indexOf('trainer')]); assert.equal(F.scr, SCR.TPICK, '1.14.1: the choice first');
+  if (o.ride === false) return [F, K];
+  if (o.pick) o.pick(F, K); else ev(F, K, 1000, ['item', listItems(F).indexOf(FREE_RIDE)]);
+  find(F, K);
+  if (o.go !== false) ev(F, K, 1005, 'start'); // the heart rate step skipped: the ride
   return [F, K];
 }
+/** TSCAN: START connects the first trainer found (the one used last connects by itself), OP_S later it is ready */
+function find(F, K, t = 1000) { assert.equal(F.scr, SCR.TSCAN); if (shown(F.link) === 'scan') ev(F, K, t, 'start'); handle(F, 'tick', t + OP_S + .5); radio(F, K, t + OP_S + .5); }
 
-test('scan list -> connect -> subscribe, request control, start -> the target goes out', () => {
+test('1.14.1 the choice first (no radio), then scan list -> connect -> subscribe, request control, start -> the heart rate step -> the target goes out', () => {
   const K = fakeKickr({ others: [{ name: 'Assioma DUO', cps: true, rssi: -40 }, { name: '', cps: true, rssi: -30 }, { name: 'HRM-Pro', rssi: -50 }] });
   const F = fl(); assert.ok(homeItems(F).includes('trainer'));
-  ev(F, K, 1000, ['item', homeItems(F).indexOf('trainer')]); assert.equal(F.scr, SCR.TSCAN); assert.equal(shown(F.link), 'scan'); assert.ok(K.scanning);
+  ev(F, K, 1000, ['item', homeItems(F).indexOf('trainer')]); assert.equal(F.scr, SCR.TPICK, 'Indoor trainer: the choice at once'); assert.equal(shown(F.link), 'off', 'no radio while choosing'); assert.ok(!K.scanning);
+  assert.equal(listItems(F)[0], 'Free ride (ERG)'); assert.equal(F.sel, 0);
+  ev(F, K, 1000, 'start'); assert.equal(F.scr, SCR.TSCAN, 'Free ride chosen: the trainer'); assert.equal(F.tw, 0, 'the choice kept'); assert.equal(shown(F.link), 'scan'); assert.ok(K.scanning);
   assert.deepEqual(listItems(F), ['KICKR CORE 2 5A1F', 'Assioma DUO', 'Skip'], 'FTMS first, Cycling Power with a name next; nameless and non-trainers left out; 1.12.: Skip last');
   ev(F, K, 1001, 'down', 'up', 'start'); assert.ok(!K.scanning, 'the scan stops for the connect');
   assert.deepEqual(K.sub, { ibd: 1, fcp: 2, cpm: 1 }, 'Indoor Bike Data notified, the control point indicated, 27.11.3: Cycling Power too (the crank cadence)');
   assert.deepEqual(K.writes, [['fcp', 0x00], ['fcp', 0x07]], 'request control, then start, one at a time');
   assert.equal(shown(F.link), 'ready', 'the 0x80 0x00 0x01 answer = control'); assert.ok(F.out.some(o => o.k === 'trainer'), 'the trainer is remembered');
   assert.equal(F.link.want, 'KICKR CORE 2 5A1F');
-  ev(F, K, 1003, 'start'); assert.equal(F.scr, SCR.THR, '27.11.7: START: the heart rate step first');
-  ev(F, K, 1003, 'start'); assert.equal(F.scr, SCR.TPICK, 'then Free ride or a workout'); assert.equal(listItems(F)[0], 'Free ride (ERG)'); assert.equal(F.sel, 0);
+  assert.equal(F.scr, SCR.THR, '1.14.1: ready: the heart rate step by itself');
   ev(F, K, 1003, 'start'); assert.equal(F.scr, SCR.TREC); assert.equal(F.wk, null, 'a free ride'); assert.equal(F.tr.tgt, 100, 'default 100 W'); assert.deepEqual(tgtWrites(K), [100]); assert.equal(K.tgt, 100);
   assert.equal(F.last, 'trainer');
 });
 test('the trainer used last connects by itself; a cancel goes back to the list without connecting again', () => {
   const K = fakeKickr(), F = fl({ trainer: 'KICKR CORE 2 5A1F', tgt: 185 });
-  ev(F, K, 1000, ['item', homeItems(F).indexOf('trainer')]); assert.equal(shown(F.link), 'ready', 'seen in the scan: connected at once');
-  ev(F, K, 1001, 'back'); assert.equal(shown(F.link), 'scan'); assert.ok(!K.paired, 'let go'); assert.equal(F.link.want, '');
-  assert.deepEqual(listItems(F), ['KICKR CORE 2 5A1F', 'Skip'], 'listed, not connected'); ev(F, K, 1002, 'start', 'start', 'start', 'start'); assert.equal(F.tr.tgt, 185, 'the last target');
-  const G = fl(); ev(G, K, 1000, ['item', homeItems(G).indexOf('trainer'), 'back']); ev(G, K, 1000, 'back'); assert.equal(G.scr, SCR.HOME, 'BACK on the list: home, scan off'); assert.ok(!K.scanning);
+  ev(F, K, 1000, ['item', homeItems(F).indexOf('trainer')]); assert.equal(F.scr, SCR.TPICK); assert.ok(!K.scanning, '1.14.1: no radio while choosing');
+  ev(F, K, 1000, 'start'); assert.equal(shown(F.link), 'ready', 'seen in the scan: connected at once'); assert.equal(F.scr, SCR.THR, '1.14.1: no stop on the trainer step');
+  ev(F, K, 1001, 'back'); assert.equal(F.scr, SCR.TSCAN, 'BACK: the trainer, connected'); assert.equal(shown(F.link), 'ready'); handle(F, 'tick', 1002); assert.equal(F.scr, SCR.TSCAN, 'it does not go on again by itself');
+  ev(F, K, 1002, 'back'); assert.equal(shown(F.link), 'scan'); assert.ok(!K.paired, 'let go'); assert.equal(F.link.want, '');
+  assert.deepEqual(listItems(F), ['KICKR CORE 2 5A1F', 'Skip'], 'listed, not connected'); assert.equal(F.tw, 0, 'the choice stays');
+  ev(F, K, 1002, 'start'); assert.equal(F.scr, SCR.THR, 'chosen from the list: on by itself once ready'); ev(F, K, 1002, 'start'); assert.equal(F.tr.tgt, 185, 'the last target');
+  const G = fl(); ev(G, K, 1000, ['item', homeItems(G).indexOf('trainer')], ['item', 0]); assert.equal(G.scr, SCR.TSCAN);
+  ev(G, K, 1000, 'back'); assert.equal(G.scr, SCR.TPICK, 'BACK on the list: the choice again'); assert.equal(G.sel, 0, 'Free ride focused'); assert.ok(!K.scanning, 'scan off');
+  ev(G, K, 1000, 'back'); assert.equal(G.scr, SCR.HOME, 'BACK on the choice: the start list'); assert.equal(homeItems(G)[G.sel], 'trainer');
 });
-test('+ / - steps, step size 5 / 10 / 25 on a tap, 27.11.3: held UP / DOWN = one step (felt), limits 30..1000', () => {
+test('1.14.0 the watt page: -5 / +5 / -1 / +1 exactly (no grid), the target page has no buttons; held UP / DOWN = one 5 W step (felt) on any page; limits 30..1000', () => {
   const [F, K] = ride(); const R = F.tr; F.cues = [];
-  ev(F, K, 1010, 'upHold'); assert.equal(R.tgt, 105); assert.deepEqual(F.cues, ['tick'], 'held: felt'); ev(F, K, 1010, ['item', 0]); assert.equal(R.tgt, 100, 'the - zone');
-  ev(F, K, 1010, ['item', 1]); assert.equal(R.tgt, 105, 'the + zone'); ev(F, K, 1010, ['item', 2]); assert.equal(R.step, 10, 'a tap on the target: 10 W steps');
-  ev(F, K, 1010, 'upHold'); assert.equal(R.tgt, 110, 'onto the 10 grid'); ev(F, K, 1010, ['item', 2]); ev(F, K, 1010, 'downHold'); assert.equal(R.tgt, 100); assert.equal(R.step, 25);
-  ev(F, K, 1010, ['item', 2]); assert.equal(R.step, 5); ev(F, K, 1010, 'upHold'); assert.equal(R.tgt, 105, 'held: one step, never 25 W'); ev(F, K, 1010, 'downHold', 'downHold'); assert.equal(R.tgt, 95);
-  for (let i = 0; i < 20; i++) ev(F, K, 1010, ['item', 0]); assert.equal(R.tgt, W_MIN); assert.equal(K.tgt, 30);
-  ev(F, K, 1010, ['item', 2], ['item', 2]); assert.equal(R.step, 25);
-  for (let i = 0; i < 50; i++) ev(F, K, 1010, 'upHold'); assert.equal(R.tgt, W_MAX); assert.equal(K.tgt, 1000);
-  ev(F, K, 1010, ['item', 2]); assert.equal(R.step, 5); assert.equal(nextTarget({ tgt: 103, step: 5 }, 1, false), 105); assert.equal(nextTarget({ tgt: 1000, step: 25 }, 1, true), 1000); assert.equal(nextStep(25), 5);
+  ev(F, K, 1010, 'upHold'); assert.equal(R.tgt, 105); assert.deepEqual(F.cues, ['tick'], 'held: felt');
+  ev(F, K, 1010, P5, M5, ['item', 0], ['item', 1], ['item', 2]); assert.equal(R.tgt, 105, 'the target page: no buttons, no zones'); assert.equal(R.step, 5, 'no step size by touch');
+  wp(F); F.cues = []; ev(F, K, 1010, M5); assert.equal(R.tgt, 100, 'top left: -5'); assert.deepEqual(F.cues, ['tick'], 'a press is felt');
+  ev(F, K, 1010, P1, P1); assert.equal(R.tgt, 102, 'bottom right: +1'); ev(F, K, 1010, P5); assert.equal(R.tgt, 107, 'top right: +5 exactly, off the 5 grid'); assert.equal(K.tgt, 107, 'sent');
+  ev(F, K, 1010, M1); assert.equal(R.tgt, 106, 'bottom left: -1'); assert.equal(R.wq, 2, 'the button pressed (orange this second)'); assert.equal(R.wqT, 1010);
+  ev(F, K, 1010, 'downHold'); assert.equal(R.tgt, 105, 'held DOWN: onto the 5 grid'); ev(F, K, 1010, ['item', 1], ['item', 2]); assert.equal(R.tgt, 105, 'the old zones are gone');
+  for (let i = 0; i < 30; i++) ev(F, K, 1010, M5); assert.equal(R.tgt, W_MIN); assert.equal(K.tgt, 30); ev(F, K, 1010, M1); assert.equal(R.tgt, W_MIN, '-1 at the floor: stays');
+  for (let i = 0; i < 200; i++) ev(F, K, 1010, P5); assert.equal(R.tgt, W_MAX); assert.equal(K.tgt, 1000); ev(F, K, 1010, P1); assert.equal(R.tgt, W_MAX, '+1 at the top: stays');
+  assert.equal(nextTarget({ tgt: 103, step: 5 }, 1, false), 105); assert.equal(nextTarget({ tgt: 1000, step: 25 }, 1, true), 1000); assert.equal(nextStep(25), 5);
   assert.equal(F.tTgt, 1000, 'kept as the next start target'); assert.equal(F.scr, SCR.TREC);
 });
 test('latest wins: a burst of presses = one write in flight, then only the newest value', () => {
-  const [F, K] = ride(); K.hold = true; const before = tgtWrites(K).length;
-  for (let i = 0; i < 12; i++) { ev(F, K, 1010, ['item', 1]); assert.ok(F.link.op && F.link.op.k === 'tgt'); }
+  const [F, K] = ride(); wp(F); K.hold = true; const before = tgtWrites(K).length;
+  for (let i = 0; i < 12; i++) { ev(F, K, 1010, P5); assert.ok(F.link.op && F.link.op.k === 'tgt'); }
   assert.equal(tgtWrites(K).length - before, 1, 'one write while the trainer has not answered'); assert.equal(tgtWrites(K).at(-1), 105);
   for (const e of K.release()) handle(F, 'ble', 1011, e); radio(F, K, 1011);
   assert.deepEqual(tgtWrites(K).slice(before), [105, 160], 'then the newest, nothing in between'); assert.equal(K.tgt, 160); assert.equal(F.link.sent, 160);
   // a write that never gets an answer: free again after the timeout, the newest goes out
-  K.hold = true; ev(F, K, 1020, ['item', 1]); K.pend = []; K.hold = false; ev(F, K, 1020, ['item', 1], ['item', 1]); assert.equal(tgtWrites(K).at(-1), 165);
+  K.hold = true; ev(F, K, 1020, P5); K.pend = []; K.hold = false; ev(F, K, 1020, P5, P5); assert.equal(tgtWrites(K).at(-1), 165);
   handle(F, 'tick', 1020 + OP_S + 1); assert.equal(shown(F.link), 'refused', 'no answer to a target = not taken'); assert.equal(F.link.sent, -1);
   handle(F, 'tick', 1020 + OP_S + 1 + CTL_S); radio(F, K, 1030); handle(F, 'tick', 1031); radio(F, K, 1031);
   assert.equal(shown(F.link), 'ready'); assert.equal(K.tgt, 175, 'control again, then the newest target');
 });
 test('refused control (another app controls it): the state, ride anyway, retried every 5 s, then the target', () => {
-  const [F, K] = ride({ k: { refuse: true }, ride: false });
-  assert.equal(shown(F.link), 'refused'); assert.equal(F.scr, SCR.TSCAN); assert.deepEqual(K.writes, [['fcp', 0], ['fcp', 7]], 'no target');
+  const [F, K] = ride({ k: { refuse: true }, go: false });
+  assert.equal(shown(F.link), 'refused'); assert.equal(F.scr, SCR.TSCAN, 'refused: no going on by itself'); assert.deepEqual(K.writes, [['fcp', 0], ['fcp', 7]], 'no target');
   const w0 = K.writes.length; handle(F, 'tick', 1004); radio(F, K, 1004); assert.equal(K.writes.length, w0, 'not before 5 s');
   handle(F, 'tick', 1005.5); radio(F, K, 1005.5); assert.deepEqual(K.writes.slice(w0), [['fcp', 0], ['fcp', 7]], 'asks for control again'); assert.equal(shown(F.link), 'refused');
-  ev(F, K, 1006, 'start', 'start', 'start'); assert.equal(F.scr, SCR.TREC, 'riding anyway (the power is still recorded)'); assert.deepEqual(tgtWrites(K), [], 'no target without control');
+  ev(F, K, 1006, 'start', 'start'); assert.equal(F.scr, SCR.TREC, 'riding anyway (the power is still recorded): START, the heart rate step, START'); assert.deepEqual(tgtWrites(K), [], 'no target without control');
   K.refuse = false; handle(F, 'tick', 1018); radio(F, K, 1018); assert.equal(shown(F.link), 'ready'); assert.equal(K.tgt, 100, 'the target once control is back');
   // refused mid-ride: the answer to a target is 0x05
-  K.refuse = true; ev(F, K, 1020, ['item', 1]); assert.equal(shown(F.link), 'refused'); K.refuse = false; handle(F, 'tick', 1020 + CTL_S); radio(F, K, 1026); handle(F, 'tick', 1027); radio(F, K, 1027);
+  wp(F); K.refuse = true; ev(F, K, 1020, P5); assert.equal(shown(F.link), 'refused'); K.refuse = false; handle(F, 'tick', 1020 + CTL_S); radio(F, K, 1026); handle(F, 'tick', 1027); radio(F, K, 1027);
   assert.equal(K.tgt, 105);
 });
 test('lost mid-ride: "lost, reconnecting", the system reconnects or the watch pairs again, the target is sent again', () => {
-  const [F, K] = ride(); ev(F, K, 1010, ['item', 1], ['item', 1]); assert.equal(K.tgt, 110);
+  const [F, K] = ride(); wp(F); ev(F, K, 1010, P5, P5); assert.equal(K.tgt, 110);
   K.tgt = 0; handle(F, 'ble', 1011, { k: 'drop' }); assert.equal(shown(F.link), 'lost'); assert.equal(F.scr, SCR.TREC, 'the ride goes on');
-  ev(F, K, 1012, ['item', 1]); assert.equal(F.tr.tgt, 115, 'the target can still change');
+  ev(F, K, 1012, P5); assert.equal(F.tr.tgt, 115, 'the target can still change');
   handle(F, 'ble', 1013, { k: 'conn', ftms: true }); radio(F, K, 1013); handle(F, 'tick', 1013 + OP_S + .5); radio(F, K, 1017);
   assert.equal(shown(F.link), 'ready'); assert.equal(K.tgt, 115, 'sent again after the reconnect');
   // gone for longer: every 15 s the pairing is dropped and the trainer searched again, for as long as the ride lasts
@@ -94,29 +110,27 @@ test('lost mid-ride: "lost, reconnecting", the system reconnects or the watch pa
   assert.equal(shown(F.link), 'ready'); assert.equal(K.tgt, 115);
   assert.ok(CONN_S < REPAIR_S);
 });
-test('pause: the clock stops, the trainer goes to 30 W; changes wait; resume sends the target', () => {
+test('1.13.2 pause: START opens the pause list, the clock stops, the trainer goes to 30 W; Resume sends the target again', () => {
   const [F, K] = ride(); for (let t = 1006; t <= 1015; t++) handle(F, 'tick', t); assert.equal(F.tr.t, 10);
-  ev(F, K, 1015.5, 'start'); assert.equal(F.tr.st, 'pause'); assert.equal(K.tgt, W_PAUSE); assert.deepEqual(F.cues.slice(-1), ['stop']);
-  ev(F, K, 1016, 'upHold', 'upHold'); assert.equal(F.tr.tgt, 110); assert.equal(K.tgt, W_PAUSE, 'not sent while paused');
+  ev(F, K, 1015.5, 'start'); assert.equal(F.scr, SCR.PAUSE); assert.deepEqual(listItems(F), PAUSE_ROWS); assert.equal(F.tr.st, 'pause'); assert.equal(K.tgt, W_PAUSE); assert.deepEqual(F.cues.slice(-1), ['stop']);
+  ev(F, K, 1016, 'upHold', 'upHold'); assert.equal(F.tr.tgt, 100, 'held UP on the pause list moves the rows, not the watts'); assert.equal(F.scr, SCR.PAUSE);
   for (let t = 1016; t <= 1030; t++) handle(F, 'tick', t); assert.equal(F.tr.t, 10, 'no seconds while paused');
-  ev(F, K, 1030.5, 'start'); assert.equal(F.tr.st, 'run'); assert.equal(K.tgt, 110); for (let t = 1031; t <= 1035; t++) handle(F, 'tick', t); assert.equal(F.tr.t, 15);
+  ev(F, K, 1030.5, ['item', 0]); assert.equal(F.scr, SCR.TREC, 'Resume'); assert.equal(F.tr.st, 'run'); assert.equal(K.tgt, 100); for (let t = 1031; t <= 1035; t++) handle(F, 'tick', t); assert.equal(F.tr.t, 15);
+  ev(F, K, 1036, 'start', 'back'); assert.equal(F.scr, SCR.TREC, 'BACK on the pause list = Resume'); assert.equal(F.tr.st, 'run'); assert.equal(K.tgt, 100);
 });
-test('27.11.3 menu: Back to ride / +5 W / -5 W / Finish & save / Discard (asks once more); it never pauses, BACK = back to the ride; Resume only when paused', () => {
-  const [F, K] = ride(); ev(F, K, 1010, 'swipeUp'); assert.equal(F.tr.pg, 1); ev(F, K, 1010, 'tap'); assert.equal(F.tr.pg, 0);
-  ev(F, K, 1010, 'back'); assert.equal(F.scr, SCR.TEND); assert.deepEqual(listItems(F), ['Back to ride', '+5 W', '-5 W', 'Finish & save', 'Discard']); assert.deepEqual(listItems(F), TEND_ROWS);
-  assert.equal(F.tr.st, 'run', 'the menu does not pause'); assert.equal(K.tgt, 100, 'the trainer keeps the target');
-  const t0 = F.tr.t; for (let t = 1011; t <= 1015; t++) handle(F, 'tick', t); assert.ok(F.tr.t >= t0 + 4, 'the clock runs on behind the menu');
-  ev(F, K, 1015, 'back'); assert.equal(F.scr, SCR.TREC); assert.equal(F.tr.pg, 0); ev(F, K, 1015, 'menu'); assert.equal(F.scr, SCR.TEND, 'MENU too'); ev(F, K, 1015, ['item', 0]); assert.equal(F.scr, SCR.TREC);
-  ev(F, K, 1015, 'back', ['item', 4]); assert.deepEqual(listItems(F), ['Keep riding', 'Discard ride']);
-  ev(F, K, 1015, 'back'); assert.equal(F.sel, 4); assert.equal(F.scr, SCR.TEND); ev(F, K, 1015, 'start', 'down', 'start'); assert.equal(F.scr, SCR.HOME, 'discarded'); assert.equal(F.tr, null);
+test('1.13.2 the ride has no menu: BACK and MENU change nothing, swipes left / right page (1.13.6); Discard asks once (Keep / Discard)', () => {
+  const [F, K] = ride(); ev(F, K, 1010, 'swipeUp'); assert.equal(F.tr.pg, 1); ev(F, K, 1010, 'tap'); assert.equal(F.tr.pg, 1, '1.13.6: a tap on another page: nothing');
+  ev(F, K, 1010, 'swipeLeft'); assert.equal(F.tr.pg, 2, 'left: the next page'); ev(F, K, 1010, 'swipeRight', 'swipeRight'); assert.equal(F.tr.pg % 3, 0, 'right: the page before');
+  for (const e of ['back', 'menu', 'swipeLeft', 'swipeRight', 'back']) { ev(F, K, 1010, e); assert.equal(F.scr, SCR.TREC, e); assert.equal(F.tr.st, 'run', e); assert.equal(K.tgt, 100, e); }
+  ev(F, K, 1015, 'start', 'up', 'start'); assert.deepEqual(listItems(F), PAUSE_CONF, 'Discard: Keep / Discard'); assert.equal(F.sel, 0, 'Keep selected');
+  ev(F, K, 1015, 'back'); assert.equal(F.scr, SCR.PAUSE); assert.deepEqual(listItems(F), PAUSE_ROWS, 'BACK: Keep'); assert.ok(F.tr);
+  ev(F, K, 1015, ['item', 2], ['item', 1]); assert.equal(F.scr, SCR.HOME, 'discarded'); assert.equal(F.tr, null);
   assert.ok(!F.out.some(o => o.k === 'saveAct')); assert.ok(!K.paired, 'the trainer is let go');
-  const [G, K2] = ride(); ev(G, K2, 1010, 'start', 'back'); assert.equal(listItems(G)[0], 'Resume', 'paused: the first row says so'); assert.equal(G.tr.st, 'pause');
-  ev(G, K2, 1010, 'back'); assert.equal(G.tr.st, 'pause', 'BACK leaves a pause paused'); ev(G, K2, 1010, 'back', ['item', 0]); assert.equal(G.tr.st, 'run', 'Resume ends it'); assert.equal(K2.tgt, 100);
 });
 test('finish: summary (time, avg / max power, NP, cadence, heart rate, kJ) and the upload body with the series', () => {
   const [F, K] = ride();
   for (let i = 1; i <= 120; i++) { const t = 1005 + i; handle(F, 'ble', t - .5, K.data(i <= 60 ? 200 : 250, 90)); handle(F, 'hr', t - .4, i <= 60 ? 130 : 150); handle(F, 'tick', t); }
-  assert.equal(F.tr.t, 120); ev(F, K, 1126, 'back', ['item', 3]);
+  assert.equal(F.tr.t, 120); ev(F, K, 1126, 'start', ['item', 1]);
   assert.equal(F.scr, SCR.TSUM); const s = F.tsum;
   assert.deepEqual([s.t, s.avgPw, s.maxPw, s.cad, s.hr, s.maxHr, s.kj], [120, 225, 250, 90, 140, 150, 27]);
   assert.ok(s.np >= 225 && s.np <= 250, `NP ${s.np}`); assert.equal(s.name, 'KICKR CORE 2 5A1F');
@@ -125,7 +139,7 @@ test('finish: summary (time, avg / max power, NP, cadence, heart rate, kJ) and t
   assert.equal(b.s.dt, 10); assert.equal(b.s.pw.length, 12); assert.deepEqual(b.s.pw.slice(5, 7), [200, 250]); assert.deepEqual(new Set(b.s.tgt), new Set([100])); assert.deepEqual(b.s.cad[0], 90);
   assert.ok(JSON.stringify(b).length < 1000);
   ev(F, K, 1130, 'start'); assert.equal(F.scr, SCR.HOME); assert.equal(homeItems(F)[0], 'trainer');
-  const [G, K2] = ride(); ev(G, K2, 1005, 'back', ['item', 3]); assert.equal(G.scr, SCR.HOME, 'nothing ridden: nothing saved'); assert.ok(!G.out.some(o => o.k === 'saveAct'));
+  const [G, K2] = ride(); ev(G, K2, 1005, 'start', ['item', 1]); assert.equal(G.scr, SCR.HOME, 'nothing ridden: nothing saved'); assert.ok(!G.out.some(o => o.k === 'saveAct'));
 });
 test('a long ride: the series stays at most 240 values (two become one, dt doubles), the body under 8 KB', () => {
   const R = newRide(0, 200); for (let i = 0; i < 4 * 3600; i++) rideSec(R, 150 + (i % 100), 85 + (i % 7), 140 + (i % 20));
@@ -153,14 +167,10 @@ test('the link alone: one GATT operation at a time, a failed subscription does n
   setTarget(L, 150, 5); setTarget(L, 160, 5); assert.equal(L.act.filter(a => a.k === 'write' && a.v[0] === 5).length, 1);
 });
 
-test('23.11.7 wheel on the ERG target: one step of the current size per finger step, latest wins, limits, not on the stats page', () => {
+test('1.14.0 no wheel any more: a finger never changes the ERG target by dragging; held DOWN = one step', () => {
   const [F, K] = ride(); assert.equal(F.tr.tgt, 100); F.cues = [];
-  ev(F, K, 1006, ['wheel', [0, 1]]); assert.equal(F.tr.tgt, 105); ev(F, K, 1006, ['wheel', [0, 2]]); assert.equal(F.tr.tgt, 115); assert.equal(K.tgt, 115, 'sent');
-  assert.deepEqual(F.cues, ['tick', 'tick']); ev(F, K, 1006, ['item', 2]); assert.equal(F.tr.step, 10); ev(F, K, 1006, ['wheel', [0, -1]]); assert.equal(F.tr.tgt, 110, 'onto the 10 grid');
-  K.hold = true; const w0 = tgtWrites(K).length; ev(F, K, 1007, ['wheel', [0, 1]], ['wheel', [0, 1]], ['wheel', [0, 1]]); assert.equal(F.tr.tgt, 140);
-  for (const e of K.release()) handle(F, 'ble', 1007, e); radio(F, K, 1007); assert.equal(K.tgt, 140, 'the newest target reached the trainer'); assert.ok(tgtWrites(K).length <= w0 + 2, 'latest wins: no write per step');
-  ev(F, K, 1008, ['wheel', [0, -500]]); assert.equal(F.tr.tgt, W_MIN); ev(F, K, 1008, ['wheel', [0, 500]]); assert.equal(F.tr.tgt, W_MAX);
-  F.tr.pg = 1; ev(F, K, 1009, ['wheel', [0, -3]]); assert.equal(F.tr.tgt, W_MAX, 'another page: no wheel'); assert.equal(F.scr, SCR.TREC);
+  ev(F, K, 1006, ['wheel', [0, 3]]); assert.equal(F.tr.tgt, 100, 'no wheel event'); assert.equal(F.scr, SCR.TREC);
+  ev(F, K, 1006, 'downHold'); assert.equal(F.tr.tgt, 95); assert.equal(K.tgt, 95, 'sent');
 });
 
 /* ---- 27.11.: workouts on the watch (js/watchtrainer.js newWk ... = Trainer.mc TWork; js/watchflow.js tPick ... = Flow.mc) ---- */
@@ -213,8 +223,8 @@ test('server form: repeats fold (the 30 / 15 in a few hundred bytes), labels los
   assert.equal(newWk({ id: 'x', n: 'x', s: [[100, [[100, [[1, 100, null, 0, 'a']], 0]], 0]] }).dur.length, WK_STEPS, `at most ${WK_STEPS} steps`);
   assert.equal(newWk({ id: 'x', n: 'x', s: [['a', 1], [0, 100, null, 0, 'a']] }), null, 'nothing usable: null');
 });
-/** a ride with a workout: connected, START (the heart rate step), START (the choice), the workout */
-function wkRide(row = 1, o = {}) { const [F, K] = ride({ ...o, ride: false }); if (o.rides) setRides(F, o.rides, o.ftp); ev(F, K, 1005, 'start', 'start'); assert.equal(F.scr, SCR.TPICK); pickWk(F, K, 1005, row); assert.equal(F.scr, SCR.TREC); return [F, K]; }
+/** a ride with a workout: 1.14.1: the choice (the workout), the trainer, START on the heart rate step */
+function wkRide(row = 1, o = {}) { const [F, K] = ride({ ...o, pick: (G, L) => { if (o.rides) setRides(G, o.rides, o.ftp); pickWk(G, L, 1000, row); } }); assert.equal(F.scr, SCR.TREC); return [F, K]; }
 /** 27.11.6: on the chooser (first step): Training, the workout's category, the workout (row = its index in rides + 1) */
 function pickWk(F, K, t, row) {
   assert.equal(F.tlev, 0); ev(F, K, t, 'down', 'start'); assert.equal(F.tlev, 1);
@@ -223,19 +233,20 @@ function pickWk(F, K, t, row) {
 }
 /** n seconds of riding, one tick per second; the cues */
 function secs(F, K, n) { const cues = []; for (let i = 0; i < n; i++) { const t = F.tr.ts + 1; handle(F, 'tick', t); radio(F, K, t); cues.push(...F.cues.splice(0)); } return cues; }
-test('choice: Free ride (ERG) or a workout, after the heart rate step; nothing while connecting; BACK keeps the link', () => {
-  const [F, K] = ride({ ride: false }); ev(F, K, 1005, 'start', 'start'); assert.deepEqual(listItems(F), [FREE_RIDE, TRAINING], '27.11.6: Free ride or Training');
+test('1.14.1 choice first: Free ride (ERG) or a workout without a trainer; the trainer step keeps it; nothing while connecting; BACK walks back', () => {
+  const [F, K] = ride({ ride: false }); assert.deepEqual(listItems(F), [FREE_RIDE, TRAINING], '27.11.6: Free ride or Training'); assert.equal(shown(F.link), 'off', 'no trainer needed to look');
   ev(F, K, 1005, ['item', 1]); assert.deepEqual(listItems(F), ['VO2max'], 'no sync yet: the built-in 30 / 15, a VO2max workout');
   ev(F, K, 1005, ['item', 0]); assert.deepEqual(listItems(F), ['30/15, 3 x 13']); ev(F, K, 1005, 'back'); assert.equal(F.tlev, 1); ev(F, K, 1005, 'back'); assert.equal(F.tlev, 0); assert.equal(F.sel, 1, 'BACK: one step up, Training selected');
-  ev(F, K, 1005, 'back'); assert.equal(F.scr, SCR.TSCAN); assert.equal(shown(F.link), 'ready', 'still connected');
-  ev(F, K, 1005, 'down'); assert.equal(F.scr, SCR.THR, 'UP / DOWN open the heart rate step too'); ev(F, K, 1005, 'start', ['item', 1], ['item', 0], ['item', 0]); assert.equal(F.scr, SCR.TREC); assert.equal(F.wk.n, '30/15, 3 x 13');
-  // while connecting: START waits; once connected the heart rate step, then the choice
-  const G = fl(), K2 = fakeKickr(); ev(G, K2, 1000, ['item', homeItems(G).indexOf('trainer')]); K2.hold = true; ev(G, K2, 1000, 'start'); assert.equal(shown(G.link), 'conn');
+  ev(F, K, 1005, ['item', 1], ['item', 0], ['item', 0]); assert.equal(F.scr, SCR.TSCAN, 'a workout chosen: the trainer'); assert.equal(F.tw, 1, 'kept'); assert.ok(K.scanning, 'the scan starts here');
+  ev(F, K, 1005, 'back'); assert.equal(F.scr, SCR.TPICK, 'BACK on the trainer\'s list: the choice'); assert.equal(F.tlev, 2); assert.equal(listItems(F)[F.sel], '30/15, 3 x 13', 'the workout focused'); assert.ok(!K.scanning);
+  ev(F, K, 1005, 'start'); find(F, K, 1005); assert.equal(F.scr, SCR.THR, 'connected: the heart rate step by itself'); assert.equal(F.tw, 1, 'still the workout');
+  ev(F, K, 1010, 'back'); assert.equal(F.scr, SCR.TSCAN); assert.equal(shown(F.link), 'ready', 'still connected');
+  ev(F, K, 1010, 'down'); assert.equal(F.scr, SCR.THR, 'UP / DOWN open the heart rate step too'); ev(F, K, 1010, 'start'); assert.equal(F.scr, SCR.TREC); assert.equal(F.wk.n, '30/15, 3 x 13'); assert.equal(F.tw, -1);
+  // while connecting: START waits; once connected the heart rate step (by itself), then the ride with the choice
+  const G = fl(), K2 = fakeKickr(); ev(G, K2, 1000, ['item', homeItems(G).indexOf('trainer')], ['item', 0]); K2.hold = true; ev(G, K2, 1000, 'start'); assert.equal(shown(G.link), 'conn');
   ev(G, K2, 1000, 'start', 'down'); assert.equal(G.scr, SCR.TSCAN, 'not connected yet: it waits');
   for (const e of K2.release()) handle(G, 'ble', 1001, e); K2.hold = false; radio(G, K2, 1001); handle(G, 'tick', 1001 + OP_S + .5); radio(G, K2, 1005); assert.equal(shown(G.link), 'ready');
-  ev(G, K2, 1005, 'start'); assert.equal(G.scr, SCR.THR); ev(G, K2, 1005, 'start'); assert.equal(G.scr, SCR.TPICK);
-  // a choice made while the link was lost (back to the state) rides at once once it is back
-  ev(G, K2, 1005, 'back'); assert.equal(G.scr, SCR.TSCAN); G.tw = 1; ev(G, K2, 1005, 'start'); assert.equal(G.scr, SCR.TREC); assert.ok(G.wk); assert.equal(G.tw, -1);
+  assert.equal(G.scr, SCR.THR, 'ready: the heart rate step'); ev(G, K2, 1005, 'start'); assert.equal(G.scr, SCR.TREC); assert.equal(G.wk, null, 'Free ride');
   // the server's list replaces the built-in one when it has the 30 / 15
   setFtp(260); const srv = [wkFromRide(WORKOUTS[0], 260, isHard), wkFromRide(WO, 260, isHard)]; const H = fl(); setRides(H, srv, 260);
   assert.deepEqual(rides(H).map(w => w.id), ['ss3x10', WK_FB_ID]); setRides(H, [srv[0]], 260); assert.deepEqual(rides(H).map(w => w.id), [WK_FB_ID, 'ss3x10'], 'without it: the built-in first');
@@ -254,34 +265,33 @@ test('riding the 30 / 15: steps by the clock, ramps once a second, short efforts
   c = secs(F, K, W.tot - F.tr.t + 2); assert.equal(c.filter(x => x === 'set').length, 38 * 3, 'the other 38 30 s: 3-2-1 each'); assert.equal(c.filter(x => x === 'stop').length, 38);
   assert.equal(F.wk, null, 'over'); assert.ok(c.includes('done')); assert.equal(F.tr.tgt, wkEasy(W)); assert.equal(K.tgt, 88, 'free ERG at the cool-down\'s end (35 % of 250), at most 100 W');
   assert.ok(F.wkDone > F.tr.ts && F.wkDone <= F.tr.ts + WK_DONE_S, '"Workout done" for a while');
-  ev(F, K, F.tr.ts, ['item', 1]); assert.equal(F.tr.tgt, 90, 'then + / - as in a free ride (onto the 5 W grid)');
+  wp(F); ev(F, K, F.tr.ts, P5); assert.equal(F.tr.tgt, 93, 'then the watt page as in a free ride (+5 exactly)');
 });
-test('+ / - in a workout: hard offset in a hard step, easy offset in an easy one, both stay; held = one step; the wheel; sent at once', () => {
-  const [F, K] = wkRide(); const W = F.wk; secs(F, K, 1170 + 5); assert.equal(K.tgt, WK_FB_HARD);
-  ev(F, K, F.tr.ts, ['item', 1], 'upHold'); assert.equal(W.ha, 10); assert.equal(F.tr.tgt, WK_FB_HARD + 10); assert.equal(K.tgt, WK_FB_HARD + 10, 'sent at once');
+test('+ / - in a workout: hard offset in a hard step, easy offset in an easy one, both stay; held = one step; sent at once', () => {
+  const [F, K] = wkRide(); const W = F.wk; secs(F, K, 1170 + 5); assert.equal(K.tgt, WK_FB_HARD); wp(F);
+  ev(F, K, F.tr.ts, P5, 'upHold'); assert.equal(W.ha, 10); assert.equal(F.tr.tgt, WK_FB_HARD + 10); assert.equal(K.tgt, WK_FB_HARD + 10, 'sent at once');
   secs(F, K, 30); assert.equal(K.tgt, 125, 'the float unchanged'); ev(F, K, F.tr.ts, 'downHold'); assert.equal(W.ea, -5); assert.equal(K.tgt, 120);
   secs(F, K, 15); assert.equal(K.tgt, WK_FB_HARD + 10, 'the next 30 s keeps +10'); secs(F, K, 30); assert.equal(K.tgt, 120, 'the next float keeps -5');
   secs(F, K, 15 + 45 * 11 + 30); assert.equal(K.tgt, 125, 'the rest between the sets: 130 - 5'); assert.equal(wkShown(W), 'REST');
-  ev(F, K, F.tr.ts, ['item', 1]); assert.equal(W.ea, 0, 'the + zone'); ev(F, K, F.tr.ts, 'upHold'); assert.equal(W.ea, 5, 'held: one step'); assert.equal(K.tgt, 135);
-  ev(F, K, F.tr.ts, ['item', 2], 'upHold'); assert.equal(F.tr.step, 10); assert.equal(W.ea, 15, 'the step size counts');
-  handle(F, 'wheel', F.tr.ts, [0, -2]); radio(F, K, F.tr.ts); assert.equal(W.ea, -5, 'the wheel: 2 steps down'); assert.equal(K.tgt, 125); assert.ok(F.cues.includes('tick'));
+  ev(F, K, F.tr.ts, P5); assert.equal(W.ea, 0, 'the +5 button'); ev(F, K, F.tr.ts, 'upHold'); assert.equal(W.ea, 5, 'held: one step'); assert.equal(K.tgt, 135);
+  ev(F, K, F.tr.ts, P1, M1, M1); assert.equal(W.ea, 4, 'the 1 W buttons'); assert.equal(K.tgt, 134); ev(F, K, F.tr.ts, P1); assert.equal(W.ea, 5);
+  ev(F, K, F.tr.ts, 'downHold', 'downHold'); assert.equal(W.ea, -5, 'held DOWN twice: 2 steps down'); assert.equal(K.tgt, 125); assert.ok(F.cues.includes('tick'));
   for (let i = 0; i < 40; i++) ev(F, K, F.tr.ts, 'downHold'); assert.equal(W.ea, -150, 'at most -150 W'); assert.equal(K.tgt, 50, 'never below 50 W');
   assert.equal(W.ha, 10, 'the hard offset is its own');
 });
 test('pause in a workout keeps the place: the clock stands, 30 W while paused, + / - wait; resume goes on where it was', () => {
   const [F, K] = wkRide(); secs(F, K, 1170 + 10); const i = F.wk.i, t = F.tr.t, left = F.wk.s0 + F.wk.dur[i] - t;
-  ev(F, K, F.tr.ts, 'start'); assert.equal(F.tr.st, 'pause'); assert.equal(K.tgt, W_PAUSE);
+  ev(F, K, F.tr.ts, 'start'); assert.equal(F.tr.st, 'pause'); assert.equal(K.tgt, W_PAUSE); assert.equal(F.scr, SCR.PAUSE);
   secs(F, K, 300); assert.equal(F.tr.t, t); assert.equal(F.wk.i, i, 'the same step'); assert.equal(K.tgt, W_PAUSE, 'still easy');
-  ev(F, K, F.tr.ts, ['item', 1]); assert.equal(K.tgt, W_PAUSE, 'a change waits for the resume'); assert.equal(F.tr.tgt, WK_FB_HARD + 5);
-  ev(F, K, F.tr.ts, 'start'); assert.equal(K.tgt, WK_FB_HARD + 5, 'resume: the hard target again, with the offset'); secs(F, K, left - 1); assert.equal(F.wk.i, i); secs(F, K, 1); assert.equal(F.wk.i, i + 1);
+  ev(F, K, F.tr.ts, 'start'); assert.equal(K.tgt, WK_FB_HARD, 'Resume: the hard target again'); assert.equal(F.scr, SCR.TREC); secs(F, K, left - 1); assert.equal(F.wk.i, i); secs(F, K, 1); assert.equal(F.wk.i, i + 1);
 });
 test('a long hard step ramps in and out (js/workouts.js rampIn / rampOut), finish and discard end the workout, the upload as before', () => {
   const W = newWk({ id: 'l', n: 'Long', s: [[60, 100, null, 0, 'Easy'], [120, 300, null, 1, 'VO2'], [60, 100, null, 0, 'Easy']] });
   const tr = wkTrack(W); assert.deepEqual(tr.slice(49, 61), [100, 100, 120, 140, 160, 180, 200, 220, 240, 260, 280, 300], 'the last 10 s up to 300');
   assert.deepEqual(tr.slice(180, 186), [300, 260, 220, 180, 140, 100], 'the first 5 s down');
-  const [F, K] = wkRide(); secs(F, K, 100); ev(F, K, F.tr.ts, 'back'); assert.equal(F.scr, SCR.TEND); ev(F, K, F.tr.ts, 'down', 'down', 'down', 'start');
+  const [F, K] = wkRide(); secs(F, K, 100); ev(F, K, F.tr.ts, 'start'); assert.equal(F.scr, SCR.PAUSE); ev(F, K, F.tr.ts, 'down', 'start'); // 1.13.2: Save
   assert.equal(F.scr, SCR.TSUM); assert.equal(F.wk, null); assert.equal(F.tbody.type, 'VirtualRide'); assert.equal(F.tbody.moving, 100);
-  const [G, K2] = wkRide(); secs(G, K2, 5); ev(G, K2, G.tr.ts, 'back', 'down', 'down', 'down', 'down', 'start', 'down', 'start'); assert.equal(G.scr, SCR.HOME); assert.equal(G.wk, null);
+  const [G, K2] = wkRide(); secs(G, K2, 5); ev(G, K2, G.tr.ts, 'start', 'up', 'start', 'down', 'start'); assert.equal(G.scr, SCR.HOME); assert.equal(G.wk, null);
 });
 test('Monkey C: Trainer.mc TWork / Flow.mc have the JavaScript\'s constants, functions and the built-in 30 / 15 entry by entry; the version', () => {
   const tmc = readFileSync(new URL('../garmin/source/Trainer.mc', import.meta.url), 'utf8'), fmc = readFileSync(new URL('../garmin/source/Flow.mc', import.meta.url), 'utf8');
@@ -296,44 +306,43 @@ test('Monkey C: Trainer.mc TWork / Flow.mc have the JavaScript\'s constants, fun
     assert.deepEqual(mcS, js.s, `the 30 / 15 at FTP ${ftp}: Trainer.mc = js`);
   }
   assert.match(tmc, /"n" => "30\/15, 3 x 13", "c" => "v", "ri" => 3, "ro" => 2/); assert.deepEqual([wkFallback(1).n, wkFallback(1).ri, wkFallback(1).ro], ['30/15, 3 x 13', 3, 2]);
-  assert.match(fmc, new RegExp(`RF_VERSION = "${VERSION.replace(/\./g, '\\.')}"`)); assert.equal(VERSION, '1.13.0');
+  assert.match(fmc, new RegExp(`RF_VERSION = "${VERSION.replace(/\./g, '\\.')}"`)); assert.equal(VERSION, '1.14.4');
 });
 
-test('27.11.2 the heart rate step: a live heart rate opens the choice after 2 s (27.11.7), none waits, START skips, BACK = the trainer; stale after 15 s', () => {
-  const [F, K] = ride({ ride: false }); ev(F, K, 1005, 'start'); assert.equal(F.scr, SCR.THR); assert.equal(hrOn(F, 1005), false);
+test('27.11.2 the heart rate step: a live heart rate goes on after 2 s (1.14.1: to the ride with the choice), none waits, START skips, BACK = the trainer; stale after 15 s', () => {
+  const [F, K] = ride({ go: false }); assert.equal(F.scr, SCR.THR); assert.equal(hrOn(F, 1005), false);
   for (let t = 1006; t <= 1012; t++) handle(F, 'tick', t); assert.equal(F.scr, SCR.THR, 'no heart rate: it waits');
   handle(F, 'hr', 1013, 72); assert.equal(hrOn(F, 1013), true); handle(F, 'tick', 1013); handle(F, 'tick', 1014); assert.equal(F.scr, SCR.THR, 'shown first');
-  handle(F, 'tick', 1015); assert.equal(F.scr, SCR.TPICK, 'then the choice'); assert.equal(F.tlev, 0); ev(F, K, 1015, 'start'); assert.equal(F.scr, SCR.TREC); assert.equal(F.tr.tgt, 100);
+  handle(F, 'tick', 1015); assert.equal(F.scr, SCR.TREC, 'then the ride (Free ride chosen before)'); assert.equal(F.tr.tgt, 100); assert.equal(F.wk, null);
   assert.equal(hrOn(F, 1028), true); assert.equal(hrOn(F, 1029), false, 'no value for 15 s: the heart is off');
-  const [G, K2] = ride({ ride: false }); handle(G, 'hr', 1004, 60); ev(G, K2, 1005, 'start'); assert.equal(G.scr, SCR.THR, 'already there: still shown');
-  ev(G, K2, 1005, 'back'); assert.equal(G.scr, SCR.TSCAN); assert.equal(shown(G.link), 'ready', 'still connected'); ev(G, K2, 1005, 'start'); assert.equal(G.scr, SCR.THR);
-  handle(G, 'tick', 1006); assert.equal(G.scr, SCR.THR); handle(G, 'tick', 1007); assert.equal(G.scr, SCR.TPICK);
-  ev(G, K2, 1007, 'back'); assert.equal(G.scr, SCR.TSCAN, 'BACK on the choice: the trainer\'s state (the step would move on by itself)'); assert.equal(shown(G.link), 'ready');
+  const [G, K2] = ride({ go: false }); assert.equal(G.scr, SCR.THR); handle(G, 'hr', 1004, 60);
+  ev(G, K2, 1005, 'back'); assert.equal(G.scr, SCR.TSCAN); assert.equal(shown(G.link), 'ready', 'still connected'); handle(G, 'tick', 1006); assert.equal(G.scr, SCR.TSCAN, 'after BACK it does not go on by itself');
+  ev(G, K2, 1006, 'start'); assert.equal(G.scr, SCR.THR, 'START: the heart rate step, already there: still shown');
+  handle(G, 'tick', 1007); assert.equal(G.scr, SCR.THR); handle(G, 'tick', 1008); assert.equal(G.scr, SCR.TREC);
 });
 
 /* ---- 28.11. (27.11.3): the ride's pages, the buttons, the menu that never pauses, the cadence of an FTMS trainer, the phone's page config ---- */
-import { tPages, tPage, TP_DEF, TEND_RESUME } from '../js/watchflow.js';
+import { tPages, tPage, TP_DEF } from '../js/watchflow.js';
 import { hasCad, wkRamp, DATA_S } from '../js/watchtrainer.js';
 import { validate, compact, defaults, TRAINER_DEF, TRAINER_PAGES } from '../js/watchfields.js';
 
-test('pages: target first, then the config\'s (workout only while a workout runs); UP / DOWN and swipes page and wrap; a tap = the target page', () => {
-  const [F, K] = ride(); assert.deepEqual(tPages(F), ['target', 'body', 'stats'], 'a free ride: no workout page'); assert.equal(tPage(F), 'target');
-  ev(F, K, 1010, 'down'); assert.equal(tPage(F), 'body'); ev(F, K, 1010, 'down'); assert.equal(tPage(F), 'stats'); ev(F, K, 1010, 'down'); assert.equal(tPage(F), 'target', 'wraps');
+test('pages: target first, 1.14.0: the watt page always second, then the config\'s (workout only while a workout runs); UP / DOWN and swipes page and wrap; a tap elsewhere = nothing (1.13.6)', () => {
+  const [F, K] = ride(); assert.deepEqual(tPages(F), ['target', 'watts', 'body', 'stats'], 'a free ride: no workout page'); assert.equal(tPage(F), 'target');
+  ev(F, K, 1010, 'down'); assert.equal(tPage(F), 'watts'); ev(F, K, 1010, 'down'); assert.equal(tPage(F), 'body'); ev(F, K, 1010, 'down'); assert.equal(tPage(F), 'stats'); ev(F, K, 1010, 'down'); assert.equal(tPage(F), 'target', 'wraps');
   ev(F, K, 1010, 'up'); assert.equal(tPage(F), 'stats', 'UP wraps back'); ev(F, K, 1010, 'swipeDown'); assert.equal(tPage(F), 'body'); ev(F, K, 1010, 'swipeUp'); assert.equal(tPage(F), 'stats');
-  assert.equal(F.tr.tgt, 100, 'paging never changes the target'); ev(F, K, 1010, 'tap'); assert.equal(tPage(F), 'target');
-  ev(F, K, 1010, 'down', 'upHold'); assert.equal(F.tr.tgt, 105, 'held UP: + on any page'); assert.equal(tPage(F), 'body');
-  const [G, K2] = wkRide(); assert.deepEqual(tPages(G), ['target', 'wk', 'body', 'stats']); ev(G, K2, 1005, 'down'); assert.equal(tPage(G), 'wk');
-  G.cfg = { ...G.cfg, tp: ['stats', 'wk'] }; assert.deepEqual(tPages(G), ['target', 'stats', 'wk'], 'the config\'s order');
-  G.cfg = { ...G.cfg, tp: ['body', 'nope', 'body'] }; assert.deepEqual(tPages(G), ['target', 'body'], 'unknown and doubles left out');
-  G.cfg = { ...G.cfg, tp: [] }; assert.deepEqual(tPages(G), ['target']); ev(G, K2, 1005, 'down'); assert.equal(tPage(G), 'target', 'one page: stays');
-  const H = { ...G.cfg }; delete H.tp; G.cfg = H; assert.deepEqual(tPages(G), ['target', ...TP_DEF], 'an older config: all pages');
+  assert.equal(F.tr.tgt, 100, 'paging never changes the target'); ev(F, K, 1010, 'tap'); assert.equal(tPage(F), 'stats', '1.13.6: a tap on another page does nothing'); ev(F, K, 1010, 'swipeLeft'); assert.equal(tPage(F), 'target', 'a swipe left: the next page');
+  ev(F, K, 1010, 'down', 'down', 'upHold'); assert.equal(F.tr.tgt, 105, 'held UP: + on any page'); assert.equal(tPage(F), 'body');
+  const [G, K2] = wkRide(); assert.deepEqual(tPages(G), ['target', 'watts', 'wk', 'skip', 'body', 'stats'], '1.13.1: the skip page after the workout page while a workout runs'); ev(G, K2, 1005, 'down'); assert.equal(tPage(G), 'watts');
+  G.cfg = { ...G.cfg, tp: ['stats', 'wk'] }; assert.deepEqual(tPages(G), ['target', 'watts', 'stats', 'wk', 'skip'], 'the config\'s order, skip after the workout page');
+  G.cfg = { ...G.cfg, tp: ['body', 'nope', 'body', 'watts', 'target'] }; assert.deepEqual(tPages(G), ['target', 'watts', 'skip', 'body'], 'unknown and doubles left out; no workout page: skip right after the watt page');
+  G.cfg = { ...G.cfg, tp: [] }; assert.deepEqual(tPages(G), ['target', 'watts', 'skip'], 'a workout always has its skip page; the config cannot remove the watt page'); G.tr.pg = 0; ev(G, K2, 1005, 'down', 'down'); assert.equal(tPage(G), 'skip');
+  const [F1, K1] = ride(); F1.cfg = { ...F1.cfg, tp: [] }; assert.deepEqual(tPages(F1), ['target', 'watts']); ev(F1, K1, 1005, 'down'); assert.equal(tPage(F1), 'watts', 'the watt page stays');
+  const H = { ...G.cfg }; delete H.tp; G.cfg = H; assert.deepEqual(tPages(G), ['target', 'watts', 'wk', 'skip', ...TP_DEF.filter(x => x !== 'wk')], 'an older config: all pages');
   assert.deepEqual(TP_DEF, TRAINER_DEF);
 });
-test('START pauses and resumes on every page; BACK and MENU open the menu, which does not pause; START in the menu picks the row', () => {
-  const [F, K] = ride(); ev(F, K, 1010, 'down', 'start'); assert.equal(F.tr.st, 'pause'); assert.equal(tPage(F), 'body', 'on the body page'); ev(F, K, 1011, 'start'); assert.equal(F.tr.st, 'run');
-  ev(F, K, 1012, 'back'); assert.equal(F.scr, SCR.TEND); assert.equal(F.tr.st, 'run'); assert.equal(K.tgt, 100); assert.equal(listItems(F)[0], 'Back to ride');
-  ev(F, K, 1012, 'start'); assert.equal(F.scr, SCR.TREC); assert.equal(F.tr.st, 'run', 'START on the first row: back, still riding');
-  ev(F, K, 1013, 'start', 'menu'); assert.equal(listItems(F)[0], TEND_RESUME); ev(F, K, 1013, 'start'); assert.equal(F.tr.st, 'run', 'Resume');
+test('1.13.2 START opens the pause list on every page; Resume goes back to the page it was on; BACK and MENU do nothing', () => {
+  const [F, K] = ride(); ev(F, K, 1010, 'down', 'start'); assert.equal(F.tr.st, 'pause'); assert.equal(F.scr, SCR.PAUSE); ev(F, K, 1011, 'start'); assert.equal(F.tr.st, 'run'); assert.equal(tPage(F), 'watts', 'back on the page it was on');
+  ev(F, K, 1012, 'back', 'menu'); assert.equal(F.scr, SCR.TREC); assert.equal(F.tr.st, 'run'); assert.equal(K.tgt, 100);
 });
 test('cadence of an FTMS trainer: Indoor Bike Data without a cadence field (or always 0) takes the crank revolutions of Cycling Power; none = "--"', () => {
   // KICKR-style Indoor Bike Data: flags 0x0044 (speed, cadence, power): 32.50 km/h, 88 rpm (176 half rpm), 215 W
@@ -376,9 +385,10 @@ test('phone config: trainer pages (Target always first, not stored); validated, 
 test('Monkey C mirrors: the pages, the buttons, the menu rows, the cadence merge, the drawing', () => {
   const rd = f => readFileSync(new URL('../garmin/source/' + f, import.meta.url), 'utf8');
   const fmc = rd('Flow.mc'), tmc = rd('Trainer.mc'), dmc = rd('Draw.mc'), del = rd('FlowDelegate.mc'), fld = rd('Fields.mc'), ble = rd('TrainerBle.mc');
-  for (const f of ['function tPages(', 'function tPage(', '"Back to ride"', '"Resume"', 'cfg["tp"]']) assert.ok(fmc.includes(f), 'Flow.mc ' + f);
+  for (const f of ['function tPages(', 'function tPage(', 'const PAUSE_ROWS = ["Resume", "Save", "Discard"]', 'cfg["tp"]']) assert.ok(fmc.includes(f), 'Flow.mc ' + f);
   for (const f of ['function hasCad(', 'cadAt', 'icAt', 'ccAt', 'function ramp(', 'function kindOf(', 'WK_WARM', '"cps"']) assert.ok(tmc.includes(f), 'Trainer.mc ' + f);
-  for (const f of ['function trRing(', 'function trTarget(', 'function trWork(', 'function trBody(', 'function trBtn(', 'hasCad(', '"RIDE MENU"']) assert.ok(dmc.includes(f), 'Draw.mc ' + f);
+  for (const f of ['function trRing(', 'function trTarget(', 'function trWork(', 'function trBody(', 'function trWatts(', 'WQ_T = ["-5", "+5", "-1", "+1"]', 'hasCad(', '"DISCARD " + sp + "?"']) assert.ok(dmc.includes(f), 'Draw.mc ' + f);
+  assert.ok(!dmc.includes('function trBtn(') && del.includes('function wattQ(') && del.includes('app.input(E_ITEM, WQ_ITEM + q)') && fmc.includes('const WQ_ITEM = 4;') && fmc.includes('["target", "watts"]'), '1.14.0: the watt page');
   assert.ok(del.includes('keyAt'), 'FlowDelegate.mc: the menu behaviour is not taken while a key is held'); assert.ok(fld.includes('"tp" =>'), 'Fields.mc default tp'); assert.ok(ble.includes('"cps"'));
 });
 
@@ -450,15 +460,15 @@ test('27.11.4 a workout ended early: the interval under way counts in part, a re
 });
 
 test('27.11.4 the summary\'s pages: overview, intervals (a workout with one ridden), heart rate, power; UP / DOWN / swipes wrap, a tap = next, START / BACK / DONE done', () => {
-  const [F, K] = ride(); secs(F, K, 90); ev(F, K, F.tr.ts, 'back'); ev(F, K, F.tr.ts, ['item', listItems(F).indexOf('Finish & save')]);
+  const [F, K] = ride(); secs(F, K, 90); ev(F, K, F.tr.ts, 'start'); ev(F, K, F.tr.ts, ['item', listItems(F).indexOf('Save')]);
   assert.equal(F.scr, SCR.TSUM); assert.deepEqual(tsPages(F), ['ov', 'hr', 'pw'], 'a free ride'); assert.equal(F.tsum.wn, ''); assert.equal(typeof F.tsum.b30, 'number'); assert.equal(F.tsum.b300, 0);
   assert.ok(F.out.some(o => o.k === 'saveAct'), 'saved as before'); assert.equal(F.tbody.type, 'VirtualRide');
   const pg = []; for (const e of ['down', 'down', 'down', 'up', 'swipeUp', 'swipeDown', 'swipeDown', 'tap']) { handle(F, e, F.tr ? 0 : 2000); pg.push(F.sel); }
   assert.deepEqual(pg, [1, 2, 0, 2, 0, 2, 1, 2]); assert.equal(F.scr, SCR.TSUM, 'a tap on the last page is the next page (DONE: the delegate sends done)');
   handle(F, 'done', 2000); assert.equal(F.scr, SCR.HOME); assert.equal(F.sel, 0);
-  for (const e of ['start', 'back', 'swipeRight']) { const [G, K2] = ride(); secs(G, K2, 20); ev(G, K2, G.tr.ts, 'back'); ev(G, K2, G.tr.ts, ['item', listItems(G).indexOf('Finish & save')]); handle(G, 'down', 2000); handle(G, e, 2000); assert.equal(G.scr, SCR.HOME, e); }
+  for (const e of ['start', 'back', 'swipeRight']) { const [G, K2] = ride(); secs(G, K2, 20); ev(G, K2, G.tr.ts, 'start'); ev(G, K2, G.tr.ts, ['item', listItems(G).indexOf('Save')]); handle(G, 'down', 2000); handle(G, e, 2000); assert.equal(G.scr, SCR.HOME, e); }
   // the built-in 30 / 15: after its warm-up a few intervals, then Finish & save: the intervals page
-  const [H, K3] = wkRide(); secs(H, K3, 1300); ev(H, K3, H.tr.ts, 'back'); ev(H, K3, H.tr.ts, ['item', listItems(H).indexOf('Finish & save')]);
+  const [H, K3] = wkRide(); secs(H, K3, 1300); ev(H, K3, H.tr.ts, 'start'); ev(H, K3, H.tr.ts, ['item', listItems(H).indexOf('Save')]);
   const s = H.tsum; assert.deepEqual(tsPages(H), ['ov', 'iv', 'hr', 'pw']); assert.equal(s.wn, '30/15, 3 x 13'); assert.equal(s.ivN, 39); assert.equal(s.uS, true); assert.equal(s.uN, 3);
   assert.ok(s.ivD >= 2 && s.iw.length >= s.ivD && s.iw.length <= s.ivD + 1); assert.equal(H.wkSum, null); assert.equal(H.wk, null);
 });
@@ -482,7 +492,6 @@ import { render } from './watch-layout.mjs';
 import { SCENES } from './watch-scenes.mjs';
 import { Dc } from '../js/watchdc.js';
 import { screen, palette } from '../js/watchscreens.js';
-import { TEND_W } from '../js/watchflow.js';
 const scText = (id, k = 1) => render(SCENES.find(x => x[0] === id), 'fenix8solar47mm', k).texts;
 const has = (tx, t) => tx.some(x => x.t === t);
 
@@ -520,18 +529,202 @@ test('27.11.5 heart rate page: AVG / MAX, zones Z5 on top .. Z1 with their time,
   screen(dc, F, palette(false), 0, null, { hasTouch: true }); assert.ok(has(dc.texts, '1:02') && has(dc.texts, '1:00'), 'an hour and more: h:mm');
 });
 
-test('27.11.5 ride menu: +5 W / -5 W change the target (a workout: its offset) like the target page\'s + / -, the menu stays open', () => {
-  const [F, K] = ride(); ev(F, K, 1010, 'back'); assert.equal(TEND_W, 5); const w0 = F.tr.tgt;
-  ev(F, K, 1010, ['item', 1], ['item', 1]); assert.equal(F.scr, SCR.TEND, 'still the menu'); assert.equal(F.tr.tgt, w0 + 10); assert.equal(K.tgt, w0 + 10, 'sent');
-  ev(F, K, 1011, 'down', 'down', 'start'); assert.equal(F.sel, 2); assert.equal(F.tr.tgt, w0 + 5); assert.equal(F.scr, SCR.TEND);
-  F.tr.step = 25; ev(F, K, 1011, ['item', 1]); assert.equal(F.tr.tgt, w0 + 10, 'always 5 W, whatever the page\'s step'); assert.equal(F.tr.step, 25);
-  const [G, K2] = wkRide(); secs(G, K2, 30); ev(G, K2, G.tr.ts, 'back'); const a0 = G.tr.tgt;
-  ev(G, K2, G.tr.ts, ['item', 1], ['item', 1], ['item', 1], ['item', 2]); assert.equal(G.tr.tgt, a0 + 10); assert.equal(G.scr, SCR.TEND);
-  assert.equal(G.wk.ea + G.wk.ha, 10, 'the offset of the step now');
-  const dc = new Dc({ dev: 'fenix8solar47mm', scale: 1 }); screen(dc, G, palette(false), G.tr.ts, null, { hasTouch: true });
-  assert.ok(dc.texts.some(x => x.t.includes(G.tr.tgt + ' W (+10)')), 'the menu shows the target and the offset');
-  const [H, K3] = ride(); ev(H, K3, 1010, 'start', 'back', ['item', 1]); assert.equal(H.tr.st, 'pause', 'paused stays paused'); assert.equal(H.scr, SCR.TEND);
+test('1.14.0 the watts change on the watt page only (its four buttons) and by UP / DOWN held (a workout: its offset); the ride menu is gone', () => {
+  const [F, K] = ride(); const w0 = F.tr.tgt; F.tr.step = 5;
+  ev(F, K, 1010, P5, P5, ['item', 1]); assert.equal(F.tr.tgt, w0, 'the target page: nothing'); wp(F);
+  ev(F, K, 1010, P5, P5); assert.equal(F.scr, SCR.TREC); assert.equal(F.tr.tgt, w0 + 10); assert.equal(K.tgt, w0 + 10, 'sent');
+  ev(F, K, 1011, M5); assert.equal(F.tr.tgt, w0 + 5, '-5');
+  ev(F, K, 1011, 'down', 'upHold'); assert.equal(tPage(F), 'body', 'another page'); assert.equal(F.tr.tgt, w0 + 10, 'UP held: + one step on any page'); ev(F, K, 1011, P5); assert.equal(F.tr.tgt, w0 + 10, 'the buttons only on their page'); ev(F, K, 1011, 'downHold'); assert.equal(F.tr.tgt, w0 + 5);
+  const [G, K2] = wkRide(); secs(G, K2, 30); const a0 = G.tr.tgt; G.tr.step = 5; wp(G);
+  ev(G, K2, G.tr.ts, P5, P5, P1); assert.equal(G.tr.tgt, a0 + 11); assert.equal(G.wk.ea + G.wk.ha, 11, 'a workout: the offset of the step now');
+  for (let i = 0; i < 40; i++) ev(G, K2, G.tr.ts, P5); assert.equal(G.wk.ea, 150, 'the offset at most +150 W, as held');
   const fmc = readFileSync(new URL('../garmin/source/Flow.mc', import.meta.url), 'utf8'), tmc = readFileSync(new URL('../garmin/source/Trainer.mc', import.meta.url), 'utf8');
-  for (const f of ['"+5 W", "-5 W"', 'const TEND_W = 5;', 'function tPlus(', 'tPlus(i == 1 ? TEND_W : -TEND_W, now)', 'tPlus(plus ? R.step : -R.step, now)']) assert.ok(fmc.includes(f), 'Flow.mc ' + f);
-  assert.ok(tmc.includes('function nextBy(') && tmc.includes('o["ivS"]') && tmc.includes('o["udn"]'), 'Trainer.mc');
+  for (const f of ['function tPlus(', 'function tAdd(', 'tPlus(ev == E_UP_HOLD ? R.step : -R.step, now)', 'PAUSE_ROWS']) assert.ok(fmc.includes(f), 'Flow.mc ' + f);
+  for (const f of [/S_TEND/, /TEND_W/, /\btConf\b/, /"\+5 W"/, /R\.nextStep\(\)/]) assert.ok(!f.test(fmc), 'Flow.mc without ' + f);
+  assert.ok(tmc.includes('function nextBy(') && tmc.includes('o["ivS"]') && tmc.includes('o["udn"]') && tmc.includes('var wq as Number = -1;'), 'Trainer.mc');
+});
+
+/* ---- 1.13.1: the SKIP page (the owner: "a screen where I can skip a lap by tapping, when I am warmed up already, not on a button") ---- */
+import { wkSkip, wkLeft, wkTotLeft } from '../js/watchtrainer.js';
+const skipPg = F => { F.tr.pg = tPages(F).indexOf('skip'); assert.equal(tPage(F), 'skip'); };
+test('1.13.1 SKIP: a tap on the pill ends the step now, the next one starts at once (its target to the trainer, a tap felt); the page stays', () => {
+  const [F, K] = wkRide(); secs(F, K, 30); const W = F.wk, i0 = W.i, t = F.tr.t, tl = wkTotLeft(W, t), left = wkLeft(W, t);
+  assert.ok(left > 0); skipPg(F); F.cues.length = 0;
+  ev(F, K, F.tr.ts, ['item', 3]); assert.equal(W.i, i0 + 1, 'the next step'); assert.equal(W.s0, t, 'starts now'); assert.equal(W.skp, left, 'its seconds left are left out');
+  assert.equal(wkTotLeft(W, t), tl - left, 'the time left without them'); assert.equal(wkLeft(W, t), W.dur[i0 + 1], 'the whole next step');
+  assert.equal(F.tr.tgt, WT.wkTarget(W, t) + (W.hard[W.i] ? W.ha : W.ea), 'the ERG target follows'); assert.equal(K.tgt, F.tr.tgt, 'sent');
+  assert.ok(F.cues.includes('tap')); assert.equal(tPage(F), 'skip', 'the page stays for the next skip');
+  secs(F, K, 5); assert.equal(W.i, i0 + 1, 'the clock goes on from the new step'); assert.equal(wkLeft(W, F.tr.t), W.dur[i0 + 1] - 5);
+});
+test('1.13.1 SKIP is touch only: START, UP / DOWN, held + / -, a tap elsewhere never skip; a free ride has no SKIP page', () => {
+  const [F, K] = wkRide(); secs(F, K, 10); const W = F.wk, i0 = W.i; skipPg(F);
+  ev(F, K, F.tr.ts, 'upHold', 'downHold'); assert.equal(W.i, i0); assert.equal(tPage(F), 'skip');
+  ev(F, K, F.tr.ts, 'start'); assert.equal(F.tr.st, 'pause'); ev(F, K, F.tr.ts, 'start'); assert.equal(F.tr.st, 'run'); assert.equal(W.i, i0, 'START pauses / resumes');
+  ev(F, K, F.tr.ts, 'down'); assert.notEqual(tPage(F), 'skip', 'DOWN pages on'); assert.equal(W.i, i0); skipPg(F);
+  ev(F, K, F.tr.ts, 'tap'); assert.equal(tPage(F), 'skip', '1.13.6: a tap elsewhere: nothing'); assert.equal(W.i, i0);
+  ev(F, K, F.tr.ts, 'down', ['item', 3]); assert.equal(W.i, i0, 'the pill only works on the SKIP page');
+  const [G] = ride(); assert.ok(!tPages(G).includes('skip'));
+});
+test('1.13.1 SKIP: a skipped interval is ended early, not done (no repetition counted); the last step cannot be skipped', () => {
+  const [F, K] = wkRide(); const W = F.wk; skipPg(F);
+  while (!(W.un[W.i] >= 0)) ev(F, K, F.tr.ts, ['item', 3]); // skip the warm-up to the first interval
+  const i0 = W.i, iv0 = W.ivD, u = W.un[i0], dn0 = W.uDn[u], n0 = W.iw.length; secs(F, K, IV_SKIP + 3); assert.ok(W.cPn > 0 && W.i === i0);
+  ev(F, K, F.tr.ts, ['item', 3]); assert.equal(W.ivD, iv0, 'not done'); assert.equal(W.uDn[u], dn0); assert.equal(W.iw.length, n0 + 1, 'ridden in part: its bar'); assert.equal(W.cK, -1);
+  let k = 0; while (!(W.un[W.i] >= 0) && k++ < 50) secs(F, K, 1); // ride on to the next interval and through it
+  const i1 = W.i; secs(F, K, W.dur[i1] + 1); assert.equal(W.ivD, iv0 + 1, 'a whole interval counts');
+  while (W.i < W.dur.length - 1) assert.ok(wkSkip(W, F.tr.t, 0)); const s = W.skp;
+  assert.equal(wkSkip(W, F.tr.t, 0), false, 'the last step: nothing'); assert.equal(W.skp, s); ev(F, K, F.tr.ts, ['item', 3]); assert.equal(W.i, W.dur.length - 1);
+});
+test('1.13.1 SKIP in Monkey C: TWork.skip, Flow.wkSkip, the page, the pill (Draw gK0 / gK1 / gKw, FlowDelegate PK_SKIP E_ITEM 3)', () => {
+  const rd = f => readFileSync(new URL('../garmin/source/' + f, import.meta.url), 'utf8'), tmc = rd('Trainer.mc'), fmc = rd('Flow.mc'), dmc = rd('Draw.mc'), dg = rd('FlowDelegate.mc');
+  for (const s of ['function skip(t as Number, hr as Number) as Boolean', 'skp += s0 + dur[k] - t; s0 = t; i = k + 1;', 'var x = tot - skp - t;']) assert.ok(tmc.includes(s), s);
+  for (const s of ['function wkSkip(now as Number)', 'o.add("skip")', 'if (tPage().equals("skip")) { wkSkip(now); }']) assert.ok(fmc.includes(s), s);
+  for (const s of ['function trSkip(', '"SKIP STEP|SKIP"', '"Last step"', '$.gK0 = ']) assert.ok(dmc.includes(s), s);
+  assert.ok(dg.includes('app.input(E_ITEM, 3);'), 'FlowDelegate: the SKIP pill skips at once');
+});
+
+/* ---- 1.13.1 (the owner on the fenix 8: a trainer free ride ended by itself after some minutes, the ride lost): garmin/tests/ZzSmokeTest.mc
+ *      smokeTrainerLong, the same 30 minutes in the twin: second by second, the trainer's data several times a second, no GPS ---- */
+test('1.13.1 a 30 minute free ride, tick by tick: BLE power / cadence, heart rate, pages, a pause, a lost link; every frame drawn, nothing grows', () => {
+  const [F, K] = ride(); assert.equal(F.scr, SCR.TREC); assert.equal(F.wk, null);
+  const P = palette(false); let revs = 0, ct = 0, paused = 0, t = F.tr.ts;
+  for (let s = 0; s < 1800; s++) {
+    t++; const pw = 150 + (s * 37) % 250, cad = 80 + s % 20; revs = (revs + 1) % 65536; ct = (ct + 700) % 65536;
+    handle(F, 'ble', t, { k: 'ind', ch: 'ibd', v: [0x44, 0x00, 0xE8, 0x03, (cad * 2) % 256, (cad * 2) >> 8, pw % 256, pw >> 8] });
+    handle(F, 'ble', t, { k: 'ind', ch: 'cpm', v: [0x20, 0x00, pw % 256, pw >> 8, revs % 256, revs >> 8, ct % 256, ct >> 8] });
+    handle(F, 'hr', t, 120 + s % 50);
+    for (let q = 0; q < 5; q++) { handle(F, 'tick', t); radio(F, K, t); }
+    if (s % 120 === 60) ev(F, K, t, 'down');
+    if (s === 600 || s === 630) ev(F, K, t, 'start');
+    if (s >= 600 && s < 630) paused++;
+    if (s === 900) handle(F, 'ble', t, { k: 'drop' }); // the link lost: the trainer answers the reconnect (radio)
+    const dc = new Dc({ dev: 'fenix8solar47mm' }); screen(dc, F, P, t, null, { hasTouch: true });
+    assert.ok(dc.texts.length >= 3, `second ${s}: drawn`); // 1.14.1: the pause list as the native list (title, Resume, Save; Discard below the bezel)
+  }
+  const R = F.tr; assert.equal(F.scr, SCR.TREC); assert.ok(R, 'still riding');
+  assert.ok(Math.abs(R.t - (1800 - paused)) <= 2, `every second counted: ${R.t}`);
+  assert.ok(R.s.pw.length <= SER_MAX && R.s.pw.length === R.s.hr.length && R.p30.length <= 30, 'the series stay bounded');
+  assert.equal(shown(F.link), 'ready', 'the link came back');
+  assert.ok(F.link.act.length < 50, 'no actions pile up');
+  ev(F, K, t, 'start'); ev(F, K, t, ['item', listItems(F).indexOf('Save')]); assert.equal(F.scr, SCR.TSUM); assert.ok(F.tbody, 'saved with its upload');
+});
+test('1.13.1 Monkey C: a trainer ride survives refused device calls; the system closing the app saves the ride first; no frame per BLE notification', () => {
+  const rd = f => readFileSync(new URL('../garmin/' + f, import.meta.url), 'utf8'), rec = rd('source/Recorder.mc'), app = rd('source/RideframeApp.mc'), ble = rd('source/TrainerBle.mc'), sm = rd('tests/ZzSmokeTest.mc');
+  for (const s of ['catch (e) { System.println("rec: no trainer session"); s = null; }', 'catch (e) { laps = T.lapN; System.println("rec: trainer start / stop / lap"); }', 'catch (e) { System.println("fit: trainer values");',
+    'catch (e) { System.println("rec: session not closed"); }']) assert.ok(rec.includes(s), s);
+  const st = app.slice(app.indexOf('function onStop('), app.indexOf('function now()')); assert.ok(st.indexOf('recorder.shutdown()') < st.indexOf('Storage.setValue("queue"'), 'onStop: the ride first');
+  assert.ok(app.includes('if (!"ind".equals(d["k"])) { navSync(); pending = true; WatchUi.requestUpdate(); }')); assert.ok(ble.includes('if (us == null) { continue; }'));
+  assert.ok(sm.includes('function smokeTrainerLong(') && sm.includes('for (var s = 0; s < 1800; s++)'));
+});
+
+/* ---- 1.14.0 (the owner): a workout's first page, the reps and sets left at one glance (js/watchtrainer.js wkPos / wkCount / wkLastRep,
+ *      js/watchscreens.js trNow; garmin Trainer.mc TWork.posOf / count / lastRep, Draw.mc trNow) ---- */
+import { wkPos, wkCount, wkLastRep } from '../js/watchtrainer.js';
+import { screen as drawScreen, palette as palOf } from '../js/watchscreens.js';
+import { Dc as WDc } from '../js/watchdc.js';
+/** every step's counter, in order, neighbours that are the same once */
+const counts = W => { const r = []; for (let i = 0; i < W.dur.length; i++) { W.i = i; const c = wkCount(W); if (r.at(-1) !== c) r.push(c); } W.i = 0; return r; };
+test('1.14.0 counters: 3 x 13 x 30/15 (sets of reps), 5 x 5 min (reps), a ramp test and one long interval (steps); the server folds flat steps into repeats', () => {
+  const B = newWk(wkFallback(250)), c = counts(B);
+  assert.deepEqual(c.slice(0, 10), ['STEP 1/11', 'STEP 2/11', 'STEP 3/11', 'STEP 4/11', 'STEP 5/11', 'STEP 6/11', 'STEP 7/11', 'STEP 8/11', 'STEP 9/11', 'SET 1/3, REP 1/13|SET 1/3 REP 1/13|REP 1/13'], 'the warm-up: the workout\'s entries, a repeat counted once');
+  assert.ok(c.includes('SET 2/3, REP 7/13|SET 2/3 REP 7/13|REP 7/13') && c.includes('SET 1/3'), 'the rest between the sets: the set'); assert.equal(c.at(-1), 'STEP 11/11', 'the cool-down');
+  let last = -1; for (let i = 0; i < B.dur.length; i++) { B.i = i; if (wkLastRep(B)) { assert.equal(last, -1, 'one step only'); last = i; } }
+  assert.equal(B.lab[last], '30/15'); assert.deepEqual(wkPos(B, last), [12, 13, 2, 3], 'rep 13/13 of set 3/3 (the float of the last rep is trimmed)');
+  // the same workouts as js/workouts.js steps, flat, folded by the server (wkFromRide -> wkCompact), then expanded on the watch
+  const hard = s => s.pct >= 100, flat = (n, on, off) => { const r = []; for (let k = 0; k < n; k++) { r.push({ dur: on, pct: 120, label: 'VO2 ' + (k + 1) + '/' + n }); if (k < n - 1) r.push({ dur: off, pct: 50, label: 'Easy' }); } return r; };
+  const five = newWk(wkFromRide({ id: '5x5', name: '5 x 5 min', steps: [{ dur: 600, pct: 60, label: 'Warm-up' }, ...flat(5, 300, 300), { dur: 600, pct: 50, label: 'Cool-down' }] }, 250, hard));
+  assert.deepEqual(counts(five), ['STEP 1/3', 'REP 1/5', 'REP 2/5', 'REP 3/5', 'REP 4/5', 'REP 5/5', 'STEP 3/3'], '5 x 5 min: reps, no sets');
+  const sets = []; for (let s = 0; s < 3; s++) { sets.push(...flat(13, 30, 15)); if (s < 2) sets.push({ dur: 180, pct: 50, label: 'Rest' }); }
+  const t313 = newWk(wkFromRide({ id: '313', name: '3 x 13', steps: [{ dur: 600, pct: 60, label: 'Warm-up' }, ...sets] }, 250, hard));
+  assert.ok(counts(t313).includes('SET 3/3, REP 13/13|SET 3/3 REP 13/13|REP 13/13'), '3 x 13 flat: folded into sets of reps'); t313.i = t313.dur.length - 1; assert.ok(wkLastRep(t313));
+  const ramp = newWk({ id: 'rp', n: 'Ramp test', s: [[1200, 100, 400, 1, 'Ramp']] }); assert.deepEqual(counts(ramp), ['STEP 1/1']); assert.equal(wkLastRep(ramp), false);
+  const one = newWk({ id: 'e', n: 'Endurance', s: [[600, 150, null, 0, 'Warm-up'], [3600, 200, null, 1, 'Z2'], [300, 120, null, 0, 'Cool-down']] }); assert.deepEqual(counts(one), ['STEP 1/3', 'STEP 2/3', 'STEP 3/3']);
+  // the page: drawn on every watch, the counter on top, the time left, "LAST REP"
+  const [F] = wkRide(); const W = F.wk; W.i = last; W.s0 = 0; F.tr.t = 10; F.tr.pg = 0; F.scr = SCR.TREC; wkAt(W, 0);
+  for (const dev of ['fenix8solar47mm', 'fr265', 'fenix7pro']) { const dc = new WDc({ dev }); drawScreen(dc, F, palOf(false), 1100, null, { hasTouch: true }); const t = dc.texts.map(x => x.t); assert.ok(t.some(x => /^SET 3\/3/.test(x) || x === 'REP 13/13'), dev + ': the counter ' + t.join(' ')); assert.ok(t.includes('LAST REP'), dev + ': LAST REP'); }
+  const tmc = readFileSync(new URL('../garmin/source/Trainer.mc', import.meta.url), 'utf8'), dmc = readFileSync(new URL('../garmin/source/Draw.mc', import.meta.url), 'utf8');
+  for (const f of ['js: wkPack(ctx)', 'js: wkPos(W, i)', 'js: wkCount(W)', 'js: wkLastRep(W)', 'ctx.add([r, nn, rc, st] as Array<Number>)', 'if (ctx.size() == 0 && dur.size() > d0) { topN++; }']) assert.ok(tmc.includes(f), 'Trainer.mc ' + f);
+  for (const f of ['function trNow(', 'function arcR(', 'linkMarks(dc, F, S, P, now, wn ? S * 0.125 : S * 0.046)']) assert.ok(dmc.includes(f), 'Draw.mc ' + f);
+});
+
+/* ---- 1.14.0 (the coordinator, 08.12.): the workout as ridden in the upload (wk, wid, st) for Strava's title and intervals, a lap in the
+ *      FIT at every step boundary (TRide.lapN, Recorder.mc). The server's check is a COPY of validateAct / steps of tools/watch-feed.mjs on
+ *      the branch origin/strava-workout (5ae3867), only the Strava type list and the 60-day window left out: the branches must be combined ---- */
+import { wkSteps, stLen, wkBody, ST_JSON } from '../js/watchtrainer.js';
+const FEED = (() => {
+  const clean = (s, n) => String(s ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().replace(/\s+/g, ' ').slice(0, n);
+  const ACT = { id: 1, type: 1, start: 1, duration: 1, moving: 1, dist: 1, climb: 1, hr: 1, maxHr: 1, kcal: 1, power: 0, laps: 0, maxPower: 0, np: 0, kj: 0, cad: 0, s: 0, wk: 0, wid: 0, st: 0 };
+  const ST_MAX = 400, ST_HI = [86400, 86400, 86400, 3000, 3, 3000, 250, 250];
+  function steps(st) {
+    if (st == null) return null;
+    if (!Array.isArray(st) || !st.length || st.length > ST_MAX) throw new Error(`st: 1 to ${ST_MAX} steps.`);
+    return st.map(x => {
+      if (!Array.isArray(x) || x.length < 8 || x.length > 9) throw new Error('st: [at, t, d, w, k, aw, ahr, acad, label?] each.');
+      const v = x.slice(0, 8).map((n, i) => { if (typeof n !== 'number' || !Number.isFinite(n) || n < (i === 0 ? -1 : 0) || n > ST_HI[i]) throw new Error(`st: value ${i + 1} out of range.`); return Math.round(n); });
+      if (x.length === 9) { if (typeof x[8] !== 'string') throw new Error('st: the label is a string.'); const l = clean(x[8], 24); if (l) v.push(l); }
+      return v;
+    });
+  }
+  const SER = { pw: 3000, cad: 250, hr: 250, tgt: 2000 }, SER_MAX = 400;
+  function series(s) {
+    if (s == null) return null;
+    if (typeof s !== 'object' || Array.isArray(s)) throw new Error('s: { dt, pw, cad, hr, tgt }.');
+    for (const k of Object.keys(s)) if (k !== 'dt' && !Object.hasOwn(SER, k)) throw new Error(`s: unknown key "${clean(k, 20)}".`);
+    if (!Number.isInteger(s.dt) || s.dt < 1 || s.dt > 600) throw new Error('s.dt: 1 to 600 s.');
+    const n = Array.isArray(s.pw) ? s.pw.length : -1; if (n < 1 || n > SER_MAX) throw new Error(`s.pw: 1 to ${SER_MAX} values.`);
+    const out = { dt: s.dt };
+    for (const [k, hi] of Object.entries(SER)) { const a = s[k] ?? (k === 'pw' ? null : Array(n).fill(0)); if (!Array.isArray(a) || a.length !== n) throw new Error(`s.${k}: ${n} values like s.pw.`); if (a.some(v => typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > hi)) throw new Error(`s.${k}: 0 to ${hi}.`); out[k] = a.map(Math.round); }
+    return out;
+  }
+  return b => {
+    if (!b || typeof b !== 'object' || Array.isArray(b)) return { error: 'Body must be a JSON object.' };
+    for (const k of Object.keys(b)) if (!Object.hasOwn(ACT, k)) return { error: `unknown key "${clean(k, 20)}".` };
+    for (const [k, req] of Object.entries(ACT)) if (req && b[k] == null) return { error: k + ' missing.' };
+    if (typeof b.id !== 'string' || !/^[A-Za-z0-9_-]{6,40}$/.test(b.id)) return { error: 'id' }; if (b.type !== 'VirtualRide') return { error: 'type' };
+    const num = (k, lo, hi) => { const v = b[k]; if (v == null) return 0; if (typeof v !== 'number' || !Number.isFinite(v) || v < lo || v > hi) throw new Error(`${k}: ${lo} to ${hi}.`); return Math.round(v); };
+    try {
+      if (typeof b.start !== 'number' || !(b.start > 0)) return { error: 'start: Unix seconds.' };
+      const v = { duration: num('duration', 1, 86400), moving: num('moving', 0, 86400), dist: num('dist', 0, 1e6), climb: num('climb', 0, 20000), hr: num('hr', 0, 250), maxHr: num('maxHr', 0, 250), kcal: num('kcal', 0, 20000),
+        power: num('power', 0, 3000), laps: num('laps', 0, 1000), maxPower: num('maxPower', 0, 3000), np: num('np', 0, 3000), kj: num('kj', 0, 20000), cad: num('cad', 0, 250), s: series(b.s), st: steps(b.st),
+        wk: b.wk == null ? '' : typeof b.wk === 'string' ? clean(b.wk, 60) : null, wid: b.wid == null ? '' : typeof b.wid === 'string' && /^[\w-]{1,64}$/.test(b.wid) ? b.wid : null };
+      if (v.wk === null) return { error: 'wk: the workout title (text).' }; if (v.wid === null) return { error: 'wid: a workout id.' };
+      if (v.moving > v.duration + 60) return { error: 'moving: at most the duration.' };
+      return v;
+    } catch (e) { return { error: e.message }; }
+  };
+})();
+test('1.14.0 the upload of a workout ride: wk, wid, st per planned step (pause, +5 offset, skip, ended early) passes the server\'s check; a lap per step boundary', () => {
+  const [F, K] = wkRide(); const W = F.wk; handle(F, 'hr', 1005, 140);
+  secs(F, K, 100); assert.equal(F.tr.lapN, 0, 'no boundary yet');
+  ev(F, K, F.tr.ts, 'start'); assert.equal(F.scr, SCR.PAUSE); secs(F, K, 40); assert.equal(F.tr.t, 100, 'paused: the clock stands'); ev(F, K, F.tr.ts, 'start'); assert.equal(F.scr, SCR.TREC);
+  secs(F, K, 50); wp(F); ev(F, K, F.tr.ts, P5); secs(F, K, 30); // the warm-up ramp: 150 s, the last 30 at +5
+  skipPg(F); ev(F, K, F.tr.ts, ['item', 3]); assert.equal(W.i, 1, 'skipped the rest of the warm-up'); assert.equal(F.tr.lapN, 1, 'a lap at the skip');
+  secs(F, K, 180 + 10); assert.equal(W.i, 2, 'the build ridden through, 10 s of spin'); assert.equal(F.tr.lapN, 2, 'a lap at the step boundary');
+  ev(F, K, F.tr.ts, 'start', 'down', 'start'); assert.equal(F.scr, SCR.TSUM, 'Save: ended early');
+  const b = F.tbody; assert.equal(b.wk, '30/15, 3 x 13'); assert.equal(b.wid, 'c_30_15_3x13'); assert.equal(b.st.length, W.dur.length, 'one row per planned step');
+  const [w0, w1, w2, w3] = b.st;
+  assert.deepEqual(w0.slice(0, 3), [0, 180, 480], 'the warm-up from second 0, 180 s ridden (the pause not), 480 planned'); assert.equal(w0[4], 2, 'a warm-up'); assert.equal(w0[8], 'Warm-up');
+  assert.deepEqual(w1.slice(0, 3), [180, 180, 180], 'the build from the skip on, all of it'); assert.deepEqual(w2.slice(0, 3), [360, 10, 120], 'the spin: 10 s, then saved');
+  assert.equal(w3[0], -1, 'never ridden'); assert.equal(w3[1], 0); assert.ok(b.st.slice(3).every(x => x[0] === -1), 'everything after: -1');
+  assert.equal(b.st.reduce((a, x) => a + x[1], 0), b.moving, 'the seconds add up to the moving time');
+  assert.ok(w0[6] === 140 && w2[6] === 140, 'the heart rate in each'); assert.equal(w0[5], 0, 'no power from the pretend trainer: 0 = unknown');
+  // the warm-up's target held: time-weighted with the +5 of its last 30 s (the ramp 100 -> 188 W over 480 s at 250 W FTP)
+  let sum = 0; for (let t = 0; t < 180; t++) sum += wkTarget({ ...W, i: 0, s0: 0, ha: 0, ea: t >= 150 ? 5 : 0 }, t + 1); assert.ok(Math.abs(w0[3] - Math.round(sum / 180)) <= 1, `held ${w0[3]} ~ ${Math.round(sum / 180)}`);
+  const v = FEED({ ...b, id: 'w' + b.id.padStart(8, '0'), start: Math.round(Date.now() / 1000) }); assert.ok(!v.error, v.error); assert.equal(v.st.length, W.dur.length); assert.equal(v.wk, b.wk); assert.equal(v.wid, b.wid);
+  assert.ok(JSON.stringify(b.st).length === stLen(b.st) && stLen(b.st) <= ST_JSON, 'stLen = the JSON length, under the limit'); assert.ok(JSON.stringify(b).length < 16384, 'the body under 16 KB');
+  // a free ride: none of it
+  const [G, K2] = ride(); secs(G, K2, 30); ev(G, K2, G.tr.ts, 'start', 'down', 'start'); assert.ok(!('wk' in G.tbody) && !('st' in G.tbody) && G.tr === null); assert.ok(!FEED({ ...G.tbody, id: 'abcdef12', start: 1 }).error);
+});
+test('1.14.0 the steps\' size: labels go first above ST_JSON, then the steps (wk / wid stay); a workout ended before it started its second step', () => {
+  const big = { id: 'big', n: 'B'.repeat(80), s: [[66, [[30, 300, null, 1, 'A long label for the interval'], [15, 100, null, 0, 'Another long recovery label'], [5, 150, null, 0, 'Third long label of a step']], 0]] };
+  const W = newWk(big); assert.equal(W.dur.length, 198); const b = wkBody({}, W);
+  assert.equal(b.wk.length, 60, 'the title at most 60'); assert.equal(b.wid, 'big'); assert.ok(b.st && b.st.every(x => x.length === 8), 'labels left out'); assert.ok(stLen(b.st) <= ST_JSON);
+  const W4 = newWk({ id: 'huge', n: 'H', s: [[100, [[1, 300, null, 1, 'x'], [1, 100, null, 0, 'y'], [1, 300, null, 1, 'x'], [1, 100, null, 0, 'y']], 0]] }); assert.equal(W4.dur.length, 400); W4.sq = W4.dur.map((d, k) => [k * 100, 9999, 1, 300, 1, 299, 160, 95]); const b4 = wkBody({}, W4);
+  assert.ok(!('st' in b4) && b4.wk === 'H', 'too big even without labels: no steps, the title stays'); assert.ok(stLen(wkSteps(W4, false)) > ST_JSON);
+  const W2 = newWk({ id: 'odd id!', n: '', s: [[60, 100, null, 0, 'Say "hi"'], [60, 200, null, 1, 'B']] }); const b2 = wkBody({}, W2);
+  assert.equal(b2.wid, undefined, 'an id the server would refuse is left out'); assert.equal(b2.wk, 'Workout'); assert.deepEqual(b2.st[0], [-1, 0, 60, 100, 0, 0, 0, 0], 'a label with a quote is left out'); assert.equal(b2.st[1][8], 'B');
+  const mc = readFileSync(new URL('../garmin/source/Trainer.mc', import.meta.url), 'utf8'), fm = readFileSync(new URL('../garmin/source/Flow.mc', import.meta.url), 'utf8'), rm = readFileSync(new URL('../garmin/source/Recorder.mc', import.meta.url), 'utf8');
+  for (const f of ['js: wkStSec(', 'js: wkSteps(', 'js: stLen(', 'js: wkBody(', `const ST_JSON = ${ST_JSON};`, 'var lapN as Number = 0;']) assert.ok(mc.includes(f), 'Trainer.mc ' + f);
+  for (const f of ['W.stSec(', 'W.toBody(', 'R.lapN++']) assert.ok(fm.includes(f), 'Flow.mc ' + f);
+  assert.ok(rm.includes('T.lapN > laps') && rm.includes('ts.addLap()'), 'Recorder.mc: a lap in the FIT at every step boundary');
 });

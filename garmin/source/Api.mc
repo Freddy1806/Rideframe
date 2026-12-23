@@ -35,8 +35,11 @@ class Api {
     function setup(done as Method) as Void { add(Communications.HTTP_REQUEST_METHOD_GET, "/api/watch/strength/setup", null, done); }
     // 27.11.: GET /api/watch/rides -> { ftp, rides: [{ id, n, s: [[sec, w, w2 | null, hard, label] | [n, [...], trim]], ri?, ro? }] } (tools/watch-api.mjs rideWorkouts)
     function rides(done as Method) as Void { add(Communications.HTTP_REQUEST_METHOD_GET, "/api/watch/rides", null, done); }
-    // 1.12.1: GET /api/watch/today -> { today: { id, n, sp, min, s?, c? } | null, sug: [{ id, n, sp, min, why, s?, c? }] } (tools/watch-today.mjs)
+    // 1.12.1: GET /api/watch/today -> { today: { id, n, sp, min, s?, c? } | null, sug: [{ id, n, sp, min, why, s?, c? }] } (tools/watch-today.mjs;
+    // 1.14.1: the watch ignores sug)
     function today(done as Method) as Void { add(Communications.HTTP_REQUEST_METHOD_GET, "/api/watch/today", null, done); }
+    // 1.14.0: GET /api/watch/me -> { name, label }: the account's name for the menu's Connected row (tools/watch-api.mjs op "me")
+    function account(done as Method) as Void { add(Communications.HTTP_REQUEST_METHOD_GET, "/api/watch/me", null, done); }
     // GET /api/watch/summary -> { pts, prev, delta, sessions, strength, streak }
     function summary(done as Method) as Void { add(Communications.HTTP_REQUEST_METHOD_GET, "/api/watch/summary", null, done); }
     // GET /api/watch/config?v=<RF_VERSION> -> { v, run, ride, other, swim?, more, w, at } (js/watchfields.js compact(cfg, null, ver)): 1.13.0
@@ -84,7 +87,8 @@ class Api {
     function onResponse(code as Number, data as Null or Dictionary or String or ByteArray or PersistedContent.Iterator) as Void {
         busy = false;
         var c = cb; cb = null;
-        if (c != null) { c.invoke(code, data); }
+        // 1.13.4: every web answer's handler (RideframeApp onSetup … onSegs, onHealth) in the crash guard; the next request goes either way
+        if (c != null) { try { c.invoke(code, data); } catch (ex) { getApp().guard("web", ex); } }
         next();
     }
 }

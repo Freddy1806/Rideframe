@@ -29,6 +29,8 @@ const boxHit = (b, x0, y0, x1, y1) => Math.min(b.x1, x1) - Math.max(b.x0, x0) > 
 const inside = (b, x0, y0, x1, y1) => b.x0 >= x0 - .5 && b.x1 <= x1 + .5 && b.iy0 >= y0 - .5 && b.iy1 <= y1 + .5;
 const segDist = (px, py, s) => { const vx = s.x1 - s.x0, vy = s.y1 - s.y0, l = vx * vx + vy * vy, t = l ? Math.max(0, Math.min(1, ((px - s.x0) * vx + (py - s.y0) * vy) / l)) : 0; return Math.hypot(px - s.x0 - t * vx, py - s.y0 - t * vy); };
 function points(b, f) { for (let y = b.iy0; y <= b.iy1 + .01; y += Math.max(1, (b.iy1 - b.iy0) / 8)) for (let x = b.x0; x <= b.x1 + .01; x += Math.max(1, (b.x1 - b.x0) / 24)) if (f(x, y)) return true; return false; }
+/** point (x, y) inside the polygon pts (even-odd) */
+const inPoly = (pts, x, y) => { let r = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [xi, yi] = pts[i], [xj, yj] = pts[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) r = !r; } return r; };
 const short = t => JSON.stringify(t.length > 28 ? t.slice(0, 27) + '…' : t);
 
 /** the findings of one drawn screen: [{ kind, msg }] */
@@ -52,6 +54,8 @@ export function check(dc) {
       if (s.k === 'ring') { hit = points(t, (x, y) => inBand(s, x, y)); what = s.r > S * .4 ? 'the bezel arc' : 'a ring'; }
       else if (s.k === 'pill' || s.k === 'frame') hit = boxHit(t, s.x0, s.y0, s.x1, s.y1) && !inside(t, s.x0, s.y0, s.x1, s.y1);
       else if (s.k === 'disc') { const nx = Math.max(t.x0, Math.min(s.x, t.x1)), ny = Math.max(t.iy0, Math.min(s.y, t.iy1)); hit = Math.hypot(nx - s.x, ny - s.y) < s.r - .5 && points(t, (x, y) => Math.hypot(x - s.x, y - s.y) > s.r); what = s.r > S * .3 ? 'the flash' : 'a dot / icon'; }
+      else if (s.k === 'poly' && s.pts && s.pts.length > 3) { // 1.14.0: a filled area (the watt dial's quarters): its outline, not its box; a text wholly on it is its label
+        if (boxHit(t, s.x0, s.y0, s.x1, s.y1)) { let a = 0, b = 0; points(t, (x, y) => { if (inPoly(s.pts, x, y)) a++; else b++; return false; }); hit = a > 0 && b > 0; } }
       else if (s.k === 'rect' || s.k === 'poly') hit = boxHit(t, s.x0, s.y0, s.x1, s.y1);
       else if (s.k === 'line') hit = points(t, (x, y) => segDist(x, y, s) < s.w / 2 + .5);
       if (hit) add('shape', `${short(t.t)} (${t.font}) under ${what}`);

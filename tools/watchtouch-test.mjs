@@ -1,77 +1,35 @@
-// 27.11.6: lists follow the finger (js/watchflow.js lDrag / lRelease / lStep, mirrored by garmin/source/Flow.mc): a drag moves the list
-// by its pixels, a lift coasts and snaps onto a row, UP / DOWN still step exactly one row (the list slides there), a tap flashes a row or
-// a button before (rows) or while (the trainer's - / +) its action runs; the wheel's geometry (js/watchscreens.js wheelRows / wheelBand).
+// 27.11.6 .. 1.14.0: lists on the watch are the firmware's own menus (garmin/source/Nav.mc); in the preview (js/watchflow.js) a list moves
+// row by row: UP / DOWN one row (wrapping), a drag 'scroll' rows (no wrapping), nothing follows a finger, nothing slides or coasts;
+// a tapped row acts at once. The trainer chooser, Monkey C's reserved words, no nested handle(), the kept list model, the keys.
 // Usage: node --test tools/watchtouch-test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { newFlow, handle, SCR, listItems, listPos, prRow, prOn, animating, stepDue, prWait, pxList, needsFrame, dragRow, DRAG_ROW, DRAG_MENU, HOME_LAY, PRESS_MS, ANIM_MS, L_OVER, VERSION } from '../js/watchflow.js';
-import { wheelRows, wheelBand } from '../js/watchscreens.js';
+import { newFlow, handle, SCR, listItems, dragRow, DRAG_ROW, DRAG_MENU, HOME_LAY, VERSION } from '../js/watchflow.js';
 
 const SETUP = { v: 1, unit: 'kg', rest: 90, ex: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map(id => ({ id, n: 'Ex ' + id, t: 'w', s: [[50, 8]] })) };
 const mk = () => newFlow(structuredClone(SETUP), { id: () => 'x', scr: SCR.HOME, last: 'kraft' });
 const go = (F, evs, t = 1000) => { for (const e of evs) Array.isArray(e) ? handle(F, e[0], t, e[1]) : handle(F, e, t); return F; };
-const pick = () => go(mk(), ['start', 'start']); // the exercise list (8 rows)
-/** steps the animation every ANIM_MS from ms until it ends (at most k steps); returns the ms it ended */
-function run(F, ms, k = 60) { for (let i = 0; i < k && animating(F); i++) { ms += ANIM_MS; handle(F, 'anim', 1000, ms); } return ms; }
+const pick = () => go(mk(), ['start', 'start', 'start']); // the exercise list (8 rows; 1.14.3: own exercises without a group are in Other)
 
-test('27.11.6 a drag moves the list by its pixels: listPos follows every drag event, the selection is the row nearest the centre', () => {
-  const F = pick(); assert.equal(F.scr, SCR.PICK); assert.ok(pxList(F)); assert.equal(dragRow(F.scr), DRAG_ROW);
-  go(F, [['drag', [.08, 0]]]); assert.ok(Math.abs(listPos(F) - .4) < 1e-9, 'a 0.08 S drag = 0.4 rows'); assert.equal(F.sel, 0);
-  go(F, [['drag', [.04, 60]]]); assert.ok(Math.abs(listPos(F) - .6) < 1e-9); assert.equal(F.sel, 1, 'past half a row: the next row is the selection');
-  go(F, [['drag', [-.1, 120]]]); assert.ok(Math.abs(listPos(F) - .1) < 1e-9, 'and back'); assert.equal(F.sel, 0);
-  go(F, [['drag', [-1, 180]]]); assert.equal(listPos(F), -L_OVER, 'pulled past the top: at most L_OVER rows'); assert.equal(F.sel, 0);
-  assert.ok(!animating(F), 'while the finger is down no timer runs (the drag events redraw)');
-});
-test('27.11.6 a slow lift snaps onto the nearest row in a few frames', () => {
-  const F = pick(); go(F, [['drag', [.05, 0]], ['drag', [.05, 100]], ['drag', [.02, 200]]]); // 0.6 rows, slow
-  go(F, [['dragEnd', 400]]); assert.equal(F.lmode, 3, 'no coast after the finger rested'); assert.ok(animating(F));
-  const end = run(F, 400); assert.equal(listPos(F), 1); assert.equal(F.sel, 1); assert.ok(!animating(F)); assert.ok(end - 400 <= 5 * ANIM_MS, 'about four frames');
-  const G = pick(); go(G, [['drag', [-.06, 0]], ['dragEnd', 300]]); run(G, 300); assert.equal(listPos(G), 0, 'pulled past the top: back to the first row'); assert.equal(G.sel, 0);
-});
-test('27.11.6 a flick coasts with decaying speed, then snaps onto a row (deterministic: the time comes in)', () => {
-  const F = pick(); for (let i = 0; i < 4; i++) go(F, [['drag', [.06, i * 60]]]); // 0.3 rows per 60 ms = 5 rows/s
-  const p0 = listPos(F); go(F, [['dragEnd', 190]]); assert.equal(F.lmode, 2, 'coasting');
-  handle(F, 'anim', 1000, 240); const p1 = listPos(F); handle(F, 'anim', 1000, 290); const p2 = listPos(F);
-  assert.ok(p1 > p0 && p2 > p1, 'it keeps moving the same way'); assert.ok(p2 - p1 < p1 - p0, 'slower each frame');
-  const end = run(F, 290); assert.ok(Number.isInteger(listPos(F)) && listPos(F) > p0, 'ends on a row further on'); assert.equal(F.sel, listPos(F)); assert.ok(end - 190 <= 1000, 'within a second');
-  const H = pick(); for (let i = 0; i < 4; i++) go(H, [['drag', [.06, i * 60]]]); go(H, [['dragEnd', 190]]);
-  const K = pick(); for (let i = 0; i < 4; i++) go(K, [['drag', [.06, i * 60]]]); go(K, [['dragEnd', 190]]);
-  run(H, 190); run(K, 190); assert.equal(H.sel, K.sel, 'the same input, the same row');
-  const E = pick(); for (let i = 0; i < 6; i++) go(E, [['drag', [.3, i * 30]]]); go(E, [['dragEnd', 160]]); run(E, 160); assert.equal(E.sel, 7, 'a hard flick stops at the last row');
-});
-test('27.11.6 UP / DOWN still step exactly one row; the list slides there in a few frames', () => {
-  const F = pick(); go(F, ['down']); assert.equal(F.sel, 1, 'one row'); assert.equal(listPos(F), 0, 'drawn from where it was'); assert.ok(animating(F));
-  const end = run(F, 0); assert.equal(listPos(F), 1); assert.equal(F.sel, 1, 'the selection stays the new row while it slides'); assert.ok(end <= 5 * ANIM_MS);
-  go(F, ['down', 'down']); assert.equal(F.sel, 3, 'a second press during the slide: one more row'); go(F, ['up']); assert.equal(F.sel, 2);
-  const W = pick(); go(W, ['up']); assert.equal(W.sel, 7, 'wraps as before'); assert.equal(listPos(W), 8, 'slides in from past the end, one row'); run(W, 0); assert.equal(listPos(W), 7);
+test('1.14.0 lists move by whole rows: UP / DOWN one row (wrapping), a drag\'s scroll rows (clamped), a swipe 3 rows; no list motion state', () => {
+  const F = pick(); assert.equal(F.scr, SCR.PICK); assert.equal(dragRow(F.scr), DRAG_ROW);
+  go(F, ['down']); assert.equal(F.sel, 1); go(F, ['up', 'up']); assert.equal(F.sel, 7, 'wraps');
+  go(F, [['scroll', -2]]); assert.equal(F.sel, 5); go(F, [['scroll', 9]]); assert.equal(F.sel, 7, 'a drag never wraps');
+  go(F, ['swipeDown']); assert.equal(F.sel, 4, 'a swipe: 3 rows');
+  for (const k of ['lmode', 'lpos', 'pr', 'hov', 'stepL', 'listMs']) assert.equal(F[k], undefined, 'no ' + k);
+  for (const e of ['drag', 'dragEnd', 'anim', 'press', 'touch', 'wheel']) { const s = F.sel, c = F.scr; handle(F, e, 1000, [.3, 0]); assert.deepEqual([F.sel, F.scr], [s, c], e + ' is no event any more'); }
   const H = mk(); go(H, ['down']); assert.equal(H.sel, 1); assert.equal(dragRow(H.scr), HOME_LAY.dy, 'the start menu too');
   const M = go(mk(), ['menu']); assert.equal(dragRow(M.scr), DRAG_MENU);
 });
-test('27.11.6 a tapped row flashes PRESS_MS, then its action runs; other input runs it first; taps on a moving list only stop it', () => {
-  const F = mk(); go(F, [['press', ['row', 1, 'item', 1, 5000, true]]]); assert.equal(F.scr, SCR.HOME, 'not yet'); assert.equal(prRow(F), 1, 'the row flashes');
-  assert.ok(prWait(F)); assert.deepEqual(F.cues, ['tap'], 'a short vibration');
-  handle(F, 'anim', 1000, 5000 + PRESS_MS - 1); assert.equal(F.scr, SCR.HOME); handle(F, 'anim', 1000, 5000 + PRESS_MS); assert.notEqual(F.scr, SCR.HOME, 'the row\'s action: the second entry');
-  assert.equal(prRow(F), -1); assert.ok(!animating(F));
-  const G = pick(); go(G, [['press', ['row', 2, 'item', 2, 0, true]], 'back']); assert.equal(G.cur, 2, 'BACK during the flash: the tap runs first (the third exercise)'); assert.equal(G.scr, SCR.PICK, 'then BACK on the set screen it opened: the list');
-  const C = pick(); for (let i = 0; i < 4; i++) go(C, [['drag', [.06, i * 60]]]); go(C, [['dragEnd', 190], ['press', ['row', 2, 'item', 2, 200, true]]]);
-  assert.equal(C.scr, SCR.PICK); assert.ok(!animating(C), 'stopped'); assert.ok(Number.isInteger(listPos(C)));
+test('1.14.0 a tapped row acts at once (\'item\' [i, ms]), no flash, a short tick; other input after it acts on the new screen', () => {
+  const F = mk(); go(F, [['item', [1, 5000]]]); assert.notEqual(F.scr, SCR.HOME, 'the row\'s action: the second entry, at once');
+  const G = pick(); go(G, [['item', [2, 0]], 'back']); assert.equal(G.cur, 2, 'the third exercise'); assert.equal(G.scr, SCR.PICK, 'then BACK on the set screen it opened: the list');
+  const P = pick(); go(P, [['item', 2]]); assert.equal(P.cur, 2, 'a bare index (the watch: Nav.select) the same');
 });
-test('27.11.6 a drag whose end never comes is let go after a while; the pause hold needs frames', () => {
-  const F = pick(); go(F, [['drag', [.05, 0]]]); assert.ok(!stepDue(F, 1000)); assert.ok(stepDue(F, 1600)); handle(F, 'anim', 1000, 1600); run(F, 1600); assert.equal(listPos(F), 0);
-  assert.ok(!needsFrame(F));
-});
-test('27.11.6 the wheel: the next row one finger pitch away, closer towards the edge, bands 0 / 1 / 2', () => {
-  const S = 260, r = wheelRows(S, 2, 8, .2, 0), y = i => r.find(x => x[0] === i)[2];
-  assert.deepEqual(r.map(x => x[0]), [0, 1, 2, 3, 4], 'up to 2 rows each side'); assert.ok(Math.abs(y(2) - S / 2) < 1e-9); assert.ok(Math.abs(y(3) - y(2) - .2 * S) < 1e-9);
-  assert.ok(y(4) - y(3) < y(3) - y(2), 'closer towards the edge'); assert.ok(Math.abs(y(2) - y(1) - (y(3) - y(2))) < 1e-9, 'symmetric');
-  const g = wheelRows(S, 2, 8, .2, 10); assert.ok(Math.abs(g[3][2] - y(3) - 10) < 1e-9, 'the sub line\'s room below the centre');
-  assert.deepEqual([0, .49, -.49, .5, 1.49, -1.5, 2.4].map(wheelBand), [0, 0, 0, 1, 1, 2, 2]);
-  const m = wheelRows(S, 2.4, 8, .2, 0); assert.ok(m.every((x, i) => i === 0 || x[2] > m[i - 1][2]), 'mid-drag: in order'); assert.ok(Math.abs(m.find(x => x[0] === 2)[2] - S / 2 + .42 * S * Math.sin(Math.asin(.2 / .42) * .4)) < 1e-9);
-});
-test('1.13.0 version 1.13.0 on the watch and in the preview (block 2: the configurator\'s screens; the config asked for with ?v=)', () => {
-  assert.equal(VERSION, '1.13.0');
-  assert.match(readFileSync(new URL('../garmin/source/Flow.mc', import.meta.url), 'utf8'), /RF_VERSION = "1\.13\.0"/);
+test('1.14.0 version 1.14.4 (1.14.4) on the watch and in the preview (block 2: the configurator\'s screens; the config asked for with ?v=)', () => {
+  assert.equal(VERSION, '1.14.4');
+  assert.match(readFileSync(new URL('../garmin/source/Flow.mc', import.meta.url), 'utf8'), /RF_VERSION = "1\.14\.4"/);
 });
 test('27.11.6 the trainer chooser: Free ride / Training, the categories with workouts, a category\'s workouts; BACK one step up; the category from the data', async () => {
   const { setRides, rides, catOf, tCats, tRows, catName, FREE_RIDE, TRAINING } = await import('../js/watchflow.js');
@@ -133,26 +91,146 @@ test('27.11.7 no Monkey C local, parameter or function is named after a reserved
   }
   assert.deepEqual(bad, []);
 });
-test('27.11.7 handle() is never entered from inside itself (the Mac build: a stack overflow through handle -> flushPress -> handle): a press, its flash, the next input', async () => {
+test('27.11.7 handle() is never entered from inside itself (the Mac build: a stack overflow through handle -> flushPress -> handle)', async () => {
   const { handleDepth } = await import('../js/watchflow.js');
   const F = pick(); let ms = 0;
-  // rows that act after the flash, then another input flushes; a button that acts at once; drags, coasts, UP / DOWN slides; ticks
+  // taps on rows, UP / DOWN, scrolls, BACK, ticks
   for (let i = 0; i < 400; i++) {
-    ms += 20 + (i * 37) % 90; const r = i % 9;
-    if (r === 0) handle(F, 'press', 1000, ['row', i % 5, 'item', i % 5, ms, i % 2 === 0]);
-    else if (r === 1) handle(F, 'press', 1000, ['plus', -1, 'item', 1, ms, false]);
+    ms += 20 + (i * 37) % 90; const r = i % 6;
+    if (r === 0) handle(F, 'item', 1000, [i % 5, ms]);
+    else if (r === 1) handle(F, 'item', 1000, i % 5);
     else if (r === 2) handle(F, i % 4 ? 'down' : 'up', 1000);
-    else if (r === 3) handle(F, 'drag', 1000, [((i % 7) - 3) * .03, ms]);
-    else if (r === 4) handle(F, 'dragEnd', 1000, ms);
-    else if (r === 5) handle(F, 'back', 1000);
-    else if (r === 6) handle(F, 'tick', 1000 + i, ms);
-    else handle(F, 'anim', 1000, ms);
+    else if (r === 3) handle(F, 'scroll', 1000, (i % 7) - 3);
+    else if (r === 4) handle(F, 'back', 1000);
+    else handle(F, 'tick', 1000 + i, ms);
     if (F.scr !== SCR.PICK && i % 3 === 0) go(F, ['back', 'back']);
   }
-  assert.equal(handleDepth(), 1, 'depth 1: the pending action and the input are each one step() from handle()');
+  assert.equal(handleDepth(), 1, 'depth 1: every input is one step() from handle()');
   const code = t => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, ''); // without the comments
   const js = code(readFileSync(new URL('../js/watchflow.js', import.meta.url), 'utf8')), mc = code(readFileSync(new URL('../garmin/source/Flow.mc', import.meta.url), 'utf8'));
   assert.equal((js.match(/\bhandle\(F,/g) || []).length, 1, 'watchflow.js: handle( only in its own definition');
   assert.deepEqual(mc.match(/\bhandle\(/g), ['handle('], 'Flow.mc: handle( only in its own definition');
   assert.ok(!/flushPress|function anim\(/.test(js + mc), 'no nested path left');
+});
+
+/* ---- 1.13.1 (the owner's first ride with 1.13.0 on the fenix 8): holds on lists, the kept list model, the frame time ---- */
+import { frameDone, tickMs, lInval, tSub, T_FREE_SUB, setRides, setSetup } from '../js/watchflow.js';
+import { Dc } from '../js/watchdc.js';
+import { screen, palette } from '../js/watchscreens.js';
+import { tpick, perfRides, frames, CASES, events } from './watch-perf.mjs';
+test('1.13.1 UP / DOWN held on a list move a row per repeat (a release taken late is a hold)', () => {
+  const F = pick(); go(F, ['downHold', 'downHold']); assert.equal(F.sel, 2); go(F, ['upHold', 'upHold', 'upHold']); assert.equal(F.sel, 7, 'wraps like UP');
+  const T = tpick(2); const s0 = T.sel; handle(T, 'downHold', 1000); assert.equal(T.sel, (s0 + 1) % listItems(T).length, 'the workout chooser: DOWN held scrolls');
+});
+test('1.13.1 the list model is kept: the same rows object until the screen, its step or the data change; inputs that only move never rebuild it', () => {
+  const F = tpick(2), a = listItems(F); assert.equal(listItems(F), a, 'kept');
+  for (const e of ['down', 'up', 'downHold', ['scroll', 1], 'tick', ['ble', { k: 'ind', ch: 'x', v: [] }]]) { go(F, [e]); assert.equal(listItems(F), a, String(e)); }
+  assert.equal(tSub(F, 0), tSub(F, 0)); assert.match(tSub(F, 0), /^\d+ min$/);
+  handle(F, 'back', 1000); assert.equal(F.tlev, 1); const b = listItems(F); assert.notEqual(b, a, 'another step: other rows'); assert.match(tSub(F, 0), /^\d+ workouts?$/);
+  setRides(F, perfRides().slice(0, 3), 250); assert.notEqual(listItems(F), b, 'new workouts: made again');
+  handle(F, 'back', 1000); assert.deepEqual(listItems(F), ['Free ride (ERG)', 'Training']); assert.equal(tSub(F, 0), T_FREE_SUB); assert.equal(tSub(F, 1), '3 workouts');
+  const P = pick(), r = listItems(P); setSetup(P, { ...structuredClone(SETUP), ex: SETUP.ex.slice(0, 3).map(e => ({ ...e })) }); assert.notEqual(listItems(P), r); assert.equal(listItems(P).length, 3);
+  const M = go(mk(), ['menu']), m = listItems(M); lInval(M); assert.deepEqual(listItems(M), m);
+});
+test('1.14.0 the frame time: smoothed, only measured (no list mode any more), shown in the menu title; the timer never faster than 1.5 frames', () => {
+  const F = pick(); frameDone(F, 20); assert.equal(F.frameMs, 20); frameDone(F, 300); assert.equal(F.frameMs, 90, 'a quarter of the new one'); assert.equal(F.stepL, undefined);
+  assert.deepEqual([[50, 0], [50, 30], [50, 34], [200, 85], [200, 140], [1000, 900]].map(([p, f]) => tickMs(p, f)), [50, 50, 100, 200, 250, 1350]);
+  const M = go(mk(), ['menu']); M.frameMs = 85; M.sel = M.menu.length - 1; const dc = new Dc({ dev: 'fenix8solar47mm' }); screen(dc, M, palette(false), 1700000000, null, { hasTouch: true });
+  assert.ok(dc.texts.some(t => t.t === 'v1.14.4') && !dc.texts.some(t => / ms/.test(t.t)), dc.texts.map(t => t.t).join(' / ')); // 1.14.0: the version under the list, no ms number (the owner 09.12.)
+});
+test('1.13.1 watch-perf: the trainer chooser\'s frame costs no more than 3 x the menu\'s (text measurements, as on the watch); inputs keep the model', () => {
+  const f = Object.fromEntries(CASES.map(([n, m]) => [n, frames(m, 2)]));
+  for (const n of ['tpick0', 'tpick1', 'tpick2']) { assert.equal(f[n].scr, SCR.TPICK); assert.ok(f[n].nW <= 3 * f.menu.nW, `${n}: ${f[n].nW} measurements, the menu ${f.menu.nW}`); }
+  assert.equal(f.pick.scr, SCR.PICK); assert.equal(f.menu.scr, SCR.MENU); assert.equal(f['trec-target'].scr, SCR.TREC); assert.equal(f['data-page'].scr, SCR.REC);
+  const e = events(); assert.ok(e.down.items >= 5, 'the category with the most workouts'); for (const k of Object.keys(e)) assert.equal(e[k].scr, SCR.TPICK, k);
+});
+test('1.14.0 Monkey C: holds, the kept list model, the frame time; no finger-following, no step mode, no tap flash, no wheel', () => {
+  const rd = f => readFileSync(new URL('../garmin/' + f, import.meta.url), 'utf8'), code = t => t.replace(/\/\/[^\n]*/g, '');
+  const fmc = rd('source/Flow.mc'), dg = rd('source/FlowDelegate.mc'), app = rd('source/RideframeApp.mc'), vw = rd('source/FlowView.mc'), dmc = rd('source/Draw.mc');
+  for (const s of ['function frameDone(ms as Number) as Void', 'if (isList && (ev == E_UP_HOLD || ev == E_DOWN_HOLD)) { ev = ev == E_UP_HOLD ? E_UP : E_DOWN; }',
+    'function lInval() as Void { lItems = null; lSubs = null; pkG = null; pRows = null; }', 'function tSub(i as Number) as String or Null', 'const T_FREE_SUB = "One target, + / - change it|One target";',
+    'if (ev == E_ITEM && arg instanceof Array) { var a = arg as Array; if (a.size() < 2 || pzGuard(numOf(a[1]))) { return; } arg = numOf(a[0]); }']) assert.ok(fmc.includes(s), s);
+  for (const re of [/stepLists|listMs|STEP_MS|SMOOTH_MS|FRAME_CAP|modeTag|function lDrag|function lStep|function press\(|function touch\(|function wheel\(|E_DRAG|E_ANIM|E_PRESS|E_TOUCH|E_WHEEL|PRESS_MS|ANIM_MS|PK_ROW|hovI|prK/])
+    assert.ok(!re.test(code(fmc)), 'Flow.mc without ' + re);
+  for (const s of ['flow.frameDone(ms);', 'if (frameMs != flow.frameMs) { frameMs = flow.frameMs; retime(); }', 'var fl = ((frameMs * 3 / 2 + 49) / 50) * 50;',
+    'if (tickP < TICK_MS && ms - slowAt < TICK_MS - 20)', 'pending = true; WatchUi.requestUpdate();', 'nav.sync();', 'return n.initial();']) assert.ok(app.includes(s), s);
+  assert.ok(!/animating|stepDue|gWheel|E_ANIM/.test(code(app)), 'RideframeApp.mc: no animation timer, no wheel');
+  assert.ok(vw.includes('app.frameDone(System.getTimer() - t0);'));
+  for (const re of [/class Touch\b/, /onDrag|DragEvent/, /E_PRESS|E_TOUCH|E_WHEEL|E_DRAG|gWheel|TM_WHEEL/]) assert.ok(!re.test(code(dg)), 'FlowDelegate.mc without ' + re);
+  for (const s of ['function onNextPage() as Boolean', 'function onPreviousPage() as Boolean', 'function page(ev as Number, t as Number) as Void', 'if (ev == pageEv && t - pageAt < PAGE_DEDUP_MS) { return; }',
+    'const PAGE_DEDUP_MS = 300;', 'const KEY_PAGE_MS = 600;', 'if (pad.k < 0 && t - keyAt >= KEY_PAGE_MS) { page(E_SWIPE_UP, t); }', 'if (t - escAt > 1000) { page(E_SWIPE_RIGHT, t); }',
+    'function tapAt(u as Float, v as Float, ms as Number) as Void', 'app.input(E_DONE, null);', 'app.input(E_ITEM, [i, ms]);']) assert.ok(dg.includes(s), 'FlowDelegate.mc ' + s);
+  for (const s of ['function listTitle(', 'function listFoot(', 'function listCount(', 'function putC(', 'function titleOf(', 'function subOf(', 'function footOf(', 'function labelOf(', 'function iconOf(', 'return F.tSub(i);'])
+    assert.ok(dmc.includes(s), 'Draw.mc ' + s);
+  assert.ok(!/wheelOn|wheelNb|prOn|prRow|listPos/.test(code(dmc)), 'Draw.mc: no wheel neighbours, no flash colours');
+  assert.ok(!/F\.rideList\(\)|F\.tRows\(\)/.test(dmc.slice(dmc.indexOf('function drawTPick'), dmc.indexOf('function orDash'))), 'drawTPick builds nothing per frame');
+});
+test('1.14.0 Monkey C Nav.mc: every list screen is a CustomMenu; one view deep (switchToView); E_ITEM [i, ms] / E_BACK; crash guards; ZzNavTest walks them', () => {
+  const rd = f => readFileSync(new URL('../garmin/' + f, import.meta.url), 'utf8'), nav = rd('source/Nav.mc'), zt = rd('tests/ZzNavTest.mc'), code = t => t.replace(/\/\/[^\n]*/g, '');
+  for (const s of ['class RowItem extends WatchUi.CustomMenuItem', 'class MenuHead extends WatchUi.Drawable', 'class MenuDel extends WatchUi.Menu2InputDelegate', 'new WatchUi.CustomMenu(ih, pal.ink,',
+    'WatchUi.switchToView(menu, mdel, WatchUi.SLIDE_IMMEDIATE);', 'WatchUi.switchToView(view, del, WatchUi.SLIDE_IMMEDIATE);', 'app.input(E_ITEM, [i, t]);', 'app.input(E_BACK, null);',
+    'try { nav.drawRow(dc, idx, isFocused()); } catch (ex) { nav.app.guard("row", ex); }', 'try { nav.back(); } catch (ex) { nav.app.guard("back", ex); }', 'const NAV_GUARD_MS = 350;']) assert.ok(nav.includes(s), 'Nav.mc ' + s);
+  // 1.14.2: the one exception is the set screen's wheel (Wheel.mc): pushed on top of FlowView, popped by itself; no menu is ever pushed
+  assert.deepEqual(code(nav).match(/WatchUi\.(pushView|popView)\(.*?\);/g), ['WatchUi.pushView(pk, new WheelDel(self, c), WatchUi.SLIDE_IMMEDIATE);', 'WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);'], 'only the wheel is pushed and popped: the stack is one deep otherwise');
+  assert.ok(/if \(wheel >= 0\) \{ return; \}/.test(code(nav).slice(code(nav).indexOf('function sync()'))), 'Nav.sync switches nothing while the wheel is open');
+  assert.ok(/if \(c < 0 \|\| wheel >= 0 \|\| menu != null \|\| flow\.scr != S_SET\) \{ return; \}/.test(code(nav)), 'the wheel only over the set screen, once');
+  assert.ok(!/Menu2InputDelegate\.onBack|super/.test(code(nav)), 'onBack never pops (the default would)');
+  for (const s of ['"home"', '"smode"', '"pick"', '"end"', '"history & settings"', '"today"', '"pause"', '"pause confirm"', '"hist"', '"tscan"', '"tpick"', 'onSelect', 'onBack()', 'onFooter()', 'NU.patch();']) assert.ok(zt.includes(s), 'ZzNavTest.mc ' + s);
+});
+
+/* ---- 1.13.2 (the owner on the fenix 8: "I cannot stop. I pressed every button"): the keys (js/watchflow.js keyDown / keyTimer / keyUp,
+ *      garmin/source/FlowDelegate.mc KeyPad). A key with no hold meaning acts when it goes down; a late hold timer never swallows a short
+ *      press; every press is delivered exactly once ---- */
+import { K_UP, K_DOWN, K_START, K_BACK, KEY_HOLD, KEY_REP, KEY_LATE, KEY_RECHECK, keyNow, newKeys, keyDown, keyTimer, keyUp, PAUSE_ROWS } from '../js/watchflow.js';
+test('1.13.2 keyNow: START acts on the press everywhere but the set screen; BACK on the recording, the trainer ride and the pause screen', () => {
+  for (const s of Object.values(SCR)) assert.equal(keyNow(s, K_START), s !== SCR.SET, 'START on ' + s);
+  for (const s of Object.values(SCR)) assert.equal(keyNow(s, K_BACK), [SCR.REC, SCR.TREC, SCR.PAUSE].includes(s), 'BACK on ' + s);
+  for (const s of Object.values(SCR)) assert.ok(!keyNow(s, K_UP) && !keyNow(s, K_DOWN), 'UP / DOWN wait for the release (held: a step / a row) on ' + s);
+});
+test('1.13.2 keys: exactly once, on the press, as a hold or on the release; a late hold timer leaves the short press', () => {
+  const K = newKeys();
+  assert.equal(keyDown(K, K_START, 0, true), 'start', 'on the press'); assert.equal(K.due, 0, 'no hold timer');
+  assert.equal(keyDown(K, K_START, 30, true), null, 'the same key again before its release: nothing');
+  assert.equal(keyTimer(K, 900), null); assert.equal(keyUp(K, K_START, 950), null, 'nothing on the release');
+  assert.equal(keyDown(K, K_BACK, 0, true), 'back'); assert.equal(keyTimer(K, 800), null, 'BACK held on the ride: nothing'); assert.equal(keyUp(K, K_BACK, 2000), null);
+  assert.equal(keyDown(K, K_START, 0, false), null, 'the set screen: START waits'); assert.equal(K.due, KEY_HOLD[K_START]);
+  assert.equal(keyTimer(K, KEY_HOLD[K_START] + KEY_LATE + 50), null, 'the timer came late: no hold'); assert.equal(K.due, KEY_HOLD[K_START] + KEY_LATE + 50 + KEY_RECHECK, 'checked again');
+  assert.equal(keyUp(K, K_START, 905), 'start', 'the release queued behind it: a short press');
+  keyDown(K, K_START, 0, false); assert.equal(keyTimer(K, 300), null, 'early: no hold'); assert.equal(K.due, KEY_HOLD[K_START], 'armed again for the hold'); assert.equal(keyTimer(K, 710), 'startHold', 'on time: the hold'); assert.equal(keyUp(K, K_START, 800), null, 'and not again on the release');
+  keyDown(K, K_START, 0, false); keyTimer(K, 900); assert.equal(keyTimer(K, 950), 'startHold', 'a recheck on time: the hold (still down)'); assert.equal(keyUp(K, K_START, 960), null);
+  keyDown(K, K_UP, 0, false); assert.equal(keyTimer(K, 510), 'upHold'); assert.equal(K.due, 510 + KEY_REP); assert.equal(keyTimer(K, 870), 'upHold', 'repeats'); assert.equal(keyUp(K, K_UP, 900), null);
+  assert.equal(keyUp(K, K_DOWN, 1000), null, 'a release without its press: nothing');
+  keyDown(K, K_DOWN, 0, false); assert.equal(keyUp(K, K_DOWN, 100), 'down', 'a short DOWN');
+});
+test('1.13.2 a short START whose hold timer fired late still pauses, once, in every mode (run, the trainer, strength\'s rest)', () => {
+  const run = () => { const F = newFlow(null, { id: () => 'x' }); for (const e of ['start', 'start']) handle(F, e, 1000); return F; };
+  for (const F of [run()]) {
+    const K = newKeys(), e = keyDown(K, K_START, 0, keyNow(F.scr, K_START)); assert.equal(e, 'start');
+    handle(F, e, 1001); assert.equal(keyTimer(K, 900), null); assert.equal(keyUp(K, K_START, 950), null);
+    assert.equal(F.scr, SCR.PAUSE); assert.deepEqual(listItems(F), PAUSE_ROWS);
+  }
+});
+test('1.13.2 Monkey C KeyPad has the JavaScript\'s numbers and rules; the hold to finish and the ride menu are gone everywhere', () => {
+  const rd = f => readFileSync(new URL('../garmin/' + f, import.meta.url), 'utf8'), del = rd('source/FlowDelegate.mc'), fmc = rd('source/Flow.mc'), dmc = rd('source/Draw.mc'), app = rd('source/RideframeApp.mc');
+  assert.ok(del.includes(`const KEY_HOLD = [${KEY_HOLD.join(', ')}];`) && del.includes(`const KEY_REP = ${KEY_REP};`) && del.includes(`const KEY_LATE = ${KEY_LATE};`) && del.includes(`const KEY_RECHECK = ${KEY_RECHECK};`));
+  for (const s of ['class KeyPad', 'function keyNow(scr as Number, k as Number) as Boolean', 'if (k == K_START) { return scr != S_SET; }', 'return k == K_BACK && (scr == S_REC || scr == S_TREC || scr == S_PAUSE);',
+    'if (ms - at < (KEY_HOLD[k] as Number)) { due = at + (KEY_HOLD[k] as Number); return -1; }', 'if (ms - due > KEY_LATE) { due = ms + KEY_RECHECK; return -1; }', 'keySend(pad.down(k, t, keyNow(flow.scr, k)));', 'keySend(pad.up(k));', 'if (e == E_BACK) { back(); }'])
+    assert.ok(del.includes(s), 'FlowDelegate.mc ' + s);
+  for (const s of ['E_HOLD_START', 'E_HOLD_END', 'onPill', 'pillHold', 'function onHold(']) assert.ok(!del.includes(s), 'FlowDelegate.mc without ' + s);
+  for (const s of [/E_HOLD_(START|END)\b(?! \/)/, /HOLD_MS/, /needsFrame\(/, /pzHolding/, /holdPart/, /S_TEND/, /function onPause/]) assert.ok(!s.test(fmc.replace(/\/\/[^\n]*/g, '')), 'Flow.mc without ' + s);
+  for (const s of ['function pzItem(', 'function pzBack(', 'function pzGuard(', 'function savePaused(', 'if (a.size() < 2 || pzGuard(numOf(a[1]))) { return; }', 'else if (ev == E_START) { pause(now); }', 'const CONF_MS = 600;'])
+    assert.ok(fmc.includes(s), 'Flow.mc ' + s);
+  assert.ok(!/holdPart|drawTEnd|Hold to finish/.test(dmc), 'Draw.mc: no ring, no ride menu');
+  assert.ok(app.includes('flow.msNow = System.getTimer();') && !app.includes('needsFrame'), 'RideframeApp.mc: the tap guard\'s clock');
+});
+
+import { wattQ } from '../js/watchtouch.js';
+import { WQ_R, wqPoly } from '../js/watchscreens.js';
+test('1.14.0 the watt dial: four quarters by quadrant, nothing in the centre disc or off the screen; each quarter one polygon within the 64-point limit; Draw.mc mirrors it', () => {
+  assert.deepEqual([wattQ(.25, .2), wattQ(.75, .2), wattQ(.25, .8), wattQ(.75, .8)], [0, 1, 2, 3]);
+  assert.equal(wattQ(.5, .5), -1); assert.equal(wattQ(.5, .5 - WQ_R + .01), -1); assert.equal(wattQ(.45, .2), 0); assert.equal(wattQ(.02, .02), -1);
+  for (let q = 0; q < 4; q++) { const p = wqPoly(260, q, 4); assert.ok(p.length > 3 && p.length <= 64, 'Dc.fillPolygon: at most 64 points'); }
+  const dmc = readFileSync(new URL('../garmin/source/Draw.mc', import.meta.url), 'utf8'), del = readFileSync(new URL('../garmin/source/FlowDelegate.mc', import.meta.url), 'utf8');
+  assert.ok(dmc.includes('const WQ_R = 0.28;') && dmc.includes('function wqPoly(') && dmc.includes('dc.fillPolygon(wqPoly(S, q, g));') && !dmc.includes('WQ_X') && dmc.includes('wq = amoled ?'), 'Draw.mc: the dial');
+  assert.ok(del.includes('if (d < WQ_R * WQ_R || d > 0.25) { return -1; }') && !del.includes('WQ_CU'), 'FlowDelegate.mc: the centre disc');
 });

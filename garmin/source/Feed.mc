@@ -43,6 +43,7 @@ function fdBrg(dx as Float, dy as Float) as Float {
 // the turn from bearing a to bearing b, -180..180 (js: turnOf)
 function fdTurn(a as Float, b as Float) as Float {
     var d = b - a;
+    if (!(d > -100000.0 && d < 100000.0)) { return 0.0; } // 1.13.1: a NaN / infinite bearing would loop for ever (watchdog)
     while (d >= 180.0) { d -= 360.0; }
     while (d < -180.0) { d += 360.0; }
     return d;
