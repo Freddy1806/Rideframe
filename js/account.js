@@ -8,11 +8,12 @@ const store = v => { try { v ? localStorage.setItem(KEY, JSON.stringify(v)) : lo
 let acc = load(), available = null, pushT = 0;
 
 export const account = () => acc;
+let warned = ''; // the address the server asked about ("Did you mean …?"); sending it again keeps it
 async function api(path, opt = {}) {
   const r = await fetch('/api/account/' + path, { cache: 'no-store', ...opt, headers: { 'Content-Type': 'application/json', 'X-RF-Token': acc?.token || '', ...(opt.headers || {}) } });
   const j = await r.json().catch(() => ({}));
   if (r.status === 401 && acc && path !== 'login' && !j.keep) { acc = null; store(null); }
-  if (!r.ok) throw Object.assign(new Error(j.error || 'Server is not answering'), { invite: !!j.invite });
+  if (!r.ok) throw Object.assign(new Error(j.error || 'Server is not answering'), { invite: !!j.invite, suggest: j.suggest || '' });
   return j;
 }
 export async function accountsAvailable() {
@@ -205,15 +206,15 @@ export function accountModal(state, onChange, { first = false } = {}) {
       if (mode === 'register') { if (!email.includes('@')) return err('Please enter your email address.'); if (password.length < 6) return err('Password: at least 6 characters.'); if (password !== password2) return err('The two passwords do not match.'); }
       busy(true); err(mode === 'register' ? 'Creating account …' : 'Signing in …');
       try {
-        const j = await api(mode, { method: 'POST', body: JSON.stringify({ name, password, ...(mode === 'register' ? { email, password2 } : {}), invite: $('#aInv').value.trim() || undefined }) });
+        const j = await api(mode, { method: 'POST', body: JSON.stringify({ name, password, ...(mode === 'register' ? { email, password2, mailSure: warned === email.toLowerCase() ? warned : undefined } : {}), invite: $('#aInv').value.trim() || undefined }) });
         acc = { token: j.token, name: j.name }; store(acc); emailAsked = mode === 'register';
         err('Syncing rides …');
         await syncAccount(state, mode === 'login');
         onChange?.(); close();
-      } catch (e) { err(e.message); busy(false);
+      } catch (e) { err(e.message); busy(false); if (e.suggest) warned = email.toLowerCase(); // a mistyped provider: asked once, the same address again goes through
         if (e.invite) { $('#aInvRow').hidden = false; $('#aInv').focus(); } } // this host only takes new riders with an invitation code
     };
-    $('#aGo').onclick = go;
+    $('#aGo').onclick = go; // (warned: see the catch above)
     m.querySelectorAll('input').forEach(i => i.onkeydown = e => { if (e.key === 'Enter') go(); });
   });
 }
@@ -234,8 +235,8 @@ export function emailModal() {
   const save = async () => {
     const email = $('#eMail').value.trim(); if (!email.includes('@')) { $('#eErr').textContent = 'Please enter a valid email address.'; return; }
     $('#eSave').disabled = true;
-    try { const j = await api('email', { method: 'PUT', body: JSON.stringify({ email, password: $('#ePw').value }) }); acc.email = j.email; store(acc); m.remove(); }
-    catch (e) { $('#eErr').textContent = e.message; $('#eSave').disabled = false; }
+    try { const j = await api('email', { method: 'PUT', body: JSON.stringify({ email, password: $('#ePw').value, mailSure: warned === email.toLowerCase() ? warned : undefined }) }); acc.email = j.email; store(acc); m.remove(); }
+    catch (e) { $('#eErr').textContent = e.message; $('#eSave').disabled = false; if (e.suggest) warned = email.toLowerCase(); }
   };
   $('#eSave').onclick = save; m.querySelectorAll('input').forEach(i => i.onkeydown = e => { if (e.key === 'Enter') save(); });
 }

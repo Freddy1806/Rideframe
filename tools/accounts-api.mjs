@@ -4,6 +4,7 @@
 import { readFile, writeFile, mkdir, readdir, unlink, stat, rm, rename } from 'node:fs/promises';
 import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
 import { sendMail, welcomeMail, resetMail, mailConfig } from './mailer.mjs';
+import { mailTypo } from './mailtypo.mjs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { mergeWallet, cleanWallet } from '../js/wizpoints.js';
@@ -194,7 +195,11 @@ export async function accountsApi(req, res, path) {
           if (u) return send(res, 409, { error: `The name “${u.name}” is already taken.` });
           if (!EMAIL.test(email)) return send(res, 400, { error: 'Please enter a valid email address (for “Forgot password”).' });
           if (b.password2 != null && String(b.password2) !== pw) return send(res, 400, { error: 'The two passwords do not match.' });
-          if (byMail(a, email)) return send(res, 409, { error: 'There is already an account with this email. “Forgot password?” helps.' });
+          if (byMail(a, email)) return send(res, 409, { error: 'There is already an account with this email. Sign in with it, or use “Forgot password?”.' });
+          // a mistyped provider (t-onlien.de) would slip past "one email = one account": ask once, and say so when the real address has an account
+          const fix = mailTypo(email);
+          if (fix && byMail(a, fix)) return send(res, 409, { suggest: fix, error: `Did you mean ${fix}? There is already an account with that email. Sign in with it, or use “Forgot password?”.` });
+          if (fix && normMail(b.mailSure) !== email) return send(res, 400, { suggest: fix, error: `Did you mean ${fix}? Correct the address, or tap “Create account” again to keep ${email}.` });
           if (limited('reg:' + ip, 5, 36e5) || limited('reg', 30, 36e5)) return send(res, 429, { error: 'A lot of accounts were created just now. Please try again later.' });
           const salt = randomBytes(12).toString('hex');
           a.users[k] = { name, email, salt, hash: hash(pw, salt), id: randomBytes(8).toString('hex'), created: Date.now() };
@@ -214,6 +219,7 @@ export async function accountsApi(req, res, path) {
     if (op === 'email' && req.method === 'PUT') { /* add or change the address (accounts from before 16.11. have none) */
       const b = await body(req, 1e4), e = normMail(b.email);
       if (!EMAIL.test(e)) return send(res, 400, { error: 'Please enter a valid email address.', keep: true });
+      { const fix = mailTypo(e); if (fix && normMail(b.mailSure) !== e) return send(res, 400, { suggest: fix, keep: true, error: `Did you mean ${fix}? Correct the address, or save again to keep ${e}.` }); }
       if (!timingSafeEqual(Buffer.from(hash(String(b.password || ''), u.salt), 'hex'), Buffer.from(u.hash, 'hex'))) { limited('pw:' + t.key, 10, 10 * 60e3); return send(res, 401, { error: 'Wrong password.', keep: true }); }
       return await withAcc(async a => { const other = byMail(a, e); if (other && other[0] !== t.key) return send(res, 409, { error: 'This email already belongs to another account.', keep: true });
         if (!a.users[t.key]) return send(res, 401, { error: 'Not signed in.' }); a.users[t.key].email = e; await writeJSON(ACC, a); return send(res, 200, { ok: true, email: e }); }); }
