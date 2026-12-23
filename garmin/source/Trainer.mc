@@ -4,6 +4,8 @@
 //   FTMS 0x1826: Indoor Bike Data 0x2AD2 (notify), Control Point 0x2AD9 (write with response + indicate): 0x00 request control, 0x07 start,
 //     0x05 + watts LE = ERG target; answers 0x80, op, result (0x01 ok, 0x05 control not permitted = another app has it).
 //   Wahoo fallback: Cycling Power 0x1818 with 0x2A63 (notify) + a026e005-0a7d-4ab3-97fa-f1500f9feb8b: unlock 0x20 0xEE 0xFC, ERG 0x42 + watts LE.
+//   1.15.0 (a route ride: the trainer follows a gradient instead of watts, setGrade): FTMS 0x11 (Set Indoor Bike Simulation Parameters), Wahoo
+//     0x43 (weight, rolling, air: once per connection) and 0x46 (gradient).
 // One GATT operation at a time ("Operation already in progress" otherwise): setup steps wait in q, the next starts on "done" (or after
 // OP_S). Latest wins: a target is never queued; with the line free and the trainer not having tgt yet, exactly one write goes out.
 // Channels: "ibd" (0x2AD2), "fcp" (0x2AD9), "cpm" (0x2A63), "wcp" (Wahoo). Time in whole seconds (Time.now().value()).
@@ -53,6 +55,10 @@ const CAL_OK = 2;
 const CAL_FAIL = 3;
 const CAL_NO = 4;
 const CAL_LOST = 5;
+// 1.15.0 (js G_NONE, G_MIN, G_MAX): no gradient sent yet; the gradient's limits, percent
+const G_NONE = -9999;
+const G_MIN = -20.0;
+const G_MAX = 20.0;
 const CAL_ASK_D = 9;     // Draw.pscanScr only: the prompt (Flow.pcal PC_ASK), drawn like a calibration state
 
 class TLink {
@@ -89,6 +95,12 @@ class TLink {
     var cal as Number = CAL_NONE;
     var calOff as Number or Null = null;
     var calAt as Number = 0;
+    // 1.15.0 (js L.sim ... L.smS): the gradient (setGrade): wanted / sent in 0.1 %, the bike's numbers [kg x100, rolling x10000, air x1000], sent (Wahoo)
+    var sim as Boolean = false;
+    var gt as Number = 0;
+    var gs as Number = G_NONE;
+    var smp as Array<Number> = [8500, 40, 200] as Array<Number>;
+    var smS as Boolean = false;
 
     // js: newLink(want, pm)
     function initialize(w, p as Boolean) { want = w instanceof String ? w as String : ""; isPm = p; }
@@ -103,10 +115,28 @@ class TLink {
         if (st == TL_SCAN || st == TL_LOST) { a({ "k" => "scan", "on" => false }); }
         if (st != TL_OFF && st != TL_SCAN) { a({ "k" => "unpair" }); }
         st = TL_OFF; q = [] as Array<Dictionary>; op = null; erg = false; sent = -1; ctl = false; ever = false; pw = 0; cad = 0; list = [] as Array<Dictionary>; batt = -1;
-        cal = CAL_NONE; calOff = null;
+        cal = CAL_NONE; calOff = null; sim = false; gs = G_NONE; smp = [8500, 40, 200] as Array<Number>; smS = false;
     }
     // js: setTarget(L, w, now)
-    function setTarget(w as Number, now as Number) as Void { tgt = w < 0 ? 0 : (w > 2000 ? 2000 : w); erg = true; pump(now); }
+    function setTarget(w as Number, now as Number) as Void { tgt = w < 0 ? 0 : (w > 2000 ? 2000 : w); erg = true; sim = false; gs = G_NONE; pump(now); }
+    /* ---- 1.15.0: the route ride: the trainer's other target, a gradient (RouteRide.mc). Latest wins exactly like the watts: gt is what the
+     *      ride wants (0.1 % steps), at most one write is under way, and it goes out only when the trainer has another one (gs; forgotten with
+     *      the connection, so it is sent again after a reconnect or a refusal). A link has one kind of target at a time: setTarget ends the
+     *      gradient, setGrade the watts. The bytes are js/trainer.js setGrade / setSim (they run on the owner's KICKR from the laptop):
+     *        FTMS 0x11: wind 0 (sint16, 0.001 m/s), gradient (sint16, 0.01 %), rolling (uint8, 0.0001), air (uint8, 0.01 kg/m)
+     *        Wahoo 0x46: the gradient -100 .. 100 % as 0 .. 65535; once per connection before it 0x43: kg x100, rolling x10000, air x1000 ---- */
+    // js: setBike(L, kg, crr, cda): the ride's weight (kg), rolling and air (0.6 x cda) for the trainer's own flywheel feel
+    function setBike(kg as Float, crr as Float, cda as Float) as Void { smp = [rnd(kg * 100.0), rnd(crr * 10000.0), rnd(600.0 * cda)] as Array<Number>; smS = false; }
+    // js: setGrade(L, pct, now): the gradient the trainer shall have (percent)
+    function setGrade(pct as Float, now as Number) as Void { gt = rnd(clampF(pct, G_MIN, G_MAX) * 10.0); sim = true; erg = false; sent = -1; pump(now); }
+    // js: gradeBytes(L, g): its write for g (0.1 %); VERIFY on the KICKR Core 2: 0x11 is answered 0x80 0x11 0x01 and felt within about a second
+    function gradeBytes(g as Number) as Array<Number> {
+        if (mode == TM_FTMS) { var w = g * 10; return [0x11, 0, 0, w & 255, (w >> 8) & 255, imin(255, smp[1]), imin(255, rnd(smp[2] / 10.0))] as Array<Number>; }
+        var x = rnd((g / 1000.0 + 1.0) * 32767.5);
+        return [0x46, x & 255, (x >> 8) & 255] as Array<Number>;
+    }
+    // js: bikeBytes(L): Wahoo's 0x43
+    function bikeBytes() as Array<Number> { return [0x43, smp[0] & 255, (smp[0] >> 8) & 255, smp[1] & 255, (smp[1] >> 8) & 255, smp[2] & 255, (smp[2] >> 8) & 255] as Array<Number>; }
     // js: live(L, now): power and cadence, 0 when the trainer has been silent
     function livePw(now as Number) as Number { return now - at > T_DATA_S ? 0 : pw; }
     function liveCad(now as Number) as Number { return now - at > T_DATA_S ? 0 : cad; }
@@ -126,15 +156,24 @@ class TLink {
             a({ "k" => o["k"], "ch" => o["ch"], "v" => o["v"] });
             return;
         }
+        if (sim) { pumpG(now); return; } // 1.15.0
         if (!erg || st != TL_READY || !ctl || (mode != TM_FTMS && mode != TM_WAHOO) || tgt == sent) { return; }
         var w = tgt, ch = mode == TM_FTMS ? "fcp" : "wcp", v = [mode == TM_FTMS ? 0x05 : 0x42, w & 255, (w >> 8) & 255] as Array<Number>;
         op = { "k" => "tgt", "ch" => ch, "v" => v, "w" => w }; opAt = now; sent = w;
         a({ "k" => "write", "ch" => ch, "v" => v });
     }
+    // js: pumpG(L, now) (1.15.0): the newest gradient when the trainer does not have it yet (Wahoo: the bike's numbers first)
+    function pumpG(now as Number) as Void {
+        if (st != TL_READY || !ctl || (mode != TM_FTMS && mode != TM_WAHOO) || gt == gs) { return; }
+        var ch = mode == TM_FTMS ? "fcp" : "wcp", bk = mode == TM_WAHOO && !smS, v = bk ? bikeBytes() : gradeBytes(gt);
+        if (bk) { smS = true; } else { gs = gt; }
+        op = { "k" => bk ? "bike" : "tgt", "ch" => ch, "v" => v, "w" => gt }; opAt = now;
+        a({ "k" => "write", "ch" => ch, "v" => v });
+    }
     function step(k as String, ch as String, v as Array<Number>) as Dictionary { return { "k" => k, "ch" => ch, "v" => v }; }
     // js: setup(L, e, now): subscribe, take control, start; the target goes out again by itself (sent = -1)
     function setup(e as Dictionary, now as Number) as Void {
-        st = TL_SETUP; setAt = now; sent = -1; ctl = false; op = null; crRevs = -1;
+        st = TL_SETUP; setAt = now; sent = -1; gs = G_NONE; smS = false; ctl = false; op = null; crRevs = -1;
         mode = isPm ? TM_PM : (e["ftms"] == true ? TM_FTMS : (e["wahoo"] == true ? TM_WAHOO : TM_PM));
         cpc = e["cpc"] == true; // 1.13.5: the Cycling Power Control Point is there
         // 28.11.: an FTMS trainer with Cycling Power: its measurement too (after control), for the crank revolutions (a KICKR may send no
@@ -150,8 +189,8 @@ class TLink {
     }
     function ready() as Void { st = TL_READY; ever = true; want = name; }
     // js: refused(L, now): say so, ask for control again later, send the target again
-    function refused(now as Number) as Void { st = TL_REFUSED; ctl = false; sent = -1; ctlAt = now + T_CTL_S; }
-    function lost(now as Number) as Void { st = TL_LOST; lostAt = now; q = [] as Array<Dictionary>; op = null; sent = -1; ctl = false; pw = 0; cad = 0; crRevs = -1; if (cal == CAL_RUN) { cal = CAL_LOST; } }
+    function refused(now as Number) as Void { st = TL_REFUSED; ctl = false; sent = -1; gs = G_NONE; ctlAt = now + T_CTL_S; }
+    function lost(now as Number) as Void { st = TL_LOST; lostAt = now; q = [] as Array<Dictionary>; op = null; sent = -1; gs = G_NONE; ctl = false; pw = 0; cad = 0; crRevs = -1; if (cal == CAL_RUN) { cal = CAL_LOST; } }
 
     // js: bleEv(L, now, e): { "k" => "found" (list) | "conn" (ftms, wahoo) | "drop" | "done" (ok) | "ind" (ch, v) }
     function bleEv(now as Number, e as Dictionary) as Void {
@@ -186,7 +225,7 @@ class TLink {
             if (ch.equals("fcp")) {
                 if (v.size() >= 3 && v[0] == 0x80) {
                     if (v[1] == 0x00) { if (v[2] == 0x01) { ctl = true; if (st == TL_SETUP || st == TL_REFUSED) { ready(); } } else { refused(now); } }
-                    else if (v[1] == 0x05) { if (v[2] == 0x01) { if (st == TL_REFUSED) { ctl = true; ready(); } } else { refused(now); } }
+                    else if (v[1] == 0x05 || v[1] == 0x11) { if (v[2] == 0x01) { if (st == TL_REFUSED) { ctl = true; ready(); } } else { refused(now); } }
                     pump(now);
                 }
             } else if (ch.equals("ibd")) { ibd(v, now); }
