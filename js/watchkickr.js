@@ -4,7 +4,7 @@
 // has control (result 0x05 "control not permitted"); hold = write answers wait until release() (a slow trainer, for latest-wins).
 export function fakeKickr(o = {}) {
   const K = { name: o.name || 'KICKR CORE 2 5A1F', ftms: o.ftms !== false, wahoo: !!o.wahoo, others: o.others || [], on: true, paired: false, scanning: false,
-    refuse: !!o.refuse, cps: o.cps !== false, hold: false, pend: [], tgt: 0, writes: [], sub: {},
+    refuse: !!o.refuse, cps: o.cps !== false, hold: false, pend: [], tgt: 0, grade: null, bike: null, writes: [], sub: {},
     cpc: o.cpc !== false, calRes: o.calRes ?? 0x01, calOff: o.calOff ?? 812, calSilent: !!o.calSilent }; // 1.13.5: a power meter's control point (0x0C: its zero offset)
   const ok = { k: 'done', ok: true };
   /** the events one radio action causes (the watch's BleDelegate callbacks) */
@@ -17,7 +17,11 @@ export function fakeKickr(o = {}) {
     K.writes.push([a.ch, ...a.v]);
     if (a.ch === 'cpc') return K.calSilent ? [ok] : [ok, { k: 'ind', ch: 'cpc', v: [0x20, a.v[0], K.calRes, ...(K.calRes === 0x01 ? [K.calOff & 255, (K.calOff >> 8) & 255] : [])] }];
     const res = K.refuse ? 0x05 : 0x01;
-    if (!K.refuse && (a.v[0] === 0x05 || a.v[0] === 0x42)) K.tgt = a.v[1] + (a.v[2] << 8);
+    if (!K.refuse && (a.v[0] === 0x05 || a.v[0] === 0x42)) { K.tgt = a.v[1] + (a.v[2] << 8); K.grade = null; }
+    // 1.15.0: the route ride: the gradient (%), the bike's numbers (rolling, air; Wahoo with the weight)
+    if (!K.refuse && a.ch === 'fcp' && a.v[0] === 0x11) { const g = a.v[3] + (a.v[4] << 8); K.grade = (g >= 32768 ? g - 65536 : g) / 100; K.bike = [a.v[5], a.v[6]]; K.tgt = 0; }
+    if (!K.refuse && a.ch === 'wcp' && a.v[0] === 0x46) { K.grade = Math.round(((a.v[1] + (a.v[2] << 8)) * 2 / 65535 - 1) * 1000) / 10; K.tgt = 0; }
+    if (!K.refuse && a.ch === 'wcp' && a.v[0] === 0x43) K.bike = [a.v[1] + (a.v[2] << 8), a.v[3] + (a.v[4] << 8), a.v[5] + (a.v[6] << 8)];
     const ev = a.ch === 'fcp' ? [ok, { k: 'ind', ch: 'fcp', v: [0x80, a.v[0], res] }] : [{ k: 'done', ok: !K.refuse }];
     if (K.hold) { K.pend.push(...ev); return []; }
     return ev;

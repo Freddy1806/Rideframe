@@ -370,7 +370,9 @@ module Draw {
         $.gRows = [] as Array; $.gRouteY = 0.0; $.gT0 = 0.0; $.gT1 = 0.0; $.gK0 = 0.0; $.gK1 = 0.0; $.gKw = 0.0;
         var f = F.flash;
         if (f != null) {
-            if ("lap".equals(f["k"])) { lapFlash(dc, F, S, P, f); } else { prFlash(dc, S, P, f); }
+            if ("lap".equals(f["k"])) { lapFlash(dc, F, S, P, f); }
+            else if ("stage".equals(f["k"]) || "fin".equals(f["k"]) || "batt".equals(f["k"])) { routeFlash(dc, S, P, f); } // 1.15.0
+            else { prFlash(dc, S, P, f); }
             return;
         }
         if (s == S_HOME) { drawHome(dc, F, S, P, sum); }
@@ -397,6 +399,7 @@ module Draw {
         else if (s == S_THR) { drawTHr(dc, F, S, P, now); }
         else if (s == S_TSUM) { drawTSum(dc, F, S, P); }
         else if (s == S_TODAY) { var tt = titleOf(F, now); list(dc, F, S, P, F.listItems(), tt[0] as String, tt[1], true, null, null, [] as Array); } // 1.14.0: a list (native: Nav)
+        else if (s == S_SUPP) { var ut = titleOf(F, now); list(dc, F, S, P, F.listItems(), ut[0] as String, ut[1], true, null, null, [] as Array); } // 1.15.0: a list (native: Nav)
         else if (s == S_PSCAN) { pscanScr(dc, F, S, P, now); }
         else if (s == S_HIST) { drawHist(dc, F, S, P); } // 1.13.5
         else if (s == S_HDET) { drawHdet(dc, F, S, P); }
@@ -854,6 +857,15 @@ module Draw {
         dc.setColor(P.acc, Graphics.COLOR_TRANSPARENT); dc.fillCircle(c, c, c);
         txt(dc, c, q[4], q[3], q[5], P.ink); txt(dc, c, q[7], q[6], q[8], P.ink); txt(dc, c, q[10], q[9], q[11], P.ink);
     }
+    // 1.15.0: the route ride's banner: a stage ended (its km and climb), the finish (the route's), the e-bike's battery empty; orange like a lap
+    function routeFlash(dc as Dc, S as Number, P as Palette, f as Dictionary) as Void {
+        var c = S / 2, k = strOf(f["k"]), st = k.equals("stage"), fin = k.equals("fin"), bt = k.equals("batt"), n = numOf(f["n"]).toString();
+        var a = st ? "STAGE " + n + " DONE|STAGE " + n : (fin ? "FINISH" : "BATTERY"), b = bt ? "EMPTY" : rkTxt(fltOf(f["d"])) + " km";
+        var u = rnd(fltOf(f["up"])).toString() + " m up", d = bt ? "Motor off" : (fin ? u + ", " + clock(numOf(f["t"])) + "|" + u : u);
+        dc.setColor(P.acc, Graphics.COLOR_TRANSPARENT); dc.fillCircle(c, c, c);
+        var af = byInk(dc, [ME, SM, XT], S * 0.13), bf = fontIn(dc, b, [LA, ME, SM], (S * 0.84).toNumber(), S * 0.2), df = fontIn(dc, first(d), [ME, SM, XT], (S * 0.74).toNumber(), S * 0.13);
+        put(dc, c, S * 0.27, af, a, S, P.ink, false, R0); put(dc, c, S * 0.5, bf, b, S, P.ink, false, R0); put(dc, c, S * 0.71, df, d, S, P.ink, false, R0);
+    }
     // the flash's three lines, measured once (lap 1: "LAP n", the lap's time, its speed / pace / km; lap 0: NEW RECORD, PR, the set):
     // [until, S, lap, then font, y, text three times]
     function flashLay(dc as Dc, F, S as Number, f as Dictionary, lap as Number) as Array {
@@ -1242,6 +1254,7 @@ module Draw {
         var t = numOf(e[H_T]), d = numOf(e[H_D]).toFloat(), pw = numOf(e[H_PW]), np = numOf(e[H_NP]), hx = numOf(e[H_HX]);
         if (k.equals("run")) { v[0] = kmTxt(d); l[0] = "KM"; v[1] = Fields.pace(t.toFloat(), d); l[1] = "/KM"; v[2] = hr; l[2] = "AVG HR"; }
         else if (k.equals("ride")) { v[0] = kmTxt(d); l[0] = "KM"; v[1] = pw.toString(); l[1] = "AVG W"; v[2] = hr; l[2] = "AVG HR"; }
+        else if (k.equals("trainer") && d > 0.0) { v[0] = kmTxt(d); l[0] = "KM"; v[1] = pw.toString(); l[1] = "AVG W"; v[2] = hr; l[2] = "AVG HR"; } // 1.15.0: a route ride
         else if (k.equals("trainer")) { v[0] = pw.toString(); l[0] = "AVG W"; v[1] = np > 0 ? np.toString() : "--"; l[1] = "NP"; v[2] = hr; l[2] = "AVG HR"; }
         else if (k.equals("kraft")) { v[0] = numOf(e[H_SETS]).toString(); l[0] = "SETS"; v[1] = numOf(e[H_LAPS]).toString(); l[1] = "EXERCISES"; v[2] = hr; l[2] = "AVG HR"; }
         else { v[1] = hx > 0 ? hx.toString() : "--"; l[1] = "MAX HR"; v[2] = numOf(e[H_KC]).toString(); l[2] = "KCAL"; }
@@ -1264,16 +1277,16 @@ module Draw {
             var y1 = below(dc, y + dn(dc, f, "g"), XT, S * 0.56); put(dc, c, y1, XT, "Pedal a few turns", S, P.lbl, false, R0);
             var y2 = below(dc, y1 + dn(dc, XT, "P"), XT, S * 0.62), m = roomC(dc, c, y2, XT, "k", R0);
             put(dc, c, y2, XT, alt(dc, "to wake the trainer", "to wake it up", XT, m), S, P.lbl, false, R0);
-            skipPill(dc, S, P, "SKIP"); // 1.12.: START = a ride without a trainer
+            if (F.tSkipOn()) { skipPill(dc, S, P, "SKIP"); } // 1.12.: START = a ride without a trainer (1.15.0: not on a route)
             return;
         }
         dc.setColor(P.acc, Graphics.COLOR_TRANSPARENT); dc.fillCircle(c, S * 0.24, S * 0.1); icon(dc, "trainer", c, S * 0.24, S * 0.12, P.ink);
         var a = "", col = P.fg, b = "", d = "";
         if (v == TL_CONN) { a = "Connecting"; b = "Taking control"; }
-        else if (v == TL_READY) { a = "Connected"; col = P.good; b = L.ctl ? "ERG ready" : "Power only, no ERG|Power only"; }
+        else if (v == TL_READY) { a = "Connected"; col = P.good; b = F.tw == T_ROUTE ? (L.ctl ? "Gradient ready" : "Power only, no gradient|Power only") : (L.ctl ? "ERG ready" : "Power only, no ERG|Power only"); }
         // 27.11.: the choice made while connecting (S_TPICK), START rides it; 1.12.: today's workout (twd)
-        var tw = F.tw, nm = tw >= 0 && (v == TL_CONN || v == TL_READY);
-        if (nm) { var rl = F.rideList(); d = tw > 0 && tw <= rl.size() ? strOf(rl[tw - 1]["n"]) : FREE_RIDE; }
+        var tw = F.tw, rp = F.prof, nm = tw != -1 && (v == TL_CONN || v == TL_READY);
+        if (nm) { var rl = F.rideList(); d = tw > 0 && tw <= rl.size() ? strOf(rl[tw - 1]["n"]) : (tw == T_ROUTE && rp != null ? rp.name : FREE_RIDE); }
         else if (v == TL_REFUSED) { a = "Refuses control"; col = P.bad; b = "Another app controls it.|Another app has it.|App in use"; d = "Close it, or ride without ERG|Or ride without ERG|Or ride, no ERG"; }
         else if (v == TL_LOST) { a = "Lost, reconnecting|Lost"; col = P.bad; b = "Keeps trying"; }
         var start = v == TL_READY || v == TL_REFUSED, py = S * 0.81, ph = S * 0.13, bt = 0.0;
@@ -1322,7 +1335,10 @@ module Draw {
         else if (id.equals("wk") && F.wk != null) { trWork(dc, F, S, P, now); }
         else if (id.equals("skip") && F.wk != null) { trSkip(dc, F, S, P); }
         else if (id.equals("body")) { trBody(dc, F, S, P, now); }
-        else if (id.equals("stats")) { trStats(dc, S, P, R); }
+        else if (id.equals("stats")) { trStats(dc, S, P, R, F.rr); }
+        else if (id.equals("route")) { trRoute(dc, F, S, P, now); } // 1.15.0
+        else if (id.equals("prof")) { trProf(dc, F, S, P); }
+        else if (id.equals("supp")) { trSupp(dc, F, S, P); }
         else { trTarget(dc, F, S, P, now); }
     }
     // 28.11.: the step kinds' colours, the workout builder's (js/myworkouts.js STEP_TYPES): work = the accent (orange), warm-up yellow,
@@ -1618,6 +1634,101 @@ module Draw {
         txt(dc, hx, hy, hf, h, P.fg);
         heart(dc, hx - dc.getTextWidthInPixels(h, hf) / 2.0 - G - hs * 0.7, hy, hs, F.hr > 0 ? P.hr : P.dim);
     }
+    /* ---- 1.15.0: the route ride's pages (RouteRide.mc, F.rr) ---- */
+    function rkTxt(m as Float) as String { return (m / 1000.0).format("%.1f"); }
+    // a number with its sign and unit beside it (the number fonts have no + and no %): the sign left, the unit right, the number centred on c
+    function trGrade(dc as Dc, S as Number, P as Palette, g as Float, top, bot) as Void {
+        var c = S / 2, G = gap(S), k = rnd(g * 10.0), a = k < 0 ? -k : k, t = (a / 10).toString() + "." + (a % 10).toString(), f = numIn(dc, [t], [NTH, NHO, NME, NMI], [(S * 0.46).toNumber()], [c], top, bot, R0), y = numY(dc, f, top, bot);
+        var w = twC(dc, t, f) / 2.0, sf = byInk(dc, [LA, ME, SM, XT], S * 0.16), sg = k > 0 ? "+" : (k < 0 ? "-" : "");
+        txt(dc, c, y, f, t, P.acc);
+        if (sg.length() > 0) { txt(dc, c - w - G - twC(dc, sg, sf) / 2.0, y, sf, sg, P.acc); }
+        txt(dc, c + w + G + twC(dc, "%", sf) / 2.0, y, sf, "%", P.lbl);
+    }
+    // what is wrong with the trainer, "" nothing
+    function trWarn(L as TLink) as String {
+        var v = L.shown();
+        return v == TL_LOST ? "LOST, RECONNECTING|LOST" : (v == TL_REFUSED ? "NO CONTROL, OTHER APP|NO CONTROL" : (v == TL_OFF ? "NO TRAINER" : (!L.ctl ? "POWER ONLY, NO GRADIENT|POWER ONLY" : "")));
+    }
+    // the support now: "AUTO 142 %", "TOUR", "OFF"
+    function supTxt(Q as RouteRide) as String { var n = Q.P.modeName(Q.md).toUpper(); return Q.md == RM_AUTO ? n + " " + rnd(Q.f).toString() + " %" : n; }
+    // the battery: a bar with the percent beside it, centred on y
+    function batBar(dc as Dc, S as Number, P as Palette, y, pc as Number) as Void {
+        var c = S / 2, w = S * 0.28, h = pw(S * 0.055), t = pc.toString() + "%", tw = twC(dc, "100%", XT), x0 = c - (w + S * 0.035 + tw) / 2.0, m = pw(S * 0.008), col = pc <= 10 ? P.bad : P.good;
+        dc.setColor(P.dim, Graphics.COLOR_TRANSPARENT); dc.fillRectangle(ri(x0), ri(y - h / 2.0), ri(w), h); dc.fillRectangle(ri(x0 + w), ri(y - h / 4.0), pw(S * 0.012), pw(h / 2.0));
+        dc.setColor(P.ink, Graphics.COLOR_TRANSPARENT); dc.fillRectangle(ri(x0) + m, ri(y - h / 2.0) + m, ri(w) - 2 * m, h - 2 * m);
+        if (pc > 0) { dc.setColor(col, Graphics.COLOR_TRANSPARENT); dc.fillRectangle(ri(x0) + 2 * m, ri(y - h / 2.0) + 2 * m, pw((ri(w) - 4 * m) * pc / 100), h - 4 * m); }
+        txtL(dc, x0 + w + S * 0.035, y, XT, t, pc <= 10 ? P.bad : P.fg);
+    }
+    // the route now: the e-bike's battery and support (a plain bike: the ride's time, the route's name) on top, the road's gradient big, speed
+    // and power, what is left (after the finish: what was ridden)
+    function trRoute(dc as Dc, F as Flow, S as Number, P as Palette, now as Number) as Void {
+        var Q = F.rr, R = F.tr;
+        if (Q == null || R == null) { return; }
+        var c = S / 2, G = gap(S), eb = Q.P.eb != null, wn = trWarn(F.link), y = 0.0, t = "", col = P.lbl;
+        if (eb && !Q.done) { y = S * 0.135; batBar(dc, S, P, y, Q.pct()); y += S * 0.03; t = supTxt(Q); col = P.fg; }
+        else {
+            var ct = clock(R.t), tf = fontIn(dc, ct, [NMI, ME, SM, XT], (S * 0.5).toNumber(), S * 0.1);
+            y = S * 0.13 > up(dc, tf) + S * 0.075 ? S * 0.13 : up(dc, tf) + S * 0.075;
+            put(dc, c, y, tf, ct, S, P.fg, false, R0); y += dn(dc, tf, "0"); t = Q.done ? "FINISH" : Q.P.name;
+            if (Q.done) { col = P.good; }
+        }
+        if (wn.length() > 0) { t = wn; col = P.bad; }
+        var ly = below(dc, y, XT, S * 0.2); put(dc, c, ly, XT, t, (S * 0.76).toNumber(), col, wn.length() == 0 && !eb && !Q.done, R0);
+        // speed and power; what is left (after the finish: what was ridden) in one line, its word under it where the font size setting leaves room
+        var sep = S * 0.52, v = [(Q.v * 3.6).format("%.1f"), "", F.link.livePw(now).toString()] as Array<String>, l = ["KM/H", "", "WATTS"] as Array<String>, bf = byInk(dc, [SM, XT], S * 0.1);
+        var a = rkTxt(Q.done ? Q.x : Q.left()) + " km", b = rnd(Q.done ? Q.up : Q.upLeft()).toString() + " m", wy = S * 0.885, wf = up(dc, XT) + dn(dc, XT, "L") < S * 0.075, by = wf ? above(dc, wy - up(dc, XT), bf, "k", S * 0.8) : S * 0.83;
+        if (wf) { put(dc, c, wy, XT, Q.done ? "RIDDEN" : "LEFT", S, P.lbl, false, R0); }
+        put(dc, c, by, bf, a + "   " + b + " up|" + a + "  " + b + "|" + a, S, P.fg, false, R0); cols(dc, S, P, v, l, sep, 0, by - up(dc, bf) - G, [ME, SM, XT], true);
+        dc.setColor(P.line, Graphics.COLOR_TRANSPARENT); dc.setPenWidth(pw(S * 0.006 > 2 ? S * 0.006 : 2)); dc.drawLine(S * 0.12, sep, S * 0.88, sep); dc.setPenWidth(1);
+        trGrade(dc, S, P, Q.g, ly + dn(dc, XT, "g") + G, sep - G);
+    }
+    // the whole profile: ridden orange, to come grey, the rider's place in white, the stages' ends as ticks under it; then the kilometres, the
+    // climb and the stage. VERIFY on the fenix 8: about 100 rectangles a frame, once a second (the columns themselves are kept: RouteProf.cols)
+    function trProf(dc as Dc, F as Flow, S as Number, P as Palette) as Void {
+        var Q = F.rr;
+        if (Q == null) { return; }
+        var A = Q.P, c = S / 2, top = S * 0.25, bot = S * 0.53, cw = S > 300 ? 3 : 2, hw = S * 0.39, n = (2 * hw / cw).toNumber(), cl = A.cols(n), x0 = (c - n * cw / 2.0).toNumber(), px = Q.done ? n : (Q.x / A.len * n).toNumber();
+        var ey = S * 0.165 > up(dc, XT) + S * 0.08 ? S * 0.165 : up(dc, XT) + S * 0.08; put(dc, c, ey, XT, A.name, (S * 0.7).toNumber(), P.lbl, true, R0);
+        var sp = A.hi - A.lo;
+        if (sp < 400) { sp = 400; } // at least 40 m high: a flat road stays flat
+        var base = A.hi - sp - sp * 0.12, k = (bot - top) / (A.hi - base);
+        for (var i = 0; i < n; i++) { var h = ri((cl[i] - base) * k); dc.setColor(i < px ? P.acc : P.dim, Graphics.COLOR_TRANSPARENT); dc.fillRectangle(x0 + i * cw, ri(bot) - h, cw, h); }
+        dc.setColor(P.fg, Graphics.COLOR_TRANSPARENT);
+        if (!Q.done) {
+            var x = x0 + px * cw, h1 = ri((cl[px < n ? px : n - 1] - base) * k), e = (S * 0.03).toNumber();
+            dc.fillRectangle(x - 1, ri(bot) - h1 - e, 3, h1 + e); tri(dc, x + 0.5, bot - h1 - S * 0.045, S * 0.02, false, P.fg);
+        }
+        dc.setColor(P.fg, Graphics.COLOR_TRANSPARENT);
+        for (var i1 = 0; i1 < A.st.size() - 1; i1++) { dc.fillRectangle(x0 + (A.st[i1].toFloat() / A.len * n).toNumber() * cw - 1, ri(bot) + 2, 3, (S * 0.025).toNumber()); }
+        var f = byInk(dc, [SM, XT], S * 0.1), y1 = below(dc, bot + S * 0.025, f, S * 0.61), y2 = below(dc, y1 + dn(dc, f, "k"), f, S * 0.71), y3 = below(dc, y2 + dn(dc, f, "m"), XT, S * 0.81);
+        var a = rkTxt(Q.x), b = rnd(Q.up).toString();
+        put(dc, c, y1, f, Q.done ? a + " km" : a + " / " + rkTxt(A.len.toFloat()) + " km|" + a + " km", S, P.fg, false, R0);
+        put(dc, c, y2, f, Q.done ? b + " m up" : b + " / " + rnd(A.up).toString() + " m up|" + b + " m up", S, P.fg, false, R0);
+        if (y3 + dn(dc, XT, "G") < S * 0.95) { put(dc, c, y3, XT, Q.done ? "FINISH" : (A.st.size() > 1 ? "STAGE " + (Q.s + 1).toString() + "/" + A.st.size().toString() : rnd(Q.x / A.len * 100.0).toString() + " %"), S, Q.done ? P.good : P.acc, false, R0); }
+    }
+    // the e-bike's support: - and + around the mode (the touch areas are the left and the right third, FlowDelegate suppQ), the motor's watts,
+    // the battery and what the rest of the route needs with it, and whether it lasts
+    function trSupp(dc as Dc, F as Flow, S as Number, P as Palette) as Void {
+        var Q = F.rr;
+        if (Q == null) { return; }
+        if (Q.P.eb == null) { return; }
+        var c = S / 2, G = gap(S), ey = S * 0.15 > up(dc, XT) + S * 0.085 ? S * 0.15 : up(dc, XT) + S * 0.085; put(dc, c, ey, XT, "SUPPORT", S, P.lbl, false, R0);
+        var my = S * 0.35, w = S * 0.075, dx = S * 0.3, nm = Q.P.modeName(Q.md).toUpper(), f = fontIn(dc, nm, [LA, ME, SM, XT], (S * 0.4).toNumber(), S * 0.16), off = Q.md == RM_OFF, at = Q.md == RM_AUTO;
+        for (var q = 0; q < 2; q++) { // the ends of the row of modes: dark
+            var x = c + (q == 0 ? -dx : dx), on = q == 0 ? !off : !at, h = pw(S * 0.016); dc.setColor(on ? P.acc : P.faint, Graphics.COLOR_TRANSPARENT); dc.fillCircle(x, my, w);
+            dc.setColor(on ? P.ink : P.dim, Graphics.COLOR_TRANSPARENT); dc.fillRectangle(ri(x - w / 2.0), ri(my) - h / 2, ri(w), h);
+            if (q == 1) { dc.fillRectangle(ri(x) - h / 2, ri(my - w / 2.0), h, ri(w)); }
+        }
+        put(dc, c, my, f, nm, (S * 0.42).toNumber(), P.fg, false, R0);
+        var fy = below(dc, my + dn(dc, f, "g"), XT, S * 0.465);
+        if (!off) { put(dc, c, fy, XT, rnd(Q.f).toString() + " %", (S * 0.4).toNumber(), P.lbl, false, R0); }
+        var e = Q.empty(), ls = Q.done ? "FINISH" : (e < 0.0 ? "LASTS" : (e == 0.0 ? "EMPTY" : "EMPTY IN " + rkTxt(e) + " KM|" + rkTxt(e) + " KM")), by = S * 0.84;
+        var v = [rnd(Q.m).toString(), rnd(Q.bat).toString(), Q.done ? "0" : rnd(Q.need(Q.f, Q.x)).toString()] as Array<String>, l = ["MOTOR", "WH LEFT", "NEED"] as Array<String>, sf = byInk(dc, [SM, XT], S * 0.1);
+        put(dc, c, by, sf, ls, S, e < 0.0 ? P.good : P.bad, false, R0);
+        var yb = fy + dn(dc, XT, "%"), bt = by - up(dc, sf) - G;
+        if (cols(dc, S, P, v, l, yb, S * 0.61, bt, [ME, SM, XT], false) >= 0) { cols(dc, S, P, v, l, yb, S * 0.61, bt, [ME, SM, XT], true); }
+        else { put(dc, c, (yb + bt) / 2.0, XT, v[1] + " / " + v[2] + " WH|" + v[1] + " WH", S, P.fg, false, R0); }
+    }
     // 27.11.: the trainer's choice: a free ride (one target) or a workout (its length under it); while connecting it says so
     // 27.11.6 (js drawTPick): the chooser's step: its title, the sub line (Training / a category: its workouts; a workout: its length)
     function drawTPick(dc as Dc, F as Flow, S as Number, P as Palette) as Void {
@@ -1626,9 +1737,9 @@ module Draw {
     }
     function orDash(n as Number) as String { return n > 0 ? n.toString() : "--"; }
     // the ride's second page: this target's block (time, avg power), then the whole ride
-    function trStats(dc as Dc, S as Number, P as Palette, R as TRide) as Void {
+    function trStats(dc as Dc, S as Number, P as Palette, R as TRide, Q as RouteRide or Null) as Void { // 1.15.0: Q a route ride: this stage's block instead of this target's
         var c = S / 2, G = gap(S), bAvg = R.bN > 0 ? rnd(R.bSum.toFloat() / R.bN) : 0, sm = R.sum();
-        var af = byInk(dc, [SM, XT], S * 0.1), ay = S * 0.17 > up(dc, af) + S * 0.09 ? S * 0.17 : up(dc, af) + S * 0.09; put(dc, c, ay, af, "AT " + R.tgt.toString() + " W", S, P.acc, false, R0);
+        var af = byInk(dc, [SM, XT], S * 0.1), ay = S * 0.17 > up(dc, af) + S * 0.09 ? S * 0.17 : up(dc, af) + S * 0.09; put(dc, c, ay, af, Q != null ? (Q.done ? "AFTER THE FINISH|AFTER" : (Q.P.st.size() > 1 ? "STAGE " + (Q.s + 1).toString() : "ROUTE")) : "AT " + R.tgt.toString() + " W", S, P.acc, false, R0);
         var v1 = [R.avgPw().toString(), R.pwMax.toString(), rnd(R.kj).toString()] as Array<String>, v2 = [orDash(numOf(sm["np"])), orDash(numOf(sm["cad"])), orDash(numOf(sm["hr"]))] as Array<String>;
         // the block's time, its average, the separator, two rows of three: the numbers' font shrinks first, then the time, then the average
         // goes, then the second row
@@ -1636,7 +1747,7 @@ module Draw {
         for (var q = 0; q < 12; q++) {
             var lvl = q < 9 ? q / 3 : 2, fs = FS3[q % 3], two = q < 9;
             var tf = fontIn(dc, bc, [NME, NMI, ME, SM], (S * 0.7).toNumber(), lvl == 0 ? S * 0.2 : S * 0.14), ty = below(dc, ay + dn(dc, af, "A"), tf, S * 0.3);
-            var ly = below(dc, ty + dn(dc, tf, "0"), XT, S * 0.41), lt = bAvg.toString() + " W avg at this target|" + bAvg.toString() + " W avg";
+            var ly = below(dc, ty + dn(dc, tf, "0"), XT, S * 0.41), lt = Q != null ? bAvg.toString() + " W avg" : bAvg.toString() + " W avg at this target|" + bAvg.toString() + " W avg";
             var sep = (lvl < 2 ? ly + dn(dc, XT, "g") : ty + dn(dc, tf, "0")) + G + 1;
             var b1 = cols(dc, S, P, v1, l1, sep + 1, S * 0.58, S * (0.5 + R0), fs, false);
             var b2 = b1 < 0 || !two ? -1.0 : cols(dc, S, P, v2, l2, b1, 0, S * 0.9, fs, false);
@@ -1657,7 +1768,8 @@ module Draw {
         if (s == null) { return; }
         var pg = F.tsPages(), n = pg.size(), i = F.sel % n, id = pg[i], last = i == n - 1;
         pageDots(dc, S, P, n, i);
-        if (id.equals("iv")) { tsIv(dc, S, P, s, last); }
+        if (id.equals("rt")) { tsRoute(dc, S, P, s, last); } // 1.15.0
+        else if (id.equals("iv")) { tsIv(dc, S, P, s, last); }
         else if (id.equals("hr")) { tsHr(dc, S, P, s, last); }
         else if (id.equals("pw")) { tsPw(dc, S, P, s, last); }
         else { tsOver(dc, S, P, s, last); }
@@ -1730,11 +1842,23 @@ module Draw {
         }
         return true;
     }
+    // js: tsRoute (1.15.0): a route ride's first page: SAVED, the route, how far, how high, how fast, the stages done (all: green), the
+    // e-bike's battery
+    function tsRoute(dc as Dc, S as Number, P as Palette, s as Dictionary, last as Boolean) as Void {
+        var q = s["rr"] as Dictionary, c = S / 2, sf = byInk(dc, [SM, XT], S * 0.1), sy = S * 0.15 > up(dc, sf) + S * 0.1 ? S * 0.15 : up(dc, sf) + S * 0.1, bot = last ? tsDone(dc, S, P) : S * 0.92; put(dc, c, sy, sf, "SAVED", S, P.acc, false, R0);
+        var ny = below(dc, sy + dn(dc, sf, "S"), sf, S * 0.26); put(dc, c, ny, sf, strOf(q["rn"]), (S * 0.8).toNumber(), P.fg, true, R0);
+        var sn = numOf(q["sn"]), sN = numOf(q["sN"]), lf = numOf(q["left"]).toString() + "% LEFT";
+        var st = sn >= sN ? "FINISH" + (sN > 1 ? ", " + sN.toString() + " STAGES" : "") : sn.toString() + "/" + sN.toString() + " STAGES", eb = q["ebn"] != null ? numOf(q["used"]).toString() + " WH, " + lf + "|" + lf : "";
+        var v = [rkTxt(fltOf(q["d"])), numOf(q["up"]).toString(), (fltOf(q["v"]) * 3.6).format("%.1f")] as Array<String>, l = ["KM", "M UP", "KM/H"] as Array<String>, cb = cols(dc, S, P, v, l, ny + dn(dc, sf, "g"), S * 0.42, bot, [NMI, ME, SM, XT], true);
+        var y1 = below(dc, cb < 0 ? ny + dn(dc, sf, "g") : cb, XT, S * 0.68), y2 = below(dc, y1 + dn(dc, XT, "G"), XT, S * 0.78);
+        if (y1 + dn(dc, XT, "G") <= bot) { put(dc, c, y1, XT, st, S, sn >= sN ? P.good : P.acc, false, R0); }
+        if (eb.length() > 0 && y2 + dn(dc, XT, "G") <= bot) { put(dc, c, y2, XT, eb, S, P.fg, false, R0); }
+    }
     // 1. what did I do: SAVED, the workout's name (or Free ride), the ride's time big, how much of the workout was done (all: green),
     // average power and kJ. Where it does not fit: the numbers' font shrinks, then the time's, then the name goes
     function tsOver(dc as Dc, S as Number, P as Palette, s as Dictionary, last as Boolean) as Void {
-        var c = S / 2, bot = last ? tsDone(dc, S, P) : S * 0.9, ct = clock(numOf(s["t"])), wt = numOf(s["wt"]), wk = wt > 0, nm = wk ? strOf(s["wn"]) : "Free ride";
-        var sf = byInk(dc, [SM, XT], S * 0.1), sy = S * 0.15 > up(dc, sf) + S * 0.1 ? S * 0.15 : up(dc, sf) + S * 0.1; put(dc, c, sy, sf, "SAVED", S, P.acc, false, R0);
+        var c = S / 2, bot = last ? tsDone(dc, S, P) : S * 0.9, ct = clock(numOf(s["t"])), wt = numOf(s["wt"]), wk = wt > 0, rt = s["rr"], nm = wk ? strOf(s["wn"]) : (rt instanceof Dictionary ? strOf((rt as Dictionary)["rn"]) : "Free ride");
+        var sf = byInk(dc, [SM, XT], S * 0.1), sy = S * 0.15 > up(dc, sf) + S * 0.1 ? S * 0.15 : up(dc, sf) + S * 0.1; put(dc, c, sy, sf, rt != null ? "RIDE" : "SAVED", S, P.acc, false, R0);
         var ln = "", lc = P.good, ivN = numOf(s["ivN"]), ivD = numOf(s["ivD"]);
         if (wk && ivN > 0) {
             var a = ivD.toString() + "/" + ivN.toString();
@@ -2367,7 +2491,8 @@ module Draw {
         if (s == S_HIST) { return ["HISTORY", "HISTORY"]; }
         if (s == S_TSCAN) { return ["INDOOR TRAINER", "TRAINER"]; }
         if (s == S_PSCAN) { return ["POWER METER", "POWER"]; }
-        if (s == S_TPICK) { if (F.tlev == 1) { return ["TRAINING", "TRAINING"]; } if (F.tlev == 2) { var cn = F.catName(F.tcat).toUpper(); return [cn, cn]; } return ["INDOOR TRAINER", "TRAINER"]; }
+        if (s == S_SUPP) { return ["SUPPORT", "SUPPORT"]; } // 1.15.0
+        if (s == S_TPICK) { if (F.tlev == T_RT) { return ["ROUTE", "ROUTE"]; } if (F.tlev == 1) { return ["TRAINING", "TRAINING"]; } if (F.tlev == 2) { var cn = F.catName(F.tcat).toUpper(); return [cn, cn]; } return ["INDOOR TRAINER", "TRAINER"]; }
         if (s == S_TODAY) { var st = F.homeLabel(F.dsp).toUpper(); return [st, st]; } // 1.14.0: the sport's choice
         if (s == S_AREAS) { return [AREA_Q, null]; } // 1.14.0: Menu2's :title (the fallback list only)
         return ["", ""];
@@ -2404,6 +2529,13 @@ module Draw {
         if (s == S_TSCAN) { var L = F.link; return i >= L.list.size() ? "Ride without a trainer|No trainer" : (L.list[i]["ftms"] == true ? "Smart trainer, ERG|Smart trainer" : "Power only, no ERG|Power only"); }
         if (s == S_PSCAN) { return i >= F.pm.list.size() ? "Ride without power|No power" : "Power meter, START connects|Power meter"; }
         if (s == S_TPICK) { return F.tSub(i); }
+        if (s == S_SUPP) { // 1.15.0
+            var Q = F.rr;
+            if (Q == null || i <= 0) { return null; }
+            var B = Q.P.eb;
+            if (B == null) { return null; }
+            return i > B.pct.size() ? "Lasts to the finish" : rnd(B.pct[i - 1]).toString() + " %";
+        }
         if (s == S_MENU) { return i >= 0 && i < F.menu.size() && M_CONN.equals(F.menu[i]) && F.acct.length() > 0 ? F.acct : null; } // 1.14.0: the account's name
         if (s == S_TODAY) { var e = F.todayOf(F.dsp); return e != null && i == 0 ? F.daySub(e) : null; } // 1.14.0: a name
         if (s == S_HOME) { var k = F.homeItems(); return i >= 0 && i < k.size() ? F.homeSub(k[i] as String) : null; } // 1.14.0: today's entry / Pair with phone
@@ -2430,6 +2562,11 @@ module Draw {
     function setRow(F as Flow, i as Number) as Boolean { if (F.scr != S_HOME) { return false; } var k = F.homeItems(); return i >= 0 && i < k.size() && SET_ROW.equals(k[i]); }
     function hotOf(F as Flow, i as Number) as Boolean {
         return i == 0 && ((F.scr == S_TODAY && F.todayOf(F.dsp) != null) || (F.scr == S_TPICK && F.tlev == 0 && F.todayOf("trainer") != null));
+    }
+    // js navOff (1.15.0): a row that cannot be chosen: a route without heights
+    function offOf(F as Flow, i as Number) as Boolean {
+        var l = F.routes;
+        return F.scr == S_TPICK && F.tlev == T_RT && l != null && i >= 0 && i < l.size() && !F.flagOn(l[i]["h"]);
     }
     // row i's value on the right, or null: a history entry's state (SENT once it went to RIDEFRAME, else SAVED on the watch)
     function rightOf(F as Flow, i as Number) as String or Null {

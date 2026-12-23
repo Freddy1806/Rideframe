@@ -1,8 +1,11 @@
 // 23.11.8: every screen and state of the watch app with worst-case content (kg 102.5 and BW, 100 reps, "Incline bench press", a long
 // workout name, heart rate 188, 1:23:45, 4-digit power, pace 12:34 ...), as js/watchflow.js states for js/watchscreens.js.
 // Used by tools/watch-layout.mjs (the layout check on all five watches) and tools/watch-sheets.cjs (the contact sheets).
-import { newFlow, handle, SCR, homeItems, setHist, setRoutes, setRoute, startPlan, newRec, saveOffer, END_ROWS, tsPages as tsPagesOf, setToday, recPages, lapPage, lap, FUEL_S } from '../js/watchflow.js';
+import { newFlow, handle, SCR, homeItems, setHist, setRoutes, setRoute, startPlan, newRec, saveOffer, END_ROWS, tsPages as tsPagesOf, setToday, recPages, lapPage, lap, FUEL_S, tPages } from '../js/watchflow.js';
 import { newLink, newRide, newWk, wkAt, wkFallback, rideSec, rideSum, wkRec, wkClose, wkTarget, rideReport, hrZones, REC_NONE } from '../js/watchtrainer.js';
+
+import { newProf, newRr, rrSec, rrMode, rrSum, RM_OFF } from '../js/watchroute.js';
+import { DEMO_PROFILES, DEMO_PROF_ROUTES } from '../js/watchroutedemo.js';
 
 export const NOW = 1700000000;
 /** the page that shows the route: the map screen (1.12.2), an older config's route page */
@@ -54,6 +57,19 @@ function ride(o = {}) {
   Object.assign(R, { t: 5025, tgt: o.tgt || 1000, step: 25, pg: o.pg ? o.pg + 1 : 0, st: 'run', pwSum: 1250 * 5025, pwMax: 1888, kj: 6281, np4: 1250 ** 4 * 10, npN: 10, cadSum: 120 * 5025, cadN: 5025, hrSum: 188 * 5025, hrN: 5025, hrMax: 199, bT0: 25, bSum: 1250 * 5000, bN: 5000 });
   F.scr = SCR.TREC; return F;
 }
+/** 1.15.0: the route ride (js/watchroute.js), really ridden up to metre x at 185 W: id = a demo route, md = the support, pg = the page's id */
+const RT_LIST = [...DEMO_PROF_ROUTES, { id: 'r3', name: 'Riverside loop, long name', dist: 123456, climb: 2345, h: 1, eb: 1 }, { id: 'r4', name: 'Old GPX without heights', dist: 42000, climb: 0 }];
+export function routeRide({ id = 'demo-oisans', x = 4200, md = null, pg = 'route', long = false } = {}) {
+  const F = trainer('ready'), j = structuredClone(DEMO_PROFILES[id]); if (long) { j.name = 'Riverside loop, long na'; j.e0 += 1000; }
+  const P = newProf(j), Q = F.rr = newRr(P), R = F.tr = newRide(NOW - 5025, 100); R.tgt = 0; F.link.pw = 185; F.link.cad = 82; F.hr = 158; F.routes = RT_LIST; F.prof = P;
+  if (md != null) rrMode(Q, md);
+  while (Q.x < x && Q.t < 40000) { rrSec(Q, 185, 82); rideSec(R, 185, 82, 158); }
+  if (long) { F.link.pw = 1250; R.t = 5025; }
+  F.scr = SCR.TREC; R.pg = Math.max(0, tPages(F).indexOf(pg)); return F;
+}
+function rtPick(lev, sel, o = {}) { const F = trainer('ready'); F.routes = o.routes === undefined ? RT_LIST : o.routes; F.scr = SCR.TPICK; F.tlev = lev; F.sel = sel; Object.assign(F, o.f || {}); return { F }; }
+function rtSum(o = {}) { const F = routeRide(o), R = F.tr; F.tsum = rideReport({ ...rideSum(R), name: 'KICKR CORE 2 5A1F' }, R, null); F.tsum.rr = rrSum(F.rr, R.t); F.rr = null; F.tr = null; F.scr = SCR.TSUM; return tsPage(F, o.page || 'rt'); }
+const rtFlash = (f, o) => { const F = routeRide(o); F.flash = { ...f, until: NOW + 5 }; return { F }; };
 /** 1.13.2: the trainer's ride paused (START: the pause list) */
 const tPaused = F => go(F, ['start']);
 /** 1.13.2: a strength session paused from its rest (worst case: the 102.5 kg x 100 incline, 1:23:45) */
@@ -364,6 +380,40 @@ export const SCENES = [
   ['other-6', 'More sport, 6 fields', () => onPages(rec('other', { type: 'Hike' }), [['time', 'dist', 'speed', 'climb', 'hr', 'clock']])],
   ['other-map', 'More sport, map screen', () => onPages(rec('other', { type: 'Hike' }), [['map']], 0, R => { R.trk = TRACK(); })],
   ['tscan-skip', 'Trainer: list, Skip selected', () => { const F = trainer('scan'); F.sel = 3; return { F }; }],
+  // 1.15.0: the route ride
+  ['tpick-route', 'Trainer chooser: the row Route', () => rtPick(0, 1)],
+  ['tpick-route-none', 'Trainer chooser: Route, none sent yet', () => rtPick(0, 1, { routes: [] })],
+  ['tpick-route-pair', 'Trainer chooser: Route, no phone paired', () => rtPick(0, 1, { routes: null, f: { paired: false } })],
+  ['troute', 'Route list: the e-bike route', () => rtPick(3, 1)],
+  ['troute-load', 'Route list: the profile loads', () => rtPick(3, 0, { f: { rtLd: 'demo-alpe' } })],
+  ['troute-bad', 'Route list: not loaded', () => rtPick(3, 0, { f: { rtBad: 'demo-alpe' } })],
+  ['troute-noh', 'Route list: a route without heights', () => rtPick(3, 3)],
+  ['tscan-route', 'Trainer connected, the route chosen', () => { const F = trainer('ready'); F.prof = newProf(DEMO_PROFILES['demo-oisans']); F.tw = -2; return { F }; }],
+  ['tscan-route-search', 'Trainer: searching with a route chosen (no SKIP)', () => { const F = trainer('scan', { empty: true }); F.tw = -2; return { F }; }],
+  ['trt-eb', 'Route page: on the climb, e-bike Auto', () => ({ F: routeRide() })],
+  ['trt-eb-low', 'Route page: battery 8 %, Turbo', () => { const F = routeRide({ md: 3 }); F.rr.bat = 30; return { F }; }],
+  ['trt-plain', 'Route page: on the climb, no e-bike', () => ({ F: routeRide({ id: 'demo-alpe', x: 3000 }) })],
+  ['trt-down', 'Route page: a descent', () => ({ F: routeRide({ x: 17000 }) })],
+  ['trt-long', 'Route page: worst case (long name, 1250 W, 1:23:45)', () => { const F = routeRide({ id: 'demo-alpe', long: true }); F.rr.v = 28.5; F.rr.g = -14.8; F.rr.P.len = 223456; F.rr.P.up = 12345; return { F }; }],
+  ['trt-lost', 'Route page: the trainer lost', () => { const F = routeRide(); F.link.st = 'lost'; F.link.ever = true; return { F }; }],
+  ['trt-pm', 'Route page: a power meter only', () => { const F = routeRide(); F.link.ctl = false; return { F }; }],
+  ['trt-fin', 'Route page: after the finish', () => ({ F: routeRide({ x: 48900 }) })],
+  ['trt-prof', 'Profile page: the second stage', () => ({ F: routeRide({ x: 28000, pg: 'prof' }) })],
+  ['trt-prof-one', 'Profile page: one stage, no e-bike', () => ({ F: routeRide({ id: 'demo-alpe', x: 6000, pg: 'prof', long: true }) })],
+  ['trt-prof-fin', 'Profile page: after the finish', () => ({ F: routeRide({ x: 48900, pg: 'prof' }) })],
+  ['trt-supp', 'Support page: Auto, it lasts', () => ({ F: routeRide({ pg: 'supp' }) })],
+  ['trt-supp-turbo', 'Support page: Turbo, empty before the finish', () => ({ F: routeRide({ pg: 'supp', md: 3 }) })],
+  ['trt-supp-off', 'Support page: Off', () => ({ F: routeRide({ pg: 'supp', md: RM_OFF }) })],
+  ['trt-stats', 'Stats page on a route: the stage', () => ({ F: routeRide({ x: 28000, pg: 'stats' }) })],
+  ['trt-stage', 'Banner: stage 1 done', () => rtFlash({ k: 'stage', n: 1, d: 13550, up: 1116 })],
+  ['trt-finish', 'Banner: the finish', () => rtFlash({ k: 'fin', d: 123456, up: 12345, t: 5025 })],
+  ['trt-batt', 'Banner: battery empty', () => rtFlash({ k: 'batt' })],
+  ['trt-pause', 'Pause list: Support as its last row', () => { const F = tPaused(routeRide()); F.sel = 3; return { F }; }],
+  ['trt-modes', 'The modes', () => { const F = tPaused(routeRide()); F.sel = 3; return { F: go(F, ['start']) }; }],
+  ['tsum-rt', 'Trainer saved: the route, all stages, e-bike', () => rtSum({ x: 48500 })],
+  ['tsum-rt-part', 'Trainer saved: the route, ended in stage 2', () => rtSum({ x: 28000, md: 3 })],
+  ['tsum-rt-plain', 'Trainer saved: the route without e-bike', () => rtSum({ id: 'demo-alpe', x: 13600 })],
+  ['tsum-rt-ov', 'Trainer saved: a route ride\'s time and power', () => rtSum({ x: 48500, page: 'ov' })],
   ['trec-none', 'Trainer ride without a trainer (skipped)', () => { const F = ride(); F.link = newLink(''); F.tnone = true; return { F }; }],
 ];
 export { END_ROWS, saveOffer };

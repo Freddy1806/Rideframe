@@ -26,10 +26,11 @@ import { compact, defaults, FIELDS, TOP, FUEL_DEF, LAY_VER, labelOf } from './wa
 /** 1.12.2: the twin draws what the next watch app draws (6 fields, the map screen, swim): the config in that version's form */
 export const NEXT_VER = LAY_VER.join('.');
 import { newLink, scan as tScan, connect as tConnect, stop as tStop, setTarget, bleEv, linkTick, live, hasCad, shown, newRide, nextTarget, newBlock, rideSec, rideSum, rideBody, W_START, W_MIN, W_MAX, W_PAUSE,
-  newWk, wkAt, wkTarget, wkTune, nextBy, wkLeft, wkEasy, wkFallback, WK_FB_ID, wkRec, wkClose, rideReport, hrZones, wkSkip, wkDur, calOn, calStart, wkStSec, wkBody } from './watchtrainer.js';
+  newWk, wkAt, wkTarget, wkTune, nextBy, wkLeft, wkEasy, wkFallback, WK_FB_ID, wkRec, wkClose, rideReport, hrZones, wkSkip, wkDur, calOn, calStart, wkStSec, wkBody, setGrade, setBike } from './watchtrainer.js';
+import { newProf, newRr, rrSec, rrMode, rrNext, rrIx, rrAt, rrName, rrSum, rrBody, RM_AUTO, RE_STAGE, RE_FINISH, RE_EMPTY } from './watchroute.js'; // 1.15.0: the route ride
 export const SCR = { HOME: 'home', START: 'start', SMODE: 'smode', PICK: 'pick', SET: 'set', REST: 'rest', MENU: 'menu', SUM: 'sum', PAIR: 'pair', GLANCE: 'glance',
   MORE: 'more', READY: 'ready', REC: 'rec', PAUSE: 'pause', RSUM: 'rsum', RPICK: 'rpick', END: 'end', SAVEQ: 'saveq', TSCAN: 'tscan', TREC: 'trec', TSUM: 'tsum', TPICK: 'tpick', THR: 'thr',
-  TODAY: 'today', PSCAN: 'pscan', HIST: 'hist', HDET: 'hdet', KREC: 'krec', AREAS: 'areas' };
+  TODAY: 'today', PSCAN: 'pscan', HIST: 'hist', HDET: 'hdet', KREC: 'krec', AREAS: 'areas', SUPP: 'supp' };
 export const KG_STEP = 2.5, KG_HOLD = 10, KG_MAX = 500, REPS_HOLD = 5, REPS_MAX = 100, SEC_STEP = 5, SEC_HOLD = 15, SEC_MAX = 600, REST_STEP = 15, PR_SECS = 3;
 export const LAP_SECS = 5, SEG_SECS = 5, PAUSE_MS = .7; // the lap banner and the segment result seconds, auto pause below 0.7 m/s
 /** 1.13.4 (the owner: auto pause resumed as soon as he moved his arm): it pauses below PAUSE_MS at once, but resumes only after RESUME_N samples
@@ -47,18 +48,28 @@ export const TP_DEF = ['wk', 'body', 'stats'];
 /** 1.14.0 (the owner): the watt page ('watts': the watts ridden, the target, four quarters -5 / +5 / -1 / +1) is always page 2, the only
  *  place the watts change by touch; the config ("tp") cannot remove it (not in TP_DEF) */
 export function tPages(F) {
+  if (F.rr) return rPages(F); // 1.15.0
   const c = F.cfg && Array.isArray(F.cfg.tp) ? F.cfg.tp : TP_DEF, r = ['target', 'watts'];
   for (const x of c) if (TP_DEF.includes(x) && !r.includes(x) && (x !== 'wk' || F.wk)) r.push(x);
   if (F.wk) r.splice(r.indexOf('wk') + 1 || 2, 0, 'skip'); // 1.13.1: the SKIP page while a workout runs, after the workout page (none: after the watt page)
   return r;
 }
+/** 1.15.0: a route ride's pages: the route (gradient, speed, power, what is left), the profile, with an e-bike the support; then body and
+ *  stats like every ride (the phone's editor). No watts to set: the road says how hard it is */
+function rPages(F) {
+  const c = F.cfg && Array.isArray(F.cfg.tp) ? F.cfg.tp : TP_DEF, r = ['route', 'prof']; if (F.rr.P.eb) r.push('supp');
+  for (const x of c) if ((x === 'body' || x === 'stats') && !r.includes(x)) r.push(x);
+  return r;
+}
+/** 1.15.0: the support page's buttons: item 8 = one mode down, 9 = one up */
+export const SUP_ITEM = 8;
 /** 1.14.0: the watt page's buttons, item 4 + q (q: 0 top left, 1 top right, 2 bottom left, 3 bottom right) */
 export const WQ_D = [-5, 5, -1, 1], WQ_ITEM = 4;
 /** the page of the ride on screen (R.pg counts in tPages) */
 export function tPage(F) { const p = tPages(F); return F.tr ? p[F.tr.pg % p.length] : 'target'; }
 /** 27.11.4: the summary's pages after a trainer ride (F.sel counts in them): 'ov' what did I do, 'iv' the intervals (a workout with one
- *  ridden), 'hr' heart rate, 'pw' power (the last: DONE) */
-export function tsPages(F) { const s = F.tsum, r = ['ov']; if (s && s.iw && s.iw.length > 0) r.push('iv'); r.push('hr', 'pw'); return r; }
+ *  ridden), 'hr' heart rate, 'pw' power (the last: DONE). 1.15.0: a route ride first the route ('rt') */
+export function tsPages(F) { const s = F.tsum, r = s && s.rr ? ['rt', 'ov'] : ['ov']; if (s && s.iw && s.iw.length > 0) r.push('iv'); r.push('hr', 'pw'); return r; }
 /** 27.11.4: the profile's cycling heart rate zones (the watch: UserProfile.getHeartRateZones; the preview: none or a demo), null = none */
 export function setHrZones(F, z) { F.hrZ = hrZones(z); }
 /** 23.11.: the strength list: the exercises (free), then the saved workouts (the phone's and those saved on the watch) */
@@ -73,7 +84,7 @@ export const FREE_SESS = 'Free session', AREAS = ['Push', 'Pull', 'Legs', 'Core'
 export const SMODE_SEL = 1;
 export const AREA_DONE = 'Done', AREA_SKIP = 'Skip', AREA_Q = 'What did you train?';
 /** shown in the menu title on the watch and in the preview, so the user can tell which file is on the watch; raise it with every watch file (garmin/source/Flow.mc VERSION) */
-export const VERSION = '1.14.4';
+export const VERSION = '1.15.0';
 /** BACK from the exercise list once sets are logged: nothing is lost without a second step */
 export const END_ROWS = ['Keep training', 'Finish & save', 'Discard'];
 /** 23.11.: every list in screen fractions (watchsim list / tapAt, garmin Draw.list / FlowDelegate.onTap): title, counter, rows [offset, y]
@@ -99,6 +110,7 @@ export function newFlow(setup, o = {}) {
     link: newLink(o.trainer || ''), tr: null, tsum: null, tbody: null, tTgt: o.tgt >= W_MIN && o.tgt <= W_MAX ? o.tgt : W_START, ms: 0,
     rides: [], ftp: 0, wk: null, tw: -1, wkDone: 0, wkSum: null, hrZ: null,
     tlev: 0, tcat: '', pgrp: -1,
+    rr: null, prof: null, rtLd: '', rtBad: '', // 1.15.0: the route ride, the profile loaded, the route being loaded, the one that could not be
     today: null, dsp: '', tnone: false, tgo: false, hrTo: 'trec', pm: newLink(o.pm || '', true), fuel: null, spw: -1, spwAt: -1e9,
     frameMs: 0, lc: null, err: '', hist: [], hi: 0, pcs: 0, pcal: '', acct: '', free: false, areas: 0, fEnd: 0 }; // 1.13.1: the frame time (the timer's floor), the list model's cache // 1.12.: today, the power meter, the fuel banner; 1.12.1: the watch's own power (spw)
   setSetup(F, setup); setErr(F, o.err); setHist(F, o.hist); setAcct(F, o.acct); // 1.13.4: the crash guard's last error (Storage "err")
@@ -385,8 +397,8 @@ export function setVal(F, a) {
 /** 1.14.0: the finger distance (screen fraction) that moves a list in the preview by one row (js/watchtouch.js: row by row, no
  *  finger-following; the watch's lists are the firmware's own, garmin/source/Nav.mc) */
 /** the list screens (Flow.mc isListScr; on the watch the firmware draws them, garmin/source/Nav.mc) */
-export const LISTS = [SCR.PICK, SCR.MENU, SCR.HOME, SCR.MORE, SCR.SMODE, SCR.RPICK, SCR.END, SCR.SAVEQ, SCR.PAUSE, SCR.TPICK, SCR.HIST, SCR.TODAY, SCR.AREAS];
-export const dragRow = s => s === SCR.HOME ? HOME_LAY.dy : [SCR.MENU, SCR.END, SCR.SAVEQ, SCR.PAUSE].includes(s) ? DRAG_MENU : DRAG_ROW;
+export const LISTS = [SCR.PICK, SCR.MENU, SCR.HOME, SCR.MORE, SCR.SMODE, SCR.RPICK, SCR.END, SCR.SAVEQ, SCR.PAUSE, SCR.TPICK, SCR.HIST, SCR.TODAY, SCR.AREAS, SCR.SUPP];
+export const dragRow = s => s === SCR.HOME ? HOME_LAY.dy : [SCR.MENU, SCR.END, SCR.SAVEQ, SCR.PAUSE, SCR.SUPP].includes(s) ? DRAG_MENU : DRAG_ROW;
 /* ---- 1.14.0 (the owner on the fenix 8 with 1.13.6: touch "abgehackt"): the lists are the firmware's own on the watch (Nav.mc,
  *      WatchUi.CustomMenu), so nothing here follows a finger, coasts, snaps or flashes a tapped row any more; 1.13.6's step mode and its
  *      frame-time rule are gone with it. frameDone only keeps the smoothed frame time (the timer's floor, RideframeApp.retime). ---- */
@@ -550,7 +562,7 @@ export function histEntry(F, w, id, lt) {
     const s = F.rsum, k = s.sp, ride = k === 'ride', m = (F.cfg.more || []).find(x => x[0] === s.type);
     return [k, k === 'other' ? (m ? String(m[1]) : labelOf(s.type)) : '', hn(s.start), hn(lt), hn(s.t), hn(s.d), hn(s.hr), hn(s.hx), ride ? hn(s.avgPw) : 0, ride ? hn(s.np) : 0, hn(s.kcal), hn(s.laps), 0, 0, String(id || '')];
   }
-  if (w === 'tr' && F.tsum) { const s = F.tsum; return ['trainer', s.wn || '', hn(s.start), hn(lt), hn(s.t), 0, hn(s.hr), hn(s.maxHr), hn(s.avgPw), hn(s.np), hn(s.kj), 0, 0, 0, String(id || '')]; }
+  if (w === 'tr' && F.tsum) { const s = F.tsum; return ['trainer', s.wn || (s.rr ? s.rr.rn : ''), hn(s.start), hn(lt), hn(s.t), s.rr ? hn(s.rr.d) : 0, hn(s.hr), hn(s.maxHr), hn(s.avgPw), hn(s.np), hn(s.kj), 0, 0, 0, String(id || '')]; }
   if (w === 'sum' && F.sum) { const s = F.sum, h = s.hr; return ['kraft', '', hn(s.at), hn(lt), hn(s.dur), 0, h ? hn(h.avg) : 0, h ? hn(h.max) : 0, 0, 0, 0, hn(s.exs), hn(s.sets), 0, String(s.id)]; }
   return null;
 }
@@ -617,7 +629,7 @@ export const FREE_RIDE = 'Free ride (ERG)';
 /* ---- 27.11.6 (the owner): TPICK is a chooser in three steps: Free ride / Training (tlev 0), the training's categories that have
  *      workouts (tlev 1), the category's workouts with their length (tlev 2, F.tcat). The server sends each workout's category as "c"
  *      (tools/watch-api.mjs rideWorkouts, js/workouts.js rideCat); one without it (an older cache) is under Other. ---- */
-export const TRAINING = 'Training';
+export const TRAINING = 'Training', ROUTE_ROW = 'Route'; // 1.15.0: Route = a route from the phone, ridden on the trainer
 export const CATS = [['e', 'Endurance'], ['t', 'Threshold'], ['v', 'VO2max'], ['a', 'Anaerobic'], ['f', 'FTP test'], ['o', 'Other']];
 export const catOf = w => CATS.some(c => c[0] === w.c && c[0] !== 'o') ? w.c : 'o';
 /** the categories with workouts, in CATS order (codes) */
@@ -676,7 +688,7 @@ export function lapView(R, now) {
   return { ...R, t: R.lapT0, d: R.lapD0, pwSum: R.lapP0, hrS: R.lapH0, hrN: R.lapN0, lapT0: v.t0, lapD0: v.d0, lapP0: v.p0, lapH0: v.h0, lapN0: v.n0, lhMax: v.hrMax, laps: R.laps.slice(0, -1), done: true };
 }
 function cue(F, k) { if (!F.rec || sportCfg(F).vib) F.cues.push(k); }
-function ready(F, sp, type) { F.sp = sp; F.type = type || ''; F.scr = SCR.READY; if (sp !== 'other' && F.routes == null) F.out.push({ k: 'routes' }); }
+function ready(F, sp, type) { F.sp = sp; F.type = type || ''; F.scr = SCR.READY; if (sp !== 'other' && (F.routes == null || F.rtOld)) F.out.push({ k: 'routes' }); }
 /* ---- 1.12.: the outdoor ride's power meter step (PSCAN), like the trainer's (TSCAN): the meter used last connects by itself
  *      (Connected, its watts, NEXT); else the meters found as rows and a last row Skip; nothing found yet: Searching and a SKIP pill
  *      (START). Then the heart rate step (THR, F.hrTo 'ready'), then READY. The meter stays connected for the ride (its power and
@@ -729,9 +741,14 @@ function onPCal(F, ev, now) {
   if (L.cal === 'ok' || L.cal === 'none') { F.pcal = ''; F.pcs = 0; tHr(F, now, 'ready'); } // NEXT
   else if (L.cal === 'fail' || L.cal === 'lost') F.pcal = 'ask'; // RETRY
 }
-/** the routes from the phone (GET /api/watch/routes: [{ id, name, dist, climb }]), at most 20 */
-export function setRoutes(F, list) { F.lc = null; F.routes = (Array.isArray(list) ? list : []).filter(r => r && r.id && r.name).slice(0, 20); }
-function openRoutes(F) { const i = F.routeId && F.routes ? F.routes.findIndex(r => r.id === F.routeId) : -1; F.sel = i + 1; F.scr = SCR.RPICK; if (F.routes == null) F.out.push({ k: 'routes' }); }
+/** the routes from the phone (GET /api/watch/routes: [{ id, name, dist, climb, h?, eb? }]), at most 20; 1.15.0: h = it has heights,
+ *  eb = with an e-bike; old = the list of the last time (Storage "routes"): shown, and asked for again */
+export function setRoutes(F, list, old) {
+  const on = F.scr === SCR.TPICK && F.tlev === T_RT && F.routes && F.routes[F.sel] ? F.routes[F.sel].id : ''; // 1.15.0: the trainer's route list stays on its route
+  F.lc = null; F.rtOld = !!old; F.routes = (Array.isArray(list) ? list : []).filter(r => r && r.id && r.name).slice(0, 20);
+  if (on) { F.sel = Math.max(0, F.routes.findIndex(r => r.id === on)); if (!F.routes.length) { F.tlev = 0; F.sel = tRow(F, 1); } }
+}
+function openRoutes(F) { const i = F.routeId && F.routes ? F.routes.findIndex(r => r.id === F.routeId) : -1; F.sel = i + 1; F.scr = SCR.RPICK; if (F.routes == null || F.rtOld) F.out.push({ k: 'routes' }); }
 /** RPICK row i: 0 = no route, else that route (loaded with out 'route', the app answers with setRoute) */
 function chooseRoute(F, i) {
   const r = i > 0 && F.routes ? F.routes[i - 1] : null;
@@ -844,8 +861,14 @@ function discardPaused(F) {
 function pzItem(F, i, now) {
   const P = F.pz;
   if (P.conf) { if (i === 1) discardPaused(F); else { P.conf = false; F.sel = 0; P.ms = F.ms || 0; } }
-  else if (i === 0) resume(F, now); else if (i === 1) savePaused(F, now); else { P.conf = true; F.sel = 0; P.ms = F.ms || 0; }
+  else if (i === 0) resume(F, now); else if (i === 1) savePaused(F, now); else if (i === 3) { F.sel = rrIx(F.rr); F.scr = SCR.SUPP; } else { P.conf = true; F.sel = 0; P.ms = F.ms || 0; }
 }
+/** 1.15.0: the pause list's rows: an e-bike's route ride has its support as the last one ("Support: Tour"; it opens the modes, SUPP) */
+export const pauseRows = F => F.rr && F.rr.P.eb ? [...PAUSE_ROWS, SUPPORT + rrName(F.rr.P, F.rr.md)] : PAUSE_ROWS;
+export const SUPPORT = 'Support: ';
+/** SUPP: the modes, Off first, Auto last; row i chosen (BACK: i < 0) = the pause list again, on its row */
+export const suppRows = F => { const r = []; if (F.rr && F.rr.P.eb) for (let k = 0; k < F.rr.P.eb.md.length + 2; k++) r.push(rrName(F.rr.P, rrAt(F.rr.P, k))); return r; };
+function suppPick(F, i) { if (i >= 0 && F.rr) rrMode(F.rr, rrAt(F.rr.P, i)); F.sel = 3; F.scr = SCR.PAUSE; if (F.pz) F.pz.ms = F.ms || 0; }
 /** BACK on the pause list: Resume; on the confirm step: Keep */
 function pzBack(F, now) { const P = F.pz; if (P.conf) { P.conf = false; F.sel = 0; P.ms = F.ms || 0; } else resume(F, now); }
 /** a tap on the pause screen within CONF_MS of it opening or changing step (ms = the tap's System.getTimer()): dropped */
@@ -895,18 +918,54 @@ export function keyUp(K, k, ms) {
  *      trainer is ready (already connected, the one used last reconnecting by itself, or a row chosen from the list); BACK from THR comes
  *      back to the connected state without going on again (START does). BACK on TSCAN's list: TPICK with the choice focused; BACK on
  *      TPICK's first step: the start list. ---- */
-function tOpen(F, now) { F.tw = -1; F.tnone = false; F.tgo = false; tPick(F, now); }
+function tOpen(F, now) { F.tw = -1; F.tnone = false; F.tgo = false; F.rtLd = ''; F.rtBad = ''; if (F.paired) F.out.push({ k: 'routes' }); tPick(F, now); } // 1.15.0: the routes for its row Route
 /** the choice made (F.tw): the trainer step; the scan starts here, a trainer that is ready already goes on to the heart rate at once */
 function tFind(F, now) { F.sel = 0; F.tnone = false; F.tgo = true; F.scr = SCR.TSCAN; if (F.link.st === 'off') tScan(F.link, now); tAuto(F, now); }
 /** TSCAN with F.tgo: the trainer ready = the heart rate step (after a radio event, a tick, or at once) */
 function tAuto(F, now) { if (F.scr === SCR.TSCAN && F.tgo && shown(F.link) === 'ready') { F.tgo = false; tHr(F, now, 'trec'); } }
+/** 1.15.0: a route cannot be ridden without a trainer (nothing would move): no SKIP then */
+export const tSkipOn = F => F.tw !== T_ROUTE;
 /** 1.12.: SKIP on the trainer's list: a ride without a trainer (no ERG, no power; time and heart rate), the heart rate step next */
 function tSkip(F, now) { tStop(F.link); F.tnone = true; F.tgo = false; tHr(F, now, 'trec'); }
 /** the ride starts: free ERG at the last target, or the workout chosen on TPICK (F.tw: 0 = free, k = rides(F)[k - 1]) at its first target */
 function tBegin(F, now) {
+  if (F.tw === T_ROUTE && F.prof) { rBegin(F, now); return; } // 1.15.0
   const k = F.tw, l = rides(F), W = k > 0 && k <= l.length ? newWk(l[k - 1]) : null; F.tw = -1; F.wk = W; F.wkSum = W; F.wkDone = 0;
   F.tr = newRide(now, W ? clamp(wkTarget(W, 0), W_MIN, W_MAX) : F.tTgt); F.tr.zb = F.hrZ; F.tsum = null; F.tbody = null; setTarget(F.link, F.tr.tgt, now); F.last = 'trainer'; F.scr = SCR.TREC; F.cues.push('start');
 }
+/* ---- 1.15.0 (the owner 23.12.: "plan a route in the app, send it to the watch, with the original climbing; simulate an e-bike"): the
+ *      route ride (js/watchroute.js). TPICK -> Route (tlev T_RT: the routes from the phone; those without heights cannot be ridden) -> its
+ *      profile is loaded (out 'profile', the app answers with setProfile; the row says so) -> TSCAN -> THR -> TREC like any other choice
+ *      (F.tw T_ROUTE). The trainer follows the road's gradient (setGrade), the watch rides the route from the power: F.rr. ---- */
+export const T_ROUTE = -2, T_RT = 3;
+/** the first step's row of k: 0 free ride, 1 Route, 2 Training (today's workout is above them) */
+const tRow = (F, k) => (todayOf(F, 'trainer') ? 1 : 0) + k;
+/** the first step's Route: the list (none yet: asked for again) */
+function rOpen(F) { if (F.routes && F.routes.length) { F.tlev = T_RT; F.sel = 0; } else { if (F.paired) F.out.push({ k: 'routes' }); F.cues.push('error'); } }
+/** a route chosen: its profile, then the trainer (setProfile) */
+function rChoose(F, i) { const r = F.routes && F.routes[i]; if (!r || !r.h) { F.cues.push('error'); return; } if (F.rtLd === r.id) return; F.rtLd = r.id; F.rtBad = ''; F.out.push({ k: 'profile', id: r.id }); }
+/** the app's answer (GET /api/watch/profile, or the copy in Storage); j null: it did not come. BACK meanwhile: nothing happens */
+export function setProfile(F, id, j, now) {
+  if (F.rtLd !== id) return; F.rtLd = ''; F.lc = null;
+  const P = newProf(j); if (!P || P.id !== id) { F.rtBad = id; F.cues.push('error'); return; }
+  F.prof = P; if (F.scr === SCR.TPICK && F.tlev === T_RT) tChoose(F, T_ROUTE, now);
+}
+/** the route ride starts: no watts (R.tgt 0), the gradient at the start to the trainer */
+function rBegin(F, now) {
+  const P = F.prof; F.tw = -1; F.wk = null; F.wkSum = null; F.wkDone = 0; F.rr = newRr(P);
+  F.tr = newRide(now, W_START); F.tr.tgt = 0; F.tr.zb = F.hrZ; F.tsum = null; F.tbody = null; setBike(F.link, P.kg, P.crr, P.cda); setGrade(F.link, F.rr.fg / 10, now); F.last = 'trainer'; F.scr = SCR.TREC; F.cues.push('start');
+}
+/** one second on the route (after the ride counted it): the gradient to the trainer; a stage's end is a lap */
+function rSec(F, now, pw, cad) {
+  const Q = F.rr, R = F.tr, r = rrSec(Q, pw, cad); setGrade(F.link, Q.fg / 10, now);
+  if (r & RE_EMPTY) { F.flash = { k: 'batt', until: now + LAP_SECS }; F.cues.push('error'); }
+  if (r & (RE_STAGE | RE_FINISH)) {
+    newBlock(R); R.lapN++; const fin = (r & RE_FINISH) !== 0;
+    F.flash = fin ? { k: 'fin', d: Q.P.len, up: Q.up, t: R.t, until: now + LAP_SECS } : { k: 'stage', n: Q.s, d: Q.sd, up: Q.su, until: now + LAP_SECS }; F.cues.push(fin ? 'done' : 'lap');
+  }
+}
+/** the support a mode up / down (the support page's - / +, UP / DOWN held): felt when it changed */
+function rStep(F, d) { const Q = F.rr; if (!Q || !Q.P.eb) return; const m = rrNext(Q, d); if (m !== Q.md) { rrMode(Q, m); F.cues.push('tick'); } }
 /* ---- 27.11.: a workout on the trainer (js/watchtrainer.js newWk ...): the watch steps through it by the ride's clock (R.t, so a pause keeps
  *      the place), each new target goes to the trainer at once (a ramp once a second), 3-2-1 before a hard step ('set'), one at its end
  *      ('stop'); + / - move the hard or the easy offset; at the end free ERG at an easy target and "Workout done". ---- */
@@ -935,29 +994,30 @@ function tAdd(F, d, now) { const R = F.tr; if (F.wk) wkStep(F, d, now); else tTa
 /** a new target: shown at once, sent when the line is free (latest wins); while paused it waits for the resume */
 function tTarget(F, w, now) { const R = F.tr; if (w === R.tgt) return; R.tgt = w; F.tTgt = w; newBlock(R); if (R.st === 'run') setTarget(F.link, w, now); }
 /** pause: the clock stops and the trainer goes down to W_PAUSE (easy to spin, no ERG spiral when the legs start again); resume: the target again */
-function tPause(F, now) { F.tr.st = 'pause'; setTarget(F.link, W_PAUSE, now); F.cues.push('stop'); }
-function tResume(F, now) { F.tr.st = 'run'; setTarget(F.link, F.tr.tgt, now); F.cues.push('start'); }
+function tPause(F, now) { F.tr.st = 'pause'; if (F.rr) setGrade(F.link, 0, now); else setTarget(F.link, W_PAUSE, now); F.cues.push('stop'); }
+function tResume(F, now) { F.tr.st = 'run'; if (F.rr) setGrade(F.link, F.rr.fg / 10, now); else setTarget(F.link, F.tr.tgt, now); F.cues.push('start'); }
 function tFinish(F, now) {
   const R = F.tr; if (!R.t) { tDiscard(F); return; }
   const W = F.wkSum; if (W) wkClose(W); // 27.11.4: the workout's numbers stay for the summary (also once it is over: wkEnd)
   F.wk = null; F.wkSum = null; F.wkDone = 0; const sum = rideSum(R); F.tbody = rideBody(R, sum, F.newId(), now); if (W) wkBody(F.tbody, W); F.tsum = rideReport({ ...sum, name: F.link.name }, R, W);
+  if (F.rr) { const q = rrSum(F.rr, R.t); rrBody(F.tbody, q); F.tsum.rr = q; F.rr = null; } // 1.15.0: the route's numbers
   F.out.push({ k: 'saveAct', sum: { sp: 'trainer', ...sum } }, { k: 'trainer' }, { k: 'hist', w: 'tr' }); tStop(F.link); F.tr = null; F.sel = 0; F.scr = SCR.TSUM; F.cues.push('done');
 }
-function tDiscard(F) { tStop(F.link); F.tr = null; F.wk = null; F.wkSum = null; F.wkDone = 0; F.tnone = false; F.tgo = false; F.sel = 0; F.scr = SCR.HOME; }
+function tDiscard(F) { tStop(F.link); F.tr = null; F.rr = null; F.wk = null; F.wkSum = null; F.wkDone = 0; F.tnone = false; F.tgo = false; F.sel = 0; F.scr = SCR.HOME; }
 /** the ride's seconds up to now (at most 5 at once, a longer gap is not made up) */
 function tSecs(F, now) {
   const R = F.tr; if (!R) return; if (now - R.ts > 5) R.ts = Math.floor(now) - 5;
-  while (R.ts + 1 <= now) { R.ts++; if (R.st === 'run') { const d = live(F.link, now); rideSec(R, d.pw, d.cad, F.hr); if (F.wkSum) { wkRec(F.wkSum, R.t, d.pw, F.hr, R.tgt); wkStSec(F.wkSum, d.pw, hasCad(F.link, now) ? d.cad : -1, F.hr, R.tgt); } wkSec(F, now); } }
+  while (R.ts + 1 <= now) { R.ts++; if (R.st === 'run') { const d = live(F.link, now); rideSec(R, d.pw, d.cad, F.hr); if (F.rr) rSec(F, now, d.pw, d.cad); if (F.wkSum) { wkRec(F.wkSum, R.t, d.pw, F.hr, R.tgt); wkStSec(F.wkSum, d.pw, hasCad(F.link, now) ? d.cad : -1, F.hr, R.tgt); } wkSec(F, now); } }
 }
 /** TSCAN: the list while searching (UP / DOWN, drag, START or a tap connects), else the state with START to go on */
 function onTScan(F, ev, now, arg) {
-  const L = F.link, v = shown(L), n = L.list.length;
+  const L = F.link, v = shown(L), n = L.list.length, m = tSkipOn(F) ? n : n - 1; // m: the last row
   if (v === 'scan' || v === 'off') { // 1.12.: the last row Skip (a ride without a trainer); nothing found yet: the SKIP pill (START)
-    if (ev === 'scroll') { F.sel = clamp(F.sel + Math.round(+arg || 0), 0, n); return; }
+    if (ev === 'scroll') { F.sel = clamp(F.sel + Math.round(+arg || 0), 0, m < 0 ? 0 : m); return; }
     if (ev === 'back') { tStop(L); F.tgo = false; tPick(F, now); return; } // 1.14.1: the choice again, the one made focused
-    if (!n) { if (ev === 'start' || ev === 'tap') tSkip(F, now); return; }
-    if (ev === 'up') F.sel = (F.sel + n) % (n + 1); else if (ev === 'down') F.sel = (F.sel + 1) % (n + 1);
-    else if (ev === 'start' || ev === 'tap' || ev === 'item') { const i = clamp(ev === 'item' ? arg | 0 : F.sel, 0, n); if (i >= n) tSkip(F, now); else { F.tgo = true; tConnect(L, L.list[i].name, now); } }
+    if (!n) { if (m === 0 && (ev === 'start' || ev === 'tap')) tSkip(F, now); return; }
+    if (ev === 'up') F.sel = (F.sel + m) % (m + 1); else if (ev === 'down') F.sel = (F.sel + 1) % (m + 1);
+    else if (ev === 'start' || ev === 'tap' || ev === 'item') { const i = clamp(ev === 'item' ? arg | 0 : F.sel, 0, m); if (i >= n) tSkip(F, now); else { F.tgo = true; tConnect(L, L.list[i].name, now); } }
     return;
   }
   // 1.14.1: connected (or refused: ride anyway, the power is recorded), START (a tap, UP / DOWN) = the heart rate step, then the ride
@@ -985,18 +1045,21 @@ function onTHr(F, ev, now) {
 function tPick(F, now) {
   const l = rides(F), w = F.tw > 0 ? l[F.tw - 1] : null, e = todayOf(F, 'trainer');
   if (w && !(e && w.id === e.id)) { F.tcat = catOf(w); F.tlev = 2; F.sel = Math.max(0, tRows(F).indexOf(F.tw - 1)); } else { F.tlev = 0; F.sel = !w && F.tw === 0 && e ? 1 : 0; }
+  if (F.tw === T_ROUTE && F.prof && F.routes) { const i = F.routes.findIndex(r => r.id === F.prof.id); if (i >= 0) { F.tlev = T_RT; F.sel = i; } } // 1.15.0
   F.scr = SCR.TPICK;
 }
 /** TPICK row i on its step: Free ride (chosen at once) or Training, a category, a workout (chosen) */
 function tSel(F, i, now) {
-  if (F.tlev === 0) { const e = todayOf(F, 'trainer'), j = e ? i - 1 : i; if (j < 0) todayGo(F, e, now); else if (j === 0) tChoose(F, 0, now); else { F.tlev = 1; F.sel = 0; } } // 1.14.0: today's workout first
+  if (F.tlev === 0) { const e = todayOf(F, 'trainer'), j = e ? i - 1 : i; if (j < 0) todayGo(F, e, now); else if (j === 0) tChoose(F, 0, now); else if (j === 1) rOpen(F); else { F.tlev = 1; F.sel = 0; } } // 1.14.0: today's workout first
+  else if (F.tlev === T_RT) rChoose(F, i); // 1.15.0
   else if (F.tlev === 1) { const c = tCats(F); F.tcat = c[i] || 'o'; F.tlev = 2; F.sel = 0; }
   else { const r = tRows(F); if (i < r.length) tChoose(F, r[i] + 1, now); }
 }
 /** BACK on TPICK: one step up (the category / Training selected), from the first step the start list (1.14.1) */
 function tUp(F) {
   if (F.tlev === 2) { F.tlev = 1; F.sel = Math.max(0, tCats(F).indexOf(F.tcat)); }
-  else if (F.tlev === 1) { F.tlev = 0; F.sel = todayOf(F, 'trainer') ? 2 : 1; }
+  else if (F.tlev === T_RT) { F.rtLd = ''; F.rtBad = ''; F.tlev = 0; F.sel = tRow(F, 1); } // 1.15.0: also while it loads
+  else if (F.tlev === 1) { F.tlev = 0; F.sel = tRow(F, 2); }
   else { tStop(F.link); F.tw = -1; F.tgo = false; homeTo(F, 'trainer'); }
 }
 /** TPICK row i: 0 = free ride, else that workout (1.14.1: kept in F.tw), then the trainer step */
@@ -1009,7 +1072,9 @@ function tChoose(F, i, now) { F.tw = i; tFind(F, now); }
 function onTRec(F, ev, now, arg) {
   const R = F.tr; if (!R) { F.scr = SCR.HOME; return; }
   const n = tPages(F).length;
-  if (ev === 'upHold' || ev === 'downHold') { const t0 = R.tgt; tPlus(F, ev === 'upHold' ? R.step : -R.step, now); if (R.tgt !== t0) F.cues.push('tick'); } // held on any page: felt, not only seen
+  if (F.rr && (ev === 'upHold' || ev === 'downHold')) rStep(F, ev === 'upHold' ? 1 : -1); // 1.15.0: a route has no watts to set: the support
+  else if (ev === 'item' && arg >= SUP_ITEM) { if (tPage(F) === 'supp') rStep(F, arg === SUP_ITEM ? -1 : 1); }
+  else if (ev === 'upHold' || ev === 'downHold') { const t0 = R.tgt; tPlus(F, ev === 'upHold' ? R.step : -R.step, now); if (R.tgt !== t0) F.cues.push('tick'); } // held on any page: felt, not only seen
   else if (ev === 'item' && arg === 3) { if (tPage(F) === 'skip') wkSkipNow(F, now); } // 1.13.1: the SKIP pill (touch only, no button skips)
   else if (ev === 'item' && arg >= WQ_ITEM && arg < WQ_ITEM + 4) { if (tPage(F) === 'watts') { R.wq = arg - WQ_ITEM; R.wqT = Math.floor(now); tAdd(F, WQ_D[arg - WQ_ITEM], now); F.cues.push('tick'); } }
   else if (ev === 'up' || ev === 'swipeDown') R.pg = (R.pg % n + n - 1) % n;
@@ -1133,6 +1198,7 @@ function step(F, ev, now, arg) {
       else if (s === SCR.END) { if (F.endConf) { F.endConf = false; F.sel = 2; } else toPick(F, true); } // BACK = keep training
       else if (s === SCR.SAVEQ) reset(F); // = No
       else if (s === SCR.PAUSE) pzBack(F, now); // 1.13.2: BACK = Resume (the confirm step: Keep)
+      else if (s === SCR.SUPP) suppPick(F, -1); // 1.15.0: the pause list, nothing changed
       else if (s === SCR.TPICK) tUp(F);
       else if (s === SCR.HIST) histBack(F); // 1.14.0: History & settings
       else if (s === SCR.TODAY) homeTo(F, F.dsp); // 1.14.0: the start list on this sport
@@ -1224,12 +1290,23 @@ export function tSub(F, i) {
   listItems(F); const c = F.lc;
   if (!c.subs) {
     const l = rides(F), r = c.subs = [];
-    if (F.tlev === 0) { const e = todayOf(F, 'trainer'); if (e) r.push(daySub(e)); r.push(T_FREE_SUB, l.length + (l.length === 1 ? ' workout' : ' workouts')); }
+    if (F.tlev === 0) { const e = todayOf(F, 'trainer'); if (e) r.push(daySub(e)); r.push(T_FREE_SUB, rNum(F), l.length + (l.length === 1 ? ' workout' : ' workouts')); }
+    else if (F.tlev === T_RT) for (const x of F.routes || []) r.push(rSub(F, x));
     else if (F.tlev === 1) for (const k of tCats(F)) { let n = 0; for (const w of l) if (catOf(w) === k) n++; r.push(n + (n === 1 ? ' workout' : ' workouts')); }
     else for (const j of tRows(F)) r.push(Math.trunc((wkDur(l[j].s) + 30) / 60) + ' min');
   }
   return i >= 0 && i < c.subs.length ? c.subs[i] : (F.tlev === 0 ? T_FREE_SUB : (F.tlev === 1 ? '0 workouts' : null));
 }
+/** 1.15.0: the first step's Route row: how many there are, or where they come from */
+function rNum(F) { const n = F.routes ? F.routes.length : 0; return n > 0 ? n + (n === 1 ? ' route' : ' routes') : F.paired ? 'Send one from the phone|Send from phone' : MENU.PAIR; }
+/** a route's row: "13.6 km · 1116 m · E-bike", without heights, loading, or not loaded */
+function rSub(F, r) {
+  if (F.rtLd === r.id) return 'Loading ...';
+  if (F.rtBad === r.id) return 'Not loaded, try again|Not loaded';
+  const a = rKm(+r.dist || 0); if (!r.h) return a + ' · No heights|No heights';
+  const b = a + ' · ' + Math.round(+r.climb || 0) + ' m'; return r.eb ? b + ' · E-bike|' + a + ' · E-bike|E-bike' : b + '|' + a;
+}
+export const rKm = m => (m / 1000).toFixed(1) + ' km';
 export const T_FREE_SUB = 'One target, + / - change it|One target';
 function listBuild(F) {
   const s = F.scr;
@@ -1243,11 +1320,12 @@ function listBuild(F) {
   if (s === SCR.RPICK) return ['None', ...(F.routes || []).map(r => r.name)];
   if (s === SCR.END) return F.endConf ? ['Keep', `Discard ${F.sets.length} ${F.sets.length === 1 ? 'set' : 'sets'}`] : END_ROWS;
   if (s === SCR.SAVEQ) return F.saveq ? F.saveq.rows : [];
-  if (s === SCR.PAUSE) return F.pz && F.pz.conf ? PAUSE_CONF : PAUSE_ROWS;
-  if (s === SCR.TSCAN) return F.link.list.length ? [...F.link.list.map(x => x.name), SKIP] : []; // 1.12.: Skip last
+  if (s === SCR.PAUSE) return F.pz && F.pz.conf ? PAUSE_CONF : pauseRows(F);
+  if (s === SCR.SUPP) return suppRows(F);
+  if (s === SCR.TSCAN) return F.link.list.length ? [...F.link.list.map(x => x.name), ...(tSkipOn(F) ? [SKIP] : [])] : []; // 1.12.: Skip last
   if (s === SCR.PSCAN) return F.pm.list.length ? [...F.pm.list.map(x => x.name), SKIP] : [];
   if (s === SCR.HIST) return F.hist.map(histLab);
-  if (s === SCR.TPICK) { const l = rides(F), e = todayOf(F, 'trainer'); return F.tlev === 0 ? [...(e ? [dayLab(F, e)] : []), FREE_RIDE, TRAINING] : F.tlev === 1 ? tCats(F).map(catName) : tRows(F).map(i => l[i].n); }
+  if (s === SCR.TPICK) { const l = rides(F), e = todayOf(F, 'trainer'); return F.tlev === 0 ? [...(e ? [dayLab(F, e)] : []), FREE_RIDE, ROUTE_ROW, TRAINING] : F.tlev === T_RT ? (F.routes || []).map(r => r.name) : F.tlev === 1 ? tCats(F).map(catName) : tRows(F).map(i => l[i].n); }
   return [];
 }
 function pickItem(F, i, now) {
@@ -1265,6 +1343,7 @@ function pickItem(F, i, now) {
     else if (i === 0) toPick(F, true); else if (i === 1) finish(F, now); else { F.endConf = true; F.sel = 0; }
   }
   else if (s === SCR.PAUSE) pzItem(F, i, now);
+  else if (s === SCR.SUPP) suppPick(F, i); // 1.15.0
   else if (s === SCR.TPICK) tSel(F, i, now);
   else if (s === SCR.HIST) { F.hi = i; F.scr = SCR.HDET; } // 1.13.5: the entry's numbers
   else if (s === SCR.SAVEQ) { const q = F.saveq, k = q.rows.length - 1; if (i < k) saveTpl(F, !q.w || i === 1); reset(F); } // the last row is No

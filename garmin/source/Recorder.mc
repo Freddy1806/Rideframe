@@ -57,6 +57,9 @@ class Recorder {
     var fPw = null;                           // its FitContributor.Field: power, cadence, the ERG target
     var fCad = null;
     var fTgt = null;
+    var fSpd = null;                          // 1.15.0: a route ride: the virtual ride's speed (m/s), distance (m) and gradient (%)
+    var fDst = null;
+    var fGrd = null;
     var pmFit as Boolean = false;             // 1.12.: fPw / fCad carry the own power meter's values (an outdoor ride)
     var trProj as Proj or Null = null;        // 1.13.0: the track's origin (the recording's first good fix), null = none yet
 
@@ -132,13 +135,23 @@ class Recorder {
         catch (e) { System.println("rec: no trainer session"); s = null; } // 1.13.1: the ride goes on without a recording rather than crash
         if (s == null) { return; }
         // VERIFY: SUB_SPORT_INDOOR_CYCLING makes Garmin Connect file it as "Indoor Cycling" (no GPS, no distance from the trainer here)
-        session = s; trainer = true; laps = 0; lastMs = System.getTimer(); fPw = null; fCad = null; fTgt = null;
+        session = s; trainer = true; laps = 0; lastMs = System.getTimer(); fPw = null; fCad = null; fTgt = null; fSpd = null; fDst = null; fGrd = null;
+        var rt = flow.rr != null; // 1.15.0: a route ride has no target
         try {
             var R = FitContributor.MESG_TYPE_RECORD;
             fPw = s.createField("power", 0, FitContributor.DATA_TYPE_UINT16, { :mesgType => R, :units => "W", :nativeNum => 7 });
             fCad = s.createField("cadence", 1, FitContributor.DATA_TYPE_UINT8, { :mesgType => R, :units => "rpm", :nativeNum => 4 });
-            fTgt = s.createField("target_power", 2, FitContributor.DATA_TYPE_UINT16, { :mesgType => R, :units => "W" });
+            if (!rt) { fTgt = s.createField("target_power", 2, FitContributor.DATA_TYPE_UINT16, { :mesgType => R, :units => "W" }); }
         } catch (e) { System.println("fit: trainer fields not created"); } // the ride is still recorded (time, heart rate); RIDEFRAME gets the power
+        if (!rt) { return; }
+        try {
+            // VERIFY (Session.createField): :nativeNum 6 (record speed, m/s) and 5 (record distance, m) with FLOAT make Garmin Connect show the
+            // route's speed and distance (the record's own fields are uint16 / uint32 with a scale); if not, they are the app's own charts
+            var M = FitContributor.MESG_TYPE_RECORD;
+            fSpd = s.createField("speed", 3, FitContributor.DATA_TYPE_FLOAT, { :mesgType => M, :units => "m/s", :nativeNum => 6 });
+            fDst = s.createField("distance", 4, FitContributor.DATA_TYPE_FLOAT, { :mesgType => M, :units => "m", :nativeNum => 5 });
+            fGrd = s.createField("gradient", 5, FitContributor.DATA_TYPE_FLOAT, { :mesgType => M, :units => "%" });
+        } catch (e) { System.println("fit: route fields not created"); fSpd = null; fDst = null; fGrd = null; }
     }
     // once a second while the trainer ride runs: the trainer's values into the FIT record
     function trainerSec(now as Number) as Void {
@@ -151,6 +164,13 @@ class Recorder {
             if (b != null) { b.setData(k); }
             if (c != null) { c.setData(g); }
         } catch (e) { System.println("fit: trainer values"); fPw = null; fCad = null; fTgt = null; } // the ride goes on without them
+        var Q = flow.rr, d = fSpd, x = fDst, w = fGrd; // 1.15.0
+        if (Q == null) { return; }
+        try {
+            if (d != null) { d.setData(Q.v); }
+            if (x != null) { x.setData(Q.x); }
+            if (w != null) { w.setData(Q.g); }
+        } catch (e) { System.println("fit: route values"); fSpd = null; fDst = null; fGrd = null; }
     }
     // Save (true) or Discard (false); the summary for the server is taken before the session closes
     function close(save as Boolean) as Void {
@@ -162,7 +182,7 @@ class Recorder {
             if (save) { s.save(); } else { s.discard(); }
         } catch (e) { System.println("rec: session not closed"); }
         if (trainer) { flow.tbody = null; }
-        session = null; laps = 0; trainer = false; fPw = null; fCad = null; fTgt = null; pmFit = false;
+        session = null; laps = 0; trainer = false; fPw = null; fCad = null; fTgt = null; fSpd = null; fDst = null; fGrd = null; pmFit = false;
     }
     // the app is closed by the system mid-recording: keep what was recorded (a minute or more), else drop it
     function shutdown() as Void {
@@ -173,6 +193,8 @@ class Recorder {
             if (keep) {
                 var now = Time.now().value(), b = T.body(T.sum(), flow.newId(now), now), W = flow.wkSum;
                 if (W != null) { W.close(); W.toBody(b); } // 1.14.0: the workout as ridden
+                var Q = flow.rr;
+                if (Q != null) { rrBody(b, Q.sum(T.t)); } // 1.15.0: the route as far as ridden
                 flow.tbody = b;
             }
         }

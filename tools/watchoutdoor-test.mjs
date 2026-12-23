@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TRK_M, TRK_MAX } from '../js/watchflow.js';
-import { newFlow, handle, SCR, homeItems, homeSub, tSub, FREE_RIDE, TRAINING, T_FREE_SUB, listItems, setToday, todayList, recPages, lapPage, lapView, LAP_SECS, FUEL_S, SKIP, spwOn, SPW_S } from '../js/watchflow.js';
+import { newFlow, handle, SCR, homeItems, homeSub, tSub, FREE_RIDE, ROUTE_ROW, TRAINING, T_FREE_SUB, listItems, setToday, todayList, recPages, lapPage, lapView, LAP_SECS, FUEL_S, SKIP, spwOn, SPW_S } from '../js/watchflow.js';
 import { defaults, validate, compact, fieldText, fuelTxt, isWidget, RIDE_PAGES, MAX_PAGES, MAX_FIELDS, FIELDS, watchKnows } from '../js/watchfields.js';
 import { shown, OP_S } from '../js/watchtrainer.js';
 import { fakeKickr } from '../js/watchkickr.js';
@@ -47,8 +47,8 @@ test('1.14.0 today: no row of its own; its sport carries it (sub line) and goes 
 test('1.14.0 today: the trainer\'s choice has today\'s workout as its first row; 1.14.1: chosen first, then the trainer, the heart rate, the ride with this workout', () => {
   const K = fakeKickr(), F = fl({ trainer: 'KICKR CORE 2 5A1F' }); setToday(F, TODAY, SUG);
   ev(F, K, null, 1000, 'start'); assert.equal(F.scr, SCR.TPICK, 'Indoor trainer (on top today): its choice at once'); assert.equal(shown(F.link), 'off', 'no radio while choosing');
-  assert.deepEqual(listItems(F), ["Today's workout", FREE_RIDE, TRAINING]); assert.equal(F.sel, 0, 'selected'); assert.equal(tSub(F, 0), '58 min · 4 x 8 min Threshold'); assert.equal(tSub(F, 1), T_FREE_SUB);
-  ev(F, K, null, 1005, ['item', 2]); assert.equal(F.tlev, 1, 'Training'); ev(F, K, null, 1005, 'back'); assert.equal(F.tlev, 0); assert.equal(F.sel, 2, 'back on Training');
+  assert.deepEqual(listItems(F), ["Today's workout", FREE_RIDE, ROUTE_ROW, TRAINING]); assert.equal(F.sel, 0, 'selected'); assert.equal(tSub(F, 0), '58 min · 4 x 8 min Threshold'); assert.equal(tSub(F, 1), T_FREE_SUB);
+  ev(F, K, null, 1005, ['item', 3]); assert.equal(F.tlev, 1, 'Training'); ev(F, K, null, 1005, 'back'); assert.equal(F.tlev, 0); assert.equal(F.sel, 3, 'back on Training');
   ev(F, K, null, 1005, ['item', 0]); assert.ok(['conn', 'ready'].includes(shown(F.link)), 'today\'s workout chosen: the trainer, the one used last connects by itself');
   handle(F, 'tick', 1005 + OP_S + .5); radio(F, K, null, 1005 + OP_S + .5); assert.equal(shown(F.link), 'ready'); assert.equal(F.scr, SCR.THR, 'no stop on the trainer step: the heart rate');
   ev(F, K, null, 1010, 'back'); assert.equal(F.scr, SCR.TSCAN, 'BACK: the trainer, connected'); ev(F, K, null, 1010, 'back'); assert.equal(shown(F.link), 'scan', 'BACK: cancelled, the list');
@@ -57,7 +57,7 @@ test('1.14.0 today: the trainer\'s choice has today\'s workout as its first row;
   assert.ok(F.wk, 'the workout runs'); assert.equal(F.tr.tgt, 120, 'its first target (the warm-up ramp from 120 W)');
   // 1.14.1: a suggestion for the trainer only (no plan): not on the watch; the trainer stays in its place, its choice as without one
   const H = fl({ trainer: 'KICKR CORE 2 5A1F' }); setToday(H, null, [SUG[1]]); const K3 = fakeKickr(); assert.equal(homeItems(H)[0], 'run', 'not moved to the top');
-  ev(H, K3, null, 1000, ['item', homeItems(H).indexOf('trainer')]); assert.equal(H.scr, SCR.TPICK); assert.deepEqual(listItems(H), [FREE_RIDE, TRAINING], 'no Suggested workout row');
+  ev(H, K3, null, 1000, ['item', homeItems(H).indexOf('trainer')]); assert.equal(H.scr, SCR.TPICK); assert.deepEqual(listItems(H), [FREE_RIDE, ROUTE_ROW, TRAINING], 'no Suggested workout row');
   ev(H, K3, null, 1000, 'start'); handle(H, 'tick', 1000 + OP_S + .5); radio(H, K3, null, 1000 + OP_S + .5); ev(H, K3, null, 1005, 'start');
   assert.equal(H.scr, SCR.TREC); assert.equal(H.wk, null, 'Free ride: free ERG');
 });

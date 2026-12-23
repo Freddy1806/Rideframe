@@ -105,7 +105,7 @@ class Nav {
         return rows() > 0;
     }
     function keyOf() as String {
-        return flow.scr.toString() + "/" + flow.tlev.toString() + "/" + flow.tcat + "/" + flow.pgrp.toString() + "/" + (flow.pzConf ? "c" : "") + (flow.endConf ? "e" : ""); // 1.14.3: the exercise list's step
+        return flow.scr.toString() + "/" + flow.tlev.toString() + "/" + flow.tcat + "/" + flow.pgrp.toString() + "/" + (flow.pzConf ? "c" : "") + (flow.endConf ? "e" : "") + (flow.scr == S_TPICK && flow.tlev == T_RT ? flow.rtGen.toString() : ""); // 1.15.0: other routes from the phone: a new menu, on the route it was on; 1.14.3: the exercise list's step
     }
     // getInitialView: the view and delegate for the screen the app starts on
     function initial() as Array {
@@ -234,7 +234,7 @@ class Nav {
         var x0 = c - (iw + lw + rw) / 2.0, ly = oy + top + lhh / 2.0;
         if (foc) { var bw = w * 0.014 + 1, bh = lhh * 0.7; dc.setColor(P.acc, P.acc); dc.fillRectangle(x0 - w * 0.035 - bw, ly - bh / 2.0, bw, bh); } // the bar (VERIFY: Float arguments, as in Draw; legible on MIP)
         if (ic != null) { Draw.icon(dc, ic, x0 + is / 2.0, ly, is, foc ? P.acc : P.dim); }
-        Draw.txtL(dc, x0 + iw, ly, lf, lt, foc ? P.fg : (hot ? P.acc : P.dim));
+        Draw.txtL(dc, x0 + iw, ly, lf, lt, foc && !Draw.offOf(flow, i) ? P.fg : (hot ? P.acc : P.dim));
         if (rv != null) { Draw.txtL(dc, x0 + iw + lw + w * 0.03, ly, sf, rv, P.dim); }
         if (hs) { Draw.txt(dc, c, oy + top + lhh + shh / 2.0, sf, Draw.pf(dc, sub as String, sf, (w * 0.8).toNumber(), su), P.dim); }
     }
