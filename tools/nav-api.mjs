@@ -5,7 +5,7 @@
 // plain User-Agent without any personal data, 12 s timeout, readable errors.
 //   GET  /api/nav/search?q=…&lat=&lon=           -> { places: [{ name, sub, lat, lon, kind }] }
 //   GET  /api/nav/reverse?lat=&lon=              -> { place }
-//   POST /api/nav/route  { wps: [[lat, lon]…], profile: road|gravel|bike, round? } -> { route: { pts, man, len, time } }
+//   POST /api/nav/route  { wps: [[lat, lon, 1?]…] (1 = a stop: the end of a stage), profile: road|gravel|bike, round? } -> { route: { pts, man, legs, len, time } }
 //   POST /api/nav/match  { line: polyline6 } | { pts } , profile?  -> { man, len }  (maneuvers of an imported line)
 //   POST /api/nav/komoot { url }                 -> { name, pts }
 // Hosts (env): NAV_VALHALLA (https://valhalla1.openstreetmap.de, FOSSGIS), NAV_PHOTON (https://photon.komoot.io), NAV_KOMOOT (https://www.komoot.com)
@@ -43,7 +43,7 @@ async function call(url, { method = 'GET', json, accept = 'application/json', ra
 const R5 = v => (+v).toFixed(5);
 
 export async function planRoute(wps, profile = 'bike', round = false) {
-  const b = routeBody(wps, profile, round), key = 'r:' + profile + ':' + b.locations.map(l => R5(l.lat) + ',' + R5(l.lon)).join(';');
+  const b = routeBody(wps, profile, round), key = 'r:' + profile + ':' + b.locations.map(l => R5(l.lat) + ',' + R5(l.lon) + (l.type === 'break' ? 'b' : '')).join(';'); // 23.12.: a stop (break) is another route than a shaping point there
   return cached(key, async () => {
     const { j } = await call(HOST.valhalla + '/route', { method: 'POST', json: b });
     const r = parseValhalla(j);

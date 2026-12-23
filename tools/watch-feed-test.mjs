@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, writeFile, readdir, rm } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import net from 'node:net';
@@ -270,4 +271,49 @@ test('routes: the phone sends a simplified copy (signed in, strict, max 20), the
   assert.equal((await call('DELETE', '/api/watch/routes/rt_sq', { token: A })).j.removed, true); assert.equal((await call('DELETE', '/api/watch/routes/rt_sq', { token: A })).j.removed, false);
   assert.equal((await call('GET', '/api/watch/routes', { bearer: t })).j.routes.length, 19); assert.equal((await call('GET', '/api/watch/route?id=rt_sq', { bearer: t })).status, 404);
   assert.equal((await call('DELETE', '/api/watch/routes/rt_loop1', { token: O })).j.removed, false, 'not yours');
+});
+
+/* ---- 23.12.: the height profile, stages and the e-bike plan of a route (the trainer's route ride) ---- */
+test('route profile: heights, stages and the e-bike plan go to the watch as small whole numbers under 8 KB', async () => {
+  const { parseValhalla } = await import('./nav-providers.mjs'), { makeRoute, profOf } = await import('../js/navroute.js'), { eleAt, totals, buildProfile } = await import('../js/elevation.js'), { watchPlan } = await import('../js/ebike.js');
+  const fx = f => parseValhalla(JSON.parse(readFileSync(new URL('./fixtures/nav/' + f, import.meta.url), 'utf8')));
+  const A = await register('Profile Paula'), O = await register('Profile Other'), t = await pairWith(A), put = (id, b, tk = A) => call('PUT', '/api/watch/routes/' + id, { token: tk, body: b });
+  const decode = j => { const d = [0], e = [j.e0 / 10]; j.dd.forEach((x, i) => { d.push(d[i] + x); e.push(Math.round(e[i] * 10 + j.de[i]) / 10); }); return { d, e }; };
+  await call('PUT', '/api/account/settings', { token: A, body: { settings: { riderKg: 81.5, bikeKg: 8 }, at: Date.now() } });
+  const v = fx('valhalla_stages.json'), rt = makeRoute('Bourg-d\'Oisans → Vaujany over Alpe d\'Huez', v.pts), pr = profOf(rt), legs = [v.legs[0].at];
+  const plan = watchPlan(pr, { id: 'cube-nuroad-hybrid-slt', riderW: 150 }, { riderKg: 81.5 });
+  // strict checks
+  for (const [bad, re] of [[{ prof: { d: [0, 5], e: [1] } }, /prof: d and e/], [{ prof: { d: [1, 5], e: [1, 2] } }, /from 0/], [{ prof: { d: [0, 5, 5], e: [1, 2, 3] } }, /ascending/], [{ prof: { d: [0, 5.5], e: [1, 2] } }, /whole metres/],
+    [{ prof: { d: [0, 5], e: [1, 'x'] } }, /heights/], [{ prof: { d: [...Array(601).keys()], e: Array(601).fill(1) } }, /2 to 600/], [{ legs: [500, 400] }, /legs/], [{ legs: [...Array(13).keys()].map(i => i + 1) }, /legs/], [{ legs: [1.5] }, /legs/],
+    [{ eb: { ...plan, kg: 5 } }, /e-bike plan/], [{ eb: { ...plan, nd: [] } }, /e-bike plan/]]) { const r = await put('rt_bad', { name: 'x', pts: rt.pts, prof: rt.prof, ...bad }); assert.equal(r.status, 400, JSON.stringify(bad).slice(0, 40)); assert.match(r.j.error, re); }
+  const flat = v.pts.map(p => [p[0], p[1], null]); assert.match((await put('rt_bad', { name: 'x', pts: flat.slice(0, 400), eb: plan })).j.error, /needs a route with heights/);
+  // the real route with stages and the plan
+  const ok = await put('rt_alps', { name: rt.name, pts: rt.pts, prof: rt.prof, legs, eb: plan }); assert.equal(ok.status, 200, JSON.stringify(ok.j)); assert.equal(ok.j.climb, rt.climb, 'the climb is the profile\'s');
+  assert.equal((await put('rt_noh', { name: 'No heights', pts: flat.slice(0, 300) })).status, 200);
+  assert.equal((await put('rt_own', { name: 'Heights, no profile sent', pts: fx('valhalla_alpe.json').pts })).status, 200);
+  const l = (await call('GET', '/api/watch/routes', { bearer: t })).j.routes, by = Object.fromEntries(l.map(r => [r.id, r]));
+  assert.deepEqual([by.rt_alps.h, by.rt_alps.eb], [1, 1]); assert.deepEqual([by.rt_noh.h, by.rt_noh.eb], [undefined, undefined]); assert.deepEqual([by.rt_own.h, by.rt_own.eb], [1, undefined]);
+  assert.ok(Math.abs(by.rt_own.climb - 1116) <= 6, 'made from the sent points: ' + by.rt_own.climb);
+  const p = await call('GET', '/api/watch/profile?id=rt_alps', { bearer: t }); assert.equal(p.status, 200); assert.ok(p.size < 8000, p.size + ' bytes');
+  assert.deepEqual(Object.keys(p.j).sort(), ['climb', 'dd', 'de', 'dist', 'e0', 'eb', 'id', 'name', 'ph', 'st']); assert.ok(p.j.name.length <= 24); assert.equal(p.j.dist, pr.len);
+  assert.ok(p.j.dd.length === p.j.de.length && p.j.dd.length <= 299 && p.j.dd.every(x => Number.isInteger(x) && x > 0) && p.j.de.every(Number.isInteger) && Number.isInteger(p.j.e0));
+  const d = decode(p.j); assert.equal(d.d[d.d.length - 1], p.j.dist); assert.equal(totals(d).up, p.j.climb); assert.ok(Math.abs(p.j.climb - rt.climb) <= 3, `${p.j.climb} vs ${rt.climb}`);
+  let off = 0; for (let x = 0; x <= pr.len; x += 97) off = Math.max(off, Math.abs(eleAt(d, x) - eleAt(pr, x))); assert.ok(off <= 0.56, `the watch's heights stay within ${off.toFixed(2)} m of the phone's`);
+  for (let i = 0; i < d.d.length; i++) assert.ok(Math.abs(d.e[i] - eleAt(pr, d.d[i])) <= 0.1, 'a kept point is the profile\'s point');
+  assert.deepEqual(p.j.st, [legs[0], pr.len]); assert.deepEqual(p.j.ph, [895, 50, 32]); assert.deepEqual(p.j.eb, plan);
+  console.log(`  profile: ${p.j.dd.length + 1} points, ${p.size} bytes, climb ${p.j.climb} m`);
+  const own = (await call('GET', '/api/watch/profile?id=rt_own', { bearer: t })).j; assert.deepEqual(own.st, [own.dist]); assert.equal(own.eb, undefined);
+  const noh = await call('GET', '/api/watch/profile?id=rt_noh', { bearer: t }); assert.equal(noh.status, 404); assert.equal(noh.j.error, 'This route has no heights.');
+  const none = await call('GET', '/api/watch/profile?id=nope', { bearer: t }); assert.equal(none.status, 404); assert.equal(none.j.error, 'Route not found.');
+  assert.equal((await call('GET', '/api/watch/profile?id=rt_alps')).status, 401); assert.equal((await call('GET', '/api/watch/profile?id=rt_alps', { token: A })).status, 200, 'the preview signed in on the phone');
+  assert.equal((await call('GET', '/api/watch/profile?id=rt_alps', { token: O })).status, 404, 'not yours');
+  assert.deepEqual((await call('GET', '/api/watch/profile?id=rt_alps', { token: O })).j, { error: 'Route not found.' });
+  // a 600-point profile of a long route still fits
+  let seed = 5; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647 - .5, long = []; for (let m = 0; m <= 160000; m += 40) long.push([46 + m / 111195, 7, 900 + 500 * Math.sin(m / 7000) + 80 * Math.sin(m / 600) + rnd() * 2]);
+  const bp = buildProfile(long); assert.ok(bp.d.length > 500, bp.d.length + ' points'); const lr = makeRoute('Long one', long);
+  assert.equal((await put('rt_long', { name: 'Long one', pts: lr.pts, prof: lr.prof, eb: watchPlan(profOf(lr), { id: 'e-mtb', ext: false }, {}) })).status, 200);
+  const lp = await call('GET', '/api/watch/profile?id=rt_long', { bearer: t }); assert.equal(lp.status, 200); assert.ok(lp.size < 8000, lp.size + ' bytes'); assert.ok(lp.j.climb > lr.climb * .9, `${lp.j.climb} of ${lr.climb}`);
+  console.log(`  long profile: ${lp.j.dd.length + 1} points, ${lp.size} bytes, climb ${lp.j.climb} of ${lr.climb} m`);
+  // a second account without settings rides the default weight
+  await put('rt_o', { name: 'Other', pts: fx('valhalla_alpe.json').pts }, O); assert.deepEqual((await call('GET', '/api/watch/profile?id=rt_o', { token: O })).j.ph, [840, 50, 32]);
 });

@@ -261,3 +261,17 @@ test('server: cache, readable errors, timeout, komoot private / fallback, rate l
   await pause(1100); let codes = []; for (let i = 0; i < 8; i++) codes.push((await call('GET', '/api/nav/search?q=Theater' + i, { token: T })).status);
   assert.ok(codes.slice(0, 5).every(c => c === 200) && codes.includes(429), 'burst of 5, then 429: ' + codes);
 });
+
+// ---------------- 23.12.: stops (stages) ----------------
+test('a via point marked 1 is a stop: its own leg; legs come back as metres along; the server keeps stop and shaping point apart', async () => {
+  const b = routeBody([[45.0553, 6.0312], [45.0921, 6.07, 1], [45.1256, 6.034], [45.2, 6.07]], 'road');
+  assert.deepEqual(b.locations.map(l => l.type), ['break', 'break', 'through', 'break']); assert.deepEqual(Object.keys(b.locations[1]).sort(), ['lat', 'lon', 'type']);
+  const r = parseValhalla(fx('valhalla_stages.json')); assert.equal(r.legs.length, 2); assert.ok(Math.abs(r.legs[0].at - 13570) < 40 && Math.abs(r.legs[1].at - r.len) < 80, JSON.stringify(r.legs));
+  assert.deepEqual(parseValhalla(fx('valhalla_alpe.json')).legs.length, 1);
+  const T = await register('Nav Stops'); await pause(1100);
+  const n0 = hits.filter(x => x.path === '/route').length, W = [[50.9787, 11.0234], [50.98, 11.1], [50.9795, 11.3235]];
+  let q = await call('POST', '/api/nav/route', { token: T, body: { wps: W, profile: 'road' } }); assert.equal(q.status, 200); assert.ok(Array.isArray(q.j.route.legs));
+  await pause(1100); q = await call('POST', '/api/nav/route', { token: T, body: { wps: [W[0], [...W[1], 1], W[2]], profile: 'road' } }); assert.equal(q.status, 200);
+  const sent = hits.filter(x => x.path === '/route').slice(n0); assert.equal(sent.length, 2, 'the stop is asked for again, not taken from the cache');
+  assert.deepEqual(JSON.parse(sent[1].body).locations.map(l => l.type), ['break', 'break', 'break']); assert.deepEqual(JSON.parse(sent[0].body).locations.map(l => l.type), ['break', 'through', 'break']);
+});

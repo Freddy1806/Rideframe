@@ -11,7 +11,7 @@ import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { accountOf, userByKey, shared } from './accounts-api.mjs';
 import { validateHealth, storeHealth, MAX_BODY as HEALTH_BODY } from './health-api.mjs';
-import { linkStrava, validateAct, storeActivity, linkStrength, segQuery, segmentsFor, validateRoute, routeList, putRoute, deleteRoute, routeForWatch } from './watch-feed.mjs';
+import { linkStrava, validateAct, storeActivity, linkStrength, segQuery, segmentsFor, validateRoute, routeList, putRoute, deleteRoute, routeForWatch, profileForWatch } from './watch-feed.mjs';
 
 const { DATA, readJSON, writeJSON, send, body, limited, clientIp, userDir, sha, count, MAX_FILES } = shared;
 const WF = join(DATA, 'watches.json');
@@ -311,6 +311,10 @@ export async function watchApi(req, res, path) {
       const me = await accountOf(req); if (!me) return send(res, 401, { error: 'Not signed in.' });
       const r = await routeForWatch(me.u.id, new URL(req.url, 'http://x').searchParams.get('id') || ''); return r ? send(res, 200, r) : send(res, 404, { error: 'Route not found.' });
     }
+    if (op === 'profile' && !req.headers.authorization && M === 'GET') { // 23.12.: the same for the height profile (the trainer's route ride)
+      const me = await accountOf(req); if (!me) return send(res, 401, { error: 'Not signed in.' });
+      const r = await profileForWatch(me.u.id, new URL(req.url, 'http://x').searchParams.get('id') || '', await settingsOf(me.u.id)); return !r ? send(res, 404, { error: 'Route not found.' }) : r.error ? send(res, 404, r) : send(res, 200, r);
+    }
     /* -- watch side -- */
     if (op === 'pair' && M === 'POST') {
       // brute-force brakes: every try counts per address (10 per 10 min); wrong codes count for everyone (60 per 10 min), so 6 digits cannot be walked through
@@ -331,7 +335,7 @@ export async function watchApi(req, res, path) {
         await writeJSON(WF, W); return send(res, 200, { token, name: u.name, label });
       });
     }
-    if (!['strength/setup', 'strength', 'summary', 'me', 'config', 'activity', 'segments', 'routes', 'route', 'workout', 'health', 'rides', 'today'].includes(op)) return send(res, 404, { error: 'unknown' });
+    if (!['strength/setup', 'strength', 'summary', 'me', 'config', 'activity', 'segments', 'routes', 'route', 'profile', 'workout', 'health', 'rides', 'today'].includes(op)) return send(res, 404, { error: 'unknown' });
     const w = await watchOf(req); if (!w) return send(res, 401, { error: 'Not paired.' });
     if (limited('wcall:' + w.h, 120, 10 * 60e3)) return send(res, 429, { error: 'Too many requests.' });
     if (op === 'me') return send(res, 200, { name: w.u.name, label: w.d.label });
@@ -376,6 +380,7 @@ export async function watchApi(req, res, path) {
     }
     if (op === 'routes' && M === 'GET') return send(res, 200, { routes: (await routeList(w.u.id)).map(({ at, ...r }) => ({ ...r, name: r.name.length > 24 ? r.name.slice(0, 23).trim() + '.' : r.name })) });
     if (op === 'route' && M === 'GET') { const r = await routeForWatch(w.u.id, q.get('id') || ''); return r ? send(res, 200, r) : send(res, 404, { error: 'Route not found.' }); }
+    if (op === 'profile' && M === 'GET') { const r = await profileForWatch(w.u.id, q.get('id') || '', await settingsOf(w.u.id)); return !r ? send(res, 404, { error: 'Route not found.' }) : r.error ? send(res, 404, r) : send(res, 200, r); }
     return send(res, 405, { error: 'not allowed' });
   } catch (e) { return send(res, 500, { error: 'Server error.' }); }
 }

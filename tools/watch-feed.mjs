@@ -8,6 +8,7 @@ import { shared } from './accounts-api.mjs';
 import { stravaKnown, stravaToken, exploreSegs, segDetail, segCached, nearLimit } from './strava-api.mjs';
 
 const { readJSON, writeJSON, userDir, count, MAX_FILES } = shared;
+const EL = () => import('../js/elevation.js'), EB = () => import('../js/ebike.js');
 const SP = () => import('../js/sports.js'), AI = () => import('../js/actimport.js'), NR = () => import('../js/navroute.js'), ST = () => import('../js/segtrack.js');
 const clean = (s, n) => String(s ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().replace(/\s+/g, ' ').slice(0, n);
 const r5 = v => Math.round(v * 1e5) / 1e5;
@@ -164,7 +165,7 @@ export async function segmentsFor(w, { lat, lon, type }) {
 
 /* ---- routes for the watch: the phone sends a simplified copy (PUT / DELETE, max 20), the watch lists and loads them ---- */
 const routeFile = uid => join(userDir(uid), 'watch-routes.json');
-const MAX_ROUTES = 20, KEEP_PTS = 500, WATCH_PTS = 200, ROUTE_BYTES = 12288;
+const MAX_ROUTES = 20, KEEP_PTS = 500, WATCH_PTS = 200, ROUTE_BYTES = 12288, PROF_PTS = 600, MAX_LEGS = 12, WATCH_PROF = 300, PROF_BYTES = 8000;
 const routesOf = async uid => { const j = await readJSON(routeFile(uid), null); return Array.isArray(j?.routes) ? j.routes : []; };
 /** the phone's route (js/navroute.js makeRoute: { name, pts: [[lat, lon, ele|null]] }) -> { error } or the copy to keep */
 export async function validateRoute(id, b) {
@@ -182,9 +183,30 @@ export async function validateRoute(id, b) {
   const { simplify, dist, climbOf } = await NR(), s = simplify(pts, KEEP_PTS).map(q => [+q[0].toFixed(6), +q[1].toFixed(6), q[2] != null ? Math.round(q[2] * 10) / 10 : null]);
   let len = 0; for (let i = 1; i < s.length; i++) len += dist(s[i - 1], s[i]); const cl = climbOf(s);
   if (len < 50) return { error: 'The route is shorter than 50 m.' };
-  return { id, name, dist: Math.round(len), climb: Math.round(cl[cl.length - 1]), at: Date.now(), pts: s };
+  // 23.12.: the height profile (js/elevation.js; the phone sends the route's own, else it is made from the sent points), the stages'
+  // ends in profile metres and the e-bike plan (js/ebike.js watchPlan) for the route ride on the trainer
+  const E = await EL(); let prof = null;
+  if (b.prof != null) {
+    const d = b.prof?.d, e = b.prof?.e;
+    if (!Array.isArray(d) || !Array.isArray(e) || d.length !== e.length || d.length < 2 || d.length > PROF_PTS) return { error: `prof: d and e with 2 to ${PROF_PTS} points each.` };
+    if (d[0] !== 0 || !d.every((x, i) => Number.isInteger(x) && x >= 0 && x <= 2e6 && (i === 0 || x > d[i - 1]))) return { error: 'prof.d: whole metres from 0, ascending.' };
+    if (!e.every(x => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) <= 9000)) return { error: 'prof.e: heights in metres.' };
+    prof = { d: [...d], e: e.map(x => Math.round(x * 10) / 10) };
+  } else { const p = E.buildProfile(pts); if (p) prof = { d: p.d, e: p.e }; }
+  const out = { id, name, dist: Math.round(len), climb: Math.round(cl[cl.length - 1]), at: Date.now(), pts: s };
+  if (prof) { out.prof = prof; out.climb = E.totals(prof).up; }
+  if (b.legs != null) {
+    if (!Array.isArray(b.legs) || b.legs.length > MAX_LEGS || !b.legs.every((x, i) => Number.isInteger(x) && x > 0 && x <= 2e6 && (i === 0 || x > b.legs[i - 1]))) return { error: `legs: up to ${MAX_LEGS} ascending metres.` };
+    if (b.legs.length) out.legs = [...b.legs];
+  }
+  if (b.eb != null) {
+    if (!prof) return { error: 'eb: an e-bike plan needs a route with heights.' };
+    const plan = (await EB()).validPlan(b.eb); if (!plan) return { error: 'eb: not a valid e-bike plan.' };
+    out.eb = plan;
+  }
+  return out;
 }
-export const routeList = async uid => (await routesOf(uid)).sort((a, b) => b.at - a.at).slice(0, MAX_ROUTES).map(r => ({ id: r.id, name: r.name, dist: r.dist, climb: r.climb, at: r.at }));
+export const routeList = async uid => (await routesOf(uid)).sort((a, b) => b.at - a.at).slice(0, MAX_ROUTES).map(r => ({ id: r.id, name: r.name, dist: r.dist, climb: r.climb, at: r.at, ...(r.prof ? { h: 1 } : {}), ...(r.eb ? { eb: 1 } : {}) })); // 23.12.: h = has heights (trainer route ride), eb = e-bike plan
 /** [status, answer]: replaces a route with the same id, refuses a 21st */
 export function putRoute(uid, r) {
   return serial(async () => { const l = await routesOf(uid), i = l.findIndex(x => x.id === r.id);
@@ -206,4 +228,25 @@ export async function routeForWatch(uid, id) {
     if (JSON.stringify(v).length < ROUTE_BYTES) return v;
   }
   return null;
+}
+/** 23.12.: the height profile of one route for the watch's route ride on the trainer (garmin/README.md, 1.15.0):
+ *  { id, name (<= 24), dist (m, the profile's length), climb, e0 (dm), dd (metre deltas), de (decimetre deltas; point k is at
+ *    sum(dd[0..k-1]) m and e0 + sum(de[0..k-1]) dm, point 0 = (0, e0); at most 300 points), st (metres where each stage ends, the
+ *    last = dist), ph: [kg x10, crr x10000, cda x100] (the plain bike: rider + bike), eb? (the e-bike plan) }, under 8 KB.
+ *  -> null = no such route, { error } = it has no heights. S = the account's settings (riderKg, bikeKg). */
+export async function profileForWatch(uid, id, S = {}) {
+  const r = (await routesOf(uid)).find(x => x.id === id); if (!r) return null;
+  if (!r.prof) return { error: 'This route has no heights.' };
+  const E = await EL(), end = r.prof.d[r.prof.d.length - 1];
+  const kg = v => typeof v === 'number' && v > 0 ? v : null, rk = kg(S.riderKg) ?? 75, bk = kg(S.bikeKg) ?? 9;
+  const ph = [Math.round(Math.min(250, Math.max(30, rk + bk)) * 10), 50, 32];
+  const st = [...(r.legs || []).filter(x => x > 0 && x < end), end];
+  for (let max = WATCH_PROF; max >= 20; max = Math.floor(max * .8)) {
+    const p = E.reduce(r.prof, 0.5, max), d = p.d.map(Math.round), e = p.e.map(x => Math.round(x * 10));
+    const dd = [], de = []; for (let i = 1; i < d.length; i++) { dd.push(d[i] - d[i - 1]); de.push(e[i] - e[i - 1]); }
+    let up = 0; for (const x of de) if (x > 0) up += x;
+    const v = { id: r.id, name: cut(r.name, 24), dist: end, climb: Math.round(up / 10), e0: e[0], dd, de, st, ph, ...(r.eb ? { eb: r.eb } : {}) };
+    if (JSON.stringify(v).length < PROF_BYTES) return v;
+  }
+  return { error: 'This route has no heights.' };
 }
