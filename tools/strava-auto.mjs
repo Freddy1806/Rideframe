@@ -84,7 +84,9 @@ const NOTE_DAYS = 7, NOTE_MAX = 3, NOTE_TRIES = 3, noWrite = new Set();
 /** a watch workout (a ride with wkName, a trainer ride, a strength session) that Garmin Connect brought to Strava: the import links it
  *  (the phone's import does the same) and its Strava activity gets the RIDEFRAME title and description once (tools/strava-note.mjs);
  *  stravaNote in the record = done. inc = every activity this pass read: a watch workout the plan could not link (its Strava copy was
- *  read before, so it counts as seen) is matched there (same start and length as the plan's, js/actimport.js sameAct). */
+ *  read before, so it counts as seen) is matched there (same start and length as the plan's, js/actimport.js sameAct).
+ *  VERIFY (real data): a strength session's Strava copy starts within 2 min and lasts within 5 % of the watch's upload (the Garmin
+ *  activity starts with the first set / the free session's start and stops after the summary, garmin/source/RideframeApp.mc startRecording). */
 async function watchNotes(key, tok, dir, local, links, inc = []) {
   const { sidOf, startOf, mergeAct, sameAct } = await AI(), file = a => join(dir, a.kraft ? 'kraft' : 'rides', a.id + '.json'), todo = [];
   const used = new Set(local.map(sidOf).filter(Boolean)), recent = a => Date.now() - startOf(a) < NOTE_DAYS * 864e5;
