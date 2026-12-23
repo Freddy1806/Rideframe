@@ -98,6 +98,8 @@ function fbNow(t, pw) {
   const F = ride(); const W = F.wk = newWk(wkFallback(250)); wkAt(W, t); Object.assign(F.tr, { t, tgt: wkTarget(W, t), pg: 0 });
   F.link.pw = pw; F.link.cad = 92; F.hr = 158; return F;
 }
+/** 1.14.5: the round's card on (a step just started; js/watchflow.js cardOn) */
+const card = F => { F.rcU = NOW + 3; F.rcI = F.wk.i; return { F }; };
 function wkRide(o = {}) {
   const F = ride(o), W = F.wk = newWk(WKDEF); W.ha = o.ha ?? 25; W.ea = o.ea ?? 0;
   const t = o.last ? W.tot - 300 : o.at ?? W.tot - 1200 + 1; wkAt(W, t); F.tr.t = t; F.tr.tgt = o.tgt || 1275; F.tr.pg = o.pg ? o.pg + 1 : 0; // 1.14.0: o.pg counts without the watt page (page 2)
@@ -171,6 +173,10 @@ export const SCENES = [
   ['saveq', 'Save as workout?', () => { const F = mk(); F.scr = SCR.SAVEQ; F.sel = 0; F.saveq = { it: [['incline', 10, 100, 102.5, 120], ['pull', 3, 12, 0, 90]], n: 'Incline bench press + Pull-ups +12', w: { id: 'w1', n: LONG_W }, rows: ['Update ' + LONG_W, 'Save as new', 'No'] }; return { F }; }],
   ['end', 'END WORKOUT?', () => { const F = onSet('incline', { kg: 102.5, reps: 100, logged: 188 }); F.scr = SCR.END; F.sel = 1; return { F }; }],
   ['end-conf', 'DISCARD?', () => { const F = onSet('incline', { kg: 102.5, reps: 100, logged: 188 }); F.scr = SCR.END; F.endConf = true; F.sel = 1; return { F }; }],
+  // 1.14.5: after the rest the set screen's changed lines on an orange band (markOn), worst case: the long name, 102.5 x 100, the other exercise
+  ['set-mark', 'Set screen after the rest: SET 4 OF 10 marked', () => { const F = onSet('incline', { kg: 102.5, reps: 100, logged: 3, plan: true }); F.sfU = NOW + 3; return { F }; }],
+  ['set-mark-ex', 'Set screen after the rest: another exercise, its name and SET marked', () => { const F = onSet('incline', { kg: 102.5, reps: 100, logged: 3, plan: true }); F.sfU = NOW + 3; F.sfN = true; return { F }; }],
+  ['set-mark-time', 'Set screen after the rest: a timed hold, SET 1 OF 2 and Plank marked', () => { const F = onSet('plank', { reps: 600, plan: true }); F.sfU = NOW + 3; F.sfN = true; return { F }; }],
   ['menu', 'Menu with version', () => { const F = onSet('incline', { kg: 102.5, reps: 100, logged: 3, plan: true }); go(F, ['menu']); F.sel = 1; return { F }; }],
   ['pair', 'Pair, wrong code', () => { const F = mk({ paired: false }); F.pair = { d: [8, 8, 8, 8, 8, 8], i: 5, st: 'fail' }; return { F }; }],
   ['ready-search', 'Run ready, GPS search, long route', () => { const F = mk({ last: 'run' }); go(F, ['start']); setRoutes(F, ROUTES); F.routeId = 'r1'; setRoute(F, routeOf()); F.gps = 0; F.hr = 188; return { F }; }],
@@ -269,6 +275,15 @@ export const SCENES = [
   ['trec-now-warm', 'Workout page 1: the warm-up ramp, step 1/11', () => ({ F: fbNow(300, 131) })],
   ['trec-now-paused', 'Workout page 1: paused (grey)', () => { const F = fbNow(1170 + 6 * 45 + 12, 0); F.tr.st = 'pause'; F.hr = 0; F.link.cadAt = -1e9; return { F }; }],
   ['trec-now-long', 'Workout page 1: a 1:23:45 step, 4-digit watts, a long next label', () => { const F = wkRide({ at: 1 }); const W = F.wk; W.dur[0] = 5026; W.lab[1] = 'Long over-under block name'; return { F }; }],
+  // 1.14.5: the round's card at a step's start (CARD_S s over the page): work, recovery, the last round, warm-up, the rest between sets, worst case
+  ['trec-card-work', 'Round card: round 7 of 13, 0:30, 370 W, then 0:15, 125 W', () => card(fbNow(1170 + 6 * 45 + 1, 210))],
+  ['trec-card-rec', 'Round card: RECOVER, 0:15, 125 W, next: round 8 of 13', () => card(fbNow(1170 + 6 * 45 + 31, 300))],
+  ['trec-card-last', 'Round card: LAST ROUND (13 of 13 of the last set)', () => card(fbNow(1170 + 1500 + 540 + 1, 150))],
+  ['trec-card-next-last', 'Round card: the float before the last round (next: last round)', () => card(fbNow(1170 + 1500 + 540 - 14, 300))],
+  ['trec-card-warm', 'Round card: WARM-UP, 8:00, 100-188 W ramp (the first step)', () => card(fbNow(1, 100))],
+  ['trec-card-set', 'Round card: the rest between set 1 and 2 (next: round 1 of 13)', () => card(fbNow(1170 + 570 + 1, 300))],
+  ['trec-card-long', 'Round card, worst case: a 1:23:45 step, 4-digit watts, a long label, a ramp next', () => { const F = wkRide({ at: 1 }); const W = F.wk; W.dur[0] = 5026; W.lab[0] = 'Very long over-under name'; W.hard[0] = true; W.kd[0] = 1; W.w[0] = 1888; W.w2[1] = 1999; W.ha = 150; return card(F); }],
+  ['trec-card-watts', 'Round card over the watt page (any page)', () => { const F = fbNow(1170 + 6 * 45 + 1, 210); F.tr.pg = 1; return card(F); }],
   ['tsum', 'Trainer saved: free ride overview', () => tsPage(tsRide(), 'ov')],
   ['tsum-wk', 'Trainer saved: a workout, all 39 intervals, 3/3 sets', () => tsPage(tsRide({ def: TS_DEF, t: 3000, pw: TS_FADE }), 'ov')],
   ['tsum-wk-part', 'Trainer saved: a workout ended in set 2 (21/39)', () => tsPage(tsRide({ def: TS_DEF, t: 300 + 120 + 13 * 45 + 180 + 8 * 45 + 10, pw: TS_FADE }), 'ov')],
@@ -314,7 +329,9 @@ export const SCENES = [
   ['home-end', 'Start list scrolled to its end: More, History & settings (set apart, 1.14.0)', () => { const F = mk({ last: 'run' }); F.sel = homeItems(F).indexOf('set'); return { F }; }],
   ['home-end-unpaired', 'Start list, not paired: History & settings says Pair with phone', () => { const F = mk({ last: 'run', paired: false }); F.sel = homeItems(F).indexOf('set'); return { F }; }],
   ['menu-fps', 'History & settings scrolled to its end: the error row, version and frame time (worst case)', () => { const F = go(mk({ last: 'run', err: 'onTick: UnexpectedTypeException in Draw.trNow' }), ['menu']); F.frameMs = 188; F.sel = F.menu.length - 1; return { F }; }],
-  ['menu-conn', 'History & settings: Connected, the account\'s name as its sub line (1.14.0, long name)', () => { const F = go(mk({ last: 'run', acct: 'Maximilian Mustermann-Langname' }), ['menu']); F.sel = 2; return { F }; }],
+  ['menu-conn', 'History & settings: Connected, the account\'s name as its sub line (1.14.0, long name)', () => { const F = go(mk({ last: 'run', acct: 'Maximilian Mustermann-Langname' }), ['menu']); F.sel = 3; return { F }; }],
+  ['menu-cues', 'History & settings: Round cues, its setting as the sub line (1.14.5)', () => { const F = go(mk({ last: 'run' }), ['menu']); F.sel = 1; return { F }; }],
+  ['menu-cues-vib', 'History & settings: Round cues switched to Vibration only (START once)', () => { const F = go(mk({ last: 'run' }), ['menu', 'down', 'start']); return { F }; }],
   // 1.14.0 (the owner 08.12.): the start list and its settings with plausible content (the pictures in the report)
   ['start-top', 'Start list, top: today\'s sport first with its sub line', () => { const F = mk({ last: 'ride', acct: 'Freddy' }); setToday(F, D_TODAY); F.rides = [D_RIDE]; return { F, sum: D_SUM }; }],
   ['start-end', 'Start list scrolled to its end: History & settings', () => { const F = mk({ last: 'ride', acct: 'Freddy' }); setToday(F, D_TODAY); F.sel = homeItems(F).indexOf('set'); return { F, sum: D_SUM }; }],
