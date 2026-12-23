@@ -111,7 +111,7 @@ function navLists(logger as Logger) as Boolean {
     // History & settings (not training): History, Sync now, Connected, Pair again; the version under the list
     var M = NavKit.flow("run"); M.setAcct("Garmin Gary"); M.handle(E_ITEM, now, M.homeItems().indexOf(SET_ROW));
     var NMM = NavKit.show(M, "history & settings");
-    Test.assertMessage(M.menu.size() == 4 && M_HIST.equals(M.menu[0]) && M_SYNC.equals(M.menu[1]) && M_CONN.equals(M.menu[2]) && M_REPAIR.equals(M.menu[3]), "paired: History, Sync now, Connected, Pair again");
+    Test.assertMessage(M.menu.size() == 5 && M_HIST.equals(M.menu[0]) && M_CUES.equals(M.menu[1]) && M_SYNC.equals(M.menu[2]) && M_CONN.equals(M.menu[3]) && M_REPAIR.equals(M.menu[4]), "paired: History, Round cues, Sync now, Connected, Pair again");
     var mf = Draw.footOf(M, new Palette(), now, null);
     Test.assertMessage(mf.size() == 1 && ((mf[0] as Array)[0] as String).find("v" + RF_VERSION) == 0, "the version under the list");
     (NMM.mdel as MenuDel).onBack();

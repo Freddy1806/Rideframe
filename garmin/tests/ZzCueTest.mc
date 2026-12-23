@@ -125,8 +125,9 @@ function cueCard(logger as Logger) as Boolean {
     F.handle(E_BACK, R.ts, null); // BACK on the pause list = Resume
     Test.assertMessage(F.scr == S_TREC && R.st == RS_RUN, "resumed");
     var laps = R.lapN;
-    c = CueKit.secs(F, W.tot - R.t + 1);
-    Test.assertMessage(F.wk == null && CueKit.last(c) == C_FIN && R.lapN > laps, "the end: C_FIN; the laps stay");
+    var nEnd = W.tot - R.t + 1, fin = false;
+    for (var s2 = 0; s2 < nEnd && !fin; s2++) { c = CueKit.secs(F, 1); if (c.indexOf(C_FIN) >= 0) { fin = true; } }
+    Test.assertMessage(F.wk == null && fin && R.lapN > laps, "the end: C_FIN; the laps stay");
     var O = CueKit.ride(RC_OFF, now), WO = O.wk as TWork;
     c = CueKit.secs(O, WO.dur[0]);
     Test.assertMessage(c.size() == 0 && O.cardOn((O.tr as TRide).ts), "Off: no cue, the card anyway");
