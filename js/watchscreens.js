@@ -5,7 +5,8 @@
 import { G } from './watchdc.js';
 import { SCR, HOME, MENU, curEx, setNo, restLeft, clock, homeItems, homeTop, listItems, workouts, planItem, pickRows, doneOf, prefillOf, lastSet, lastTxt, recPages, routeInfo,
   pausedTime, HOME_FIT, SET_LAB, VERSION, loading, rides, hrOn, tPages, tsPages, dragRow, tCats, catOf, catName, tRows,
-  homeLabel, homeSub, todayOf, dayLab, daySub, SET_ROW, lapView, spwOn, tSub, pcalShown, histSub, histLab, histWhen, H_K, H_N, H_LT, H_T, H_D, H_HR, H_HX, H_PW, H_NP, H_KC, H_LAPS, H_SETS, H_UP, AREAS, AREA_Q, wheelVals, wheelAt, wheelTitle, GROUPS, PG_RECENT, RECENT_LAB, rowsOf } from './watchflow.js';
+  homeLabel, homeSub, todayOf, dayLab, daySub, SET_ROW, lapView, spwOn, tSub, pcalShown, histSub, histLab, histWhen, H_K, H_N, H_LT, H_T, H_D, H_HR, H_HX, H_PW, H_NP, H_KC, H_LAPS, H_SETS, H_UP, AREAS, AREA_Q, wheelVals, wheelAt, wheelTitle, GROUPS, PG_RECENT, RECENT_LAB, rowsOf, T_ROUTE, T_RT, tSkipOn } from './watchflow.js';
+import { RM_OFF, RM_AUTO, rrName, rrLeft, rrUpLeft, rrPct, rrNeed, rrEmpty, profCols } from './watchroute.js'; // 1.15.0: the route ride
 import { FIELDS, fieldText, labelOf, isWidget } from './watchfields.js';
 import { shown, live as tLive, hasCad, wkLeft, wkTotLeft, wkShown, wkNextW, wkAdj, wkRamp, wkPlat, newWk, REC_NONE, calOn, wkPos, wkCount, wkLastRep, WK_COOL } from './watchtrainer.js';
 import { groupOf } from './sports.js';
@@ -208,7 +209,7 @@ export function screen(dc, F, P, now, sum, ui = {}) {
   const S = dc.getWidth(), s = F.scr; dc.clear(); cacheFor(dc);
   P.acc = P.cKraft; ui.now = now; LAY.rows = []; LAY.route = 0; LAY.t0 = 0; LAY.t1 = 0; LAY.k0 = 0; LAY.k1 = 0; LAY.kw = 0;
   const f = F.flash;
-  if (f) { if (f.k === 'lap') lapFlash(dc, F, S, P, f); else prFlash(dc, S, P, f); return; }
+  if (f) { if (f.k === 'lap') lapFlash(dc, F, S, P, f); else if (f.k === 'stage' || f.k === 'fin' || f.k === 'batt') routeFlash(dc, S, P, f); else prFlash(dc, S, P, f); return; }
   if (ui.design) { const d = ui.design; list(dc, F, S, P, d.items, d.title, d.tshort, false, d.sub, null, []); return; } // design scenes only (tools/watch-scenes.mjs)
   if (navOn(F, now)) { navList(dc, F, S, P, now, sum); return; } // 1.14.0: the firmware's own list on the watch (Nav.mc), emulated
   if (s === SCR.SET && ui.wheel >= 0) { wheelStandIn(dc, F, S, P, ui.wheel); return; } // 1.14.2: the set screen's wheel open (preview pictures only)
@@ -234,6 +235,7 @@ export function screen(dc, F, P, now, sum, ui = {}) {
   else if (s === SCR.TREC) drawTRec(dc, F, S, P, now, ui);
   else if (s === SCR.TSUM) drawTSum(dc, F, S, P);
   else if (s === SCR.TPICK) drawTPick(dc, F, S, P);
+  else if (s === SCR.SUPP) { const t = navTitle(F); list(dc, F, S, P, listItems(F), t[0], t[1], true, null, null, []); } // 1.15.0: a list (native on the watch)
   else if (s === SCR.THR) drawTHr(dc, F, S, P, now);
   else if (s === SCR.GLANCE) drawGlance(dc, S, P, sum);
   else if (s === SCR.TODAY) { const t = navTitle(F); list(dc, F, S, P, listItems(F), t[0], t[1], true, null, null, []); } // 1.14.0: a list (native on the watch)
@@ -622,6 +624,13 @@ function lapFlash(dc, F, S, P, f) {
   const c = S / 2; dc.setColor(P.acc); dc.fillCircle(c, c, c);
   txt(dc, c, q[4], q[3], q[5], P.ink); txt(dc, c, q[7], q[6], q[8], P.ink); txt(dc, c, q[10], q[9], q[11], P.ink);
 }
+// 1.15.0: the route ride's banner: a stage ended (its km and climb), the finish (the route's), the e-bike's battery empty; orange like a lap
+function routeFlash(dc, S, P, f) {
+  const c = S / 2, k = f.k, a = k === 'stage' ? 'STAGE ' + f.n + ' DONE|STAGE ' + f.n : (k === 'fin' ? 'FINISH' : 'BATTERY'), b = k === 'batt' ? 'EMPTY' : rkTxt(f.d) + ' km', u = Math.round(f.up) + ' m up', d = k === 'batt' ? 'Motor off' : (k === 'fin' ? u + ', ' + clock(f.t) + '|' + u : u);
+  dc.setColor(P.acc); dc.fillCircle(c, c, c);
+  const af = byInk(dc, [ME, SM, XT], S * .13), bf = fontIn(dc, b, [LA, ME, SM], T(S * .84), S * .2), df = fontIn(dc, d.split('|')[0], [ME, SM, XT], T(S * .74), S * .13);
+  put(dc, c, S * .27, af, a, S, P.ink, false, R0); put(dc, c, S * .5, bf, b, S, P.ink, false, R0); put(dc, c, S * .71, df, d, S, P.ink, false, R0);
+}
 /** the flash's three lines, measured once (lap 1: "LAP n", the lap's time, its speed / pace / km; lap 0: NEW RECORD, PR, the set):
  *  [until, S, lap, font, y, text] x 3 from index 3 */
 function flashLay(dc, F, S, f, lap) {
@@ -957,6 +966,7 @@ function drawHdet(dc, F, S, P) {
   const v = [hr, '', ''], l = ['AVG HR', '', ''];
   if (k === 'run') { v[0] = kmTxt(e[H_D]); l[0] = 'KM'; v[1] = pace(e[H_T], e[H_D]); l[1] = '/KM'; v[2] = hr; l[2] = 'AVG HR'; }
   else if (k === 'ride') { v[0] = kmTxt(e[H_D]); l[0] = 'KM'; v[1] = String(e[H_PW]); l[1] = 'AVG W'; v[2] = hr; l[2] = 'AVG HR'; }
+  else if (k === 'trainer' && e[H_D] > 0) { v[0] = kmTxt(e[H_D]); l[0] = 'KM'; v[1] = String(e[H_PW]); l[1] = 'AVG W'; v[2] = hr; l[2] = 'AVG HR'; } // 1.15.0: a route ride
   else if (k === 'trainer') { v[0] = String(e[H_PW]); l[0] = 'AVG W'; v[1] = e[H_NP] > 0 ? String(e[H_NP]) : '--'; l[1] = 'NP'; v[2] = hr; l[2] = 'AVG HR'; }
   else if (k === 'kraft') { v[0] = String(e[H_SETS]); l[0] = 'SETS'; v[1] = String(e[H_LAPS]); l[1] = 'EXERCISES'; v[2] = hr; l[2] = 'AVG HR'; }
   else { v[1] = e[H_HX] > 0 ? String(e[H_HX]) : '--'; l[1] = 'MAX HR'; v[2] = String(e[H_KC]); l[2] = 'KCAL'; }
@@ -975,15 +985,15 @@ function drawTScan(dc, F, S, P) {
     const y1 = below(dc, y + dn(dc, f, 'g'), XT, S * .56); put(dc, c, y1, XT, 'Pedal a few turns', S, P.lbl, false, R0);
     const y2 = below(dc, y1 + dn(dc, XT, 'P'), XT, S * .62), m = roomC(dc, c, y2, XT, 'k', R0);
     put(dc, c, y2, XT, alt(dc, 'to wake the trainer', 'to wake it up', XT, m), S, P.lbl, false, R0);
-    skipPill(dc, S, P, 'SKIP'); // 1.12.: START = a ride without a trainer
+    if (tSkipOn(F)) skipPill(dc, S, P, 'SKIP'); // 1.12.: START = a ride without a trainer (1.15.0: not on a route)
     return;
   }
   dc.setColor(P.acc); dc.fillCircle(c, S * .24, S * .1); icon(dc, 'trainer', c, S * .24, S * .12, P.ink);
   let a = '', col = P.fg, b = '', d = '';
   if (v === 'conn') { a = 'Connecting'; b = 'Taking control'; }
-  else if (v === 'ready') { a = 'Connected'; col = P.good; b = L.ctl ? 'ERG ready' : 'Power only, no ERG|Power only'; }
-  const tw = F.tw, nm = tw >= 0 && (v === 'conn' || v === 'ready'); // 27.11.: the choice made while connecting (TPICK), START rides it; 1.12.: today's workout
-  if (nm) d = tw > 0 && tw <= rides(F).length ? rides(F)[tw - 1].n : 'Free ride (ERG)';
+  else if (v === 'ready') { a = 'Connected'; col = P.good; b = F.tw === T_ROUTE ? (L.ctl ? 'Gradient ready' : 'Power only, no gradient|Power only') : (L.ctl ? 'ERG ready' : 'Power only, no ERG|Power only'); }
+  const tw = F.tw, nm = tw !== -1 && (v === 'conn' || v === 'ready'); // 27.11.: the choice made while connecting (TPICK), START rides it; 1.12.: today's workout
+  if (nm) d = tw > 0 && tw <= rides(F).length ? rides(F)[tw - 1].n : (tw === T_ROUTE && F.prof ? F.prof.name : 'Free ride (ERG)');
   else if (v === 'refused') { a = 'Refuses control'; col = P.bad; b = 'Another app controls it.|Another app has it.|App in use'; d = 'Close it, or ride without ERG|Or ride without ERG|Or ride, no ERG'; }
   else if (v === 'lost') { a = 'Lost, reconnecting|Lost'; col = P.bad; b = 'Keeps trying'; }
   const start = v === 'ready' || v === 'refused', py = S * .81, ph = S * .13;
@@ -1033,7 +1043,10 @@ function drawTRec(dc, F, S, P, now, ui) {
   else if (id === 'wk' && F.wk) trWork(dc, F, S, P, now);
   else if (id === 'skip' && F.wk) trSkip(dc, F, S, P);
   else if (id === 'body') trBody(dc, F, S, P, now);
-  else if (id === 'stats') trStats(dc, S, P, R);
+  else if (id === 'stats') trStats(dc, S, P, R, F.rr);
+  else if (id === 'route') trRoute(dc, F, S, P, now); // 1.15.0
+  else if (id === 'prof') trProf(dc, F, S, P);
+  else if (id === 'supp') trSupp(dc, F, S, P);
   else trTarget(dc, F, S, P, now, ui);
 }
 // 28.11.: the step kinds' colours, the workout builder's (js/myworkouts.js STEP_TYPES): work = the accent (orange), warm-up yellow,
@@ -1303,6 +1316,76 @@ function trBody(dc, F, S, P, now) {
   txt(dc, hx, hy, hf, h, P.fg);
   heart(dc, hx - dc.getTextWidthInPixels(h, hf) / 2 - G - hs * .7, hy, hs, F.hr > 0 ? P.hr : P.dim);
 }
+/* ---- 1.15.0: the route ride's pages (js/watchroute.js, F.rr) ---- */
+const rkTxt = m => (m / 1000).toFixed(1);
+/** a number with its sign and unit beside it (the number fonts have no + and no %): the sign left, the unit right, the number centred on c */
+function trGrade(dc, S, P, g, top, bot) {
+  const c = S / 2, G = gap(S), k = Math.round(g * 10), a = k < 0 ? -k : k, t = T(a / 10) + '.' + a % 10, f = numIn(dc, [t], [NTH, NHO, NME, NMI], [T(S * .46)], [c], top, bot, R0), y = numY(dc, f, top, bot);
+  const w = twC(dc, t, f) / 2, sf = byInk(dc, [LA, ME, SM, XT], S * .16), sg = k > 0 ? '+' : (k < 0 ? '-' : '');
+  txt(dc, c, y, f, t, P.acc);
+  if (sg.length > 0) txt(dc, c - w - G - twC(dc, sg, sf) / 2, y, sf, sg, P.acc);
+  txt(dc, c + w + G + twC(dc, '%', sf) / 2, y, sf, '%', P.lbl);
+}
+/** what is wrong with the trainer, '' nothing */
+function trWarn(L) { const v = shown(L); return v === 'lost' ? 'LOST, RECONNECTING|LOST' : (v === 'refused' ? 'NO CONTROL, OTHER APP|NO CONTROL' : (v === 'off' ? 'NO TRAINER' : (!L.ctl ? 'POWER ONLY, NO GRADIENT|POWER ONLY' : ''))); }
+/** the support now: "AUTO 142 %", "TOUR", "OFF" */
+function supTxt(Q) { const n = rrName(Q.P, Q.md).toUpperCase(); return Q.md === RM_AUTO ? n + ' ' + Math.round(Q.f) + ' %' : n; }
+/** the battery: a bar with the percent beside it, centred on y */
+function batBar(dc, S, P, y, pc) {
+  const c = S / 2, w = S * .28, h = pw(S * .055), t = pc + '%', tw = twC(dc, '100%', XT), x0 = c - (w + S * .035 + tw) / 2, m = pw(S * .008), col = pc <= 10 ? P.bad : P.good;
+  dc.setColor(P.dim); dc.fillRectangle(ri(x0), ri(y - h / 2), ri(w), h); dc.fillRectangle(ri(x0 + w), ri(y - h / 4), pw(S * .012), pw(h / 2));
+  dc.setColor(P.ink); dc.fillRectangle(ri(x0) + m, ri(y - h / 2) + m, ri(w) - 2 * m, h - 2 * m);
+  if (pc > 0) { dc.setColor(col); dc.fillRectangle(ri(x0) + 2 * m, ri(y - h / 2) + 2 * m, pw((ri(w) - 4 * m) * pc / 100), h - 4 * m); }
+  txtL(dc, x0 + w + S * .035, y, XT, t, pc <= 10 ? P.bad : P.fg);
+}
+// the route now: the e-bike's battery and support (a plain bike: the ride's time, the route's name) on top, the road's gradient big, speed
+// and power, what is left (after the finish: what was ridden)
+function trRoute(dc, F, S, P, now) {
+  const Q = F.rr, R = F.tr, c = S / 2, G = gap(S), E = Q.P.eb, wn = trWarn(F.link); let y = 0, t = '', col = P.lbl;
+  if (E && !Q.done) { y = S * .135; batBar(dc, S, P, y, rrPct(Q)); y += S * .03; t = supTxt(Q); col = P.fg; }
+  else { const ct = clock(R.t), tf = fontIn(dc, ct, [NMI, ME, SM, XT], T(S * .5), S * .1); y = S * .13 > up(dc, tf) + S * .075 ? S * .13 : up(dc, tf) + S * .075; put(dc, c, y, tf, ct, S, P.fg, false, R0); y += dn(dc, tf, '0'); t = Q.done ? 'FINISH' : Q.P.name; if (Q.done) col = P.good; }
+  if (wn.length > 0) { t = wn; col = P.bad; }
+  const ly = below(dc, y, XT, S * .2); put(dc, c, ly, XT, t, T(S * .76), col, wn.length === 0 && !E && !Q.done, R0);
+  // speed and power; what is left (after the finish: what was ridden) in one line, its word under it where the font size setting leaves room
+  const sep = S * .52, v = [(Q.v * 3.6).toFixed(1), '', String(tLive(F.link, now).pw)], l = ['KM/H', '', 'WATTS'], bf = byInk(dc, [SM, XT], S * .1);
+  const a = rkTxt(Q.done ? Q.x : rrLeft(Q)) + ' km', b = Math.round(Q.done ? Q.up : rrUpLeft(Q)) + ' m', wy = S * .885, wf = up(dc, XT) + dn(dc, XT, 'L') < S * .075, by = wf ? above(dc, wy - up(dc, XT), bf, 'k', S * .8) : S * .83;
+  if (wf) put(dc, c, wy, XT, Q.done ? 'RIDDEN' : 'LEFT', S, P.lbl, false, R0);
+  put(dc, c, by, bf, a + '   ' + b + ' up|' + a + '  ' + b + '|' + a, S, P.fg, false, R0); cols(dc, S, P, v, l, sep, 0, by - up(dc, bf) - G, [ME, SM, XT], true);
+  dc.setColor(P.line); dc.setPenWidth(pw(S * .006 > 2 ? S * .006 : 2)); dc.drawLine(S * .12, sep, S * .88, sep); dc.setPenWidth(1);
+  trGrade(dc, S, P, Q.g, ly + dn(dc, XT, 'g') + G, sep - G);
+}
+// the whole profile: ridden orange, to come grey, the rider's place in white, the stages' ends as ticks under it; then the kilometres, the
+// climb and the stage
+function trProf(dc, F, S, P) {
+  const Q = F.rr, A = Q.P, c = S / 2, G = gap(S), top = S * .25, bot = S * .53, cw = S > 300 ? 3 : 2, hw = S * .39, n = T(2 * hw / cw), cl = profCols(A, n), x0 = T(c - n * cw / 2), px = Q.done ? n : T(Q.x / A.len * n);
+  const ey = S * .165 > up(dc, XT) + S * .08 ? S * .165 : up(dc, XT) + S * .08; put(dc, c, ey, XT, A.name, T(S * .7), P.lbl, true, R0);
+  let sp = A.hi - A.lo; if (sp < 400) sp = 400; const base = A.hi - sp - sp * .12, k = (bot - top) / (A.hi - base); // at least 40 m high: a flat road stays flat
+  for (let i = 0; i < n; i++) { const h = ri((cl[i] - base) * k); dc.setColor(i < px ? P.acc : P.dim); dc.fillRectangle(x0 + i * cw, ri(bot) - h, cw, h); }
+  dc.setColor(P.fg);
+  if (!Q.done) { const x = x0 + px * cw, h = ri((cl[px < n ? px : n - 1] - base) * k); dc.fillRectangle(x - 1, ri(bot) - h - T(S * .03), 3, h + T(S * .03)); tri(dc, x + .5, bot - h - S * .045, S * .02, false, P.fg); }
+  dc.setColor(P.fg); if (A.st.length > 1) for (let i = 0; i < A.st.length - 1; i++) dc.fillRectangle(x0 + T(A.st[i] / A.len * n) * cw - 1, ri(bot) + 2, 3, T(S * .025));
+  const f = byInk(dc, [SM, XT], S * .1), y1 = below(dc, bot + S * .025, f, S * .61), y2 = below(dc, y1 + dn(dc, f, 'k'), f, S * .71), y3 = below(dc, y2 + dn(dc, f, 'm'), XT, S * .81);
+  const a = rkTxt(Q.x), b = String(Math.round(Q.up));
+  put(dc, c, y1, f, Q.done ? a + ' km' : a + ' / ' + rkTxt(A.len) + ' km|' + a + ' km', S, P.fg, false, R0);
+  put(dc, c, y2, f, Q.done ? b + ' m up' : b + ' / ' + Math.round(A.up) + ' m up|' + b + ' m up', S, P.fg, false, R0);
+  if (y3 + dn(dc, XT, 'G') < S * .95) put(dc, c, y3, XT, Q.done ? 'FINISH' : (A.st.length > 1 ? 'STAGE ' + (Q.s + 1) + '/' + A.st.length : Math.round(Q.x / A.len * 100) + ' %'), S, Q.done ? P.good : P.acc, false, R0);
+}
+// the e-bike's support: - and + around the mode (the touch areas are the left and the right third, js/watchtouch.js suppQ), the motor's
+// watts, the battery and what the rest of the route needs with it, and whether it lasts
+function trSupp(dc, F, S, P) {
+  const Q = F.rr, A = Q.P, c = S / 2, G = gap(S), n = A.eb.md.length, ey = S * .15 > up(dc, XT) + S * .085 ? S * .15 : up(dc, XT) + S * .085; put(dc, c, ey, XT, 'SUPPORT', S, P.lbl, false, R0);
+  const my = S * .35, r = S * .075, dx = S * .3, nm = rrName(A, Q.md).toUpperCase(), f = fontIn(dc, nm, [LA, ME, SM, XT], T(S * .4), S * .16), off = Q.md === RM_OFF, at = Q.md === RM_AUTO;
+  for (let q = 0; q < 2; q++) { // the ends of the row of modes: dark
+    const x = c + (q === 0 ? -dx : dx), on = q === 0 ? !off : !at, h = pw(S * .016), w = r; dc.setColor(on ? P.acc : P.faint); dc.fillCircle(x, my, r);
+    dc.setColor(on ? P.ink : P.dim); dc.fillRectangle(ri(x - w / 2), ri(my) - T(h / 2), ri(w), h); if (q === 1) dc.fillRectangle(ri(x) - T(h / 2), ri(my - w / 2), h, ri(w));
+  }
+  put(dc, c, my, f, nm, T(S * .42), P.fg, false, R0);
+  const fy = below(dc, my + dn(dc, f, 'g'), XT, S * .465); if (!off) put(dc, c, fy, XT, Math.round(Q.f) + ' %', T(S * .4), P.lbl, false, R0);
+  const e = rrEmpty(Q), ls = Q.done ? 'FINISH' : (e < 0 ? 'LASTS' : (e === 0 ? 'EMPTY' : 'EMPTY IN ' + rkTxt(e) + ' KM|' + rkTxt(e) + ' KM')), by = S * .84;
+  const v = [String(Math.round(Q.m)), String(Math.round(Q.bat)), String(Q.done ? 0 : Math.round(rrNeed(A, Q.f, Q.x)))], l = ['MOTOR', 'WH LEFT', 'NEED'], sf = byInk(dc, [SM, XT], S * .1);
+  put(dc, c, by, sf, ls, S, e < 0 ? P.good : P.bad, false, R0);
+  const yb = fy + dn(dc, XT, '%'), bt = by - up(dc, sf) - G; if (cols(dc, S, P, v, l, yb, S * .61, bt, [ME, SM, XT], false) >= 0) cols(dc, S, P, v, l, yb, S * .61, bt, [ME, SM, XT], true); else put(dc, c, (yb + bt) / 2, XT, v[1] + ' / ' + v[2] + ' WH|' + v[1] + ' WH', S, P.fg, false, R0);
+}
 // 27.11.: the trainer's choice: a free ride (one target) or a workout (its length under it); while connecting it says so
 function drawTPick(dc, F, S, P) {
   const it = listItems(F), ex = []; // 1.14.1: chosen before the trainer is searched (no Still connecting line)
@@ -1311,13 +1394,14 @@ function drawTPick(dc, F, S, P) {
   let ti = 'INDOOR TRAINER', ts = 'TRAINER';
   if (F.tlev === 1) { ti = 'TRAINING'; ts = ti; }
   if (F.tlev === 2) { ti = catName(F.tcat).toUpperCase(); ts = ti; }
+  if (F.tlev === T_RT) { ti = 'ROUTE'; ts = ti; } // 1.15.0
   list(dc, F, S, P, it, ti, ts, false, tSub(F, F.sel), null, ex);
 }
 const orDash = n => n > 0 ? String(n) : '--';
 // the ride's second page: this target's block (time, avg power), then the whole ride
-function trStats(dc, S, P, R) {
+function trStats(dc, S, P, R, Q) { // 1.15.0: Q a route ride: this stage's block instead of this target's
   const c = S / 2, G = gap(S), bAvg = R.bN > 0 ? Math.round(R.bSum / R.bN) : 0, sm = { np: R.npN ? Math.round(Math.pow(R.np4 / R.npN, .25)) : 0, cad: R.cadN ? Math.round(R.cadSum / R.cadN) : 0, hr: R.hrN ? Math.round(R.hrSum / R.hrN) : 0 };
-  const af = byInk(dc, [SM, XT], S * .1), ay = S * .17 > up(dc, af) + S * .09 ? S * .17 : up(dc, af) + S * .09; put(dc, c, ay, af, 'AT ' + R.tgt + ' W', S, P.acc, false, R0);
+  const af = byInk(dc, [SM, XT], S * .1), ay = S * .17 > up(dc, af) + S * .09 ? S * .17 : up(dc, af) + S * .09; put(dc, c, ay, af, Q ? (Q.done ? 'AFTER THE FINISH|AFTER' : (Q.P.st.length > 1 ? 'STAGE ' + (Q.s + 1) : 'ROUTE')) : 'AT ' + R.tgt + ' W', S, P.acc, false, R0);
   const v1 = [String(avgPw(R)), String(R.pwMax), String(Math.round(R.kj))], v2 = [orDash(sm.np), orDash(sm.cad), orDash(sm.hr)];
   // the block's time, its average, the separator, two rows of three: the numbers' font shrinks first, then the time, then the average
   // goes, then the second row
@@ -1325,7 +1409,7 @@ function trStats(dc, S, P, R) {
   for (let q = 0; q < 12; q++) {
     const lvl = q < 9 ? T(q / 3) : 2, fs = FS3[q % 3], two = q < 9;
     const tf = fontIn(dc, clock(R.t - R.bT0), [NME, NMI, ME, SM], T(S * .7), lvl === 0 ? S * .2 : S * .14), ty = below(dc, ay + dn(dc, af, 'A'), tf, S * .3);
-    const ly = below(dc, ty + dn(dc, tf, '0'), XT, S * .41), lt = bAvg + ' W avg at this target|' + bAvg + ' W avg';
+    const ly = below(dc, ty + dn(dc, tf, '0'), XT, S * .41), lt = Q ? bAvg + ' W avg' : bAvg + ' W avg at this target|' + bAvg + ' W avg';
     const sep = (lvl < 2 ? ly + dn(dc, XT, 'g') : ty + dn(dc, tf, '0')) + G + 1;
     const b1 = cols(dc, S, P, v1, l1, sep + 1, S * .58, S * (.5 + R0), fs, false);
     const b2 = b1 < 0 || !two ? -1 : cols(dc, S, P, v2, l2, b1, 0, S * .9, fs, false);
@@ -1345,7 +1429,7 @@ function drawTSum(dc, F, S, P) {
   const s = F.tsum; if (!s) return;
   const pg = tsPages(F), n = pg.length, i = F.sel % n, id = pg[i], last = i === n - 1;
   pageDots(dc, S, P, n, i);
-  if (id === 'iv') tsIv(dc, S, P, s, last); else if (id === 'hr') tsHr(dc, S, P, s, last); else if (id === 'pw') tsPw(dc, S, P, s, last); else tsOver(dc, S, P, s, last);
+  if (id === 'rt') tsRoute(dc, S, P, s, last); else if (id === 'iv') tsIv(dc, S, P, s, last); else if (id === 'hr') tsHr(dc, S, P, s, last); else if (id === 'pw') tsPw(dc, S, P, s, last); else tsOver(dc, S, P, s, last);
 }
 /** a page's title (XTINY, the accent) at the top; its ink bottom */
 function tsHead(dc, S, P, t) { const y = downTo(dc, XT, t.split('|')[0], S * .13 > up(dc, XT) + S * .09 ? S * .13 : up(dc, XT) + S * .09, R0); put(dc, S / 2, y, XT, t, S, P.acc, false, R0); return y + dn(dc, XT, 'G'); }
@@ -1387,11 +1471,21 @@ function tsLine(dc, S, P, y, t, cl, draw) {
   if (draw) { let x = S / 2 - w / 2; for (let k = 0; k < t.length; k++) { txtL(dc, x, y, XT, t[k], cl[k]); x += dc.getTextWidthInPixels(t[k], XT) + (k % 2 === 1 ? 2 * sp : sp); } }
   return true;
 }
+/** 1.15.0: a route ride's first page: SAVED, the route, how far, how high, how fast, the stages done (all: green), the e-bike's battery */
+function tsRoute(dc, S, P, s, last) {
+  const q = s.rr, c = S / 2, sf = byInk(dc, [SM, XT], S * .1), sy = S * .15 > up(dc, sf) + S * .1 ? S * .15 : up(dc, sf) + S * .1, bot = last ? tsDone(dc, S, P) : S * .92; put(dc, c, sy, sf, 'SAVED', S, P.acc, false, R0);
+  const ny = below(dc, sy + dn(dc, sf, 'S'), sf, S * .26); put(dc, c, ny, sf, q.rn, T(S * .8), P.fg, true, R0);
+  const st = q.sn >= q.sN ? 'FINISH' + (q.sN > 1 ? ', ' + q.sN + ' STAGES' : '') : q.sn + '/' + q.sN + ' STAGES', eb = q.ebn != null ? q.used + ' WH, ' + q.left + '% LEFT|' + q.left + '% LEFT' : '';
+  const v = [rkTxt(q.d), String(q.up), (q.v * 3.6).toFixed(1)], l = ['KM', 'M UP', 'KM/H'], cb = cols(dc, S, P, v, l, ny + dn(dc, sf, 'g'), S * .42, bot, [NMI, ME, SM, XT], true);
+  const y1 = below(dc, cb < 0 ? ny + dn(dc, sf, 'g') : cb, XT, S * .68), y2 = below(dc, y1 + dn(dc, XT, 'G'), XT, S * .78);
+  if (y1 + dn(dc, XT, 'G') <= bot) put(dc, c, y1, XT, st, S, q.sn >= q.sN ? P.good : P.acc, false, R0);
+  if (eb.length > 0 && y2 + dn(dc, XT, 'G') <= bot) put(dc, c, y2, XT, eb, S, P.fg, false, R0);
+}
 /** 1. what did I do: SAVED, the workout's name (or Free ride), the ride's time big, how much of the workout was done (all: green), average
  *  power and kJ. Where it does not fit: the numbers' font shrinks, then the time's, then the name goes */
 function tsOver(dc, S, P, s, last) {
-  const c = S / 2, bot = last ? tsDone(dc, S, P) : S * .9, ct = clock(s.t), wk = s.wt > 0, nm = wk ? s.wn : 'Free ride';
-  const sf = byInk(dc, [SM, XT], S * .1), sy = S * .15 > up(dc, sf) + S * .1 ? S * .15 : up(dc, sf) + S * .1; put(dc, c, sy, sf, 'SAVED', S, P.acc, false, R0);
+  const c = S / 2, bot = last ? tsDone(dc, S, P) : S * .9, ct = clock(s.t), wk = s.wt > 0, nm = wk ? s.wn : (s.rr ? s.rr.rn : 'Free ride');
+  const sf = byInk(dc, [SM, XT], S * .1), sy = S * .15 > up(dc, sf) + S * .1 ? S * .15 : up(dc, sf) + S * .1; put(dc, c, sy, sf, s.rr ? 'RIDE' : 'SAVED', S, P.acc, false, R0); // 1.15.0: a route ride's first page says SAVED
   let ln = '', lc = P.good;
   if (wk && s.ivN > 0) { const a = s.ivD + '/' + s.ivN; ln = (s.uS ? a + ' INTERVALS, ' + s.uD + '/' + s.uN + ' SETS|' : '') + a + ' INTERVALS|' + a; lc = s.ivD >= s.ivN ? P.good : P.acc; }
   else if (wk) { const p = Math.round(100 * s.wd / s.wt); ln = p + '% OF THE WORKOUT|' + p + '%'; lc = p >= 100 ? P.good : P.acc; }
@@ -1892,7 +1986,7 @@ function trackPage(dc, S, P, R) {
  *      reading, not a copy. 1.14.1: all the lists the watch shows natively (Nav.isNative), not only the start list and its neighbours,
  *      so the preview shows the pause list, the strength lists, the end and save questions, More, Route, History and the scan lists as
  *      the watch does. ---- */
-export const NAV_SCR = [SCR.HOME, SCR.MENU, SCR.TODAY, SCR.TPICK, SCR.AREAS, SCR.PICK, SCR.MORE, SCR.SMODE, SCR.RPICK, SCR.END, SCR.SAVEQ, SCR.PAUSE, SCR.HIST];
+export const NAV_SCR = [SCR.HOME, SCR.MENU, SCR.TODAY, SCR.TPICK, SCR.AREAS, SCR.PICK, SCR.MORE, SCR.SMODE, SCR.RPICK, SCR.END, SCR.SAVEQ, SCR.PAUSE, SCR.HIST, SCR.SUPP];
 /** Nav.isNative: a list screen with rows and no flash; the trainer's / power meter's step only while it lists what it found */
 export function navOn(F, now = 0) {
   const s = F.scr; if (F.flash) return false;
@@ -1926,6 +2020,7 @@ export function navSub(F, i, dc, S) {
   if (s === SCR.HOME) return homeSub(F, homeItems(F)[i]);
   if (s === SCR.TODAY) { const e = todayOf(F, F.dsp); return e && i === 0 ? daySub(e) : null; }
   if (s === SCR.TPICK) return tSub(F, i);
+  if (s === SCR.SUPP) { const E = F.rr && F.rr.P.eb; return !E || i <= 0 ? null : (i > E.md.length ? 'Lasts to the finish' : E.md[i - 1][1] + ' %'); } // 1.15.0
   if (s === SCR.MENU) return F.menu[i] === MENU.CONN && F.acct ? F.acct : null;
   return null;
 }
@@ -1946,6 +2041,8 @@ export const navRight = (F, i) => F.scr === SCR.HIST && i >= 0 && i < F.hist.len
 export const navSubU = (F, i) => (F.scr === SCR.HOME && homeItems(F)[i] !== SET_ROW) || (F.scr === SCR.TODAY && i === 0) || F.scr === SCR.MENU || navHot(F, i);
 export const navSet = (F, i) => F.scr === SCR.HOME && homeItems(F)[i] === SET_ROW;
 export const navHot = (F, i) => i === 0 && ((F.scr === SCR.TODAY && !!todayOf(F, F.dsp)) || (F.scr === SCR.TPICK && F.tlev === 0 && !!todayOf(F, 'trainer')));
+/** 1.15.0: a row that cannot be chosen (Draw.offOf): a route without heights */
+export const navOff = (F, i) => F.scr === SCR.TPICK && F.tlev === T_RT && !!F.routes && i >= 0 && i < F.routes.length && !F.routes[i].h;
 /** the title [long, short] (Draw.titleOf) and the lines under the list [text, colour, a name] (Draw.footOf) */
 export function navTitle(F) {
   const s = F.scr;
@@ -1966,6 +2063,8 @@ export function navTitle(F) {
   if (s === SCR.PSCAN) return ['POWER METER', 'POWER'];
   if (s === SCR.TODAY) { const t = (HOME[F.dsp] || '').toUpperCase(); return [t, t]; }
   if (s === SCR.AREAS) return [AREA_Q, null]; // 1.14.0: Menu2's :title, as the firmware writes it
+  if (s === SCR.SUPP) return ['SUPPORT', 'SUPPORT']; // 1.15.0
+  if (F.tlev === T_RT) return ['ROUTE', 'ROUTE'];
   if (F.tlev === 1) return ['TRAINING', 'TRAINING'];
   if (F.tlev === 2) { const t = catName(F.tcat).toUpperCase(); return [t, t]; }
   return ['INDOOR TRAINER', 'TRAINER'];
@@ -2022,7 +2121,7 @@ export function drawRow(dc, F, S, P, i, foc, oy, w, h, ox = 0, sw = w * .8) { //
   const x0 = c - (iw + lw + rw) / 2, ly = oy + top + lhh / 2;
   if (foc) { const bw = w * .014 + 1, bh = lhh * .7; dc.setColor(P.acc); dc.fillRectangle(x0 - w * .035 - bw, ly - bh / 2, bw, bh); } // the bar
   if (ic != null) (ic === 'chk0' || ic === 'chk1' ? chkBox : icon)(dc, ic, x0 + is / 2, ly, is, foc ? P.acc : P.dim);
-  txtL(dc, x0 + iw, ly, lf, lt, foc ? P.fg : (hot ? P.acc : P.dim));
+  txtL(dc, x0 + iw, ly, lf, lt, foc && !navOff(F, i) ? P.fg : (hot ? P.acc : P.dim));
   if (rv != null) txtL(dc, x0 + iw + lw + w * .03, ly, sf, rv, P.dim);
   if (hs) txt(dc, c, oy + top + lhh + shh / 2, sf, pf(dc, sub, sf, T(sw), su), P.dim);
 }

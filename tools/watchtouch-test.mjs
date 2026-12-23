@@ -27,22 +27,22 @@ test('1.14.0 a tapped row acts at once (\'item\' [i, ms]), no flash, a short tic
   const G = pick(); go(G, [['item', [2, 0]], 'back']); assert.equal(G.cur, 2, 'the third exercise'); assert.equal(G.scr, SCR.PICK, 'then BACK on the set screen it opened: the list');
   const P = pick(); go(P, [['item', 2]]); assert.equal(P.cur, 2, 'a bare index (the watch: Nav.select) the same');
 });
-test('1.14.0 version 1.14.4 (1.14.4) on the watch and in the preview (block 2: the configurator\'s screens; the config asked for with ?v=)', () => {
-  assert.equal(VERSION, '1.14.4');
+test('1.14.0 version 1.15.0 (1.15.0) on the watch and in the preview (block 2: the configurator\'s screens; the config asked for with ?v=)', () => {
+  assert.equal(VERSION, '1.15.0');
   assert.match(readFileSync(new URL('../garmin/source/Flow.mc', import.meta.url), 'utf8'), /RF_VERSION = "1\.14\.4"/);
 });
 test('27.11.6 the trainer chooser: Free ride / Training, the categories with workouts, a category\'s workouts; BACK one step up; the category from the data', async () => {
-  const { setRides, rides, catOf, tCats, tRows, catName, FREE_RIDE, TRAINING } = await import('../js/watchflow.js');
+  const { setRides, rides, catOf, tCats, tRows, catName, FREE_RIDE, ROUTE_ROW, TRAINING } = await import('../js/watchflow.js');
   const { WORKOUTS, rideCat, setFtp, isHard } = await import('../js/workouts.js');
   const { wkFromRide, WK_FB_ID } = await import('../js/watchtrainer.js');
   const F = mk(), w = (id, c) => ({ id, n: 'W ' + id, s: [[600, 200]], ...(c ? { c } : {}) });
   setRides(F, [w('a1', 't'), w(WK_FB_ID, 'v'), w('b1', 'e'), w('c1'), w('a2', 't'), w('d1', 'x')], 250);
   assert.deepEqual(tCats(F), ['e', 't', 'v', 'o'], 'CATS order, only the ones with workouts; none or an unknown letter: Other');
-  F.scr = SCR.TPICK; F.tlev = 0; F.sel = 0; assert.deepEqual(listItems(F), [FREE_RIDE, TRAINING]);
-  go(F, [['item', 1]]); assert.equal(F.tlev, 1); assert.deepEqual(listItems(F), ['Endurance', 'Threshold', 'VO2max', 'Other']);
+  F.scr = SCR.TPICK; F.tlev = 0; F.sel = 0; assert.deepEqual(listItems(F), [FREE_RIDE, ROUTE_ROW, TRAINING]);
+  go(F, [['item', 2]]); assert.equal(F.tlev, 1); assert.deepEqual(listItems(F), ['Endurance', 'Threshold', 'VO2max', 'Other']);
   go(F, ['down', 'start']); assert.equal(F.tlev, 2); assert.equal(F.tcat, 't'); assert.deepEqual(listItems(F), ['W a1', 'W a2']); assert.deepEqual(tRows(F), [0, 4]);
-  go(F, ['back']); assert.equal(F.tlev, 1); assert.equal(F.sel, 1, 'BACK: the category selected'); go(F, ['back']); assert.equal(F.tlev, 0); assert.equal(F.sel, 1);
-  go(F, [['item', 1], ['item', 3]]); assert.deepEqual(listItems(F), ['W c1', 'W d1']); go(F, ['down', 'start']); assert.equal(F.tw, 6, 'the workout chosen (rides index + 1)'); assert.equal(F.scr, SCR.TSCAN, 'not connected: the trainer\'s state');
+  go(F, ['back']); assert.equal(F.tlev, 1); assert.equal(F.sel, 1, 'BACK: the category selected'); go(F, ['back']); assert.equal(F.tlev, 0); assert.equal(F.sel, 2);
+  go(F, [['item', 2], ['item', 3]]); assert.deepEqual(listItems(F), ['W c1', 'W d1']); go(F, ['down', 'start']); assert.equal(F.tw, 6, 'the workout chosen (rides index + 1)'); assert.equal(F.scr, SCR.TSCAN, 'not connected: the trainer\'s state');
   assert.equal(catName('x'), 'Other'); assert.equal(catOf({ c: 'f' }), 'f'); assert.equal(rides(F).length, 6);
   // the data: every built-in has its category, ids unchanged; others by their hardest step; the watch gets the letter
   for (const x of WORKOUTS) assert.ok(x.cat, x.id + ' has a category');
@@ -128,7 +128,7 @@ test('1.13.1 the list model is kept: the same rows object until the screen, its 
   assert.equal(tSub(F, 0), tSub(F, 0)); assert.match(tSub(F, 0), /^\d+ min$/);
   handle(F, 'back', 1000); assert.equal(F.tlev, 1); const b = listItems(F); assert.notEqual(b, a, 'another step: other rows'); assert.match(tSub(F, 0), /^\d+ workouts?$/);
   setRides(F, perfRides().slice(0, 3), 250); assert.notEqual(listItems(F), b, 'new workouts: made again');
-  handle(F, 'back', 1000); assert.deepEqual(listItems(F), ['Free ride (ERG)', 'Training']); assert.equal(tSub(F, 0), T_FREE_SUB); assert.equal(tSub(F, 1), '3 workouts');
+  handle(F, 'back', 1000); assert.deepEqual(listItems(F), ['Free ride (ERG)', 'Route', 'Training']); assert.equal(tSub(F, 0), T_FREE_SUB); assert.equal(tSub(F, 2), '3 workouts');
   const P = pick(), r = listItems(P); setSetup(P, { ...structuredClone(SETUP), ex: SETUP.ex.slice(0, 3).map(e => ({ ...e })) }); assert.notEqual(listItems(P), r); assert.equal(listItems(P).length, 3);
   const M = go(mk(), ['menu']), m = listItems(M); lInval(M); assert.deepEqual(listItems(M), m);
 });
@@ -136,7 +136,7 @@ test('1.14.0 the frame time: smoothed, only measured (no list mode any more), sh
   const F = pick(); frameDone(F, 20); assert.equal(F.frameMs, 20); frameDone(F, 300); assert.equal(F.frameMs, 90, 'a quarter of the new one'); assert.equal(F.stepL, undefined);
   assert.deepEqual([[50, 0], [50, 30], [50, 34], [200, 85], [200, 140], [1000, 900]].map(([p, f]) => tickMs(p, f)), [50, 50, 100, 200, 250, 1350]);
   const M = go(mk(), ['menu']); M.frameMs = 85; M.sel = M.menu.length - 1; const dc = new Dc({ dev: 'fenix8solar47mm' }); screen(dc, M, palette(false), 1700000000, null, { hasTouch: true });
-  assert.ok(dc.texts.some(t => t.t === 'v1.14.4') && !dc.texts.some(t => / ms/.test(t.t)), dc.texts.map(t => t.t).join(' / ')); // 1.14.0: the version under the list, no ms number (the owner 09.12.)
+  assert.ok(dc.texts.some(t => t.t === 'v1.15.0') && !dc.texts.some(t => / ms/.test(t.t)), dc.texts.map(t => t.t).join(' / ')); // 1.14.0: the version under the list, no ms number (the owner 09.12.)
 });
 test('1.13.1 watch-perf: the trainer chooser\'s frame costs no more than 3 x the menu\'s (text measurements, as on the watch); inputs keep the model', () => {
   const f = Object.fromEntries(CASES.map(([n, m]) => [n, frames(m, 2)]));

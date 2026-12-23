@@ -177,7 +177,7 @@ test('1.14.0 no wheel any more: a finger never changes the ERG target by draggin
 import { readFileSync } from 'node:fs';
 import { newWk, wkAt, wkTarget, wkTune, wkFallback, wkFromRide, wkCompact, wkDur, wkEasy, wkShown, WK_FB_HARD, WK_FB_ID, WK_STEPS } from '../js/watchtrainer.js';
 import * as WT from '../js/watchtrainer.js';
-import { rides, setRides, FREE_RIDE, WK_DONE_S, VERSION, hrOn, TRAINING, CATS, catOf, catName, tCats, tRows } from '../js/watchflow.js';
+import { rides, setRides, FREE_RIDE, WK_DONE_S, VERSION, hrOn, ROUTE_ROW, TRAINING, CATS, catOf, catName, tCats, tRows } from '../js/watchflow.js';
 import { WORKOUTS, workoutDuration, workoutState, setFtp, isHard } from '../js/workouts.js';
 const WO = WORKOUTS.find(w => w.id === WK_FB_ID);
 /** the watch's target at every second of a workout (step by step like the flow does) */
@@ -227,17 +227,17 @@ test('server form: repeats fold (the 30 / 15 in a few hundred bytes), labels los
 function wkRide(row = 1, o = {}) { const [F, K] = ride({ ...o, pick: (G, L) => { if (o.rides) setRides(G, o.rides, o.ftp); pickWk(G, L, 1000, row); } }); assert.equal(F.scr, SCR.TREC); return [F, K]; }
 /** 27.11.6: on the chooser (first step): Training, the workout's category, the workout (row = its index in rides + 1) */
 function pickWk(F, K, t, row) {
-  assert.equal(F.tlev, 0); ev(F, K, t, 'down', 'start'); assert.equal(F.tlev, 1);
+  assert.equal(F.tlev, 0); ev(F, K, t, 'down', 'down', 'start'); assert.equal(F.tlev, 1);
   const c = catOf(rides(F)[row - 1]); for (let i = 0; i < tCats(F).indexOf(c); i++) ev(F, K, t, 'down'); ev(F, K, t, 'start'); assert.equal(F.tlev, 2); assert.equal(F.tcat, c);
   for (let i = 0; i < tRows(F).indexOf(row - 1); i++) ev(F, K, t, 'down'); ev(F, K, t, 'start');
 }
 /** n seconds of riding, one tick per second; the cues */
 function secs(F, K, n) { const cues = []; for (let i = 0; i < n; i++) { const t = F.tr.ts + 1; handle(F, 'tick', t); radio(F, K, t); cues.push(...F.cues.splice(0)); } return cues; }
 test('1.14.1 choice first: Free ride (ERG) or a workout without a trainer; the trainer step keeps it; nothing while connecting; BACK walks back', () => {
-  const [F, K] = ride({ ride: false }); assert.deepEqual(listItems(F), [FREE_RIDE, TRAINING], '27.11.6: Free ride or Training'); assert.equal(shown(F.link), 'off', 'no trainer needed to look');
-  ev(F, K, 1005, ['item', 1]); assert.deepEqual(listItems(F), ['VO2max'], 'no sync yet: the built-in 30 / 15, a VO2max workout');
-  ev(F, K, 1005, ['item', 0]); assert.deepEqual(listItems(F), ['30/15, 3 x 13']); ev(F, K, 1005, 'back'); assert.equal(F.tlev, 1); ev(F, K, 1005, 'back'); assert.equal(F.tlev, 0); assert.equal(F.sel, 1, 'BACK: one step up, Training selected');
-  ev(F, K, 1005, ['item', 1], ['item', 0], ['item', 0]); assert.equal(F.scr, SCR.TSCAN, 'a workout chosen: the trainer'); assert.equal(F.tw, 1, 'kept'); assert.ok(K.scanning, 'the scan starts here');
+  const [F, K] = ride({ ride: false }); assert.deepEqual(listItems(F), [FREE_RIDE, ROUTE_ROW, TRAINING], '27.11.6: Free ride or Training'); assert.equal(shown(F.link), 'off', 'no trainer needed to look');
+  ev(F, K, 1005, ['item', 2]); assert.deepEqual(listItems(F), ['VO2max'], 'no sync yet: the built-in 30 / 15, a VO2max workout');
+  ev(F, K, 1005, ['item', 0]); assert.deepEqual(listItems(F), ['30/15, 3 x 13']); ev(F, K, 1005, 'back'); assert.equal(F.tlev, 1); ev(F, K, 1005, 'back'); assert.equal(F.tlev, 0); assert.equal(F.sel, 2, 'BACK: one step up, Training selected');
+  ev(F, K, 1005, ['item', 2], ['item', 0], ['item', 0]); assert.equal(F.scr, SCR.TSCAN, 'a workout chosen: the trainer'); assert.equal(F.tw, 1, 'kept'); assert.ok(K.scanning, 'the scan starts here');
   ev(F, K, 1005, 'back'); assert.equal(F.scr, SCR.TPICK, 'BACK on the trainer\'s list: the choice'); assert.equal(F.tlev, 2); assert.equal(listItems(F)[F.sel], '30/15, 3 x 13', 'the workout focused'); assert.ok(!K.scanning);
   ev(F, K, 1005, 'start'); find(F, K, 1005); assert.equal(F.scr, SCR.THR, 'connected: the heart rate step by itself'); assert.equal(F.tw, 1, 'still the workout');
   ev(F, K, 1010, 'back'); assert.equal(F.scr, SCR.TSCAN); assert.equal(shown(F.link), 'ready', 'still connected');
@@ -306,7 +306,7 @@ test('Monkey C: Trainer.mc TWork / Flow.mc have the JavaScript\'s constants, fun
     assert.deepEqual(mcS, js.s, `the 30 / 15 at FTP ${ftp}: Trainer.mc = js`);
   }
   assert.match(tmc, /"n" => "30\/15, 3 x 13", "c" => "v", "ri" => 3, "ro" => 2/); assert.deepEqual([wkFallback(1).n, wkFallback(1).ri, wkFallback(1).ro], ['30/15, 3 x 13', 3, 2]);
-  assert.match(fmc, new RegExp(`RF_VERSION = "${VERSION.replace(/\./g, '\\.')}"`)); assert.equal(VERSION, '1.14.4');
+  assert.match(fmc, new RegExp(`RF_VERSION = "${VERSION.replace(/\./g, '\\.')}"`)); assert.equal(VERSION, '1.15.0');
 });
 
 test('27.11.2 the heart rate step: a live heart rate goes on after 2 s (1.14.1: to the ride with the choice), none waits, START skips, BACK = the trainer; stale after 15 s', () => {

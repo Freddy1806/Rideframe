@@ -15,7 +15,8 @@
 // the lists are the firmware's own (garmin/source/Nav.mc); here a drag moves a list row by row (js/watchtouch.js), a tap acts at once.
 import { newFlow, handle, SCR, setAcct, tPage, tsPages, curEx, setNo, restLeft, clock, sent, paired, setSetup, setConfig, setRoute, setRoutes, routeFace, routeInfo, recPages, homeItems, listItems, workouts, planItem, HOME, HOME_FIT, HOME_LAY, homeTop, pausedTime,
   LIST_LAY, healthBody, DEMO_HEALTH, dragRow, pickRows, doneOf, prefillOf, lastSet, lastTxt, loading, VERSION, stepOf, setRides,
-  spwOn, todayList, NEXT_VER, frameDone, keyNow, newKeys, keyDown, keyTimer, keyUp, K_UP, K_DOWN, K_START, K_BACK, histAdd, localStamp } from './watchflow.js';
+  spwOn, todayList, NEXT_VER, frameDone, keyNow, newKeys, keyDown, keyTimer, keyUp, K_UP, K_DOWN, K_START, K_BACK, histAdd, localStamp, setProfile } from './watchflow.js';
+import { DEMO_PROFILES, DEMO_PROF_ROUTES } from './watchroutedemo.js'; // 1.15.0: two demo routes with heights (one with an e-bike) for the trainer
 import { nextTarget } from './watchtrainer.js';
 import { compact, defaults, fieldText, labelOf, TOP } from './watchfields.js';
 import { shown, live as tLive } from './watchtrainer.js';
@@ -55,7 +56,7 @@ function demoRoute(sp) {
   return { sp, name: sp === 'ride' ? 'Lake loop' : 'Riverside 8k', len, pts, turns: [[.12, 'L', 'Bridge St'], [.38, 'R', 'Harbour Rd'], [.61, 'R', 'Mill Lane'], [.84, 'L', 'Park Ave']].map(([f, dir, txt]) => ({ at: f * len, dir, txt })) };
 }
 
-const DEMO_ROUTES = [{ id: 'demo-run', name: 'Riverside 8k', dist: 8000, climb: 40 }, { id: 'demo-ride', name: 'Lake loop', dist: 42000, climb: 310 }];
+const DEMO_ROUTES = [{ id: 'demo-run', name: 'Riverside 8k', dist: 8000, climb: 40 }, { id: 'demo-ride', name: 'Lake loop', dist: 42000, climb: 310 }, ...DEMO_PROF_ROUTES];
 
 /* ---- app state around the flow: mode, token, queue, phone nearby ---- */
 let mode = store.get('mode', 'demo'), token = store.get('token', null), who = store.get('name', ''), F, sum = null, near = true, net = '', light = false, fast = false;
@@ -68,6 +69,7 @@ function boot() {
   const o = { queue: q, cfg: cfg || compact(defaults(), null, NEXT_VER), last: store.get('last', 'run'), trainer: store.get('trainer', ''), tgt: store.get('tgt', 100), pm: store.get('pm', '') };
   K.paired = false; K.sub = {}; K.scanning = false; M.paired = false; M.sub = {}; M.scanning = false;
   F = live() ? newFlow(token ? store.get('setup', null) : null, { ...o, paired: !!token, acct: who }) : newFlow(demoSetup(), o);
+  if (live() && token) { const rl = store.get('routes', null); if (rl) setRoutes(F, rl, true); } // 1.15.0: the routes of the last time (Storage "routes" on the watch)
   if (live() && token) { const rd = store.get('rides', null); if (rd) setRides(F, rd.rides, rd.ftp); } // 27.11.: the trainer's workouts (Storage "rides" on the watch)
   sum = live() ? store.get('summary', null) : DEMO_SUM; net = ''; rsrc = 'demo'; demoAuto = demoNone = false;
   if (live() && token) { refresh(); push(); }
@@ -95,7 +97,7 @@ async function routeApi(path) {
 async function loadRoutes() {
   if (!live() && !acct()) { rsrc = 'demo'; setRoutes(F, DEMO_ROUTES); return; }
   let j = null; try { j = await routeApi('routes'); } catch {}
-  if (j && Array.isArray(j.routes)) { rsrc = live() ? 'watch' : 'account'; setRoutes(F, j.routes); }
+  if (j && Array.isArray(j.routes)) { rsrc = live() ? 'watch' : 'account'; setRoutes(F, j.routes); if (live()) store.set('routes', F.routes); }
   else if (!live()) { rsrc = 'demo'; setRoutes(F, DEMO_ROUTES); }
   autoRoute(); panel(); paint();
 }
@@ -104,6 +106,13 @@ async function loadRoute(id) {
   if (id.startsWith('demo-')) { setRoute(F, demoRoute(id === 'demo-ride' ? 'ride' : 'run')); return; }
   let j = null; try { j = await routeApi('route?id=' + encodeURIComponent(id)); } catch {}
   if (F.routeId !== id) return; const r = routeFace(j); setRoute(F, r); if (!r) { net = 'The route could not be loaded.'; F.routeId = null; } panel(); paint();
+}
+/** 1.15.0: a route's profile for the trainer (GET /api/watch/profile?id=), kept like on the watch: without the phone the copy of the last time */
+async function loadProfile(id) {
+  let j = DEMO_PROFILES[id] || null; const key = 'prof_' + id;
+  if (!j) { try { j = await routeApi('profile?id=' + encodeURIComponent(id)); } catch {} if (j) store.set(key, j); else j = store.get(key, null); }
+  else await new Promise(r => setTimeout(r, 400));
+  setProfile(F, id, j, now()); drain(); paint();
 }
 /** demo data: the demo route of the sport is chosen, until None is picked */
 function autoRoute() {
@@ -153,6 +162,7 @@ function drain() {
     else if (o.k === 'routes') loadRoutes();
     else if (o.k === 'tpl') { if (live()) { store.set('setup', F.setup); if (cfg) store.set('cfg', F.cfg); } else net = 'Saved as a workout on the watch. The watch sends it (POST /api/watch/workout), the demo does not.'; }
     else if (o.k === 'route') { demoAuto = false; loadRoute(o.id); }
+    else if (o.k === 'profile') loadProfile(o.id); // 1.15.0
     else if (o.k === 'hist') { try { histAdd(F, o.w, '', localStamp(new Date())); } catch {} } // 1.13.5: the history (the flow's state only, nothing stored here)
     else if (o.k === 'keep' && live()) store.set('setup', F.setup); // 24.11.: last time's sets of the session just finished, kept for the next start
   }
@@ -273,7 +283,7 @@ function panel() {
   p.querySelector('#wNet').textContent = [net, q ? `${q} ${q === 1 ? 'session waits' : 'sessions wait'} for the phone.` : ''].filter(Boolean).join(' ');
   p.querySelector('#wUnpair').hidden = !(live() && token);
   p.querySelector('#wCfg').textContent = cfgFrom === 'defaults' ? 'Screens and workouts: defaults. Sign in on the phone (Settings, Devices, Watch) to use your own.' : `Screens and workouts: from ${cfgFrom === 'watch' ? 'the paired account' : 'your account'}.`;
-  p.querySelector('#wRoutes').textContent = rsrc === 'demo' ? 'Routes: two demo routes.' : `Routes: ${F.routes ? F.routes.length : 0} sent from the phone (Routes, Send to watch).`;
+  p.querySelector('#wRoutes').textContent = rsrc === 'demo' ? `Routes: ${DEMO_ROUTES.length} demo routes, two of them with heights for the trainer.` : `Routes: ${F.routes ? F.routes.length : 0} sent from the phone (Routes, Send to watch).`;
   const hw = p.querySelector('#wHealth'); if (hw) { const h = healthBody(live() ? null : DEMO_HEALTH, now()); // 25.11.: what the watch sends at its start (POST /api/watch/health)
     hw.textContent = h ? `Recovery values (demo, not sent): sleep ${h.ss} · body battery ${h.bb} · resting HR ${h.rhr} · recovery ${Math.round(h.rt / 60)} h. The watch sends Garmin's own at every start.` : 'Recovery values: the watch sends Garmin\'s own (sleep score, body battery, resting HR …) at every start.'; }
   p.querySelector('#wSeg').disabled = !(F.rec && F.sp !== 'other' && F.scr === SCR.REC);
@@ -298,9 +308,11 @@ setInterval(() => { const sc = F.scr; handle(F, 'tick', now()); drain();
 setInterval(() => { const base = F.scr === SCR.REST ? 128 - Math.min(30, (now() - (F.restEnd - F.restLen)) * .5) : F.start ? 112 : 72; ev('hr', Math.round(base + Math.random() * 6)); }, 2000); // a simulated heart rate (Sensor on the watch)
 setInterval(() => { if (F.queue.length && near) push(); }, 30e3); // retry, like the watch does on its timer
 setInterval(() => { if (F.rec && F.rec.st === 'run') ev('sample', simSample(fast ? 10 : 1)); }, 1000);
-// the pretend trainer's data once a second: in ERG it holds the target (a little noise), else what the legs give
+// the pretend trainer's data once a second: in ERG it holds the target (a little noise), on a route the legs push harder the
+// steeper it feels (1.15.0), else what the legs give
 setInterval(() => { if (K.scanning && K.on) for (const e of K.handle({ k: 'scan', on: true })) ev('ble', e); // a scan keeps reporting what is in range
-  if (!K.paired || !K.on || !K.sub.ibd) return; const t = now(), erg = F.link.ctl && K.tgt > 0; ev('ble', K.data((erg ? K.tgt : 150) + 6 * Math.sin(t * 1.7) + 3 * Math.sin(t / 3), 88 + 3 * Math.sin(t / 5))); }, 1000); // GPS and sensors while recording (Position / Sensor on the watch)
+  if (!K.paired || !K.on || !K.sub.ibd) return; const t = now(), erg = F.link.ctl && K.tgt > 0, g = K.grade; const kn = $('#wKNow'); if (kn) kn.textContent = g != null ? `Trainer: gradient ${g > 0 ? '+' : ''}${g.toFixed(1)} %` : erg ? `Trainer: ERG ${K.tgt} W` : '';
+  ev('ble', K.data((erg ? K.tgt : g != null ? Math.max(0, 160 + 8 * g) : 150) + 6 * Math.sin(t * 1.7) + 3 * Math.sin(t / 3), 88 + 3 * Math.sin(t / 5))); }, 1000); // GPS and sensors while recording (Position / Sensor on the watch)
 // 1.12.1: the power meter: the watch's own (spw) or the pretend one on the app's link (scan reports, power, its battery once)
 setInterval(() => { if (sysPm) ev('spw', Math.round(210 + 25 * Math.sin(now() / 3)));
   if (M.scanning && M.on) for (const e of M.handle({ k: 'scan', on: true })) ev('pble', e);
