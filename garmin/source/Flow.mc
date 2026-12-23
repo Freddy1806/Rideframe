@@ -353,6 +353,7 @@ function preCue(d as Number, left as Number, m as Number) as Number {
 }
 // 1.14.5: THE cue table (js CUE_TAB): the vibration of cue c [duty %, ms, duty, ms, ...] (RideframeApp.vibe makes the VibeProfiles)
 function cueVibe(c as Number) as Array<Number> {
+    // VERIFY (1.14.5): on the fenix 8 the 40 ms tick (C_PRE) and the 50 % soft pulse (C_RECOV) are felt while riding, and the strong double is told from them
     if (c == C_WORK) { return [100, 250, 0, 120, 100, 250] as Array<Number>; }
     if (c == C_RECOV) { return [50, 300] as Array<Number>; }
     if (c == C_LASTR) { return [100, 250, 0, 120, 100, 250, 0, 120, 100, 250] as Array<Number>; }
