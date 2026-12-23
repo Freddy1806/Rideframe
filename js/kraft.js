@@ -6,6 +6,8 @@ import { fmtTime, fmtNum, esc, twoWeeks, weekStat, appHome } from './util.js';
 import { applyTheme } from './theme.js';
 import { CATALOG, nm, e1rm, vol, doneSets, sessVol, setTxt, nSets, kgTxt, stravaText } from './kraftlib.js';
 import { GUIDE_EX } from './kraftguide.js';
+import { watchTitle } from './watchtitle.js';
+const titleOf = w => watchTitle({ ...w, kraft: true }) || w.name; // a session from the watch app: "RIDEFRAME · <name>", as on Strava
 import { guideSection, wireGuide, openIntro, openPlayer, loadDraft } from './kraftplayer.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -130,7 +132,7 @@ function histView() {
   let mon = '';
   return list.map(s => {
     const m = new Date(s.start || s.date).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }), h = m !== mon ? `<h3 class="ksec">${m}</h3>` : ''; mon = m;
-    return h + `<div class="kcard khist" data-open="${s.id}"><div class="khh"><b>${esc(s.name)}</b><span>${dayTxt(s.start || s.date)}</span></div>
+    return h + `<div class="kcard khist" data-open="${s.id}"><div class="khh"><b>${esc(titleOf(s))}</b><span>${dayTxt(s.start || s.date)}</span></div>
       <div class="khm"><span>⏱ ${fmtTime(s.dur || 0)}</span><span>${kgTxt(sessVol(s))}</span><span>${nSets(doneSets(s))}</span>${s.prs ? `<span class="kpr">🏆 ${s.prs}</span>` : ''}${s.strava ? '<span>Strava ✓</span>' : ''}</div>
       <div class="khx">${(s.ex || []).map(x => { const d = x.sets.filter(y => y.done); if (!d.length) return ''; const best = d.slice().sort((a, b) => e1rm(+b.kg, +b.r) - e1rm(+a.kg, +a.r) || (+b.r || +b.s) - (+a.r || +a.s))[0];
         return `<div><span>${d.length} × ${esc(nm(x))}</span><span>${setTxt(x.t, best)}</span></div>`; }).join('')}</div></div>`;
@@ -404,7 +406,7 @@ async function toStrava(w) {
 function sessionSheet(w) {
   if (!w) return;
   const s = sheet(`<div class="label">${dayTxt(w.start || w.date)} · ${new Date(w.start || w.date).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</div>
-    <h2 class="display" style="font-size:30px;margin:8px 0 12px">${esc(w.name)}</h2>
+    <h2 class="display" style="font-size:30px;margin:8px 0 12px">${esc(titleOf(w))}</h2>
     ${w.source === 'watch' ? '<p class="hint kwsrc">Recorded on watch</p>' : ''}${w.guide && w.note ? `<p class="hint kwsrc">${esc(w.note)}</p>` : ''}
     <div class="psum"><div><span>Time</span><b>${fmtTime(w.dur || 0)}</b></div><div><span>Sets</span><b>${doneSets(w)}</b></div><div><span>Volume</span><b>${kgTxt(sessVol(w))}</b></div>${w.prs ? `<div><span>Records</span><b>🏆 ${w.prs}</b></div>` : ''}${w.avgHr ? `<div><span>Avg HR</span><b>${w.avgHr}</b></div>` : ''}</div>
     ${(w.ex || []).map(x => `<div class="kdet"><b data-chart="${x.k}">${esc(nm(x))} ›</b>${x.sets.map((y, j) => `<div><span>${y.warm ? 'W' : j + 1}</span><span>${setTxt(x.t, y)}${y.pr ? ' 🏆' : ''}</span><span>${x.t === 'w' ? fmtNum(e1rm(+y.kg, +y.r), 1) + ' kg 1RM' : ''}</span></div>`).join('')}</div>`).join('')}

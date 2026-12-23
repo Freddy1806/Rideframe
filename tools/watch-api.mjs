@@ -217,6 +217,7 @@ export function toRecord(v, info, history) {
   const rec = { id: 'watch-' + v.id, name: v.label || nameAt(v.start), start: v.start, date: v.start + v.dur * 1000, dur: v.dur, source: 'watch', ex };
   if (prs) rec.prs = prs; if (v.hr) { rec.avgHr = v.hr.avg; rec.maxHr = v.hr.max; } if (v.kcal) rec.kcal = v.kcal;
   if (v.free) { rec.free = true; if (v.areas.length) rec.areas = v.areas; } // 1.14.0: a free session (no exercises)
+  if (v.label && !v.free) rec.wkName = v.label; // 23.12.: the watch names the workout it ran (name): its title on Strava and in the app (js/watchtitle.js)
   return rec;
 }
 
