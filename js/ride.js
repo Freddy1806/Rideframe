@@ -180,13 +180,13 @@ export class RideSession {
         /* the card shows right away: the first ride after an update downloads all models (minutes over a friend's line), never a silent black screen */
         const ld0 = document.createElement('div'); ld0.className = 'countdown loading'; ld0.textContent = 'Loading world …'; el.append(ld0);
         const tk = setInterval(() => { const p = globalThis.__rfLoad; if (p?.total) ld0.textContent = `Loading world … ${Math.round(p.done / p.total * 100)} %`; }, 300);
-        const mode = new URLSearchParams(location.search).get('mode') || this.state.settings.worldMode || 'leer'; globalThis.__rfMode = mode; /* default = level 1, landscape only (owner 26.11.: a friend's screen stayed black while loading; the lightest level must be the start, higher ones are a choice) · graphics level (route page): decides which models are downloaded at all */
+        const mode = new URLSearchParams(location.search).get('mode') || this.state.settings.worldMode || 'leer'; globalThis.__rfMode = mode; globalThis.__rfGfx ||= this.state.settings.gfx || 'auto'; /* economy rendering for weak graphics (js/world/perf.js): fixed for the page once the world module has loaded */ /* default = level 1, landscape only (owner 26.11.: a friend's screen stayed black while loading; the lightest level must be the start, higher ones are a choice) · graphics level (route page): decides which models are downloaded at all */
         try { const { WorldScene, prepareWorld, upgradeWorld } = await import('./world/lofoten.js'); await upgradeWorld(mode); clearInterval(tk); ld0.remove(); await prepareWorld(this.track);
           { const L = await loadLedger().catch(() => null), q = new URLSearchParams(location.search).get('village'); // your village grows with your lifetime km
             if (L || q != null) this.track.__village = { km: q != null ? +q : L.life.km, hm: L?.life.hm || 0, leader: L ? (leaderOf(L.pts) || L.colour) : null, colour: new URLSearchParams(location.search).get('week') || L?.colour || null }; }
           { const q = new URLSearchParams(location.search).get('sunset'); this.track.__sunset = q != null ? q === '1' : this.state.settings.light !== 'fest'; } /* the sun sets over the ride (route page: Licht) */
           this.track.__mode = mode; /* Voll / Ohne Menschen / ... (route page) */
-          this.track.__look = this.state.settings.look || null; /* shop gloves on the first-person bars */
+          this.track.__gfxFps = !!this.state.settings.showFps; this.track.__who = (await import('./account.js').then(m => m.account()?.name, () => '')) || ''; this.track.__look = this.state.settings.look || null; /* shop gloves on the first-person bars */
           this.player = new WorldScene(c, this.track); window.__world = this.player; }
         catch (e) { console.warn('3D world failed, using 2D scene', e); }
         clearInterval(tk); ld0.remove();

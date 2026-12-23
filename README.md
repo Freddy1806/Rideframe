@@ -109,3 +109,7 @@ Reines HTML/CSS/JavaScript ohne Build-Schritt und ohne Abhängigkeiten.
 - `js/demo.js` eingebaute Demo-Strecke ohne Video
 
 Lizenz: MIT
+
+## Sparmodus für schwache Grafik (23.12.)
+
+Laptops mit eingebauter Grafik (Intel HD/UHD/Iris, AMD integriert) bekommen automatisch den Sparmodus (`js/world/perf.js`, Auswahl „Performance“ auf der Streckenseite: Auto / Economy / Full quality, `?lite=1|0` zum Testen). Er ist unabhängig von der Grafikstufe 1–4 (die regelt nur, wie viel Leben die Welt hat): einfacher Boden-Shader ohne Normal-Maps (`terrainmat.js` `liteTerrain`), gescannte Felsen nur an der Straße, dünneres Gras, keine Kantenglättung, Schatten 1024 ohne Weichzeichner, kein Milchglas über dem 3D-Bild (`html.rf-lite`), keine Tempo-Unschärfe. Während der Fahrt folgt die Auflösung der Bildrate (100 → 85 → 72 → 60 → 50 %, bei 72 % gehen vorher die Schatten aus, ganz unten das Gras); das gilt auch ohne Sparmodus auf der untersten Renderstufe, und ein Gerät, das dabei unter 72 % fällt, startet beim nächsten Mal im Sparmodus. `?fps` blendet Bildrate, Stufe und Auflösung ein. Jede Fahrt meldet etwa einmal pro Minute GPU-Name, Stufe, Auflösung und Bildrate an `POST /api/perf` (`tools/perf-api.mjs`, eine Zeile je Meldung in `<Daten>/perf.log`). Messen: `NODE_PATH=$(npm root -g) node tools/world-perf.cjs --query "&lite=1" --variants base,noterrain,nograss --shots <Ordner>` (Software-Renderer: zeigt Anteile, keine echten fps). Tests: `node --test tools/perf-test.mjs`.

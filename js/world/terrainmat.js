@@ -11,6 +11,9 @@ import { DEM_ROT, DEM_P0, DEM_SIZE } from './field.js';
 
 const loader = new THREE.TextureLoader();
 const cache = {}, pending = [];
+let ANISO = 8;
+/** anisotropic filtering for every photo texture requested from now on (economy rendering: 2) */
+export function texAniso(n) { ANISO = n; }
 /** Shared clock for animated terrain details (surf at the shoreline). */
 export const TIME = { value: 0 };
 /** The wizard's hell, 0..1: scorched ash ground with glowing lava cracks (set by the world each frame). */
@@ -32,7 +35,7 @@ export function tex(name, kind, fallback, alt, onOk) {
     if (!alt) return flat();
     loader.load(url(alt + '_' + kind), a => { t.image = a.image; t.needsUpdate = true; done(); }, undefined, flat);
   });
-  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = ANISO;
   t.colorSpace = kind === 'col' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   return cache[key] = t;
 }
@@ -44,7 +47,7 @@ function satTex() {
   let done; pending.push(new Promise(r => done = r));
   SAT.tex = loader.load(new URL('../../assets/dem/' + SAT.file, import.meta.url).href, () => { SAT.on.value = 1; done(); }, undefined, () => done());
   SAT.tex.colorSpace = THREE.SRGBColorSpace; SAT.tex.flipY = false; // image row 0 = north, like the DEM rows
-  SAT.tex.wrapS = SAT.tex.wrapT = THREE.MirroredRepeatWrapping; SAT.tex.anisotropy = 8;
+  SAT.tex.wrapS = SAT.tex.wrapT = THREE.MirroredRepeatWrapping; SAT.tex.anisotropy = ANISO;
   return SAT.tex;
 }
 const satRot = new THREE.Vector4(Math.cos(DEM_ROT) / DEM_SIZE, Math.sin(DEM_ROT) / DEM_SIZE, DEM_P0[0], DEM_P0[1]);
@@ -266,8 +269,121 @@ const ALBEDO = `
     diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.07, .05, .045), vec3(.2, .1, .07), hn), uHell * .88 * smoothstep(-.5, .5, vWP.y));
   }`;
 
-/** Material for terrain tiles and the far backdrop. opts.far = discard inside the detailed area. */
+// ---- economy ground (perf.js "lite"): the same splat, zones, satellite colours and shoreline, but every procedural noise is
+// one lookup in a small noise texture, the stone is one photo in one projection, and there are no normal maps: about 15
+// texture lookups a pixel instead of well over a hundred noise and tri-planar samples. Lit as plain Lambert (no image-based
+// light, no specular); uAmb stands in for the sky light the standard material takes from the environment map.
+let _noise = null;
+function noiseTex() {
+  if (_noise) return _noise;
+  const n = 64, d = new Uint8Array(n * n * 4); let s = 1234567;
+  for (let i = 0; i < d.length; i++) { s = (s * 16807) % 2147483647; d[i] = s & 255; }
+  const t = _noise = new THREE.DataTexture(d, n, n, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearFilter; t.needsUpdate = true;
+  return t;
+}
+/** sky light on the economy ground (set by the world each frame, linear colour) */
+export const LITE_AMB = { value: new THREE.Color(0.3, 0.33, 0.38) };
+const LITE_HELPERS = `
+varying vec4 vSplat; varying vec3 vWP; varying vec3 vWN;
+uniform sampler2D tGrass, tSand, tR0, tNoise, tSat; uniform vec2 uCam; uniform float uTime, uHell, uHole, uSatOn; uniform vec4 uSatRot; uniform vec3 uAmb;
+vec4 nz(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return textureLod(tNoise, (i + f + .5) / 64., 0.); } // smooth value noise from one bilinear lookup, 4 independent channels, cell = 1 unit of p
+`;
+const LITE_ALBEDO = `
+  vec3 N0 = normalize(vWN), P = vWP;
+  float tDist = length(vWP - cameraPosition), up = N0.y;
+  vec4 sp = max(vSplat, 0.); sp /= max(1e-3, sp.x + sp.y + sp.z + sp.w);
+  vec4 nA = nz(P.xz / 300.), nB = nz(P.xz / 47. + 3.3), nC = nz(P.xz / 7.);
+  float mA = nA.r, mB = nA.g, mC = nB.r;
+  { float e = clamp(sp.y * (sp.x + .02) * 4., 0., 1.), dy = clamp((nC.r * .6 + nC.g * .4 - .5) * 1.4 * e, -sp.y, sp.x); sp.y += dy; sp.x -= dy; } // ragged rock / grass border
+  vec3 tint = mix(vec3(1.), vColor, 1. - .8 * (sp.y + sp.w));
+  // grass: photo at two scales, dry and lush patches
+  vec3 cG = mix(texture2D(tGrass, P.xz / 3.2).rgb, texture2D(tGrass, P.xz / 17. + .37).rgb, .35 + .4 * nB.g);
+  float gDry = smoothstep(.5, .85, mB * .55 + mC * .45 + (.85 - up) * .9 + (nC.b - .5) * .25);
+  float gLush = 1. - smoothstep(.25, .55, mA * .7 + mC * .3);
+  cG *= mix(vec3(1.), vec3(1.16, 1.04, .62), gDry * .8) * mix(vec3(1.), vec3(.78, .9, .8), gLush * .6);
+  cG = mix(vec3(dot(cG, vec3(.299, .587, .114))), cG, 1.2) * vec3(.94, 1.04, .8) * (.88 + .2 * nC.a) * mix(1., .8 + .4 * mC, smoothstep(60., 500., tDist));
+  vec3 cS = texture2D(tSand, P.xz / 2.6).rgb;
+  // rock: the four stone kinds as tones by zone, one photo for the grain, crags and run-off streaks along the wall
+  vec3 cR = vec3(.4);
+  if (sp.y > .002) {
+    vec3 dPx = dFdx(P), dPy = dFdy(P); vec2 uvR, gx, gy;
+    if (up > .62) { uvR = P.xz; gx = dPx.xz; gy = dPy.xz; } else if (abs(N0.x) > abs(N0.z)) { uvR = P.zy; gx = dPx.zy; gy = dPy.zy; } else { uvR = P.xy; gx = dPx.xy; gy = dPy.xy; }
+    float sc = mix(7., 34., smoothstep(25., 320., tDist));
+    vec3 d = textureGrad(tR0, uvR / sc, gx / sc, gy / sc).rgb / max(textureLod(tR0, vec2(.5), 12.).rgb, vec3(.02));
+    d = 1. + (min(d, vec3(2.2)) - 1.) * .6 * mix(1., .55, smoothstep(120., 600., tDist)); d = mix(vec3(dot(d, vec3(.333))), d, .35);
+    float flatR = smoothstep(.6, .8, up + (mC - .5) * .14);
+    float moist = smoothstep(.4, .68, mB * .6 + mC * .4 + (1. - smoothstep(20., 300., P.y)) * .22);
+    float talus = 1. - smoothstep(.86, .95, up + (mC - .5) * .06);
+    float zGr = smoothstep(.3, .7, mB * .65 + mA * .35 + (P.y - 300.) / 1500.);
+    float w3 = flatR * talus * (1. - moist), w2 = flatR - w3, w0 = (1. - flatR) * zGr, w1 = (1. - flatR) * (1. - zGr);
+    float hc = mix(P.x, P.z, smoothstep(-.35, .35, (abs(N0.x) - abs(N0.z)) / (abs(N0.x) + abs(N0.z) + .06)));
+    vec4 nW = nz(vec2(hc / 26., P.y / 34.)), nS = nz(vec2(hc / 7. + 5., P.y / 60.));
+    float band = 1. + (nz(vec2((P.y + dot(P.xz, vec2(.23, -.17))) / 13., 3.7)).r - .5) * .18; // faint strata along the height (stronger, they read as contour rings on a bumpy wall)
+    vec3 mossy = mix(vec3(.32, .325, .32), vec3(.12, .15, .08), smoothstep(.62, .85, nC.g * .6 + mC * .4) * .55);
+    mossy = mix(mossy, vec3(.33, .345, .27), smoothstep(.65, .85, nC.b) * .35);
+    cR = (vec3(.52, .53, .54) * w0 + vec3(.25, .255, .265) * band * w1 + mossy * w2 + vec3(.38, .382, .385) * (.75 + .5 * nC.a) * w3) * d;
+    cR *= (.82 + .36 * mA * .6 + .36 * mC * .4) * (.9 + .2 * smoothstep(80., 600., P.y));
+    float strk = smoothstep(.6, .85, nS.r * .7 + nS.g * .3) * (1. - flatR) * (1. - smoothstep(.3, .6, up));
+    cR *= 1. - .45 * strk;
+    float crag = nW.r * .65 + nW.g * .35; // plain light and dark ledges (the ridged version drew contour loops without the photo detail over it)
+    cR *= mix(1., .7 + .6 * smoothstep(.25, .75, crag), (1. - flatR) * mix(.55, 1., smoothstep(40., 300., tDist)));
+    cR *= mix(1., .85 + .3 * nA.b, .6);
+#ifdef LITE_ROCK
+    cR = vec3(.5, .5, .49) * d * (.8 + .4 * nC.a) * mix(1., .72, smoothstep(.55, .8, nC.g) * smoothstep(.3, .8, up)); // a boulder: grey granite with a darker lichen cap, whatever ground it sits on
+#endif
+  }
+  vec3 cW = vec3(.93, .95, .98) * (.9 + .1 * nC.r);
+  vec3 alb = (cG * sp.x + cS * sp.z) * tint + cR * sp.y * .45 + cW * sp.w;
+  alb *= .94 + .12 * mA;
+#ifndef LITE_ROCK
+  if (uSatOn > .5 && vWP.y > 1.) {
+    vec2 suv = vec2(uSatRot.x * vWP.x - uSatRot.y * vWP.z + uSatRot.z, uSatRot.y * vWP.x + uSatRot.x * vWP.z + uSatRot.w);
+    vec3 sat = textureLod(tSat, suv, 0.).rgb * 1.5;
+    float dl = dot(alb, vec3(.299, .587, .114));
+    vec3 sd = sat * clamp(.55 + dl * 1.6, .6, 1.5);
+    float sl = dot(sd, vec3(.299, .587, .114)); sd = max(mix(vec3(sl), sd, 1.35) * mix(vec3(1.), vec3(.95, 1.05, .82), sp.x), 0.);
+    alb = mix(alb, sd, mix(.45, .85, smoothstep(60., 900., tDist)) * smoothstep(1., 4., vWP.y) * (1. - .4 * sp.y));
+  }
+#endif
+  float wl = vWP.y - .12 * sin(uTime * .8 + vWP.x * .05 + vWP.z * .04);
+  alb *= mix(1., .62, (1. - smoothstep(.2, 1.4, wl)) * smoothstep(-.6, .1, wl));
+#ifndef LITE_ROCK
+  if (wl < .5) { vec4 nF = nz(vWP.xz * .9 + uTime * .3); alb = mix(alb, vec3(.92, .95, .96), (1. - smoothstep(.0, .35, abs(wl - .05))) * smoothstep(.35, .7, nF.r * .6 + nF.g * .6) * .85 * (1. - sp.y * .6)); }
+#endif
+  diffuseColor.rgb *= alb * 1.25;
+  if (uHell > .002) diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.07, .05, .045), vec3(.2, .1, .07), nC.r * .6 + nC.g * .4), uHell * .88 * smoothstep(-.5, .5, vWP.y));`;
+
+function liteTerrain(opts) {
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const U = {
+    tGrass: { value: tex('grass', 'col', [92, 120, 60]) }, tSand: { value: tex('sand', 'col', [200, 185, 150]) },
+    tR0: { value: tex('granitface', 'col', [120, 120, 118], 'rock') }, tNoise: { value: noiseTex() }, uAmb: LITE_AMB,
+    uCam: opts.cam || { value: new THREE.Vector2() }, uTime: TIME, uHell: HELL, uHole: opts.hole || { value: 1780 }, tSat: { value: satTex() }, uSatOn: SAT.on, uSatRot: { value: satRot },
+  };
+  m.userData.U = U;
+  if (opts.rock) m.defines = { LITE_ROCK: '' };
+  m.customProgramCacheKey = () => 'terrain-lite-' + (opts.far ? 'far' : 'near') + (opts.rock ? '-rock' : '');
+  m.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, U);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 splat;\nvarying vec4 vSplat;\nvarying vec3 vWP;\nvarying vec3 vWN;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvSplat = splat;\nvec4 tw = vec4(transformed, 1.); vec3 tn = objectNormal;\n#ifdef USE_INSTANCING\ntw = instanceMatrix * tw; tn = mat3(instanceMatrix) * tn;\n#endif\nvWP = (modelMatrix * tw).xyz;\nvWN = normalize(mat3(modelMatrix) * tn);');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + LITE_HELPERS)
+      .replace('void main() {', `void main() {\n${opts.far ? '  if (distance(vWP.xz, uCam) < uHole) discard;' : ''}`)
+      .replace('#include <map_fragment>', LITE_ALBEDO)
+      .replace('#include <color_fragment>', '')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+  totalEmissiveRadiance += diffuseColor.rgb * uAmb;
+  if (uHell > .002) { float c = 1. - abs(nz(vWP.xz / 13.).r * 2. - 1.), c2 = 1. - abs(nz(vWP.xz / 4.3 + 7.).g * 2. - 1.);
+    totalEmissiveRadiance += vec3(1., .16, .02) * (smoothstep(.972, .995, c) + .6 * smoothstep(.982, .998, c2)) * uHell * 2.6 * smoothstep(-.5, .5, vWP.y); }`);
+  };
+  return m;
+}
+
+/** Material for terrain tiles and the far backdrop. opts.far = discard inside the detailed area. opts.lite = economy ground. */
 export function terrainMaterial(opts = {}) {
+  if (opts.lite) return liteTerrain(opts);
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 });
   const U = {
     tGrass: { value: tex('grass', 'col', [92, 120, 60]) }, tGrassN: { value: tex('grass', 'nrm', [128, 128, 255]) },

@@ -1,6 +1,6 @@
 // Dense meadow grass: instanced clumps of thin curved blades, coloured per instance, swaying in the wind.
 import * as THREE from 'three';
-import { HELL } from './terrainmat.js';
+import { HELL, LITE_AMB } from './terrainmat.js';
 
 function rng(seed) { return () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }; }
 
@@ -29,10 +29,11 @@ export function clumpGeometry(blades = 9, seed = 3) {
   return g;
 }
 
-export function grassMaterial(timeU) {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.85 });
+export function grassMaterial(timeU, lite = false) {
+  const m = lite ? new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }) /* economy (perf.js): no specular, no image-based light on a million blade triangles */ : new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.85 });
   m.onBeforeCompile = sh => {
     sh.uniforms.uTime = timeU; sh.uniforms.uHell = HELL;
+    if (lite) { sh.uniforms.uAmb = LITE_AMB; sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uAmb;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb * uAmb * 1.6;'); } // the sky light the standard material took from the environment map
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nuniform float uTime, uHell;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>

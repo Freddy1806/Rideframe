@@ -417,6 +417,10 @@ function detail(id) {
             <span class="label" style="min-width:130px">Graphics</span>
             <select id="wmSel" style="width:auto">${[['voll', '4 · Full life'], ['ruhig', '3 · Fewer people and animals'], ['natur', '2 · Hardly any people or animals'], ['leer', '1 · Landscape only']].map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select>
           </div>
+          <div class="field" style="border:0;padding:10px 0 0;gap:10px;flex-wrap:wrap;justify-content:flex-start" title="Economy is built for laptops without a graphics card: simpler ground, fewer rocks and grass, the resolution follows the frame rate. Auto picks it by itself on weak graphics.">
+            <span class="label" style="min-width:130px">Performance</span>
+            <select id="gfxSel" style="width:auto"><option value="auto">Auto</option><option value="eco">Economy</option><option value="full">Full quality</option></select>
+          </div>
           <div class="field" style="border:0;padding:10px 0 0;gap:10px;flex-wrap:wrap;justify-content:flex-start" title="The sun sets during the ride: on the horizon at halfway, dusk at the end">
             <span class="label" style="min-width:130px">Light</span>
             <select id="lightSel" style="width:auto"><option value="sunset">Sunset during the ride</option><option value="fest">Evening sun (stays)</option></select>
@@ -454,6 +458,8 @@ function detail(id) {
   $('#lapSel').onchange = e => { state.settings.laps = +e.target.value; saveSettings(); };
   $('#wmSel').value = state.settings.worldMode || 'leer';
   $('#wmSel').onchange = e => { state.settings.worldMode = e.target.value; saveSettings(); };
+  $('#gfxSel').value = ['eco', 'full'].includes(state.settings.gfx) ? state.settings.gfx : 'auto';
+  $('#gfxSel').onchange = e => { state.settings.gfx = e.target.value; saveSettings(); globalThis.__rfGfx = e.target.value; }; // takes effect with the next page load once a world was built (the world module decides once)
   $('#lightSel').value = state.settings.light === 'fest' ? 'fest' : 'sunset';
   $('#lightSel').onchange = e => { state.settings.light = e.target.value; saveSettings(); };
   $('#chSel').onchange = e => { state.settings.challenges = +e.target.value; saveSettings(); };

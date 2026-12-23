@@ -14,7 +14,8 @@ export async function prepareWorld(track) {
   console.info('RIDEFRAME Gelände', key, DEM ? `${DEM.n}² ${(DEM.size / 1000).toFixed(1)} km${DEM.real ? ' echt' : ''}` : 'fehlt');
 }
 import { asphalt, cobble, grassTuft, planks, stone } from './tex.js';
-import { terrainMaterial, tex, texReady, TIME, HELL, useSatellite } from './terrainmat.js';
+import { terrainMaterial, tex, texReady, TIME, HELL, useSatellite, LITE_AMB, texAniso } from './terrainmat.js';
+import { perfProfile, rememberWeak, Scaler } from './perf.js';
 import { Water } from '../../vendor/jsm/objects/Water.js';
 import { mergeGeometries } from '../../vendor/jsm/utils/BufferGeometryUtils.js';
 import { loadAssets, upgradeAssets, worldView } from './assets.js';
@@ -102,6 +103,9 @@ const _v = new THREE.Vector3();
 const STRIDE = { alte_frau: 0.42, maedchen: 0.67, junge: 0.69, kind: 0.68, ritter: 1.0, moench: 0.85 };
 const _lbQ = new THREE.Quaternion(), _lbY = new THREE.Vector3(0, 1, 0), _lbZ = new THREE.Vector3(0, 0, 1);
 const QS = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams(), GRASS_K = +(QS.get('grass') ?? 1);
+// economy rendering for integrated graphics (perf.js): decided once per page, before anything is built
+const PERF = typeof document !== 'undefined' ? perfProfile(globalThis.__rfGfx) : { lite: false, why: 'no dom', gpu: '' }, LITE = PERF.lite;
+if (LITE) texAniso(2); // 8x-16x anisotropic filtering is a real cost on integrated graphics
 const TINT_A = new THREE.Color(1.0, 1.0, 0.95), TINT_B = new THREE.Color(1.12, 1.05, 0.78), TINT_C = new THREE.Color(0.82, 0.9, 0.86), _c = new THREE.Color();
 const WET = new THREE.Color(0.55, 0.52, 0.5), SHALLOW = new THREE.Color(0.75, 1.0, 0.95), DEEP = new THREE.Color(0.15, 0.3, 0.33);
 function paint(f, x, z, h, ny, col, spl, i) {
@@ -240,10 +244,11 @@ export class WorldScene {
     this.currentTime = 0; this.playbackRate = 1; this.paused = true; this.duration = track.time[track.time.length - 1];
     this.field = new Field(track, DEM);
     // island: same icy look as the Lofoten above ~520 m (Freddy 19.11.: "vereist, verschneit, übelst geil"); field.snowLine/rockLine can lift it per world
-    const renderer = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: !!track.__shot });
-    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.25)); // Retina at 2x costs 4x the pixels; 1.25 is still sharp at riding distance
+    const renderer = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !LITE, powerPreference: 'high-performance', preserveDrawingBuffer: !!track.__shot }); // economy: no 4x multisampling (every pixel shaded and stored four times over on an integrated GPU)
+    this.lite = LITE; this.perf = PERF; this.baseRatio = LITE ? Math.min(devicePixelRatio || 1, 1) : Math.min(devicePixelRatio || 1, 1.25); this.scaler = new Scaler();
+    renderer.setPixelRatio(this.baseRatio); // Retina at 2x costs 4x the pixels; 1.25 is still sharp at riding distance
     renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
-    renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.enabled = true; renderer.shadowMap.type = LITE ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     const scene = this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(62, 16 / 9, 0.1, 9000); this.camera.layers.enable(1);
     this.streaks = windStreaks(); scene.add(this.streaks);
@@ -271,7 +276,7 @@ export class WorldScene {
     this.sunGlow = sunGlow(); scene.add(this.sunGlow); // fake bloom: soft halo around the low sun, cut by the terrain in front
 
     const light = this.light = new THREE.DirectionalLight(0xffd8bc, 3.0);
-    light.castShadow = !QS.has('noshadow'); light.shadow.mapSize.set(2048, 2048);
+    light.castShadow = !QS.has('noshadow'); light.shadow.mapSize.set(LITE ? 1024 : 2048, LITE ? 1024 : 2048);
     const sc = light.shadow.camera; sc.left = -110; sc.right = 110; sc.top = 110; sc.bottom = -110; sc.near = 10; sc.far = 900;
     light.shadow.camera.layers.enable(1); // layer 1 = seen and shadowed, but not mirrored by the sea
     // smaller normal offset: shadows start at the foot of walls, rocks and posts instead of floating a metre away
@@ -283,12 +288,12 @@ export class WorldScene {
 
     // materials
     const dt = detailTex(); dt.repeat.set(1, 1);
-    this.terrainMat = terrainMaterial();
-    this.skirtMat = terrainMaterial(); this.skirtMat.side = THREE.DoubleSide;
+    this.terrainMat = terrainMaterial({ lite: LITE });
+    this.skirtMat = terrainMaterial({ lite: LITE }); this.skirtMat.side = THREE.DoubleSide;
     // sea: reflective water with real normal map; slightly see-through so shallow sand turns it turquoise
     const wn = tex('water', 'nrm', [128, 128, 255]);
     this.water = new Water(new THREE.PlaneGeometry(9000, 9000), {
-      textureWidth: +(QS.get('refl') || 1024), textureHeight: +(QS.get('refl') || 1024), waterNormals: wn, sunDirection: sun.clone(), sunColor: 0xffb27a,
+      textureWidth: +(QS.get('refl') || (LITE ? 256 : 1024)), textureHeight: +(QS.get('refl') || (LITE ? 256 : 1024)), waterNormals: wn, sunDirection: sun.clone(), sunColor: 0xffb27a,
       waterColor: 0x0b3448, distortionScale: 3.4, fog: true, alpha: 0.86, size: 3.2,
     });
     // real water reflects ~4 % straight down (not 30 %): the sea is no longer a white mirror, the teal body and the
@@ -329,22 +334,22 @@ export class WorldScene {
     if (QS.has('noreflect')) { const wr = this.water.onBeforeRender; let k = 0; this.water.onBeforeRender = (...x) => { if (k++ < 30) wr.apply(this.water, x); }; } // mirror frozen after the first frames
 
 
-    const at = asphalt(256, 1024, 9, true, false); at.anisotropy = 16; at.repeat.set(1, 1);
+    const at = asphalt(256, 1024, 9, true, false); at.anisotropy = LITE ? 4 : 16; at.repeat.set(1, 1);
     this.roadMat = new THREE.MeshStandardMaterial({ map: at, roughness: 0.95, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 });
     // photo asphalt (assets/tex/asphalt_*) under the painted lines of the procedural texture
     const aC = tex('asphalt', 'col', [128, 128, 130]), aN = tex('asphalt', 'nrm', [128, 128, 255]);
     this.roadBlur = { value: 0 }; // speed blur on the asphalt, strongest right in front of the wheel
     this.roadMat.onBeforeCompile = sh => {
       sh.uniforms.tAsph = { value: aC }; sh.uniforms.tAsphN = { value: aN }; sh.uniforms.uBlur = this.roadBlur; sh.uniforms.uHell = HELL;
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D tAsph, tAsphN; uniform float uBlur, uHell;' + ROAD_LINES_GLSL)
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D tAsph, tAsphN; uniform float uBlur, uHell;\nconst int RB = ' + (LITE ? 1 : 5) + ';' + ROAD_LINES_GLSL)
         .replace('#include <map_fragment>', `
   float bl = uBlur * clamp(6. / max(length(vViewPosition), .5), 0., 1.) * .012;
   vec4 painted = vec4(0.); vec3 asph = vec3(0.);
-  for (int i = 0; i < 5; i++) {
-    vec2 uvo = vMapUv + vec2(0., (float(i) - 2.) * bl);
-    painted += texture2D(map, uvo) * .2;
+  for (int i = 0; i < RB; i++) { // economy: one tap, no speed smear (15 lookups a pixel on a quarter of the screen otherwise)
+    vec2 uvo = vMapUv + vec2(0., (float(i) - float(RB - 1) * .5) * bl);
+    painted += texture2D(map, uvo) / float(RB);
     vec2 auv = vec2(uvo.x * 6.6, uvo.y * 40.) / 2.5;
-    asph += mix(texture2D(tAsph, auv).rgb, texture2D(tAsph, auv * 0.23 + .5).rgb, .35) * .2;
+    asph += mix(texture2D(tAsph, auv).rgb, texture2D(tAsph, auv * 0.23 + .5).rgb, .35) / float(RB);
   }
   float line = roadPaint(vMapUv, bl * 160.); // edge lines + centre dashes (roadlines.js), speed blur stretches the dashes
   float aL = max(dot(asph, vec3(.333)), 1e-3); asph = vec3(.14) * (.6 + .4 * clamp(aL / .06, 0., 2.5)) * mix(vec3(1.), asph / aL, .3) * vec3(1.04, 1., .95); // linear space: photo mean ~.06 -> ~.14 (sRGB ~.41), grain kept // light, grippy grey asphalt (albedo ~0.35), not the sun-glared black
@@ -355,7 +360,7 @@ export class WorldScene {
   { vec3 an = texture2D(tAsphN, vec2(vMapUv.x * 6.6, vMapUv.y * 40.) / 2.5).xyz * 2. - 1.; normal = normalize(normal + (viewMatrix * vec4(an.x, 0., an.y, 0.)).xyz * .35); }`);
     };
     this.rockGeos = [1, 2, 3, 4].map(rockGeo);
-    this.rockMat = terrainMaterial();
+    this.rockMat = terrainMaterial({ lite: LITE, rock: true });
     for (const g of this.rockGeos) { const n = g.attributes.position.count; g.setAttribute('splat', new THREE.Float32BufferAttribute(new Float32Array(n * 4).map((_, i) => i % 4 === 1 ? 1 : 0), 4)); g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(n * 3).fill(0.85), 3)); }
     // Blender rocks (photo-scanned look) replace the procedural ones when present; parts keep their local transform
     const rk = ASSETS.rocks.filter(e => !/felswand|schaere|felsnadel/.test(e.file));
@@ -365,14 +370,14 @@ export class WorldScene {
     const tuft = grassTuft(256, 11, false), tuftF = grassTuft(256, 12, true);
     const card = () => { const g = new THREE.PlaneGeometry(1, 1); g.translate(0, .5, 0); const g2 = g.clone().rotateY(Math.PI / 2); return mergeGeos([g, g2]); };
     this.tuftGeo = card();
-    this.grassTime = { value: 0 }; this.clumpGeo = clumpGeometry(7, 3); this.clumpMat = grassMaterial(this.grassTime);
+    this.grassTime = { value: 0 }; this.clumpGeo = clumpGeometry(LITE ? 4 : 7, 3); // economy: 4 blades a clump (16 triangles instead of 28) this.clumpMat = grassMaterial(this.grassTime, LITE);
     this.tuftMats = [tuft, tuftF].map(t => hellCollapse(new THREE.MeshStandardMaterial({ map: t, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 1 })));
     this.shrubGeo = shrubGeometry(); this.shrubMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, map: leafTex(), alphaTest: 0.3, side: THREE.DoubleSide });
     charred(this.shrubMat, true);
 
     this.farCam = { value: new THREE.Vector2() };
     this.farHole = { value: 0 }; // far backdrop is cut out only where detailed tiles already stand (none at the start)
-    this.farMat = terrainMaterial({ far: true, cam: this.farCam, hole: this.farHole });
+    this.farMat = terrainMaterial({ far: true, cam: this.farCam, hole: this.farHole, lite: LITE });
     Object.assign(this.farMat, { polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 4 });
     this.tiles = new Map(); this.queue = []; this.roadChunks = new Map(); this.animated = [];
     this._placeLandmarks();
@@ -385,15 +390,18 @@ export class WorldScene {
     // 3 = full, 2 = no ambient occlusion, 1 = render scale 1.0, 0 = sea reflection every 2nd frame + smaller shadow map
     const qp = new URLSearchParams(location.search).get('q');
     // level 3 (ambient occlusion) only on request: it halves the frame rate on an M3 Pro
-    const mq = { natur: 0, leer: 0 }[this.track.__mode] ?? 2; // graphics level 2 / 1 start on the lightest render step (render scale 1, small shadow map, sea mirror every 3rd frame)
+    const mq = LITE ? 0 : { natur: 0, leer: 0 }[this.track.__mode] ?? 2; // graphics level 2 / 1 start on the lightest render step (render scale 1, small shadow map, sea mirror every 3rd frame)
     this.quality = qp !== null ? +qp : mq; this.autoQ = qp === null; this.fpsT = 0; this.fpsN = 0; this.fpsSince = 0;
     this.useAO = this.quality >= 3 && !new URLSearchParams(location.search).has('noao'); // headless screenshots: build everything, render once
     // sea mirror every 2nd frame (every 3rd on level 0): the ripples hide the one-frame lag
     this.reflEvery = this.quality >= 3 ? 1 : this.quality >= 1 ? 2 : 3;
     if (qp === null && mq < 2) this._setQuality(mq);
-    if (this.track.__mode === 'leer') { const wr = this.water.onBeforeRender; let k = 0; this.water.onBeforeRender = (...x) => { if (k++ < 30) wr.apply(this.water, x); }; } // level 1: the sea mirror freezes after the first frames (one render pass less)
+    if (this.track.__mode === 'leer' || LITE) { const wr = this.water.onBeforeRender; let k = 0; this.water.onBeforeRender = (...x) => { if (k++ < 30) wr.apply(this.water, x); }; } // level 1: the sea mirror freezes after the first frames (one render pass less)
     { const wr = this.water.onBeforeRender; let k = 0; this.water.onBeforeRender = (...a) => { if (this.instant || k++ % this.reflEvery === 0) wr.apply(this.water, a); }; }
     // loading: tiles build with a bigger per-frame budget until the ground around the start is complete
+    if (QS.has('fps') || track.__gfxFps) { const e = this._fpsEl = document.createElement('div'); e.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:50;font:12px/1.3 ui-monospace,monospace;color:#fff;background:rgba(0,0,0,.55);padding:3px 7px;border-radius:6px;pointer-events:none'; e.textContent = `… fps · ${LITE ? 'eco' : 'full'}`; document.body.append(e); }
+    if (LITE) this._plainHud();
+    console.info('RIDEFRAME Grafik', LITE ? 'Sparmodus' : 'voll', '(' + PERF.why + ')', PERF.gpu);
     this.loading = true; this.ready = new Promise(res => { this._readyRes = res; });
     this.last = performance.now();
     this._loop = this._loop.bind(this); requestAnimationFrame(this._loop);
@@ -403,6 +411,7 @@ export class WorldScene {
   pause() { this.paused = true; this.events?.sound.pause(); }
   destroy() {
     this._blurEl?.remove();
+    this._report(); this._fpsEl?.remove(); document.documentElement.classList.remove('rf-lite');
     this.dead = true; this.events?.sound.destroy();
     this.scene.traverse(o => { o.geometry?.dispose?.(); });
     this.renderer.dispose();
@@ -496,10 +505,11 @@ export class WorldScene {
     const hAt = (x, z) => { const u = Math.max(0, Math.min(N, Math.round((x - ox) / TILE * N))), v = Math.max(0, Math.min(N, Math.round((z - oz) / TILE * N))); return H[v * (N + 1) + u]; };
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
     // rocks: in clusters where the ground turns rocky (slope breaks, outcrops) and along the shore; sunk ~30 % into the ground
-    const kinds = this.rockKinds, nk = kinds ? kinds.length : this.rockGeos.length, lists = Array.from({ length: nk }, () => []);
+    const kinds = LITE && !near ? null : this.rockKinds, nk = kinds ? kinds.length : this.rockGeos.length, lists = Array.from({ length: nk }, () => []); // economy: the scanned rocks (600-5800 vertices each) only on the tiles at the road, plain boulders further out (they were 4.7 of 6.5 million triangles in the scene)
     const vix = (x, z) => Math.max(0, Math.min(N, Math.round((z - oz) / TILE * N))) * (N + 1) + Math.max(0, Math.min(N, Math.round((x - ox) / TILE * N)));
     for (let c = 0; c < 26; c++) {
       const cx = ox + r() * TILE, cz = oz + r() * TILE, ch = hAt(cx, cz), rock = spl[vix(cx, cz) * 4 + 1];
+      if (LITE && c % 2) continue; // economy: every second cluster (after the dice, so the others stand where they always stood)
       const shore = ch < 2.5 && ch > -3;
       if (ch < -3 || !(shore || r() < 0.3 + rock * 0.7)) continue;
       const n = 2 + Math.floor(r() * (shore ? 6 : 4)), kind0 = Math.floor(r() * nk);
@@ -525,7 +535,7 @@ export class WorldScene {
     const vi = (x, z) => Math.max(0, Math.min(N, Math.round((z - oz) / TILE * N))) * (N + 1) + Math.max(0, Math.min(N, Math.round((x - ox) / TILE * N)));
     // dense grass carpet along the road: spawned from the road samples inside this tile (≈3 clumps/m² up to 16 m, thinner to 70 m)
     const gl = [], col = new THREE.Color(), inT = (x, z) => x >= ox && x < ox + TILE && z >= oz && z < oz + TILE;
-    const bands = [[ROAD_W + 0.5, 16, 4.0 * GRASS_K], [16, 35, 1.0 * GRASS_K], [35, 70, 0.25 * GRASS_K]];
+    const bands = LITE ? [[ROAD_W + 0.5, 16, 1.7 * GRASS_K], [16, 35, 0.35 * GRASS_K]] : [[ROAD_W + 0.5, 16, 4.0 * GRASS_K], [16, 35, 1.0 * GRASS_K], [35, 70, 0.25 * GRASS_K]]; // economy: the carpet at the verge stays, thinner and only to 35 m (grass was 1.4 million triangles)
     for (const j of f._query(f.fine, ox + TILE / 2, oz + TILE / 2, TILE)) {
       if (!inT(f.x[j], f.z[j])) continue;
       const tx = f.tx[j], tz = f.tz[j];
@@ -545,7 +555,7 @@ export class WorldScene {
       }
     }
     if (gl.length) {
-      const im = new THREE.InstancedMesh(this.clumpGeo, this.clumpMat, gl.length);
+      const im = new THREE.InstancedMesh(this.clumpGeo, this.clumpMat, gl.length); if (this.noGrass) im.visible = false;
       const dry = new THREE.Color(0.6, 0.56, 0.25);
       gl.forEach(([x, y, z, sz, a, patch], k) => { im.setMatrixAt(k, m4.compose(p.set(x, y, z), q.setFromAxisAngle(up, a), s.set(sz * (0.8 + 0.4 * r()), sz, sz))); im.setColorAt(k, grassColor(r, col).lerp(dry, Math.max(0, 0.45 - patch) * 0.8)); });
       im.receiveShadow = true; im.layers.set(1); grp.add(im); // layer 1: skipped by the sea reflection
@@ -1543,7 +1553,7 @@ export class WorldScene {
   setView(v) { this.view = v; this.lookPos = null; }
   /** speed blur: the screen edges and the ground close by smear when you go fast (CSS backdrop blur with a radial mask, cheap) */
   _speedBlur(k) {
-    if (this.instant || this._shot) k = 0;
+    if (this.instant || this._shot || this.noFx) k = 0; // economy: a backdrop blur over the whole 3D view makes the browser blur every frame a second time (expensive on integrated graphics)
     if (!this._blurEl) {
       if (!k || !this.c.parentElement) return;
       const el = this._blurEl = document.createElement('div');
@@ -1661,7 +1671,7 @@ export class WorldScene {
     this.light.color.lerpColors(W_HIGH, W_LOW, low);
     this.light.intensity = 3.7 * (1 - 0.38 * veil) * (1 - 0.12 * cover) * (1 - 0.12 * low) * (1 - 0.8 * (this.tunnelK || 0)) * (1 - 0.88 * dusk); if (dusk > 0) this.light.color.lerp(W_DUSK, dusk * 0.7);
     this.hemi.intensity = (1.2 + 0.12 * cover + 0.05 * veil) * (1 - 0.5 * (this.tunnelK || 0)); // shadow slopes ~40 % of the sunlit side, not black; dim inside rock tunnels
-    this.hemi.color.lerpColors(H_CLEAR, H_GREY, cover * 0.7); if (dusk > 0) { this.hemi.color.lerp(H_DUSK, dusk * 0.65); this.hemi.intensity *= 1 - 0.5 * dusk; } // after sunset: blue hour, violet fill
+    this.hemi.color.lerpColors(H_CLEAR, H_GREY, cover * 0.7); if (LITE) LITE_AMB.value.copy(this.hemi.color).multiplyScalar(0.26 * this.hemi.intensity * (1 - 0.6 * dusk)); if (dusk > 0) { this.hemi.color.lerp(H_DUSK, dusk * 0.65); this.hemi.intensity *= 1 - 0.5 * dusk; } // after sunset: blue hour, violet fill
     // haze: cool lavender away from the sun, glowing red-orange towards it (weaker behind the veil)
     this.scene.fog.color.lerpColors(F_CLEAR, F_GREY, cover * 0.6); const setK = this.track.__sunset ? Math.max(0, Math.min(1, (0.07 - s.y) / 0.11)) : 0; // the haze darkens already while the sun goes down (pale islands at sunset, Mac mini 13.11.)
     if (setK > 0) this.scene.fog.color.lerp(F_DUSK, setK * 0.85); // far islands sink into the dusk instead of standing pale
@@ -1682,7 +1692,7 @@ export class WorldScene {
       if (hb) { this._herdBack = null; for (const o of herd) { o.userData.hellHidden = true; o.visible = false; } }
       else { const c = this.camera.position; this._herdBack = herd.sort((p, q) => p.position.distanceToSquared(c) - q.position.distanceToSquared(c)); } }
     if (this._herdBack?.length) for (let k = 0; k < 2 && this._herdBack.length; k++) this._herdBack.shift().userData.hellHidden = false; // back two per frame: all ~15 skinned animals in one frame stalled it 0.7 s (Mac mini QA)
-    if (!this.envSun || this.envSun.distanceToSquared(s) > 1.2e-5) {
+    if (!this.envSun || this.envSun.distanceToSquared(s) > (LITE ? 2e-4 : 1.2e-5)) { // economy: re-bake the sky light every ~0.8 deg of sun instead of 0.2 (each bake is a visible hitch on integrated graphics)
       (this.envSun ||= new THREE.Vector3()).copy(s);
       const rt = this.pmrem.fromScene(this.envScene, 0, 0.1, 9000);
       this.envRT?.dispose(); this.envRT = rt; this.scene.environment = rt.texture;
@@ -1736,25 +1746,42 @@ export class WorldScene {
   _setQuality(q) {
     this.quality = q; const r = this.renderer;
     if (q < 3) this.useAO = false;
-    if (q < 2) { r.setPixelRatio(1); this._w = 0; }
+    if (q < 2) { this.baseRatio = Math.min(this.baseRatio, 1); this._applyScale(); }
     if (q < 1) {
       this.light.shadow.mapSize.set(1024, 1024); this.light.shadow.map?.dispose(); this.light.shadow.map = null;
       this.reflEvery = 3;
     }
     console.info('RIDEFRAME Grafikstufe', q);
   }
+  _plainHud() { this.noFx = true; document.documentElement.classList.add('rf-lite'); } // no frosted glass over the 3D view (css/app.css .rf-lite): each such panel and the speed blur re-blur the frame in the compositor
+  _applyScale() { this.renderer.setPixelRatio(this.baseRatio * this.scaler.scale); this._w = 0; } // the canvas keeps its size on the page, only its pixel buffer shrinks (the browser stretches it)
+  _shadowsOff() { if (this._shOff) return; this._shOff = true; this.light.castShadow = false; this._blankShadow?.(); console.info('RIDEFRAME Schatten aus (Bildrate)'); } // one recompile (a short hitch, once), then no shadow pass and no shadow lookups at all
   _measure() { // real frame time, independent of the scene clock; skip the first seconds while tiles stream in
     const now = performance.now(), ft = this._lastNow ? now - this._lastNow : 0; this._lastNow = now;
-    if (!this.autoQ || this.instant || !ft || ft > 500) return;
+    if (this.instant || !ft || ft > 500) return;
     if (!this.fpsSince) this.fpsSince = now;
     // judge rendering only: skip the first 8 s and every frame in which terrain tiles were still being built
     if (now - this.fpsSince < 8000) return;
-    this.fpsT += ft; this.fpsN++;
-    if (this.fpsT > 3000) { const fps = 1000 * this.fpsN / this.fpsT; this.fpsT = this.fpsN = 0; this.fps = fps;
-      console.info(`RIDEFRAME ${fps.toFixed(1)} fps · Stufe ${this.quality} · ${this._calls} Draw-Calls · ${(this._tris / 1e6).toFixed(2)} Mio. Dreiecke · ${this.props?.filter(o => o.visible).length} Objekte sichtbar · Kacheln ${this.tiles.size}`);
-      this.slow = fps < 45 ? (this.slow || 0) + 1 : 0;
-      if (this.slow >= 2 && this.quality > 0) { this.slow = 0; this._setQuality(this.quality - 1); } } // two slow windows in a row
+    this.fpsT += ft; this.fpsN++; if (ft > 50) this._hitch = (this._hitch || 0) + 1;
+    if (this.fpsT > (this.quality > 0 ? 3000 : 2000)) { const fps = 1000 * this.fpsN / this.fpsT; this.fpsT = this.fpsN = 0; this.fps = fps;
+      console.info(`RIDEFRAME ${fps.toFixed(1)} fps · Stufe ${this.quality}${this.lite ? ' Spar' : ''} · Auflösung ${Math.round(this.scaler.scale * 100)} % · ${this._calls} Draw-Calls · ${(this._tris / 1e6).toFixed(2)} Mio. Dreiecke · ${this.props?.filter(o => o.visible).length} Objekte sichtbar · Kacheln ${this.tiles.size}`);
+      (this.fpsLog ||= []).push(Math.round(fps)); if (this.fpsLog.length > 1800) this.fpsLog.shift();
+      if (this._fpsEl) this._fpsEl.textContent = `${fps.toFixed(0)} fps · ${this.lite ? 'eco' : 'full'} · step ${this.quality} · ${Math.round(this.scaler.scale * 100)} % · ${this.c.width}×${this.c.height}${this._shOff ? ' · no shadows' : ''}`;
+      if (this.fpsLog.length % 30 === 15) this._report();
+      if (!this.autoQ) return;
+      if (this.quality > 0) { this.slow = fps < 45 ? (this.slow || 0) + 1 : 0;
+        if (this.slow >= 2) { this.slow = 0; this._setQuality(this.quality - 1); } return; } // two slow windows in a row
+      // on the lowest render step the resolution follows the frame rate (perf.js Scaler); at 72 % the shadows go before the picture gets any softer
+      if (fps < 50 && this.scaler.i >= 2 && !this._shOff && !QS.has('noshadow')) { if ((this.slow = (this.slow || 0) + 1) >= 2) { this.slow = 0; this._shadowsOff(); } return; }
+      if (this.scaler.bottom && fps < 40 && !this.noGrass) { if ((this.slow = (this.slow || 0) + 1) >= 2) { this.slow = 0; this.noGrass = true; this.scene.traverse(o => { if (o.material === this.clumpMat) o.visible = false; }); console.info('RIDEFRAME Gras aus (Bildrate)'); } return; } // the last resort at half resolution: the meadow without its blades
+      if (this.scaler.feed(fps)) { this._applyScale(); if (!this.noFx) this._plainHud(); console.info('RIDEFRAME Auflösung', Math.round(this.scaler.scale * 100), '%'); if (!this.lite && this.scaler.i >= 2) rememberWeak(); } }
   }
+  /** what this device made of the ride (console, ?fps overlay, and the host's perf log: the only way to see a friend's laptop) */
+  perfStats() { const L = [...(this.fpsLog || [])].sort((a, b) => a - b), q = x => L.length ? L[Math.min(L.length - 1, Math.floor(L.length * x))] : null;
+    return { gpu: this.perf.gpu, lite: this.lite, why: this.perf.why, mode: this.track.__mode || '', route: this.track.id || this.track.name || '', step: this.quality, scale: this.scaler.scale, shadows: !this._shOff, grass: !this.noGrass,
+      buf: [this.c.width, this.c.height], css: [this.c.clientWidth, this.c.clientHeight], dpr: +(devicePixelRatio || 1).toFixed(2), fps: { med: q(0.5), p10: q(0.1), min: q(0), n: L.length }, hitches: this._hitch || 0,
+      calls: this._calls, tris: this._tris, cores: navigator.hardwareConcurrency || 0, mem: navigator.deviceMemory || 0, who: this.track.__who || '' }; }
+  _report() { try { if (QS.has('laptest') || location.protocol === 'file:') return; const b = new Blob([JSON.stringify(this.perfStats())], { type: 'application/json' }); navigator.sendBeacon?.('/api/perf', b); } catch {} }
   render(time = 0, dt = 1 / 60) {
     this._measure();
     const c = this.c, W = c.clientWidth || c.width, H = c.clientHeight || c.height;
