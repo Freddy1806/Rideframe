@@ -20,6 +20,8 @@
 // array index, out of memory, stack overflow, watchdog) end the app whatever the try. For those, Storage "crumb" { t, at, v, scr, mem,
 // free, stop? } is written every CRUMB_S seconds while a ride records and deleted when it ends: found at the next start, the menu's
 // error row says how the last one ended (onStop ran = "closed", else "crash?") with the ride's time and the memory then.
+// 1.15.0: a route's height profile for the trainer (GET /api/watch/profile, Flow O_PROFILE -> setProfile): from the phone, else the copy kept in
+// Storage (the last PROF_KEEP profiles: "pf0" .. "pf3", their ids newest first in "pfx"); the list of the routes in "routes".
 import Toybox.Activity;
 import Toybox.ActivityRecording;
 import Toybox.Application;
@@ -85,6 +87,8 @@ class RideframeApp extends Application.AppBase {
         f.setAcct(Application.Storage.getValue("name")); // 1.14.0: the paired account's name (the menu's Connected row)
         var rd = Application.Storage.getValue("rides"); // 27.11.: the trainer's workouts (GET /api/watch/rides), kept for the next start
         if (rd instanceof Dictionary) { f.setRides((rd as Dictionary)["rides"], (rd as Dictionary)["ftp"]); }
+        var rl = Application.Storage.getValue("routes"); // 1.15.0: the routes of the last time (GET /api/watch/routes): shown until the phone answers
+        if (rl instanceof Dictionary) { f.setRoutes((rl as Dictionary)["routes"], true); }
         f.setHrZones(bikeZones()); // 27.11.4: the trainer summary's heart rate zones (only the profile's)
         var td = Application.Storage.getValue("today"); // 1.12.1: the training of today, only on its day
         if (td instanceof Dictionary) { if (numOf((td as Dictionary)["day"]) == Time.today().value()) { f.setToday((td as Dictionary)["today"], null); } }
@@ -334,9 +338,12 @@ class RideframeApp extends Application.AppBase {
     }
 
     // ---- what the flow asks for ----
-    function drain() as Void {
+    function cuesGo() as Void {
         var cues = flow.cues as Array<Number>;
         if (cues.size() > 0) { vibe(cues[cues.size() - 1]); flow.cues = [] as Array<Number>; }
+    }
+    function drain() as Void {
+        cuesGo();
         if (flow.sets.size() > 0 && rec != null) { lap(); }
         var out = flow.out as Array<Dictionary>;
         flow.out = [] as Array<Dictionary>;
@@ -349,6 +356,7 @@ class RideframeApp extends Application.AppBase {
             else if (k == O_SAVEACT) { recorder.close(true); queueAct(); } // saved on the watch (Garmin Connect) and queued for RIDEFRAME
             else if (k == O_ROUTES) { loadRoutes(); }
             else if (k == O_ROUTE) { loadRoute(strOf(o["id"])); }
+            else if (k == O_PROFILE) { loadProfile(strOf(o["id"])); cuesGo(); } // 1.15.0 (a copy from Storage answers at once)
             else if (k == O_TPL) { keepTpl(); }
             else if (k == O_KEEP) { store("setup", flow.setup); } // 24.11.: last time's sets of the session just finished
             else if (k == O_TRAINER) { // the trainer used last and the last target, for the next ride
@@ -530,7 +538,7 @@ class RideframeApp extends Application.AppBase {
     // the routes for RPICK; without the phone the list stays unknown, so the next ready screen asks again
     function loadRoutes() as Void {
         if (DEMO_FEED) {
-            flow.setRoutes([{ "id" => "demo-run", "name" => "Riverside 8k", "dist" => 8000 }, { "id" => "demo-ride", "name" => "Lake loop", "dist" => 42000 }]);
+            flow.setRoutes([{ "id" => "demo-run", "name" => "Riverside 8k", "dist" => 8000 }, { "id" => "demo-ride", "name" => "Lake loop", "dist" => 42000 }], false);
             if (flow.routeId == null) { flow.routeId = "demo-" + flow.sp; flow.setRoute(recorder.demoRoute(flow.sp)); }
             return;
         }
@@ -538,7 +546,51 @@ class RideframeApp extends Application.AppBase {
     }
     function onRoutes(code as Number, data) as Void {
         if (code == 401) { unpair(); return; }
-        if (code == 200 && data instanceof Dictionary) { flow.setRoutes((data as Dictionary)["routes"]); redraw(); }
+        if (code == 200 && data instanceof Dictionary) {
+            var l = (data as Dictionary)["routes"];
+            flow.setRoutes(l, false);
+            store("routes", { "routes" => l } as Dictionary); // 1.15.0: for a start without the phone
+            redraw();
+        }
+    }
+    /* ---- 1.15.0: a route's profile for the trainer. The phone first (the route may have changed), else the copy in Storage; a profile is
+     *      about 5 KB (n <= 300 points, the e-bike's table), each in a value of its own (32 KB at most per value) ---- */
+    const PROF_KEEP = 4;
+    var profAsk as Array<String> = [] as Array<String>; // the ids asked for, in order (Api answers one after the other, a failed answer has no id)
+    function loadProfile(id as String) as Void {
+        if (flow.paired && System.getDeviceSettings().phoneConnected) { profAsk.add(id); api.profile(id, method(:onProfile)); return; }
+        flow.setProfile(id, profKept(id), now());
+    }
+    function onProfile(code as Number, data) as Void {
+        if (profAsk.size() == 0) { return; }
+        var id = profAsk[0], j = null;
+        profAsk = profAsk.slice(1, profAsk.size()) as Array<String>;
+        if (code == 200 && data instanceof Dictionary) { j = data; profKeep(id, data as Dictionary); }
+        else if (code != 404) { j = profKept(id); } // no phone, no server: the copy; 404: the route is gone or has no heights
+        flow.setProfile(id, j, now()); // the answer for an earlier choice changes nothing (Flow.rtLd)
+        if (code == 401) { unpair(); }
+        drain(); redraw(); retime();
+    }
+    // the ids kept, newest first: [[id, slot] ...]
+    function profIdx() as Array {
+        var x = Application.Storage.getValue("pfx"), r = [] as Array;
+        if (x instanceof Dictionary) { var a = arrOf((x as Dictionary)["l"]); for (var i = 0; i < a.size() && i < PROF_KEEP; i++) { if (arrOf(a[i]).size() == 2) { r.add(a[i]); } } }
+        return r;
+    }
+    function profKept(id as String) {
+        var l = profIdx();
+        for (var i = 0; i < l.size(); i++) { var e = l[i] as Array; if (id.equals(e[0])) { return Application.Storage.getValue("pf" + numOf(e[1]).toString()); } }
+        return null;
+    }
+    // kept in its own slot, a free one, or the oldest's (the value has its id: Flow.setProfile takes no other route's)
+    function profKeep(id as String, d as Dictionary) as Void {
+        var l = profIdx(), slot = -1, r = [] as Array;
+        for (var i = 0; i < l.size(); i++) { var e = l[i] as Array; if (id.equals(e[0])) { slot = numOf(e[1]); } }
+        if (slot < 0) { slot = l.size() < PROF_KEEP ? l.size() : numOf((l[l.size() - 1] as Array)[1]); }
+        r.add([id, slot]);
+        for (var i1 = 0; i1 < l.size(); i1++) { var e1 = l[i1] as Array; if (numOf(e1[1]) != slot) { r.add(e1); } }
+        store("pf" + slot.toString(), d);
+        store("pfx", { "l" => r } as Dictionary);
     }
     function loadRoute(id as String) as Void {
         if (DEMO_FEED && id.find("demo-") == 0) { flow.setRoute(recorder.demoRoute(id.equals("demo-ride") ? "ride" : "run")); return; }

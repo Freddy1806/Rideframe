@@ -58,10 +58,14 @@ class Api {
     function segments(lat as Double, lon as Double, type as String, done as Method) as Void {
         add(Communications.HTTP_REQUEST_METHOD_GET, "/api/watch/segments?lat=" + lat.format("%.5f") + "&lon=" + lon.format("%.5f") + "&type=" + type, null, done);
     }
-    // GET /api/watch/routes -> { routes: [{ id, name, dist, climb }] } (at most 20, sent from the phone)
+    // GET /api/watch/routes -> { routes: [{ id, name, dist, climb, h?, eb? }] } (at most 20, sent from the phone)
     function routes(done as Method) as Void { add(Communications.HTTP_REQUEST_METHOD_GET, "/api/watch/routes", null, done); }
     // GET /api/watch/route?id -> { id, name, dist, climb, p: [[lat, lon]] (<= 200), turns: [[at, "L" | "R" | "U"]] }; ids are [A-Za-z0-9_-]
     function route(id as String, done as Method) as Void { add(Communications.HTTP_REQUEST_METHOD_GET, "/api/watch/route?id=" + id, null, done); }
+
+    // 1.15.0: GET /api/watch/profile?id -> { id, name, dist, climb, e0, dd, de, st, ph, eb? } (RouteRide.mc; under 8 KB); 404: no such route / no heights
+    // VERIFY (Communications.makeWebRequest): an answer of up to 8 KB JSON is taken on the fenix 8 (-402 = too large)
+    function profile(id as String, done as Method) as Void { add(Communications.HTTP_REQUEST_METHOD_GET, "/api/watch/profile?id=" + id, null, done); }
 
     function deviceLabel() as String {
         // VERIFY: System.DeviceSettings has no product name; partNumber is a code. A fixed label is fine, the phone shows it.
