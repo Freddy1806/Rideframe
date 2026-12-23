@@ -87,12 +87,12 @@ const ok = (name, cond, info = '') => { if (cond) pass++; else fail++; console.l
     await p.evaluate(() => { const f = window.__fake; f.send('37 08 01 10 00'); f.send('37 08 01 10 01'); f.send('37 08 01 10 00'); f.send('37 08 01 10 01'); });
     const r2 = await R();
     ok('− twice = two gears easier', r2.gi === Math.max(r1.gi - 2, 0), `${r1.gi} -> ${r2.gi}`);
-    // Click v2 frames: right puck + (SHFT_UP_R = bit 0x2000 cleared), left puck − (SHFT_UP_L = 0x200), A unmapped
+    // Click v2 frames: right puck + (SHFT_UP_R = bit 0x1000 cleared), left puck − (SHFT_UP_L = 0x100), A unmapped
     const v2 = bit => { let n = 0xffffffff - bit; const o = ['23', '08']; do { let b = n % 128; n = Math.floor(n / 128); if (n) b |= 0x80; o.push(b.toString(16).padStart(2, '0')); } while (n); return o.join(' '); };
-    await p.evaluate(([up, idle, a]) => { const f = window.__fake; f.send(idle); f.send(up); f.send(up); f.send(idle); f.send(a); f.send(idle); }, [v2(0x2000), v2(0), v2(0x10)]);
+    await p.evaluate(([up, idle, a]) => { const f = window.__fake; f.send(idle); f.send(up); f.send(up); f.send(idle); f.send(a); f.send(idle); }, [v2(0x1000), v2(0), v2(0x10)]);
     const r3 = await R();
     ok('v2 SHFT_UP_R = one gear harder, A does nothing', r3.gi === Math.min(r2.gi + 1, r3.n - 1), `${r2.gi} -> ${r3.gi}`);
-    await p.evaluate(([dn, idle]) => { const f = window.__fake; f.send(dn); f.send(idle); }, [v2(0x200), v2(0)]);
+    await p.evaluate(([dn, idle]) => { const f = window.__fake; f.send(dn); f.send(idle); }, [v2(0x100), v2(0)]);
     const r4 = await R();
     ok('v2 SHFT_UP_L = one gear easier', r4.gi === Math.max(r3.gi - 1, 0), `${r3.gi} -> ${r4.gi}`);
     await p.evaluate(() => { window.__fake.send('37 08 00 10 01'); window.__fake.send('37 08 01 10 01'); });
@@ -100,6 +100,14 @@ const ok = (name, cond, info = '') => { if (cond) pass++; else fail++; console.l
     await p.waitForTimeout(400);
     const r5 = await R();
     ok('HUD gear chip shows the virtual gear', /Virtual gear \d+\/\d+/.test(r5.label) && r5.label.startsWith(`Virtual gear ${r5.gi + 1}/`), `${r5.label} · ${r5.gear}`);
+    // Devices sheet: the row proves which button arrived, and offers the other half of a Click v2
+    await p.evaluate(([up, idle]) => { const f = window.__fake; f.send(up); f.send(idle); window.__ride._devices(); }, [v2(0x1000), v2(0)]);
+    await p.waitForSelector('#dvZc2', { timeout: 5000 }).catch(() => {});
+    const dv = await p.evaluate(() => ({ row: document.querySelector('#dvZcC')?.textContent || '', second: document.querySelector('#dvZc2C')?.textContent || '' }));
+    ok('Devices: last button shown', /last button: \+/.test(dv.row), dv.row);
+    ok('Devices: other half offered', /other half/.test(dv.second) && /Connect/.test(dv.second), dv.second);
+    if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'ride-devices-click-v2.png') });
+    await p.evaluate(() => window.__ride._resume());
     if (SHOTS) { await p.evaluate(() => { window.__fake.send('37 08 00 10 01'); window.__fake.send('37 08 01 10 01'); }); await p.waitForTimeout(80); await p.screenshot({ path: path.join(SHOTS, 'ride-gear-after-shift.png') }); await p.locator('#hGearChip').screenshot({ path: path.join(SHOTS, 'ride-gear-chip.png') }); }
 
     // the Click drops (Click v2 without the Zwift unlock does this after about a minute): reconnect on its own
