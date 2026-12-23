@@ -17,11 +17,12 @@ const clean = (s, n = 120) => String(s ?? '').replace(/[\u0000-\u001f<>]/g, '').
 export const PROFILES = { road: 'Road', gravel: 'Cross', bike: 'Hybrid' };
 /** /route body: start, vias (through, so no stop and no "arrive" in between), destination; round = back to the start */
 export function routeBody(wps, profile = 'bike', round = false) {
-  const l = (wps || []).filter(okPt).map(p => [+(+p[0]).toFixed(6), +(+p[1]).toFixed(6)]);
+  // 23.12.: a via point with a third value 1 is a stop (the end of a stage: Valhalla "break", its own leg); else "through"
+  const l = (wps || []).filter(okPt).map(p => [+(+p[0]).toFixed(6), +(+p[1]).toFixed(6), p[2] === 1 ? 1 : 0]);
   if (round && l.length >= 2) l.push(l[0]);
   if (l.length < 2) throw new NavError('Start and destination are needed.', 400);
   if (l.length > 27) throw new NavError('At most 25 via points.', 400);
-  return { locations: l.map((p, i) => ({ lat: p[0], lon: p[1], type: i === 0 || i === l.length - 1 ? 'break' : 'through' })), costing: 'bicycle',
+  return { locations: l.map((p, i) => ({ lat: p[0], lon: p[1], type: i === 0 || i === l.length - 1 || p[2] ? 'break' : 'through' })), costing: 'bicycle',
     costing_options: { bicycle: { bicycle_type: PROFILES[profile] || 'Hybrid' } }, directions_options: { units: 'kilometers', language: 'en-US' }, shape_format: 'polyline6', elevation_interval: 30 };
 }
 /** /trace_route body: the imported line snapped to the street map, for its maneuvers */
@@ -44,12 +45,13 @@ export function kindOf(t) {
   return { k: 'straight', quiet: true }; // 0 none, 7 becomes, 8 continue, 17 ramp straight, 25 merge, ferries, transit, steps …
 }
 /** a Valhalla /route or /trace_route answer -> { pts: [[lat, lon, ele|null]], man: [{ at, k, exit?, street?, lat, lon, text, quiet? }], len, time }.
- *  Several legs are joined; heights come from the leg's "elevation" array (every elevation_interval metres) when asked for. */
+ *  Several legs are joined; heights come from the leg's "elevation" array (every elevation_interval metres) when asked for.
+ *  23.12.: legs = [{ at: metres along where the leg ends }], one per leg (stages: a stop in between ends a leg). */
 export function parseValhalla(j) {
   if (!j || typeof j !== 'object') throw new NavError('The route service sent nothing usable.');
   if (j.error_code != null || j.error) throw valhallaError(j);
   const legs = j.trip?.legs; if (!Array.isArray(legs) || !legs.length) throw new NavError('The route service sent no route.');
-  const pts = [], man = [], cum = [];
+  const pts = [], man = [], cum = [], legEnd = [];
   for (let li = 0; li < legs.length; li++) {
     const leg = legs[li], sh = decodePolyline(leg.shape, 6); if (!sh.length) continue;
     const off = pts.length ? pts.length - 1 : 0; // the next leg starts where the last one ended
@@ -59,6 +61,7 @@ export function parseValhalla(j) {
       if (Number.isFinite(a) && Number.isFinite(b)) lp[i][2] = Math.round((a + (b - a) * Math.min(1, f - k)) * 10) / 10; else if (Number.isFinite(a)) lp[i][2] = a; }
     const base = cum.length ? cum[cum.length - 1] : 0;
     lp.forEach((p, i) => { if (li && i === 0 && pts.length) return; pts.push(p); cum.push(base + lc[i]); });
+    legEnd.push({ at: Math.round(cum[cum.length - 1]) });
     for (const m of leg.maneuvers || []) {
       const t = +m.type, kd = kindOf(t); if (kd.skip) continue;
       if (li > 0 && kd.k === 'depart') continue; if (li < legs.length - 1 && kd.k === 'arrive') continue;
@@ -74,7 +77,7 @@ export function parseValhalla(j) {
   }
   if (pts.length < 2) throw new NavError('The route service sent an empty route.');
   const sum = j.trip.summary || {};
-  return { pts: pts.map(p => [+p[0].toFixed(6), +p[1].toFixed(6), p[2]]), man, len: Math.round(Number.isFinite(+sum.length) ? +sum.length * 1000 : cum[cum.length - 1]), time: Math.round(+sum.time || 0) };
+  return { pts: pts.map(p => [+p[0].toFixed(6), +p[1].toFixed(6), p[2]]), man, legs: legEnd, len: Math.round(Number.isFinite(+sum.length) ? +sum.length * 1000 : cum[cum.length - 1]), time: Math.round(+sum.time || 0) };
 }
 /** Valhalla's error answers in words the rider understands */
 export function valhallaError(j) {

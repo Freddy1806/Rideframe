@@ -17,7 +17,7 @@ test('GPX route (rte/rtept) and track (trk/trkpt), no timestamps needed', () => 
   const r = parseRoute('Komoot_Tour.gpx', gpx('rte', pts, 'Alpine &amp; Lakes')); assert.equal(r.name, 'Alpine & Lakes'); assert.equal(r.pts.length, pts.length); assert.equal(r.pts[0][2], 100);
   const t = parseRoute('my_track.gpx', gpx('trk', pts, 'Evening loop')); assert.equal(t.name, 'Evening loop'); assert.equal(t.pts.length, pts.length);
   const u = parseRoute('my_track.gpx', gpx('trk', pts, '').replace('<name></name>', '')); assert.equal(u.name, 'Meta');
-  const rt = makeRoute(r.name, r.pts); assert.ok(Math.abs(rt.len - 2000) < 5, 'length ' + rt.len); assert.equal(rt.climb, 50);
+  const rt = makeRoute(r.name, r.pts); assert.ok(Math.abs(rt.len - 2000) < 5, 'length ' + rt.len); assert.ok(Math.abs(rt.climb - 50) <= 1, 'climb ' + rt.climb); // 23.12.: from the smoothed profile (a sharp top loses a metre)
   assert.throws(() => parseRoute('x.gpx', '<gpx></gpx>'), /No route/); assert.throws(() => parseRoute('x.txt', 'hello'), /Unknown file type/);
 });
 

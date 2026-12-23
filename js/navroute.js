@@ -3,6 +3,7 @@
 // climb left, off route, turn hints from the line's geometry (not street-aware navigation), and the next Strava segment ahead.
 // Pure functions without the DOM (Node tests: tools/route-test.mjs).
 import { decodeFIT } from './actfile.js';
+import { buildProfile, between } from './elevation.js';
 
 const R_E = 6371008.8, rad = x => x * Math.PI / 180, deg = x => x * 180 / Math.PI;
 export function dist(a, b) { const dl = rad(b[0] - a[0]), dn = rad(b[1] - a[1]), x = Math.sin(dl / 2) ** 2 + Math.cos(rad(a[0])) * Math.cos(rad(b[0])) * Math.sin(dn / 2) ** 2; return 2 * R_E * Math.asin(Math.min(1, Math.sqrt(x))); }
@@ -64,12 +65,20 @@ export function climbOf(pts) {
   for (let i = 0; i < pts.length; i++) { const e = pts[i][2]; if (e != null) { if (anchor == null || e < anchor) anchor = e; else if (e - anchor >= 3) { g += e - anchor; anchor = e; } } if (i) c.push(g); }
   return c;
 }
-/** a stored route: simplified, rounded, with length and climb */
+/** a stored route: the line simplified and rounded for the map; length, climb, descent and the height profile from ALL the
+ *  points the source sent (23.12., js/elevation.js: one climb everywhere; before, the climb came from the thinned line with
+ *  the raw heights and read 5 % high on Alpe d'Huez). Without heights: no profile, climb 0. */
 export function makeRoute(name, raw, x = {}) {
   const pts = simplify(raw).map(q => [+q[0].toFixed(6), +q[1].toFixed(6), q[2] != null ? Math.round(q[2] * 10) / 10 : null]);
-  const cl = climbOf(pts), cum = cumOf(pts);
-  return { id: x.id || 'rt' + Math.random().toString(36).slice(2, 9) + Date.now().toString(36), name: String(name || 'Route').slice(0, 80), pts, len: Math.round(cum[cum.length - 1]), climb: Math.round(cl[cl.length - 1]), at: Date.now(), ...x };
+  const cum = cumOf(pts), pr = buildProfile(raw);
+  return { id: x.id || 'rt' + Math.random().toString(36).slice(2, 9) + Date.now().toString(36), name: String(name || 'Route').slice(0, 80), pts, len: Math.round(cum[cum.length - 1]),
+    climb: pr ? pr.up : 0, descent: pr ? pr.down : 0, ...(pr ? { prof: { d: pr.d, e: pr.e } } : {}), at: Date.now(), ...x };
 }
+/** the profile of a stored route: its own, or (a route saved before 23.12.) one made from its line; null without heights.
+ *  The profile's metres are the source's road metres; the stored line is a little shorter (bends cut), so `at` metres of the
+ *  line are scaled onto the profile with profScale. */
+export function profOf(r) { if (r?.prof?.d?.length >= 2) return { ...r.prof, len: r.prof.d[r.prof.d.length - 1] }; const p = r?.pts ? buildProfile(r.pts) : null; return p ? { d: p.d, e: p.e, len: p.len } : null; }
+export const profScale = (r, p = profOf(r)) => p && r.len > 0 ? p.len / r.len : 1;
 
 /** turns from the geometry: the line resampled every 10 m, the heading over 30 m before vs 30 m after; bends > 35 deg, one per corner */
 export function turnsOf(pts, cum = cumOf(pts)) {
@@ -91,6 +100,7 @@ export const turnText = (t, d) => (t.dir === 'uturn' ? 'U-turn' : `Turn ${t.dir}
 export class RouteNav {
   constructor(route, { hint = 200 } = {}) {
     this.r = route; this.pts = route.pts; this.cum = cumOf(this.pts); this.len = this.cum[this.cum.length - 1]; this.cl = climbOf(this.pts); this.climb = this.cl[this.cl.length - 1];
+    this.pf = profOf(route); this.pk = this.pf && this.len > 0 ? this.pf.len / this.len : 1; if (this.pf) this.climb = between(this.pf, 0, this.pf.len).up; // 23.12.: the route's own profile, the same climb as everywhere
     this.turns = turnsOf(this.pts, this.cum); this.hint = hint; this.OFF = 40;
     this.idx = 0; this.along = 0; this.started = false; this.offAt = null; this.off = false; this.offD = 0; this.back = null; this.done = false; this.told = new Set();
   }
@@ -126,7 +136,7 @@ export class RouteNav {
     return this.state(turn, ev);
   }
   state(turn = null, events = []) { return { along: this.along, left: Math.max(0, this.len - this.along), climbLeft: Math.max(0, this.climb - this.climbAt(this.along)), off: this.off, offD: Math.round(this.offD), back: this.back, turn, done: this.done, events }; }
-  climbAt(a) { let i = 0; while (i < this.cum.length - 2 && this.cum[i + 1] < a) i++; const sl = this.cum[i + 1] - this.cum[i] || 1; return this.cl[i] + (this.cl[i + 1] - this.cl[i]) * Math.min(1, Math.max(0, (a - this.cum[i]) / sl)); }
+  climbAt(a) { if (this.pf) return between(this.pf, 0, a * this.pk).up; let i = 0; while (i < this.cum.length - 2 && this.cum[i + 1] < a) i++; const sl = this.cum[i + 1] - this.cum[i] || 1; return this.cl[i] + (this.cl[i + 1] - this.cl[i]) * Math.min(1, Math.max(0, (a - this.cum[i]) / sl)); }
   /** where the route passes a segment's start in the segment's direction (metres along, every pass) */
   passes(seg) {
     const s0 = seg.pts[0], s1 = seg.pts[Math.min(seg.pts.length - 1, 3)], sb = bearing(s0, s1), out = [];
