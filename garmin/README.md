@@ -33,6 +33,7 @@ Target watches: Forerunner 265 / 265S (416 / 360 px round AMOLED, touch + 5 butt
 | `source/Glance.mc` | glance: week points and the change against last week |
 | `source/Health.mc` | 25.11.: `healthSnapshot()`: Garmin's own recovery values (body battery, recovery time, stress, resting HR, VO2max, respiration, SpO2, steps) from `UserProfile`, `ActivityMonitor` and `SensorHistory` (no sleep score: `Toybox.Complications` is not allowed for a watch-app), every read guarded; sent as `POST /api/watch/health` at the start and before each upload (= `js/watchflow.js healthBody`, tests: `tools/watchflow-test.mjs`, `tools/health-test.mjs`) |
 | `source/Trainer.mc` | 23.11.: the indoor trainer as pure state machines: `TLink` (scan, connect, FTMS / Wahoo setup, latest-wins target, lost / refused) and `TRide` (target steps, seconds, NP, the upload's series) (= `js/watchtrainer.js`, tests: `tools/watchtrainer-test.mjs`) |
+| `source/RouteRide.mc` | 1.15.0: the route ride on the trainer: the profile (`RouteProf`), the simulated e-bike (`RouteEb`, the watch functions of `js/ebike.js`) and the ride second by second (`RouteRide`) (= `js/watchroute.js`, tests: `tools/watchroute-test.mjs`) |
 | `source/TrainerBle.mc` | 23.11.: the radio: `TLink.act` to `Toybox.BluetoothLowEnergy`, the `BleDelegate` callbacks back as `E_BLE` events (the preview's twin is the pretend KICKR `js/watchkickr.js`) |
 
 The flow decides the screen (exactly like the preview). 1.14.0: the list screens are native menus (`Nav.mc`), the rest is
@@ -75,7 +76,7 @@ checker is too strict at first, VS Code Settings → Monkey C → Type Check Lev
 random buttons, taps, swipes, drags and wheel turns plus scripted trips through the indoor trainer (a pretend FTMS trainer over
 `E_BLE`) and a saved run, and draws every screen with `Draw.screen` on the watch's own fonts (it fails when TREC, PAUSE, TSUM, RSUM
 or another main screen was never reached); `measureFonts` logs the fonts' height / ascent / descent and worst-case widths (to compare
-with `js/watchfontdata.js`); `layoutCheck` checks the layout helpers on worst-case texts. `ZzPauseTest.mc` (1.13.2): the pause list in four modes (run, trainer free ride, trainer workout, strength: Resume, Save with its upload, Discard → Keep, Discard → Discard), BACK = lap, the tap guard, and `KeyPad` (once per press; a late hold timer keeps the short press). `ZzWheelTest.mc` (1.14.2): the set screen's wheel (`wheelSet`) and the last used numbers (`wheelStartsLast`). `ZzOneArmTest.mc` (1.14.4): the standard One-arm pull-up and One-arm push-up walked set by set (`oneArmPull`, `oneArmPush`: the hold clock and its cues, the arms alternating, the rests, the end, the summary) and their exercise list (`oneArmList`). Run them per watch, also with the fenix 8's
+with `js/watchfontdata.js`); `layoutCheck` checks the layout helpers on worst-case texts. `ZzPauseTest.mc` (1.13.2): the pause list in four modes (run, trainer free ride, trainer workout, strength: Resume, Save with its upload, Discard → Keep, Discard → Discard), BACK = lap, the tap guard, and `KeyPad` (once per press; a late hold timer keeps the short press). `ZzWheelTest.mc` (1.14.2): the set screen's wheel (`wheelSet`) and the last used numbers (`wheelStartsLast`). `ZzOneArmTest.mc` (1.14.4): the standard One-arm pull-up and One-arm push-up walked set by set (`oneArmPull`, `oneArmPush`: the hold clock and its cues, the arms alternating, the rests, the end, the summary) and their exercise list (`oneArmList`). `ZzRouteRideTest.mc` (1.15.0): the e-bike model and a 60 s ride on the numbers of `tools/watchroute-test.mjs` (`routeModel`), the gradient's bytes (`routeLink`), a whole route ride from the row Route to the summary (`routeWalk`). Run them per watch, also with the fenix 8's
 font size setting at its largest:
 
 ```sh
@@ -434,7 +435,7 @@ the `(:glance)` app class so the glance does not load it. 19.11.: segments (8 ×
 kept as flat `Array<Float>` (x, y, metres along; the route also u, v), about 3 000 numbers at most; no per-second lists.
 The JSON answers (< 8 KB, < 12 KB) are dropped after they are turned into these arrays.
 
-## VERIFY items (55 + 1.14.2: Wheel.mc 3, Nav.mc 2, ZzWheelTest 1 + 1.14.4: Flow.mc 1, ZzOneArmTest 1)
+## VERIFY items (55 + 1.14.2: Wheel.mc 3, Nav.mc 2, ZzWheelTest 1 + 1.14.4: Flow.mc 1, ZzOneArmTest 1 + 1.15.0: Trainer.mc 1, Api.mc 1, Recorder.mc 1, Draw.mc 1)
 
 `grep -rn VERIFY source manifest.xml resources`
 
@@ -569,6 +570,65 @@ becoming a second session.
    `Draw.screen`: the frame shows the time and ERR, the next frames recover.
 4. **After a real crash**: the start menu's first row (`crash? @mm:ss mem used/total k 1.13.4` or `closed @…`), and the
    simulator / `CIQ_LOG.YML` (GARMIN/APPS/LOGS on the watch) for the VM error and its line.
+
+## 1.15.0: route ride on the trainer, e-bike
+
+A route planned on the phone is ridden on the trainer with its real gradients. A route may carry a simulated e-bike: its motor helps,
+its battery drains, and Auto sets the support so that the battery just lasts to the finish. ERG rides are as before.
+
+**The way.** Indoor trainer > **Route** > the routes sent from the phone (km, m, E-bike) > its profile loads > the trainer > heart rate
+> the ride. A route without heights is dimmed and only gives the error cue. Without a trainer there is no route ride (no SKIP). The last
+four profiles stay on the watch (`pf0` .. `pf3`, index `pfx`) and the list too (`routes`), so a route opened before rides without the
+phone; the phone is asked first each time.
+
+**The ride's pages** (UP / DOWN): route (gradient, speed, watts, what is left; battery and support on an e-bike), profile (the line, the
+place, the stages), support (e-bike only: - / +, motor watts, Wh left, Wh needed), then the body and stats pages of every trainer ride.
+UP / DOWN held: one support mode up / down (on an ERG ride they stay +- one step of watts). The support is also the last row of the
+pause list. At a stage's end: a banner and a lap; at the finish: a banner, then a flat road with the motor off until the ride is saved.
+The summary starts with the route page.
+
+**The model** (`RouteRide.mc` = `js/watchroute.js` + `js/ebike.js`). Once a second: the rider's watts from the trainer, the motor's watts
+(`motorW`: the mode's percent, the limits of power and torque, faded out from 24 to 25.5 km/h), the speed from the route's own gradient
+with both, the metres and the battery (motor / efficiency + 3 W electronics). The trainer gets `feelGrade`: the gradient that leaves the
+rider exactly the part the motor does not take, limited to -15 .. +20 %, in 0.1 % steps. Auto (`autoFactor`) reads the table
+`nd` (Wh needed from each place to the finish per support percent), every 10 s, at most 15 points a step.
+
+**Bytes.** Both are the ones of `js/trainer.js` (setGrade / setSim), which drive the owner's KICKR from the laptop.
+
+| Protocol | Characteristic | Bytes |
+| --- | --- | --- |
+| FTMS `0x11` Set Indoor Bike Simulation (Bluetooth SIG, Fitness Machine Service) | `fcp` 0x2AD9 | wind sint16 0.001 m/s (0), gradient sint16 0.01 %, rolling uint8 0.0001, air uint8 0.01 kg/m; answer `80 11 01` |
+| Wahoo `0x43`, once per connection | `wcp` | kg x100, rolling x10000, air x1000, each uint16 |
+| Wahoo `0x46` | `wcp` | uint16: -100 .. +100 % as 0 .. 65535 |
+
+One write at a time, the newest gradient wins; it is sent again after a reconnect or a refusal. A pause sends 0 %.
+
+**Data.** `GET /api/watch/routes` rows carry `h: 1` (has heights) and `eb: 1` (e-bike). `GET /api/watch/profile?id=` gives `{ id, name,
+dist, climb, e0, dd, de, st, ph, eb? }`: `e0` dm, `dd` m and `de` dm per piece (at most 300), `st` the stages' ends in m, `ph` [kg x10,
+rolling x10000, air x100]; `eb` { `n`, `kg`, `crr`, `cda`, `mw`, `nm`, `eff`, `wh`, `cap`, `m` (-1 Auto), `md` [[name, %]], `pw`, `nd` }. 404 =
+gone: the kept copy is not used then. The upload (`POST /api/watch/activity`) adds `dist`, `climb`, `rt` (the route's id) and `eb`
+({ `n`, `used`, `left` }). **The server must be updated before the watch**: an older one refuses the unknown keys with 400 and the watch drops the
+ride. FIT: speed and distance (nativeNum 6, 5) and the gradient as developer fields; no target power on a route ride.
+
+**VERIFY** (compiler, simulator or the real watch):
+
+- `Trainer.mc gradeBytes`: the KICKR Core 2 answers `80 11 01` and the gradient is felt within about a second.
+- `Api.mc profile`: an 8 KB JSON answer is taken on the fenix 8 (-402 = too large).
+- `Recorder.mc`: Garmin Connect shows speed and distance from the developer fields with nativeNum 6 / 5.
+- `Draw.mc trProf`: about 100 rectangles a frame, once a second, are quick enough.
+
+**Test in the simulator**
+
+1. Build the tests (`-t`, see Build) for fenix8solar47mm and run them: `routeModel`, `routeLink` and `routeWalk` must pass, and all others.
+2. Run the app, pair it, send a route with heights from the phone.
+3. Indoor trainer > Route: the route is there with km and m; choose it: "Loading ...", then the trainer step without SKIP.
+4. BACK, simulator offline (Settings > Connection), choose it again: the kept copy opens the trainer step.
+5. A new route while offline: "Not loaded, try again".
+6. The simulator has no trainer, so the ride itself is only walked by `routeWalk`; on the watch: connect the KICKR ("Gradient ready"),
+   ride, compare the felt gradient on a climb, hold UP / DOWN, pause (flat), open Support, ride over a stage's end, save, and look at the
+   ride in Activities and in Garmin Connect.
+
+Tests: `tools/watchroute-test.mjs`, `tools/watchtrainer-test.mjs`, `tools/watch-layout-test.mjs`, `tests/ZzRouteRideTest.mc`.
 
 ## 1.14.4: the owner's one-arm pull-up and push-up plans; the arms alternate set by set
 
