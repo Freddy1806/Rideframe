@@ -1362,7 +1362,7 @@ function trProf(dc, F, S, P) {
   let sp = A.hi - A.lo; if (sp < 400) sp = 400; const base = A.hi - sp - sp * .12, k = (bot - top) / (A.hi - base); // at least 40 m high: a flat road stays flat
   for (let i = 0; i < n; i++) { const h = ri((cl[i] - base) * k); dc.setColor(i < px ? P.acc : P.dim); dc.fillRectangle(x0 + i * cw, ri(bot) - h, cw, h); }
   dc.setColor(P.fg);
-  if (!Q.done) { const x = x0 + px * cw, h = ri((cl[px < n ? px : n - 1] - base) * k); dc.fillRectangle(x - 1, ri(bot) - h - T(S * .03), 3, h + T(S * .03)); tri(dc, x + .5, bot - h - S * .045, S * .02, false, P.fg); }
+  if (!Q.done) { const x = x0 + px * cw, h = ri((cl[px < n ? px : n - 1] - base) * k), e = T(S * .03); dc.fillRectangle(x - 1, ri(bot) - h - e, 3, h + e); tri(dc, x + .5, bot - h - S * .045, S * .02, false, P.fg); }
   dc.setColor(P.fg); if (A.st.length > 1) for (let i = 0; i < A.st.length - 1; i++) dc.fillRectangle(x0 + T(A.st[i] / A.len * n) * cw - 1, ri(bot) + 2, 3, T(S * .025));
   const f = byInk(dc, [SM, XT], S * .1), y1 = below(dc, bot + S * .025, f, S * .61), y2 = below(dc, y1 + dn(dc, f, 'k'), f, S * .71), y3 = below(dc, y2 + dn(dc, f, 'm'), XT, S * .81);
   const a = rkTxt(Q.x), b = String(Math.round(Q.up));

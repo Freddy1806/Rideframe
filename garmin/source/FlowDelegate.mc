@@ -30,6 +30,8 @@ function wattQ(u as Float, v as Float) as Number {
     if (d < WQ_R * WQ_R || d > 0.25) { return -1; }
     return (v >= 0.5 ? 2 : 0) + (u >= 0.5 ? 1 : 0);
 }
+// 1.15.0 (js suppQ): the support page's button under a finger: 0 the left one (-), 1 the right one (+), -1 none (the mode between them, the battery)
+function suppQ(u as Float, v as Float) as Number { return v < 0.18 || v > 0.62 ? -1 : (u < 0.36 ? 0 : (u > 0.64 ? 1 : -1)); }
 // 23.11.8: the row Draw drew nearest to v (within 0.09 of the screen), from gRows ([offset, y / S]); null when none (js/watchtouch.js rowAt)
 function rowAt(v as Float) as Array? {
     var b = null, bd = 0.09;
@@ -243,6 +245,7 @@ class FlowDelegate extends WatchUi.BehaviorDelegate {
                 return;
             }
             if (flow.tPage().equals("watts")) { var q = wattQ(u, v); if (q >= 0) { app.input(E_ITEM, WQ_ITEM + q); } } // 1.14.0: the four quarters
+            else if (flow.tPage().equals("supp")) { var z = suppQ(u, v); if (z >= 0) { app.input(E_ITEM, SUP_ITEM + z); } } // 1.15.0: - / +
             return; // 1.13.6: another page (1.14.0: the target page too): no control, nothing
         }
         if (s == S_THR || (s == S_TSCAN && !tList()) || (s == S_PSCAN && !pList())) { app.input(E_TAP, null); return; }

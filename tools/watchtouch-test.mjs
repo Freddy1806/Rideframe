@@ -29,7 +29,7 @@ test('1.14.0 a tapped row acts at once (\'item\' [i, ms]), no flash, a short tic
 });
 test('1.14.0 version 1.15.0 (1.15.0) on the watch and in the preview (block 2: the configurator\'s screens; the config asked for with ?v=)', () => {
   assert.equal(VERSION, '1.15.0');
-  assert.match(readFileSync(new URL('../garmin/source/Flow.mc', import.meta.url), 'utf8'), /RF_VERSION = "1\.14\.4"/);
+  assert.match(readFileSync(new URL('../garmin/source/Flow.mc', import.meta.url), 'utf8'), /RF_VERSION = "1\.15\.0"/);
 });
 test('27.11.6 the trainer chooser: Free ride / Training, the categories with workouts, a category\'s workouts; BACK one step up; the category from the data', async () => {
   const { setRides, rides, catOf, tCats, tRows, catName, FREE_RIDE, ROUTE_ROW, TRAINING } = await import('../js/watchflow.js');
