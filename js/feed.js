@@ -9,6 +9,7 @@ import { labelOf, famOf, paceOf, distOf } from './sports.js';
 import { nm, e1rm, doneSets, sessVol, setTxt, kgTxt, nSets, stravaText } from './kraftlib.js';
 import { nav } from './nav.js';
 import { collapse } from './actimport.js';
+import { watchTitle } from './watchtitle.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 export const ORDER = ['ride', 'run', 'trainer', 'world', 'kraft', 'walk', 'swim', 'skate', 'ski', 'water', 'fit', 'ball', 'other'];
@@ -23,7 +24,8 @@ export async function loadActs() {
 }
 
 export const durOf = a => a.kraft ? a.dur || 0 : a.duration || 0;
-export const nameOf = a => a.kraft ? a.name || 'Workout' : a.source ? a.workout || labelOf(a.sportType) : a.workout && ['outdoor', 'run', 'pure'].includes(a.routeId) ? a.workout : a.routeName || MODES[sportOf(a)].short;
+/** the session's title everywhere (feed row, detail, Today, cards); a workout recorded with the watch app: "RIDEFRAME · <name>", the same as on Strava (js/watchtitle.js) */
+export const nameOf = a => watchTitle(a) || (a.kraft ? a.name || 'Workout' : a.source ? a.workout || labelOf(a.sportType) : a.workout && ['outdoor', 'run', 'pure'].includes(a.routeId) ? a.workout : a.routeName || MODES[sportOf(a)].short);
 const paceS = (d, s) => d > 0 ? (x => `${Math.floor(x / 60)}:${String(Math.round(x % 60)).padStart(2, '0')}`)(s / d * 1000) : '–:––';
 const kmTxt = a => `${fmtNum(a.distance / 1000, 1)} km`;
 /** the small line of a row, per sport: km · time · W avg (bike), km · pace · time (run), time · sets (strength) */

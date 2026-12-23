@@ -3,6 +3,8 @@
 // The pure part (record shapes, dedupe) is tested in Node (tools/import-test.mjs); importStrava() runs in the browser.
 import { groupOf, famOf, labelOf } from './sports.js';
 import { sportOf } from './fitness.js';
+import { branded } from './workoutlaps.js';
+import { isDefaultName } from './watchtitle.js';
 
 /** the Strava activity id a local activity is linked to: imported ones carry it, uploaded ones keep the link (a.strava) */
 export const sidOf = a => a.stravaId ? String(a.stravaId) : (String(a.strava || '').match(/activities\/(\d+)/) || [])[1] || '';
@@ -36,9 +38,12 @@ export function fromEntry(f, source, id) {
   return r;
 }
 
-/** the same session twice? same family (all bikes are one), starts within 2 minutes, durations within 5 % */
+/** the same family: all bikes are one; a strength session (kraft) also meets a Strava "Workout" (23.12.: Garmin Connect may pass a
+ *  strength activity on as Workout instead of WeightTraining) */
+const sameFam = (a, b) => { const x = famOf(sportOf(a)), y = famOf(sportOf(b)); return x === y || (a.kraft && b.sportType === 'Workout') || (b.kraft && a.sportType === 'Workout'); };
+/** the same session twice? same family, starts within 2 minutes, durations within 5 % */
 export function sameAct(a, b) {
-  if (famOf(sportOf(a)) !== famOf(sportOf(b)) || Math.abs(startOf(a) - startOf(b)) > 120e3) return false;
+  if (!sameFam(a, b) || Math.abs(startOf(a) - startOf(b)) > 120e3) return false;
   return dursOf(a).some(x => dursOf(b).some(y => Math.abs(x - y) <= 0.05 * Math.max(x, y)));
 }
 /** what to do with incoming records: add (new), link (an existing local one gets the Strava id), skip (already here or deleted here).
@@ -64,11 +69,12 @@ export const dupOf = (local, r) => local.find(a => sameAct(a, r)) || null;
 /* ---- the Garmin watch (19.11.): its activities and strength sessions meet the same session from the Strava import ---- */
 const FILL = ['avgHr', 'maxHr', 'kcal', 'avgPower', 'np', 'maxPower', 'kj', 'distance', 'gain', 'nLaps', 'polyline'];
 /** one record from two: keep = the one that stays (its id), other = the same session from elsewhere. Every number the kept one
- *  lacks comes from the other; Strava's name and map line win (the watch only knows the sport); the Strava link is kept. */
+ *  lacks comes from the other; Strava's name and map line win (the watch only knows the sport); the Strava link is kept.
+ *  23.12.: a RIDEFRAME name (the host named the Strava activity, tools/strava-note.mjs) never falls back to Strava's old default name. */
 export function mergeAct(keep, other) {
   const m = { ...keep };
   for (const k of FILL) if (!(+m[k] > 0) && other[k] != null && (k === 'polyline' ? !!other[k] : +other[k] > 0)) m[k] = other[k];
-  if (other.source === 'strava') { if (other.polyline) m.polyline = other.polyline; if (other.workout && !m.kraft) m.workout = other.workout; }
+  if (other.source === 'strava') { if (other.polyline) m.polyline = other.polyline; if (other.workout && !m.kraft && !(branded(m.workout) && isDefaultName(other.workout))) m.workout = other.workout; }
   const sid = sidOf(other); if (sid && !sidOf(m)) { m.stravaId = sid; m.strava = other.strava || 'https://www.strava.com/activities/' + sid; }
   return m;
 }

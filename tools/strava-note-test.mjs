@@ -93,7 +93,8 @@ test('noteActivity: a typed name stays (only the empty description is set), a RI
   x = await run({ name: 'Afternoon Ride' }, 500); assert.deepEqual([x.r.done, x.r.why], [false, 'strava 500']);
   x = await run(null, 200, 429); assert.deepEqual([x.r.done, x.r.why, x.calls.length], [false, 'limit', 1]);
   x = await run(null, 200, 404); assert.deepEqual([x.r.done, x.r.why], [true, 'gone']);
-  assert.deepEqual(await N.noteActivity({ ...watchRide('w3', 1), wkName: '' }, '1', 't', { fetch: () => assert.fail('no call without a workout') }), { done: true, why: 'no workout' });
+  // 23.12.: a trainer ride without a structured workout is named too (tools/watchtitle-test.mjs); an outdoor ride without one is no workout
+  assert.deepEqual(await N.noteActivity({ ...watchRide('w3', 1), wkName: '', sportType: 'Ride', outdoor: true }, '1', 't', { fetch: () => assert.fail('no call without a workout') }), { done: true, why: 'no workout' });
 });
 
 test('watch rides without steps: the part at the ERG target from the 10 s series', async () => {
@@ -154,3 +155,4 @@ test('background pass: a Strava activity the rider already renamed keeps its nam
   assert.equal(fake.puts.filter(p => p.id === '5554').length, 3); assert.deepEqual(b.stravaNote.skip, 'failed');
   assert.equal(logs.filter(l => /naming a watch workout failed/.test(l)).length, 3);
 });
+
