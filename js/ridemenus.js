@@ -10,7 +10,7 @@
 import { esc, fmtKm, fmtTime } from './util.js';
 import { devLine, sheetHead, sheetFoot, sheetBox, wireTop, padIndex, goIndex, info, infoText, modeOf } from './ridesetup.js';
 import { remoteLabel, remoteCode, remoteInfo } from './remotepad.js';
-import { click } from './zwiftclick.js';
+import { click, click2, LABEL } from './zwiftclick.js';
 import { activePad } from './controller.js';
 import { hudPrefs, HUD_ORDER, HUD_PRESETS } from './hudprefs.js';
 import { fovOf, FOV_DEFAULT } from './fov.js';
@@ -81,12 +81,16 @@ function hrCard(r) {
     btns: '<button type="button" class="btn ghost small" id="dvHr">Connect heart rate</button><button type="button" class="btn ghost small" id="dvHrAll" title="If the strap is missing in the normal search">All devices</button>' };
 }
 const card = (c, id) => `<div class="dvcard ${c.cls}" id="${id}"><div class="dvinfo"><i class="dvdot"></i><div><b>${esc(c.name)}</b>${c.sub ? `<small>${c.sub}</small>` : ''}</div></div><div class="dvbtns">${c.btns}</div></div>`;
-function zcCard() {
-  const s = click.status, on = s === 'on';
-  const sub = on ? `Connected${click.battery != null ? ` · battery ${click.battery} %` : ''}${click.locked ? ' · locked, open the Zwift app' : ''}` : { connecting: 'Connecting …', reconnecting: 'Connection lost · reconnecting …', lost: 'Connection lost · wake it up and connect again' }[s] || '';
-  return { cls: on ? 'on' : s === 'reconnecting' || s === 'lost' ? 'lost' : 'off', name: on ? click.name || 'Zwift Click' : 'Zwift Click', sub, btns: `<button type="button" class="btn ghost small" id="dvZc">${click.device ? 'Disconnect' : 'Connect'}</button>` };
+function zcCard(c = click, second = false) {
+  const s = c.status, on = s === 'on', id = second ? 'dvZc2' : 'dvZc';
+  // "last button" is the proof that presses arrive; "no button yet" with a live link points at Zwift's lock
+  const key = c.lastKey ? ` · last button: ${LABEL[c.lastKey] || c.lastKey}` : c.frames ? ' · no button yet' : ' · no data yet';
+  const sub = on ? `Connected${c.battery != null ? ` · battery ${c.battery} %` : ''}${c.locked ? ' · locked, open the Zwift app' : key}` : { connecting: 'Connecting …', reconnecting: 'Connection lost · reconnecting …', lost: 'Connection lost · wake it up and connect again' }[s] || (second ? 'Click v2: the other half is a second device' : '');
+  return { cls: on ? 'on' : s === 'reconnecting' || s === 'lost' ? 'lost' : 'off', name: on ? c.name || 'Zwift Click' : second ? 'Zwift Click · other half' : 'Zwift Click', sub, btns: `<button type="button" class="btn ghost small" id="${id}">${c.device ? 'Disconnect' : 'Connect'}</button>` };
 }
-const devKey = r => { const t = r.state.trainer, h = r.state.hr; return [t.connected, !!t.device, t.rejoining, t.pmOnly, h?.connected, !!h?.device, h?.rejoining, click.status, !!activePad()].join(); };
+/** the Click rows: the second one only once the first half is there (a Click v1 or a Ride never needs it, the rider just leaves it) */
+const zcCards = () => card(zcCard(), 'dvZcC') + (click.device || click2.device ? card(zcCard(click2, true), 'dvZc2C') : '');
+const devKey = r => { const t = r.state.trainer, h = r.state.hr; return [t.connected, !!t.device, t.rejoining, t.pmOnly, h?.connected, !!h?.device, h?.rejoining, click.status, click.lastKey, click.locked, click2.status, click2.lastKey, click2.locked, !!activePad()].join(); };
 
 export function openDevices(r, focus) {
   const box = sheetBox(r, 'devices'); if (!box) return;
@@ -97,7 +101,7 @@ export function openDevices(r, focus) {
     <div class="padmenu rs">
       ${sec(t.pmOnly ? 'Power meter' : 'Trainer', card(trCard(r), 'dvTrC'))}
       ${sec('Heart rate', card(hrCard(r), 'dvHrC'))}
-      ${sec('Controller', card({ cls: pad ? 'on' : 'off', name: pad ? String(pad.id || 'Gamepad').replace(/\s*\(.*$/, '').slice(0, 40) || 'Gamepad' : 'No gamepad', sub: pad ? 'Ready' : 'Pair it in Bluetooth, then press a button', btns: '<button type="button" class="btn ghost small" id="dvCt">Button layout</button>' }, 'dvPadC') + card(zcCard(), 'dvZcC') + `<div class="dvcard info"><div class="dvinfo"><i class="dvdot"></i><div><b id="oRemote">${esc(remoteLabel())}</b><small>${esc(location.host)}/remote.html on the phone</small></div></div><div class="dvbtns"><button type="button" class="btn ghost small" id="dvRmCopy">Copy code</button></div></div>`)}
+      ${sec('Controller', card({ cls: pad ? 'on' : 'off', name: pad ? String(pad.id || 'Gamepad').replace(/\s*\(.*$/, '').slice(0, 40) || 'Gamepad' : 'No gamepad', sub: pad ? 'Ready' : 'Pair it in Bluetooth, then press a button', btns: '<button type="button" class="btn ghost small" id="dvCt">Button layout</button>' }, 'dvPadC') + zcCards() + `<div class="dvcard info"><div class="dvinfo"><i class="dvdot"></i><div><b id="oRemote">${esc(remoteLabel())}</b><small>${esc(location.host)}/remote.html on the phone</small></div></div><div class="dvbtns"><button type="button" class="btn ghost small" id="dvRmCopy">Copy code</button></div></div>`)}
     </div>
     ${sheetFoot()}`;
   wireTop(r, box);
@@ -108,10 +112,11 @@ export function openDevices(r, focus) {
   const twice = (b, fn) => { if (b.dataset.sure) return fn(); b.dataset.sure = '1'; b.textContent = 'Tap again to disconnect'; b.classList.add('rmwarn'); };
   on('dvTrOff', b => twice(b, () => { t.disconnect(true); r._flash('Trainer disconnected'); r._repaint(); }));
   on('dvHrOff', b => twice(b, () => { r.state.hr?.disconnect(true); r.state.hr?.dispatchEvent?.(new Event('change')); r._flash('Heart rate disconnected'); r._repaint(); }));
-  on('dvZc', async b => { if (click.device) { click.disconnect(); return r._repaint(); }
+  const zc = (id, c) => on(id, async b => { if (c.device) { c.disconnect(); return r._repaint(); }
     b.disabled = true; b.textContent = 'Connecting …';
-    try { await click.connect(); r._flash(`${click.name || 'Zwift Click'} connected · + / − shift the virtual gears`, 3000); } catch (e) { if (e?.name !== 'NotFoundError') r._flash('Zwift Click: ' + (e?.message || e), 5000); }
+    try { await c.connect(); r._flash(`${c.name || 'Zwift Click'} connected · + / − shift the virtual gears`, 3000); } catch (e) { if (e?.name !== 'NotFoundError') r._flash('Zwift Click: ' + (e?.message || e), 5000); }
     if (box.isConnected && r._menu === 'devices') r._repaint(); });
+  zc('dvZc', click); zc('dvZc2', click2);
   // the button layout and the controller test have one home: Settings → Controller; closing it comes back here
   on('dvCt', b => { const i = padIndex(box, b); r._settings('ctrl', () => { r._pause('pDev'); r._backs = [() => r._pause('pDev')]; openDevices(r, i); }); });
   on('dvRmCopy', b => { const c = remoteInfo().code; if (!c) return; navigator.clipboard?.writeText(c).then(() => { b.textContent = 'Copied ✓'; }, () => {}); });
