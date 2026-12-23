@@ -8,7 +8,7 @@ import { buildTrack, improveElevation, parseGPX, STEP, eleAt } from './track.js'
 import { Trainer, HeartRate } from './trainer.js';
 import { makeDemoTrack, demoThumb } from './demo.js';
 import { makeCoastTrack, loadRealTrack, makeBuiltinTrack, DESIGNED } from './routes.js';
-import { gearsFrom, CASSETTES, parseRings } from './gears.js';
+import { gearsFrom, CASSETTE_NAMES, cogSettings, parseRings } from './gears.js';
 import { profileSVG, drawDetailProfile } from './profile.js';
 import { RideSession, simulateRide } from './ride.js';
 import { findSegments, segmentBests, SEG_KIND } from './segments.js';
@@ -684,7 +684,7 @@ function settings() {
         ${inRide ? '' : `<label class="field"><div>Mode<div class="hint" id="shiftHint">${shiftHint(s.shiftMode)}</div></div>
           ${seg('shiftMode', s.shiftMode, SHIFT_OPTS)}</label>`}
         <label class="field"><div>Chainrings</div><input type="text" id="chainrings" value="${esc(s.chainrings)}" style="width:110px"></label>
-        <label class="field"><div>Cassette</div><select id="cassette" style="width:auto">${Object.keys(CASSETTES).map(k => `<option ${k === s.cassette ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
+        <label class="field"><div>Cassette</div><select id="cassette" style="width:auto">${CASSETTE_NAMES.map(k => `<option ${k === s.cassette ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
         <label class="field" id="realGearRow" ${s.shiftMode === 'virtual' ? '' : 'hidden'}><div>Gear on the bike (stays fixed) ${inf('rg', 'Put the bike in this gear and shift only virtually.')}</div><input type="text" id="realGear" value="${esc(s.realGear)}" style="width:110px"></label>
         <label class="field"><div>Wheel circumference<div class="hint">mm · 700×28c = 2136 · 700×25c = 2105</div></div>${stepper('wheel', s.wheel, { step: 1, min: 1500, max: 2400, unit: 'mm' })}</label>
         <div class="field"><div>Gears<div class="hint">${gearsFrom(s).map(g => g.f + '×' + g.r).join(' · ')}</div></div></div>
@@ -797,11 +797,11 @@ function settings() {
   wireSeg(root, 'ueWeather', v => { s.ueWeather = v; saveSettings(); });
   wireSeg(root, 'view3d', v => { s.view3d = +v; saveSettings(); });
   if (!inRide) wireSeg(root, 'shiftMode', v => { s.shiftMode = v; saveSettings(); settings(); });
-  $('#cassette').onchange = e => { s.cassette = e.target.value; saveSettings(); settings(); };
+  $('#cassette').onchange = e => { s.cassette = e.target.value; Object.assign(s, cogSettings(s)); saveSettings(); settings(); }; // Zwift Cog: virtual shifting, gear on the bike = big ring × 14
   const valid = { chainrings: v => parseRings(v), realGear: v => { const m = String(v).match(/^\s*(\d+)\s*[x×/\- ]\s*(\d+)\s*$/); return !!m && +m[1] >= 20 && +m[1] <= 60 && +m[2] >= 9 && +m[2] <= 40; } };
   const txt = (id) => $('#' + id).addEventListener('change', e => {
     if (!valid[id](e.target.value)) { toast(id === 'chainrings' ? 'Chainrings as numbers please, e.g. 50,34' : 'Gear like this please: 50x17', 3500); e.target.value = s[id]; return; }
-    s[id] = e.target.value; saveSettings(); settings(); });
+    s[id] = e.target.value; if (id === 'chainrings') Object.assign(s, cogSettings(s)); saveSettings(); settings(); });
   txt('chainrings'); txt('realGear');
   $('#difficulty').oninput = e => { s.difficulty = +e.target.value; $('#diffV').textContent = s.difficulty + '%'; saveSettings(); };
   $('#downhill').oninput = e => { s.downhill = +e.target.value; $('#downV').textContent = s.downhill + '%'; saveSettings(); };

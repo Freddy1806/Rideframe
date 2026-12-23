@@ -7,6 +7,10 @@ export const CASSETTES = {
   '11-32': [11, 12, 13, 14, 15, 16, 17, 19, 21, 24, 28, 32],
 };
 
+/** Freddy 23.12. (his father's KICKR with a Zwift Cog): the "cassette" that is one single sprocket. The bike cannot shift, so the
+ *  gears are virtual: the steps of an 11-34 with the rider's chainrings, the real gear is big ring × COG_TEETH (cogSettings). */
+export const COG = 'Zwift Cog';
+export const CASSETTE_NAMES = [...Object.keys(CASSETTES), COG];
 const nums = s => String(s ?? '').split(/[^\d]+/).map(Number).filter(n => n > 0);
 /** Chainrings / cogs from free text; null when nothing plausible is in it (e.g. "abc"). */
 export const parseRings = s => { const r = nums(s).filter(n => n >= 20 && n <= 60); return r.length ? r : null; };
@@ -14,7 +18,7 @@ export const parseRings = s => { const r = nums(s).filter(n => n >= 20 && n <= 6
 /** All chainring × cog combos, sorted easy -> hard, near-duplicates removed. */
 export function gearsFrom(settings) {
   const rings = (parseRings(settings.chainrings) || [50, 34]).sort((a, b) => b - a);
-  const cogs = CASSETTES[settings.cassette] || nums(settings.cassette);
+  const cogs = settings.cassette === COG ? CASSETTES['11-34'] : CASSETTES[settings.cassette] || nums(settings.cassette);
   const all = [];
   rings.forEach((f, fi) => cogs.forEach(r => all.push({ f, r, ratio: f / r, fi })));
   all.sort((a, b) => a.ratio - b.ratio);
@@ -61,6 +65,13 @@ export function gearSet(st = {}) {
 }
 /** Zwift Cog: the bike keeps one 14-tooth sprocket, so the real gear is "big ring x 14" */
 export const COG_TEETH = 14;
+/** what choosing the Zwift Cog sets (and keeps set when the chainrings change): virtual shifting, the bike's gear = big ring × 14.
+ *  Returns the changed keys, {} for any other cassette. Pure. */
+export function cogSettings(st = {}) {
+  if (st.cassette !== COG) return {};
+  const big = Math.max(...(parseRings(st.chainrings) || [50]));
+  return { shiftMode: 'virtual', realGear: `${big}x${COG_TEETH}` };
+}
 /**
  * virtualGrade for a trainer that can brake but never push (a freewheel): where the virtual road would push the rider
  * (steep descent, light gear) the trainer just goes as light as it can at this wheel speed. So a harder gear is never
