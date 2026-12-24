@@ -40,6 +40,12 @@ Profil → **My workouts** → **New workout**, oder auf einer Strecke **Customi
 
 Beim Fahren: ERG nur bei Leistungszielen (Zone/Bereich: Mitte des Bereichs). Puls-, Trittfrequenz- und Tempoziele werden nur angezeigt (Band, „zu hoch / im Bereich“). Offene Schritte (Lap, Distanz, Kalorien, Puls, Leistung) enden live; **Next step** in der Leiste, Taste X, Gamepad → oder die Handy-Fernbedienung beenden jeden Schritt sofort. Für Gesamtzeit und Diagramm werden offene Schritte geschätzt (`~`): Lap 5 min, Puls 5 min, Leistung 3 min, Distanz bei 30 km/h, Kalorien aus den Watt des Schritts (1 kcal ≈ 1 kJ mechanisch). Puls/Leistung beenden einen Schritt, wenn der Wert 2 s über/unter der Grenze bleibt. Alte Workouts (ohne Versionsfeld) laden unverändert, gespeichert wird im neuen Format (`v: 2`).
 
+## Fitnesstests und „My numbers“ (24.12.)
+- FTP, Max-Puls, Ruhepuls, Geburtsjahr und Gewicht haben eine Stelle: Profile → My numbers (auch in den Indoor-Einstellungen). Am Laptop stehen dieselben Werte unter Settings → Rider. Je Wert gilt der neueste, egal von welchem Gerät (`js/numbers.js`, `PUT /api/account/numbers`).
+- Drei Tests auf der Indoor-Seite: Easy test (3-Minuten-Stufen nach Art des YMCA-Fahrradtests, endet von selbst bei 85 % vom Max-Puls, FTP aus Puls und Watt geschätzt, nur mit Pulsgurt), Ramp test (75 % der besten Minute), 20-min test (95 % der freien 20 Minuten). Ergebnis sofort, „Apply“ übernimmt es überall.
+- Ohne echte FTP schätzt die App die Startwatt vorsichtig (2 W/kg oder aus den Fahrten); vor dem Start anpassbar.
+- Prüfen: `node --test tools/numbers-test.mjs`, `NODE_PATH=$(npm root -g) node tools/fitnesstest-ui.cjs`.
+
 ## Schaltung
 
 - **Echte Schaltung** (Standard): Du schaltest am Rad. Der KICKR stellt nur den Widerstand der Steigung ein, die Trittfrequenz bestimmst du selbst. Die App schätzt deinen Gang aus Tempo und Trittfrequenz und sagt dir, wann du schalten solltest (Lieblings-Trittfrequenz in den Einstellungen).

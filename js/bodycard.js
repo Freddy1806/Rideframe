@@ -19,6 +19,7 @@ export async function syncWeight(list, prefs) {
   const last = list.reduce((a, m) => !a || m.t > a.t ? m : a, null);
   try { const { db } = await import('./db.js'), st = (await db.kvGet('settings').catch(() => null)) || {};
     if (st.riderKg === last.kg && st.riderKgAt === last.t) return false; // (the newest one deleted: back to the one before)
+    if (+st.numAt?.kg > last.t && st.riderKgAt !== last.t && st.riderKg) return false; // typed in after the last weigh-in: the newer value stays (js/numbers.js)
     st.riderKg = last.kg; st.riderKgAt = last.t; await db.kvSet('settings', st); return true; } catch { return false; }
 }
 /** all of the account's body data for the export in the profile (null signed out) */

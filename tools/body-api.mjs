@@ -58,7 +58,7 @@ async function follow(uid, list) {
   const last = list.reduce((a, m) => !a || m.t > a.t ? m : a, null); if (!last) return;
   const f = join(userDir(uid), 'settings.json'), s = await readJSON(f, null), st = { ...(s?.settings || {}) };
   if (st.riderKg === last.kg && st.riderKgAt === last.t) return;
-  st.riderKg = last.kg; st.riderKgAt = last.t; await writeJSON(f, { settings: st, at: Date.now() });
+  st.riderKg = last.kg; st.riderKgAt = last.t; st.numAt = { ...(st.numAt || {}), kg: Date.now() }; await writeJSON(f, { settings: st, at: Date.now() });
 }
 
 /* ---- the weigh-in hook (26.11.): the owner's voice assistant on the same Mac says a finished weigh-in out loud ----

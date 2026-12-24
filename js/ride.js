@@ -22,6 +22,7 @@ import { workoutState, workoutSVG, timelineSVG, isHard, tunedTarget, tuneAdj, fm
 import { Challenges } from './challenges.js';
 import { findSegments, segmentBests, segmentLast, SEG_KIND } from './segments.js';
 import { testResult } from './stats.js';
+import { heldHr } from './numbers.js';
 import { Wizard, WIZ } from './wizard.js';
 import { intervalRecords } from './ivhistory.js';
 import { newLog, logTick, logDone, riddenSteps } from './workoutlaps.js';
@@ -1578,7 +1579,7 @@ export class RideSession {
     if (!w) return `<div class="chsum">Fitness test: too short for a result${rec.workoutId === 'ftp20' ? ' (it needs 20 minutes in one go)' : ''}</div>`;
     return `<div class="ftptest"><div><div class="label">Fitness test · ${rec.workoutId === 'ramp' ? '75 % of your best minute' : '95 % of your best 20 minutes'}</div>
       <div class="v">${w}<small>W</small></div><div class="dim">before ${old || '–'} W${old ? ` · ${w >= old ? '+' : '−'}${Math.abs(w - old)} W` : ''}</div></div>
-      ${rec.unsaved ? '' : `<button class="btn" id="fFtp" data-w="${w}">Apply as new FTP</button>`}</div>`;
+      ${rec.unsaved ? '' : `<button class="btn" id="fFtp" data-w="${w}">Apply as new FTP</button>`}</div>${heldHr(rec.samples) > Math.max(119, this.state.settings.hrMax || 0) && !rec.unsaved ? `<div class="ftptest"><div><div class="label">Highest heart rate held</div><div class="v">${heldHr(rec.samples)}<small>bpm</small></div>${this.state.settings.hrMax ? `<div class="dim">max heart rate so far ${this.state.settings.hrMax}</div>` : ''}</div><button class="btn" id="fHrm" data-v="${heldHr(rec.samples)}">Apply as max heart rate</button></div>` : ''}`;
   }
 
   _summary(rec, prev, note) {
@@ -1618,11 +1619,12 @@ export class RideSession {
     wireStory(o, this._storySum); // Wizard points: "?", the shop, the strength set for extra points (Freddy 13.11.)
     o.querySelector('#fFtp')?.addEventListener('click', async e => { // fitness test: take the new FTP, the ride remembers it as a test
       const b = e.currentTarget, w = +b.dataset.w; b.disabled = true;
-      this.state.settings.ftp = w; rec.ftpTest = w;
+      this.state.settings.ftp = w; Object.assign(this.state.settings, { ftpSrc: 'test', ftpSrcAt: Date.now() }); rec.ftpTest = w;
       const app = await import('./app.js'); await app.saveSettings();
       if (!rec.unsaved) { await db.put('rides', rec); import('./account.js').then(a => a.pushRide(rec)); }
       b.textContent = `FTP now ${w} W ✓`; app.ridesChanged?.();
     });
+    o.querySelector('#fHrm')?.addEventListener('click', async e => { const b = e.currentTarget, v = +b.dataset.v; b.disabled = true; this.state.settings.hrMax = v; await (await import('./app.js')).saveSettings(); b.textContent = `Max heart rate ${v} ✓`; });
     const shareOpts = async () => ({ rec, route: this.route, track: this.track, photo: await this.bestPhoto(), pose: this.player?.field?.pose ? d => this.player.field.pose(d) : null, pb: !!(prev && (!prev.length || rec.duration < prev[0].duration)) });
     o.querySelector('#fShare').onclick = async e => {
       const b = e.currentTarget, t = b.textContent; b.disabled = true; b.textContent = 'Making image …';

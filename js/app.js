@@ -1,7 +1,7 @@
 import { trainingView } from './training.js';
 import { markHome } from './util.js';
 markHome('desktop'); // the phone pages' back arrow returns here (js/util.js appHome)
-import { account, accountsAvailable, syncAccount, settingsChanged, accountModal } from './account.js';
+import { account, accountsAvailable, syncAccount, settingsChanged, accountModal, syncNumbers } from './account.js';
 import { db, uid } from './db.js';
 import { readGoProGPS } from './gpmf.js';
 import { buildTrack, improveElevation, parseGPX, STEP, eleAt } from './track.js';
@@ -16,6 +16,7 @@ import { dashboardHTML, wireDashboard } from './dashboard.js';
 import { gameVersion } from './uebridge.js';
 import { fovOf, FOV_MIN, FOV_MAX } from './fov.js';
 import { fmtTime, fmtKm, fmtNum, esc, bestAvg } from './util.js';
+import { stampNumbers, mergeNumbers, GROUPS } from './numbers.js'; // FTP, heart rate, weight: one set for laptop and phone, the newest value counts
 import { openControllerTest, PAD_RIDE, PAD_MENU, KEYS_RIDE, KEYS_MENU } from './controller.js';
 import { initRemote, openRemote, miniRemote } from './remotepad.js';
 import { click } from './zwiftclick.js';
@@ -64,6 +65,7 @@ async function boot() {
   setMyWorkouts(state.settings.myWorkouts);
   const hasAcc = await accountsAvailable();
   if (hasAcc && account()) await syncAccount(state).catch(e => console.warn('Konto-Abgleich:', e.message)); // also sends the rides saved while offline
+  seeNumbers(); setFtp(state.settings.ftp);
   setMyWorkouts(state.settings.myWorkouts); // the account may have brought own workouts from another device
   await loadPersonal(); // personal workouts (js/myworkouts-store.js): the account's, or this browser's when signed out
   await loadCoach(); // coach workouts from coach/workouts.json on the host (js/coachworkouts.js): new ones without a new app version
@@ -92,7 +94,7 @@ async function boot() {
   updateTrainerPill();
   reopenDevices(); // Chrome: the trainer and strap of the last session come back without a chooser (js/rejoin.js)
   window.addEventListener('online', () => { import('./account.js').then(a => a.retryPushes()).catch(() => {}); stravaAuto(); }); // rides saved offline go to the account when the line is back
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) stravaAuto(); }); // back at the laptop: what Garmin / Wahoo sent to Strava meanwhile
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { stravaAuto(); freshNumbers(); } }); // back at the laptop: what Garmin / Wahoo sent to Strava meanwhile
   // a ride that did not end (reload, crash, closed tab: js/ridedraft.js): its sheet comes first, even on a ?view=ride link
   const draft = draftOn() && !params.has('auto') ? await db.kvGet(DRAFT_KEY).catch(() => null) : null;
   const v = draftUsable(draft) && params.get('view') === 'ride' ? 'library' : params.get('view');
@@ -160,9 +162,12 @@ async function stravaAuto() {
 /** rides were deleted or changed elsewhere (profile, end screen): reload and redraw the history tab */
 export async function ridesChanged() { await reload(); if (state.view === 'history') history(); }
 
-export async function saveSettings() { await db.kvSet('settings', state.settings); settingsChanged(state.settings); }
+let numSeen = null; const seeNumbers = () => { numSeen = structuredClone(Object.fromEntries(Object.values(GROUPS).flat().map(k => [k, state.settings[k]]))); }; // the numbers as this page last knew them
+/** numbers changed on the phone (or in another tab) come in here: after boot and when this window is looked at again, not in a ride */
+async function freshNumbers() { if (!account() || document.querySelector('.ride')) return; const st = await syncNumbers().catch(() => null); if (st && mergeNumbers(state.settings, st)) { seeNumbers(); setFtp(state.settings.ftp); if (state.view === 'settings' || state.view === 'training') go(state.view); } }
+export async function saveSettings() { if (numSeen) stampNumbers(state.settings, numSeen); mergeNumbers(state.settings, await db.kvGet('settings').catch(() => null)); seeNumbers(); await db.kvSet('settings', state.settings); settingsChanged(state.settings); }
 function updateAccPill() { const a = account(), p = $('#accPill'); p.classList.toggle('on', !!a); p.querySelector('.t').textContent = a ? a.name : 'Sign in'; }
-async function accountChanged() { updateAccPill(); applyAccent(); await reload(); await loadPersonal(); go(state.view); startOnline(); }
+async function accountChanged() { seeNumbers(); updateAccPill(); applyAccent(); await reload(); await loadPersonal(); go(state.view); startOnline(); }
 /** green dot for my friends while RIDEFRAME is open here (js/live.js); an invite in the answer redraws the friends strip at once */
 function startOnline() { if (!account()) return; import('./live.js').then(l => l.startOnline({ show: () => state.settings.liveShow !== false, onBeat: j => { if (j.invites?.length && $('#live')?.isConnected) liveDraw?.(); } })).catch(() => {}); }
 function applyAccent() {
@@ -678,6 +683,8 @@ function settings() {
         <label class="field"><div>Body weight</div>${stepper('riderKg', s.riderKg, { step: 0.5, min: 30, max: 200, unit: 'kg' })}</label>
         <label class="field"><div>Bike weight</div>${stepper('bikeKg', s.bikeKg, { step: 0.1, min: 4, max: 30, unit: 'kg' })}</label>
         <label class="field"><div>FTP</div>${stepper('ftp', s.ftp, { step: 5, min: 80, max: 600, unit: 'W', optional: true })}</label>
+        <label class="field"><div>Max heart rate ${inf('hrm', 'The base of your heart rate zones. Empty: the highest one measured in your rides.')}</div>${stepper('hrMax', s.hrMax, { step: 1, min: 120, max: 230, unit: 'bpm', optional: true })}</label>
+        <label class="field"><div>Resting heart rate</div>${stepper('hrRest', s.hrRest, { step: 1, min: 30, max: 110, unit: 'bpm', optional: true })}</label>
         <label class="field"><div>Preferred cadence ${inf('cad', 'The app tells you when to shift easier or harder.')}</div>${stepper('cadence', s.cadence, { step: 1, min: 50, max: 130, unit: 'rpm', optional: true })}</label>
       </div>
       <div class="panel"><h3>${inRide ? 'Bike &amp; gears' : 'Shifting'}</h3>
@@ -750,7 +757,7 @@ function settings() {
   gameVersion().then(v => { const e = $('#gameVer'); if (e) e.textContent = v; });
   const num = (id, key) => $('#' + id).addEventListener('change', e => { s[key] = +e.target.value; saveSettings(); });
   const stp = (id, key, fb) => wireStepper(root, id, v => { s[key] = v; saveSettings(); }, fb);
-  stp('riderKg', 'riderKg', 75); stp('bikeKg', 'bikeKg', 8.5); stp('ftp', 'ftp', 250); stp('cadence', 'cadence', 90); stp('wheel', 'wheel', 2105);
+  stp('riderKg', 'riderKg', 75); stp('bikeKg', 'bikeKg', 8.5); stp('ftp', 'ftp', 250); stp('hrMax', 'hrMax', 185); stp('hrRest', 'hrRest', 60); stp('cadence', 'cadence', 90); stp('wheel', 'wheel', 2105);
   wireHudControls($('#hudBox'), () => s, h => { s.hud = h; saveSettings(); $('#hudBox').innerHTML = hudControlsHTML(hudPrefs(s)); });
   $('#lookBtn').onclick = () => import('./avatar-ui.js').then(x => x.avatarModal());
   import('./ownmusic.js').then(async om => { // own music folder: pick, show what is in it, forget

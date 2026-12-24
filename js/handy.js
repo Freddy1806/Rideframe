@@ -10,6 +10,7 @@ markHome('handy');
 import { MODES, ACCENTS, icon, applyTheme } from './theme.js';
 import { loadActs, detail } from './feed.js';
 import { nav } from './nav.js';
+import { ftpFresh } from './numbers.js';
 
 const el = document.getElementById('handy'), $ = (s, r = document) => r.querySelector(s);
 let WK = null, runs = [], S = {}, acc = null, rides = [], kraft = [], installEvt = null, D = null;
@@ -25,8 +26,10 @@ async function load() {
   D = await loadActs();
   // FTP follows the training (owner 27.11.: "die FTP muss sich immer automatisch anpassen"): one careful step a day from the evidence
   // of the rides (js/stats.js ftpUpdate: up at most 8 %, down slowly), off with the setting ftpAuto === false; the bell says what moved.
-  try { const st = D.S || {}; if (st.ftpAuto !== false && Date.now() - (+st.ftpAutoAt || 0) > 20 * 36e5) { const u = (await import('./fitness.js')).ftpUpdate(st.ftp, D.P.ftpEv);
-    if (u) { const all = (await db.kvGet('settings').catch(() => null)) || {}; Object.assign(all, { ftp: u.to, ftpAutoAt: Date.now(), ftpNews: { ...u, at: Date.now() } }); await db.kvSet('settings', all); import('./account.js').then(a => a.settingsChanged?.(all)).catch(() => {}); D = await loadActs(); } } } catch {}
+  // Not in the two weeks after a fitness test or a typed value (js/numbers.js ftpFresh); the account's newer numbers come first.
+  try { const A = await import('./account.js'), due = s => s.ftpAuto !== false && !ftpFresh(s) && Date.now() - (+s.ftpAutoAt || 0) > 20 * 36e5; if (due(D.S || {}) && await A.syncNumbers({ timeout: 2000 }).catch(() => null)) D = await loadActs();
+    const st = D.S || {}; if (due(st)) { const u = (await import('./fitness.js')).ftpUpdate(st.ftp, D.P.ftpEv);
+    if (u) { await A.saveNumbers({ ftp: u.to, ftpAutoAt: Date.now(), ftpNews: { ...u, at: Date.now() }, ftpSrc: 'rides', ftpSrcAt: Date.now() }); D = await loadActs(); } } } catch {}
   rides = D.acts.filter(a => !a.kraft); kraft = D.acts.filter(a => a.kraft); // one loader for all sports (feed.js)
   try { acc = (await import('./account.js')).account(); } catch {}
   try { const W = await import('./workouts.js'); W.setMyWorkouts(S.myWorkouts); await (await import('./myworkouts-store.js')).loadPersonal(); WK = W; } catch { WK = null; } // the shape of a planned workout (27.11.: Today's training)
@@ -157,7 +160,7 @@ function settings() {
       <div id="tWatch"></div><div id="tWcfg"></div><div id="tMcp"></div>
       <h3 class="ksec">Bathroom scale</h3><div id="tScale"></div>
       <h3 class="ksec">More</h3>
-      <a class="hrow hlink" href="profil.html"><div><b>My data</b><small>Weight, FTP, heart rate, export</small></div><i>›</i></a>
+      <a class="hrow hlink" href="profil.html#numbers"><div><b>My numbers</b><small>FTP, max heart rate, weight, zones</small></div><i>›</i></a>
       <a class="hrow hlink" href="body.html"><div><b>Body &amp; weight</b><small>Weigh-ins, trend, goal</small></div><i>›</i></a>
       <a class="hrow hlink" href="datenschutz.html"><div><b>Privacy</b></div><i>›</i></a>
       <div class="pfoot"><button class="btn" id="tOk">Done</button></div></div>`;
@@ -205,7 +208,7 @@ const hashOpen = () => { const m = /^#settings(?:-(watch|coach))?$/.exec(locatio
 addEventListener('hashchange', hashOpen); hashOpen();
 { const q = new URLSearchParams(location.search), d = q.get('plan'); // handy.html?plan=YYYY-MM-DD (old Training links): that day's planner
   if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) { history.replaceState(null, '', location.pathname); todayP?.then(t => t?.plan(q.get('add') ? 'day' : 'week', q.get('add') ? { day: d } : d)); } }
-const pull = () => acc && import('./account.js').then(async a => { const n = kraft.length, m = await a.pullRides().catch(() => 0); await a.syncKraft(); await load(); if (m || kraft.length !== n) render(); }).catch(() => {}); // strength from the watch or another device, activities the host imported from Strava (tools/strava-auto.mjs)
+const pull = () => acc && import('./account.js').then(async a => { const n = kraft.length, u = await a.syncNumbers().catch(() => null), m = await a.pullRides().catch(() => 0); await a.syncKraft(); await load(); if (u || m || kraft.length !== n) render(); }).catch(() => {}); // strength from the watch or another device, activities the host imported from Strava (tools/strava-auto.mjs)
 pull();
 const stravaIn = async force => { const m = await import('./actimport.js'), r = force ? await m.importStrava() : await m.autoImport(S); if (r?.added) { stvMsg = r.text.replace('.', ' from Strava.'); await load(); render(); } else if (force && r?.text) { stvMsg = r.text; render(); } };
 import('./stravaup.js').then(async su => { stv = await su.stravaStatus(); if (stv.configured && (!stv.connected || !stv.canImport)) render(); else stravaIn(false); }).catch(() => {}); // new Strava activities, at most every 5 min

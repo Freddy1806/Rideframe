@@ -5,6 +5,7 @@
 import { normPower, best, estimateFTP, ftpEvidence, ftpUpdate } from './stats.js';
 export { ftpEvidence, ftpUpdate };
 import { e1rm } from './kraftlib.js';
+import { hrFromAge } from './numbers.js';
 import { groupOf, famOf } from './sports.js';
 
 const DAY = 864e5;
@@ -25,7 +26,7 @@ export function profileOf(S = {}, acts = []) {
   // as floors; ftpEst keeps its shape { w, from } (+ lo, hi, confidence, sources) and is null without a real estimate, ftpEv
   // is the whole evidence (w may be null with only a floor: "at least … W")
   const o = S.hrMax ? { hrMax: S.hrMax } : {}, ev = ftpEvidence(rides, o);
-  return { kg: S.riderKg || 75, ftp: S.ftp || 0, hrMax: S.hrMax || (hrSeen > 120 ? hrSeen : 0), hrRest: S.hrRest || 60,
+  return { kg: S.riderKg || 75, ftp: S.ftp || 0, hrMax: S.hrMax || Math.max(hrSeen > 120 ? hrSeen : 0, hrFromAge(S.birthYear)), hrRest: S.hrRest || 60,
     runThr: thr.length ? Math.max(...thr) * 0.97 : 0, ftpEst: estimateFTP(rides, 42, { ...o, ev }) || null, ftpEv: ev, hrSeen };
 }
 

@@ -63,8 +63,10 @@ export const WORKOUTS = [
     steps: [R(8, 40, 66, 'Warm-up'), W(20, 66, 'Endurance'), W(5, 80, 'Tempo'), W(20, 66, 'Endurance'), W(5, 80, 'Tempo'), W(16, 66, 'Endurance'), W(5, 80, 'Tempo'), W(5, 66, 'Endurance'), R(6, 60, 35, 'Cool-down')] },
   { id: 'rec30', name: 'Recovery 30 min', what: '30 min very easy, never above 55 % FTP. Loosens the legs after hard days.',
     steps: [R(5, 40, 52, 'Easy spin'), W(20, 52, 'Easy'), R(5, 50, 35, 'Easy spin down')] },
-  { id: 'ramp', name: 'Ramp test (FTP)', what: 'Every minute +6 % FTP until you cannot go on. New FTP ≈ 75 % of the best minute. Press space to finish.',
-    steps: [R(5, 40, 55, 'Warm-up'), ...Array.from({ length: 25 }, (_, i) => W(1, 60 + i * 6, `Step ${i + 1}`)), ...cool] },
+  { id: 'ramp', name: 'Ramp test (FTP)', what: 'Every minute +6 % FTP until you cannot go on. New FTP ≈ 75 % of the best minute.',
+    // 24.12.: 10 min warm-up that runs into the first step without a jump (it was 5 min to 55 %), 10 min cool-down: right for a 61-year-old too.
+    // The watts come from the FTP; the Indoor page shows and adjusts them before the start (js/numbers.js testBase)
+    steps: [R(10, 35, 60, 'Warm-up'), ...Array.from({ length: 25 }, (_, i) => W(1, 60 + i * 6, `Step ${i + 1}`)), R(10, 50, 30, 'Cool-down')] },
   // classic 20-min test (Freddy 12.11. "fitnesstest"): the 20 minutes are ridden freely (no ERG), new FTP = 95 % of their average
   { id: 'ftp20', name: '20-min test (FTP)', what: 'Warm-up, 5 min opener, then 20 min as hard as you can hold evenly. No ERG, you set the pace. New FTP = 95 % of it.',
     steps: [R(10, 40, 75, 'Warm-up'), W(0.5, 110, 'Opener 1/3'), W(1, 50, 'Spin'), W(0.5, 110, 'Opener 2/3'), W(1, 50, 'Spin'), W(0.5, 110, 'Opener 3/3'), W(2.5, 50, 'Spin'), W(5, 105, 'Opener 5 min'), W(10, 50, 'Easy'), { ...W(20, 100, 'Test 20 min'), free: true }, R(10, 55, 35, 'Cool-down')] },
@@ -82,6 +84,12 @@ export const WORKOUTS = [
     steps: [R(8, 40, 75, 'Warm-up'), R(3, 75, 95, 'Build'), A(120, 130, 'Spin'), A(20, 260, 'Opener 1/3'), A(70, 130, 'Spin'), A(20, 280, 'Opener 2/3'), A(70, 130, 'Spin'), A(20, 300, 'Opener 3/3'), A(160, 130, 'Spin'),
       ...Array.from({ length: 5 }, (_, i) => [A(300, 300, `5 min ${i + 1}/5`), ...(i < 4 ? [A(240, 130, 'Rest')] : [])]).flat(), R(10, 50, 35, 'Cool-down')] },
 ];
+
+/** the easy fitness test (24.12., owner: "einen Test, ohne komplett ans Limit zu gehen", also for his father, 61): not in the catalogue, because it
+ *  only makes sense where the heart rate ends it, on the Indoor page (js/pure.js; the maths: js/numbers.js easyResult). Steady 3 min
+ *  stages like the YMCA submaximal bike test; more stages than anyone needs, the heart rate stops it at 85 % of the maximum. */
+export const EASY = { id: 'easy', name: 'Easy test (FTP)', what: '3 min stages, stops by itself at 85 % of your max heart rate. New FTP estimated from heart rate and watts. Needs a heart rate strap.',
+  steps: [R(5, 30, 45, 'Warm-up'), ...Array.from({ length: 10 }, (_, i) => W(3, 45 + i * 10, `Stage ${i + 1}`)), R(8, 45, 30, 'Cool-down')] };
 
 // ---- 27.11.6: the category of a workout (the watch's trainer chooser: Training > Endurance / Threshold / VO2max / Anaerobic / FTP test).
 //      The built-ins have one fixed here (ids unchanged); an own or personal workout gets it from its hardest step (rideCat). ----
@@ -138,7 +146,7 @@ export const COACH = [];
 /** the catalogue: coach workouts, then the built-ins they do not replace */
 export const catalog = () => COACH.length ? [...COACH, ...WORKOUTS.filter(w => !COACH.some(c => c.id === w.id))] : WORKOUTS.slice();
 export const allWorkouts = () => [...MY, ...PERSONAL, ...catalog()];
-export const workoutById = id => MY.find(w => w.id === id) || PERSONAL.find(w => w.id === id) || COACH.find(w => w.id === id) || WORKOUTS.find(w => w.id === id) || null;
+export const workoutById = id => MY.find(w => w.id === id) || PERSONAL.find(w => w.id === id) || COACH.find(w => w.id === id) || WORKOUTS.find(w => w.id === id) || (id === 'easy' ? EASY : null);
 export const workoutDuration = w => w.steps.reduce((s, x) => s + x.dur, 0);
 export const ftpNow = () => FTP_NOW;
 

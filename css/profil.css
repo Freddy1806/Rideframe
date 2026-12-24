@@ -29,3 +29,4 @@
 .flinks > :last-child { border-bottom: 0; } .frow2:active { background: var(--ink-3); }
 #fRecSheet .fest, #fTotSheet .fest { margin-top: 4px; } #fRecSheet .hall, #fTotSheet .hall { padding: 12px 0; }
 @media (max-width: 380px) { .fkey b { font-size: 18px; } .fkey em, .fkey span { font-size: 10px; } .fkeys { gap: 5px; } }
+button.fkey { font: inherit; color: inherit; cursor: pointer; } button.fkey:active { background: var(--ink-3); }

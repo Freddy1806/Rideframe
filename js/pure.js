@@ -12,6 +12,9 @@ import { gearSet, gearName, parseGear, parseRings, shiftGrade, CASSETTES, COG_TE
 import { click } from './zwiftclick.js';
 import { padButtons } from './controller.js';
 import { newLog, logTick, logDone, riddenSteps } from './workoutlaps.js';
+import { POWER_ZONES as ZONES, GROUPS, TESTS, testOutcome, testBase, heldHr, hrZoneOf, easyResult, maxHrOf, EASY_STOP } from './numbers.js';
+import { openNumbers } from './numbers-ui.js';
+import { saveNumbers, syncNumbers } from './account.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const params = new URLSearchParams(location.search), DEMO = params.has('demo');
@@ -35,7 +38,7 @@ function zoom(d) { const g = pg(), zs = ZOOM.filter(z => z <= g.tiles.length), i
 const pg = () => P.pages[P.page] || P.pages[0];
 const goPage = d => { const n = P.pages.length, to = (P.page + d + n) % n; if (to === P.page) return; P.page = to; saveSettings(); render(); };
 const R = { state: 'ready', moving: 0, wall: 0, d: 0, v: 0, kj: 0, samples: [], pw: [], laps: [], lap: null, max: 0, hrMax: 0, wT: 0, wDone: false, intensity: 100, wAdj: 0, adjAcc: 0, adjT: 0, lastSec: 0, idle: 0, roll30: [], np4: 0, npN: 0 };
-const live = { power: 0, cad: 0, hr: 0, buf: [] };
+const live = { power: 0, cad: 0, hr: 0, hrAt: 0, buf: [] };
 let wake = null, demoW = 0, G = gearSet({}); // G: virtual gears (list, fixed real gear, current index)
 
 // ---------------- settings ----------------
@@ -51,10 +54,14 @@ async function loadSettings() {
 }
 async function saveSettings() {
   const saved = (await db.kvGet('settings').catch(() => null)) || {}; // keep everything the main app stored
-  saved.pure = { ...P }; if (S.myWorkouts) saved.myWorkouts = S.myWorkouts; saved.ftp = S.ftp; saved.riderKg = S.riderKg; saved.bikeKg = S.bikeKg;
+  saved.pure = { ...P }; if (S.myWorkouts) saved.myWorkouts = S.myWorkouts; // FTP, heart rate and weight never from here: this page's copy may be older (takeNumbers)
   saved.shiftMode = S.shiftMode; if (S.realGear) saved.realGear = S.realGear; // the same switch and bike gear as the 3D ride
   await db.kvSet('settings', saved).catch(() => {});
 }
+
+/** the rider's numbers as stored now (js/numbers.js): after My numbers, a fitness test or a change on another device */
+function takeNumbers(st) { for (const k of Object.values(GROUPS).flat()) if (st[k] != null) S[k] = st[k]; else if (k !== 'ftp' && k !== 'riderKg') delete S[k];
+  if (trainer.connected) trainer.setSim({ riderKg: S.riderKg, bikeKg: S.bikeKg, crr: .004, cw: .51 }); if (R.state !== 'done') { render(); if (R.state === 'run') applyTrainer(); } }
 
 // ---------------- metrics ----------------
 const ftp = () => { const f = S.ftp || 200; setFtp(f); return f; };
@@ -63,7 +70,6 @@ const NP = () => R.npN ? Math.pow(R.np4 / R.npN, 0.25) : avgP();
 const IF = () => NP() / ftp();
 const lapNow = () => R.lap ? { t: R.moving - R.lap.t, d: R.d - R.lap.d, w: R.lap.n ? R.lap.sum / R.lap.n : 0 } : { t: 0, d: 0, w: 0 };
 const shown = () => { const n = Math.max(1, Math.min(P.smooth, live.buf.length)); return live.buf.length ? live.buf.slice(-n).reduce((a, b) => a + b, 0) / n : live.power; };
-const ZONES = [[55, 'Z1', '#6b7480'], [75, 'Z2', '#2f8fe0'], [90, 'Z3', '#2fb36b'], [105, 'Z4', '#f2b630'], [120, 'Z5', '#ff8a1f'], [150, 'Z6', '#ff4f3c'], [1e9, 'Z7', '#c43cff']];
 const zoneOf = w => ZONES.find(z => w / ftp() * 100 < z[0]);
 const noData = () => !trainer.connected && !DEMO && !R.pw.length; // nothing connected, nothing recorded: '–' instead of a fake 0
 const nd = f => () => noData() ? '–' : f();
@@ -93,6 +99,8 @@ const M = {
   best5: { l: 'Best 5 min', u: 'W', v: () => bestAvg(R.pw, 300) || '–' },
   best20: { l: 'Best 20 min', u: 'W', v: () => bestAvg(R.pw, 1200) || '–' },
   hrMax: { l: 'Max HR', u: 'bpm', v: () => R.hrMax || '–' },
+  hrz: { l: 'HR zone', u: '', v: () => hrZoneOf(live.hr, S.hrMax) || '–' },
+  hrPct: { l: '% max HR', u: '%', v: () => live.hr && S.hrMax ? Math.round(live.hr / S.hrMax * 100) : '–' },
   target: { l: 'Target', u: 'W', v: () => targetW() ?? '–' },
   clock: { l: 'Clock', u: '', v: () => new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) },
 };
@@ -101,17 +109,97 @@ const M = {
 const work = () => P.mode === 'work' ? workoutById(P.workout) : null;
 // steps that end by lap button, distance, calories, heart rate or power (personal workouts): R.run keeps where the rider is (js/workouts.js)
 const wView = () => { const w = work(); return w ? runView(w, R.run ||= runInit(), R.wT) : null; };
-const wAt = () => { const w = wView(); return w ? workoutAt(w, R.wT, ftp()) : null; };
+const wAt = () => { const w = wView(); return w ? workoutAt(w, R.wT, isTest() ? base() : ftp()) : null; };
 const wSample = () => ({ d: R.d, kj: R.kj, hr: live.hr, power: live.power, kmh: R.v * 3.6, cad: live.cad });
 /** the lap key / "Next step": ends the step running now */
 function wNext() { const w = work(); if (!w || R.wDone || R.state !== 'run') return; if (runNext(w, R.run ||= runInit(), R.wT, wSample())) { const a = wAt(); flash(a?.done ? 'Last step done' : `Next: ${a.step.label || 'Block'}`, 2000); applyTrainer(); paint(); } }
+// ---------------- fitness tests (24.12., owner: "Warum kann das bisher nur die Laptop-Version?") ----------------
+// Ramp: ERG up every minute until the legs give in (noticed by itself, or "End test"); 20 min: the trainer is left free, the rider paces with
+// gears and grade. Then the result at once, "Apply" makes it the FTP everywhere, and the cool-down starts. R.test = the result.
+const base = () => R.base || testBase(S, S.ftpEv);
+/** the preset FTP and no test yet: what the rides show makes the better start (read once, only when a test is chosen) */
+async function guessBase() { if (guessBase.on || !isTest() || S.ftpSrc || S.numAt?.ftp || (S.ftp && +S.ftp !== 250)) return; guessBase.on = true;
+  try { const { ftpEvidence } = await import('./stats.js'); S.ftpEv = ftpEvidence(await db.all('rides')); if (S.ftpEv && R.state === 'ready') render(); } catch {} }
+/** before the start: the watts this test will ask for, and a way to make it easier or harder */
+function testCtl() { const m = easy() && maxHrOf(S), b = base(), w = work(), W0 = p => Math.round(p * b / 100);
+  return `<div class="pctl small"><button data-tb="-10" aria-label="Easier">−10 W</button><span class="pint"><small>Expected FTP</small><b>${b} W</b></span><button data-tb="10" aria-label="Harder">+10 W</button></div>
+    <div class="tplan">${easy() ? `<span>Start <b>${W0(45)} W</b></span>${m ? `<span>Stops at <b>${hrStop()} bpm</b></span>` : '<button type="button" class="btn ghost ksmall" id="tMax">Set max heart rate</button>'}` : P.workout === 'ramp' ? `<span>Start <b>${W0(w.steps[1].pct)} W</b></span><span>Every minute <b>+${W0(w.steps[2].pct - w.steps[1].pct)} W</b></span>` : `<span>Opener <b>${W0(105)} W</b></span><span>Test <b>your pace</b></span>`}</div>`; }
+const SAFE = () => easy() ? 'rf_easy_ok' : 'rf_test_ok';
+/** once per device: a test to exhaustion is not for everyone (owner 24.12.: his father, 61, rides it too) */
+function testSafe() {
+  const s = sheet(`<div class="label">${TESTS[P.workout].name}</div><p class="tsafe">${easy() ? `The test stops by itself at ${hrStop()} bpm. Heart medication such as beta blockers keeps the heart rate low, then the test stops too late: ask your doctor first, also with heart or blood pressure trouble. Stop at once with chest pain or dizziness.` : `You ride until you cannot go on. With heart or blood pressure trouble, heart medication, or after a long break from hard sport, ask your doctor first. Stop at once with chest pain or dizziness.`}</p>
+    <div class="pfoot"><button class="btn ghost" id="tsNo">Cancel</button><button class="btn" id="tsGo">Start test</button></div>`);
+  $('#tsNo', s).onclick = () => s.remove(); $('#tsGo', s).onclick = () => { try { localStorage.setItem(SAFE(), '1'); } catch {} s.remove(); start(); };
+}
+const isTest = () => P.mode === 'work' && !!TESTS[P.workout];
+const testOn = () => isTest() && !R.wDone && !R.test;
+const freeNow = () => P.mode === 'work' && !R.wDone && !!wAt()?.step?.free; // a step without watts: the trainer simulates the road
+const gradeNow = () => P.mode === 'grade' ? P.grade : freeNow() ? R.fGrade || 0 : 0;
+const easy = () => P.workout === 'easy', hrStop = () => Math.round((R.easyMax?.v || maxHrOf(S)?.v || 0) * EASY_STOP); // the easy test ends itself at this heart rate
+function testNow() { // what the test has given so far; w 0 = not enough yet
+  if (easy()) { const m = R.easyMax || maxHrOf(S) || { v: 0 }; return { id: 'easy', ...easyResult(R.stages, m.v, m.est), max: m, hr: heldHr(R.samples) }; }
+  const w = work(), i = wAt()?.i ?? 0, free = w?.steps.findIndex(x => x.free) ?? -1, from = free < 0 ? R.wS0 || 0 : R.freeS0 == null ? R.samples.length : Math.max(0, R.freeS0 - 3); // 20 min: only the block itself counts, never the warm-up
+  const o = testOutcome(P.workout, R.samples.slice(from)); o.hr = heldHr(R.samples); if (free < 0 && !R.wDone && i < 3) o.w = 0; return o;
+}
+function endTest(auto) {
+  const o = testNow(), w = work(), last = w.steps.length - 1;
+  R.test = { ...o, old: S.ftp || 0, back: !easy() && wAt()?.i < last ? { wT: R.wT, run: structuredClone(R.run) } : null };
+  while (R.run.i < last) runNext(w, R.run, R.wT, wSample()); // on to the cool-down
+  render(); applyTrainer(); saveDraft(); if (o.w) testSheet(); else flash('Test ended without a result');
+}
+/** "End test": with too little ridden it asks first and the test goes on meanwhile */
+function askEndTest() {
+  if (testNow().w) return endTest(false);
+  const s = sheet(`<div class="label">${TESTS[P.workout].name}</div><h2 class="display" style="font-size:26px;margin:4px 0 8px">Too short for a result</h2>
+    <div class="pfoot"><button class="btn ghost" id="teEnd">End test</button><button class="btn" id="teGo">Keep going</button></div>`);
+  $('#teGo', s).onclick = () => s.remove(); $('#teEnd', s).onclick = () => { s.remove(); if (testOn()) endTest(false); };
+}
+/** the result: new FTP, the best effort, the highest heart rate; HTML for the sheet, the finish sheet and the saved screen */
+function testHTML() {
+  const t = R.test; if (!t?.w) return ''; const T = TESTS[t.id], ez = t.id === 'easy', d = t.w - t.old, up = !ez && t.hr >= 120 && t.hr > (S.hrMax || 0);
+  return `<section class="tres"><div class="label">${T.name} · ${ez ? 'estimated FTP' : 'new FTP'}</div>
+    <div class="tresw"><b>${t.w}</b><small>W</small>${t.old ? `<em>${d > 0 ? '+' : d < 0 ? '−' : '±'}${Math.abs(d)} W</em>` : ''}</div>
+    <div class="psum">${ez ? `<div><span>Likely range</span><b>${t.lo}–${t.hi} W</b></div>` : `<div><span>${T.best}</span><b>${t.best} W</b></div>`}<div><span>Highest HR</span><b>${t.hr || '–'}</b></div></div>
+    ${up ? `<div class="thr"><span>Max heart rate ${S.hrMax ? `${S.hrMax} → ` : ''}${t.hr} bpm</span><button type="button" class="btn ghost ksmall" data-thr>Apply</button></div>` : ''}
+    ${t.applied ? `<div class="thr"><span>FTP is now ${t.w} W ✓</span></div>` : t.kept ? '' : `<div class="pfoot"><button type="button" class="btn ghost" data-tkeep>Keep ${t.old || 'old'} W</button><button type="button" class="btn" data-tapply>Apply ${t.w} W</button></div>`}</section>`;
+}
+/** root holds testHTML() in .tbox; rec: a ride already saved gets the test result too */
+function wireTest(root, { rec = null, onDone = null } = {}) {
+  const box = $('.tbox', root), draw = () => { box.innerHTML = testHTML(); wireTest(root, { rec, onDone }); };
+  const b = q => $(q, box) || {};
+  b('[data-thr]').onclick = async () => { const hr = R.test.hr; takeNumbers(await saveNumbers({ hrMax: hr })); draw(); };
+  b('[data-tkeep]').onclick = () => { R.test.kept = true; saveDraft(); onDone ? onDone() : draw(); };
+  b('[data-tapply]').onclick = async () => { const t = R.test; t.applied = true; takeNumbers(await saveNumbers({ ftp: t.w, ftpSrc: t.id === 'easy' ? 'easy' : 'test', ftpSrcAt: Date.now() })); saveDraft();
+    if (rec) { Object.assign(rec, testRec()); await db.put('rides', rec).catch(() => {}); import('./account.js').then(a => a.pushRide?.(rec)).catch(() => {}); }
+    onDone && !$('[data-thr]', box) ? (onDone(), flash(`FTP is now ${t.w} W`)) : draw(); };
+}
+/** what the saved ride keeps: a real test counts as evidence for the FTP (js/stats.js), the easy one is only an estimate */
+const testRec = () => !R.test?.w ? {} : R.test.id === 'easy' ? { ftpEasy: R.test.w, ftpEasyOn: !!R.test.applied } : { ftpTest: R.test.applied ? R.test.w : undefined };
+function testSheet() {
+  const s = sheet(`<div class="tbox">${testHTML()}</div>${R.test.back ? `<button class="btn ghost" id="teBack">Back to the test</button>` : ''}`);
+  wireTest(s, { onDone: () => s.remove() });
+  const b = $('#teBack', s); if (b) b.onclick = () => { const k = R.test.back; s.remove(); if (R.test.applied) return; R.wT = k.wT; R.run = k.run; R.test = null; R.quit = -20; if (R.wLog) R.wLog.s.length = Math.min(R.wLog.s.length, k.run.i + 1); render(); applyTrainer(); }; // 20 s to get back up to the watts
+}
+/** every tick of a running test: the ramp ends when the legs stop or fall under half the target for 10 s, never because the signal is gone */
+function testTick(dt) {
+  if (!testOn()) return; const a = wAt(), fresh = DEMO || (trainer.connected && performance.now() - (trainer.lastData || 0) < 3000);
+  if (a?.done || a?.i === work().steps.length - 1) return endTest(true); // ridden to the end
+  if (easy()) { // a stage is done: its steady end; the limit held for 5 s or no heart rate for 15 s: the end
+    if (a.i !== R.stageI) { if (R.stageI >= 1) { const l = R.samples.slice(-45).filter(x => x[5] > 0); if (l.length >= 30) (R.stages ||= []).push({ w: Math.round(l.reduce((s, x) => s + x[2], 0) / l.length), hr: Math.round(l.reduce((s, x) => s + x[5], 0) / l.length) }); } R.stageI = a.i; }
+    R.hot = live.hr >= hrStop() ? (R.hot || 0) + dt : 0; R.noHr = live.hr > 0 && performance.now() - live.hrAt < 6000 || DEMO ? 0 : (R.noHr || 0) + dt;
+    if (R.hot >= 5) return endTest(true); if (R.noHr >= 15) { endTest(true); if (!R.test?.w) flash('No heart rate: test ended', 6000); } return; }
+  if (P.workout !== 'ramp' || a.i < 3 || !fresh) return;
+  R.quit = live.power < 0.5 * targetW() ? (R.quit || 0) + dt : Math.min(0, R.quit || 0); if (R.quit >= 10) { R.quit = 0; endTest(true); }
+}
+
 function targetW() {
   if (P.mode === 'erg') return P.erg;
-  const a = wAt(); return a && !a.done && !(a.step.free && a.step.type) ? Math.min(2000, tunedTarget(a.step, Math.round(a.target * R.intensity / 100), R.wAdj)) : null; // a builder step without a power target: the trainer is left free; 2000 W is all a trainer takes (js/trainer.js)
+  const a = wAt(); if (isTest()) return a && !a.done && !a.step.free ? Math.min(2000, a.target) : null; // a test runs at its own watts, without the % and ± of other workouts
+  return a && !a.done && !a.step.free ? Math.min(2000, tunedTarget(a.step, Math.round(a.target * R.intensity / 100), R.wAdj)) : null; // a step without a power target: the trainer is left free; 2000 W is all a trainer takes (js/trainer.js)
 }
 /** workout: the hard intervals a few watts up or down (as in the 3D ride), on top of the % intensity; ERG follows */
 function tune(d) {
-  const w = work(); if (!w || R.wDone) return;
+  const w = work(); if (!w || R.wDone || freeNow()) return; if (testOn()) return flash('The test sets the watts');
   R.wAdj = tuneAdj(R.wAdj, d); const b = $('#pAdj b'); if (b) { b.textContent = fmtAdj(R.wAdj); $('#pAdj').classList.toggle('adj', !!R.wAdj); }
   const a = wAt(), i = a?.i ?? 0, st = isHard(w.steps[i]) ? w.steps[i] : w.steps.slice(i).find(isHard) || w.steps.find(isHard);
   flash(`Intervals ${fmtAdj(R.wAdj)}${st ? ` · target ${tunedTarget(st, Math.round(Math.round(st.pct * ftp() / 100) * R.intensity / 100), R.wAdj)} W` : ''}`, 2000);
@@ -119,21 +207,21 @@ function tune(d) {
 }
 function applyTrainer() {
   const t = targetW();
-  if (P.mode === 'grade' || t == null) { trainer.setPower(null); trainer.setGrade(P.mode === 'grade' ? simGrade() : 0); }
+  if (P.mode === 'grade' || t == null) { trainer.setPower(null); trainer.setGrade(P.mode === 'grade' || freeNow() ? simGrade() : 0); }
   else trainer.setPower(t);
 }
-// ---------------- virtual gears (Grade mode only: in ERG the trainer holds the watts whatever the gear) ----------------
+// ---------------- virtual gears (Grade mode and steps without watts: in ERG the trainer holds the watts whatever the gear) ----------------
 const VG = () => S.shiftMode === 'virtual';
 /** what goes to the trainer in Grade mode: the grade, with virtual gears the same maths as the 3D ride (gears.js) */
 function simGrade() {
-  if (!VG()) return P.grade;
+  if (!VG()) return gradeNow();
   const k = G.gears[G.gi].ratio / G.real.ratio, ws = trainer.data?.speed > 0.5 ? trainer.data.speed : Math.max(1, R.v / k);
-  return shiftGrade(P.grade, k, ws, (S.riderKg || 75) + (S.bikeKg || 8.5));
+  return shiftGrade(gradeNow(), k, ws, (S.riderKg || 75) + (S.bikeKg || 8.5));
 }
 /** d = +1 harder / −1 easier, from the buttons, Q/E or the Zwift Click (src 'click' switches virtual gears on, like a pad in the 3D ride) */
 function shift(d, src) {
-  if (P.mode === 'work') return tune(d * 5); // in a workout + / − (keys, Zwift Click) move the interval watts
-  if (P.mode !== 'grade') return flash(`${P.mode === 'erg' ? 'ERG' : 'The workout'} holds the watts. Gears work in Grade mode.`, 2500);
+  if (P.mode === 'work' && !freeNow()) return tune(d * 5); // in a workout + / − (keys, Zwift Click) move the interval watts
+  if (P.mode === 'erg') return flash(`ERG holds the watts. Gears work in Grade mode.`, 2500);
   if (!VG()) { S.shiftMode = 'virtual'; saveSettings(); render(); flash('Virtual gears on', 1500); } // the first shift from anywhere (screen, keys, pad, Click) switches them on
   G.gi = Math.max(0, Math.min(G.gears.length - 1, G.gi + d)); paintGear();
   if (trainer.connected) trainer.setGrade(simGrade(), true);
@@ -161,12 +249,14 @@ function tick(dt) {
   const counting = !P.autoPause || R.idle < 3;
   R.wall += dt;
   const pp = defaultParams(S);
-  R.v = step(R.v, live.power, P.mode === 'grade' ? P.grade : 0, dt, pp);
+  R.v = step(R.v, live.power, gradeNow(), dt, pp);
+  testTick(dt);
   if (!counting) { R.v = 0; return; }
   R.moving += dt; R.d += R.v * dt; R.kj += live.power * dt / 1000;
   if (P.mode === 'work' && !R.wDone) { R.wT += dt; { const w0 = work(); if (w0 && runTick(w0, R.run ||= runInit(), R.wT, wSample())) applyTrainer(); } const a = wAt();
-    if (R.wId !== P.workout || !R.wLog) { R.wId = P.workout; R.wLog = newLog(); } // the steps as ridden, for Strava (js/workoutlaps.js); another workout starts its own log
+    if (R.wId !== P.workout || !R.wLog) { R.wId = P.workout; R.wLog = newLog(); R.wS0 = R.samples.length; } // the steps as ridden, for Strava (js/workoutlaps.js); another workout starts its own log
     if (a && !a.done) logTick(R.wLog, a.i, R.moving, targetW(), dt, R.run.i === a.i ? R.moving - R.wT + R.run.t0 : null); else if (a?.done) logDone(R.wLog, R.moving - R.wT + R.run.t0); if (a && isHard(a.step)) { R.adjAcc += R.wAdj * dt; R.adjT += dt; } if (a?.done) { R.wDone = true; flash('Workout done. Keep riding freely or finish.'); P.mode = 'erg'; P.erg = Math.round(ftp() * .5); render(); } }
+  { const f = freeNow(); if (f !== !!R.wasFree) { R.wasFree = f; if (f) { R.fGrade = 0; if (isTest()) R.freeS0 = R.samples.length; } render(); applyTrainer(); } } // into or out of a step without watts: grade and gears instead of ERG
   if (Math.floor(R.moving) > R.lastSec) { // one sample per second
     R.lastSec = Math.floor(R.moving);
     const w = Math.round(live.power); R.pw.push(w); R.max = Math.max(R.max, w); R.hrMax = Math.max(R.hrMax, live.hr || 0);
@@ -178,6 +268,11 @@ function tick(dt) {
 }
 
 function start() {
+  if (R.state === 'ready' && isTest() && easy() && !DEMO) {
+    if (!maxHrOf(S)) return void openNumbers({ onSaved: takeNumbers }); // the stop needs it: a max heart rate or the year of birth
+    if (!(live.hr > 0)) { sensorsSheet(); return flash('This test needs your heart rate: connect the strap', 5000); }
+  }
+  if (R.state === 'ready' && isTest()) { let ok = false; try { ok = !!localStorage.getItem(SAFE()); } catch {} if (!ok && !DEMO) return testSafe(); R.base = base(); R.easyMax = maxHrOf(S); R.stages = []; R.stageI = 0; }
   if (R.state === 'ready') { R.lap = { t: 0, d: 0, sum: 0, n: 0 }; R.startAt = Date.now(); }
   R.state = 'run'; lockScreen(); applyTrainer(); render();
 }
@@ -194,7 +289,7 @@ function record() {
     workout: w?.name || (P.mode === 'grade' ? 'Grade' : 'ERG'), avgPower: Math.round(avgP()), maxPower: Math.max(0, ...pw), best5: bestAvg(pw, 300), best20: bestAvg(pw, 1200),
     np: Math.round(NP()), kj: Math.round(R.kj), laps: R.laps.length ? [...R.laps, { t: Math.round(lapNow().t), d: Math.round(lapNow().d), w: Math.round(lapNow().w) }] : undefined, samples: R.samples,
     ...(R.wAdj || R.adjAcc ? { wAdj: R.wAdj, wAdjAvg: R.adjT ? Math.round(R.adjAcc / R.adjT) : R.wAdj } : {}),
-    ...(w && R.wLog?.s.length ? { workoutId: w.id, wSteps: riddenSteps(w, R.wLog, { ftp: ftp() }) } : {}) };
+    ...(w && R.wLog?.s.length ? { workoutId: w.id, wSteps: riddenSteps(w, R.wLog, { ftp: isTest() ? base() : ftp() }) } : {}), ...testRec() };
 }
 // a reload or crash must not lose the ride: the state goes to kv every 10 s (like outdoor)
 let draftAt = 0;
@@ -208,17 +303,21 @@ async function lockScreen() { try { wake = await navigator.wakeLock?.request('sc
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { if (R.state === 'run') lockScreen(); } else saveDraft(); });
 window.addEventListener('beforeunload', e => { if (R.samples.length && R.state !== 'done') { saveDraft(); e.preventDefault(); e.returnValue = ''; } });
 
+/** grade −/+ and the virtual gears; edit: a tap on the number types it in */
+const gradeCtl = (g, edit) => `<div class="pctl tight"><button data-d="-1">−1</button><button data-d="-0.5">−½</button><button class="pval" id="pSet"${edit ? '' : ' disabled'}><b>${fmtNum(g, 1)}</b><small>%</small></button><button data-d="0.5">+½</button><button data-d="1">+1</button></div>
+    <div class="pgears"><button data-sh="-1" aria-label="Easier gear">−</button><div class="pgv" id="pGear"><b>${gearName(G.gears[G.gi])}</b><small>Gear ${G.gi + 1}/${G.gears.length}</small></div><button data-sh="1" aria-label="Harder gear">+</button></div>`;
+
 function control() {
   if (P.mode === 'erg') return `<div class="pctl"><button data-d="-25">−25</button><button data-d="-5">−5</button><button class="pval" id="pSet"><b>${P.erg}</b><small>W</small></button><button data-d="5">+5</button><button data-d="25">+25</button></div>`;
-  if (P.mode === 'grade') return `<div class="pctl tight"><button data-d="-1">−1</button><button data-d="-0.5">−½</button><button class="pval" id="pSet"><b>${fmtNum(P.grade, 1)}</b><small>%</small></button><button data-d="0.5">+½</button><button data-d="1">+1</button></div>
-    ${`<div class="pgears"><button data-sh="-1" aria-label="Easier gear">−</button><div class="pgv" id="pGear"><b>${gearName(G.gears[G.gi])}</b><small>Gear ${G.gi + 1}/${G.gears.length}</small></div><button data-sh="1" aria-label="Harder gear">+</button></div>`}`;
-  const w = work();
-  return `<div class="pwork"><select id="pWork" aria-label="Workout">${(() => { const all = allWorkouts(), opt = x => `<option value="${x.id}" ${x.id === P.workout ? 'selected' : ''}>${esc(x.name)} · ${Math.round(workoutDuration(x) / 60)} min</option>`, my = all.filter(x => x.mine || x.personal), co = all.filter(x => x.coach && !x.mine && !x.personal); // your own first, under their own heading (owner 19.11.: easy to find), then the coach's
-      return (my.length ? `<optgroup label="My workouts">${my.map(opt).join('')}</optgroup>` : '') + (co.length ? `<optgroup label="Coach">${co.map(opt).join('')}</optgroup>` : '') + `<optgroup label="Standard workouts">${all.filter(x => !x.mine && !x.personal && !x.coach).map(opt).join('')}</optgroup>`; })()}</select>
-    <div class="pctl small"><button data-i="-5" aria-label="Intensity −5 %">−5 %</button><span class="pint" id="pInt"><small>Intensity</small><b>${R.intensity} %</b></span><button data-i="5" aria-label="Intensity +5 %">+5 %</button></div>
-    <div class="pctl small"><button data-wa="-5" aria-label="Intervals −5 W">−5 W</button><span class="pint${R.wAdj ? ' adj' : ''}" id="pAdj"><small>Intervals</small><b>${fmtAdj(R.wAdj)}</b></span><button data-wa="5" aria-label="Intervals +5 W">+5 W</button></div>
-    ${R.state === 'ready' ? `<div class="pwed"><button class="btn ghost ksmall" id="pWAdapt">Adjust</button><button class="btn ghost ksmall" id="pWNew">+ Build new</button></div>` : ''}</div>
-    ${w ? `<div class="pwsvg" id="pWsvg">${workoutSVG(w, R.wT, 40, R.wAdj, ftp())}</div><div class="pstep" id="pStep"></div>` : ''}`;
+  if (P.mode === 'grade') return gradeCtl(P.grade, true);
+  const w = work(), chart = w ? `<div class="pwsvg" id="pWsvg">${workoutSVG(w, R.wT, 40, isTest() ? 0 : R.wAdj, ftp())}</div><div class="pstep" id="pStep"></div>` : '';
+  if (testOn() && R.state !== 'ready') return `${freeNow() ? gradeCtl(R.fGrade || 0, false) : ''}${chart}`;
+  return `<div class="pwork"><select id="pWork" aria-label="Workout">${(() => { const all = allWorkouts(), opt = x => `<option value="${x.id}" ${x.id === P.workout ? 'selected' : ''}>${esc(x.name)} · ${TESTS[x.id]?.min || Math.round(workoutDuration(x) / 60)} min</option>`, my = all.filter(x => x.mine || x.personal), co = all.filter(x => x.coach && !x.mine && !x.personal); // your own first, under their own heading (owner 19.11.: easy to find), then the coach's
+      return (my.length ? `<optgroup label="My workouts">${my.map(opt).join('')}</optgroup>` : '') + (co.length ? `<optgroup label="Coach">${co.map(opt).join('')}</optgroup>` : '') + `<optgroup label="Fitness test">${Object.keys(TESTS).map(workoutById).map(opt).join('')}</optgroup><optgroup label="Standard workouts">${all.filter(x => !x.mine && !x.personal && !x.coach && !TESTS[x.id]).map(opt).join('')}</optgroup>`; })()}</select>
+    ${isTest() ? (R.state === 'ready' ? testCtl() : '') : `<div class="pctl small"><button data-i="-5" aria-label="Intensity −5 %">−5 %</button><span class="pint" id="pInt"><small>Intensity</small><b>${R.intensity} %</b></span><button data-i="5" aria-label="Intensity +5 %">+5 %</button></div>
+    <div class="pctl small"><button data-wa="-5" aria-label="Intervals −5 W">−5 W</button><span class="pint${R.wAdj ? ' adj' : ''}" id="pAdj"><small>Intervals</small><b>${fmtAdj(R.wAdj)}</b></span><button data-wa="5" aria-label="Intervals +5 W">+5 W</button></div>`}
+    ${R.state === 'ready' && !isTest() ? `<div class="pwed"><button class="btn ghost ksmall" id="pWAdapt">Adjust</button><button class="btn ghost ksmall" id="pWNew">+ Build new</button></div>` : ''}</div>
+    ${chart}`;
 }
 
 function render() {
@@ -245,11 +344,11 @@ function render() {
     <button class="pzoom" data-z="1" aria-label="More fields" ${pg().show >= pg().tiles.length ? 'disabled' : ''}>+</button><button class="pzoom pedit" id="pEdit" aria-label="Edit screens">Edit</button></nav>
   </div>
   <section class="pmode">
-    <div class="pseg">${[['erg', 'ERG'], ['grade', 'Grade'], ['work', 'Workout']].map(([k, n]) => `<button class="${P.mode === k ? 'on' : ''}" data-m="${k}">${n}</button>`).join('')}</div>
+    <div class="pseg"${testOn() && R.state !== 'ready' ? ' hidden' : ''}>${[['erg', 'ERG'], ['grade', 'Grade'], ['work', 'Workout']].map(([k, n]) => `<button class="${P.mode === k ? 'on' : ''}" data-m="${k}">${n}</button>`).join('')}</div>
     ${control()}
   </section>
   <footer class="pfoot">
-    ${R.state === 'run' ? `<button class="btn ghost" id="pPause">Pause</button><button class="btn ghost" id="pLap">Lap</button>${P.mode === 'work' && !R.wDone ? '<button class="btn ghost" id="pNext">Next step</button>' : ''}`
+    ${R.state === 'run' ? `<button class="btn ghost" id="pPause">Pause</button>${testOn() ? '<button class="btn" id="pTestEnd">End test</button>' : `<button class="btn ghost" id="pLap">Lap</button>${P.mode === 'work' && !R.wDone ? '<button class="btn ghost" id="pNext">Next step</button>' : ''}`}`
       : `<button class="btn" id="pStart">${R.state === 'pause' ? 'Resume' : 'Start'}</button>${R.state === 'pause' ? '<button class="btn ghost" id="pEnd">Finish</button>' : ''}`}
   </footer>
   <div class="pflash" id="pflash"></div>`;
@@ -264,6 +363,7 @@ function fitTiles() {
 }
 
 function wire() {
+  const on = (id, f) => { const x = $(id); if (x) x.onclick = f; };
   // the message comes AFTER render(): render rebuilds the page and would wipe it (Freddy 16.11.: "der Button reagiert gar nicht" on the iPhone)
   $('#pTr').onclick = async () => { if (DEMO) return; const err = await connectTrainer(); render(); if (err) flash(err, 9000); };
   $('#pSens').onclick = sensorsSheet;
@@ -272,24 +372,25 @@ function wire() {
   el.querySelectorAll('[data-m]').forEach(b => b.onclick = () => setMode(b.dataset.m));
   el.querySelectorAll('[data-d]').forEach(b => b.onclick = () => {
     const d = +b.dataset.d;
-    if (P.mode === 'erg') P.erg = Math.max(0, Math.min(2000, P.erg + d)); else P.grade = Math.max(-10, Math.min(20, Math.round((P.grade + d) * 2) / 2));
-    $('#pSet b').textContent = P.mode === 'erg' ? P.erg : fmtNum(P.grade, 1); applyTrainer(); saveSettings();
+    if (P.mode === 'erg') P.erg = Math.max(0, Math.min(2000, P.erg + d)); else { const g = Math.max(-10, Math.min(20, Math.round((gradeNow() + d) * 2) / 2)); if (P.mode === 'work') R.fGrade = g; else P.grade = g; }
+    $('#pSet b').textContent = P.mode === 'erg' ? P.erg : fmtNum(gradeNow(), 1); applyTrainer(); saveSettings();
   });
   el.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { R.intensity = Math.max(50, Math.min(150, R.intensity + +b.dataset.i)); $('#pInt b').textContent = R.intensity + ' %'; applyTrainer(); });
+  on('#tMax', () => openNumbers({ onSaved: takeNumbers })); el.querySelectorAll('[data-tb]').forEach(b => b.onclick = () => { R.base = Math.max(60, Math.min(600, base() + +b.dataset.tb)); render(); }); guessBase();
   el.querySelectorAll('[data-wa]').forEach(b => b.onclick = () => tune(+b.dataset.wa));
   const set = $('#pSet'); if (set) set.onclick = () => numberSheet();
   const wed = async from => { const cur = work();
     if (!from && cur?.mine) { // a Training-tab workout (Pro mode, settings.myWorkouts) keeps its own editor
       const t = await import('./training.js'), own = (S.myWorkouts || []).find(d => d.id === cur.id); const res = own ? await t.editorModal(own, ftp()) : null;
       if (!res) return; const list = (S.myWorkouts || []).filter(d => d.id !== (res.del || res.id)); if (!res.del) list.unshift(res);
-      S.myWorkouts = list; setMyWorkouts(list); P.workout = res.del ? allWorkouts()[0]?.id || '' : res.id; R.wT = 0; R.run = runInit(); R.wDone = false; await saveSettings(); render(); applyTrainer(); return; }
+      S.myWorkouts = list; setMyWorkouts(list); P.workout = res.del ? allWorkouts()[0]?.id || '' : res.id; R.wT = 0; R.run = runInit(); R.wDone = false; R.test = null; R.freeS0 = null; R.wLog = null; R.base = 0; R.stages = []; await saveSettings(); render(); applyTrainer(); return; }
     // everything else in the workout builder (js/myworkouts-ui.js): your own to edit, a standard one as the start of a new one, or a new one
     const [ui, mw, store] = await Promise.all([import('./myworkouts-ui.js'), import('./myworkouts.js'), import('./myworkouts-store.js')]);
     const mine = !from && cur?.personal ? store.personalById(cur.id) : null;
     const res = await ui.openEditor({ draft: mine || (from !== 'new' && cur ? mw.fromBuiltin2(cur) : mw.newWorkout2()), saved: !!mine, ftp: ftp(), hrMax: S.hrMax || 0 });
-    if (!res) return; P.workout = res.saved ? res.saved.id : allWorkouts()[0]?.id || ''; R.wT = 0; R.run = runInit(); R.wDone = false; await saveSettings(); render(); applyTrainer(); };
+    if (!res) return; P.workout = res.saved ? res.saved.id : allWorkouts()[0]?.id || ''; R.wT = 0; R.run = runInit(); R.wDone = false; R.test = null; R.freeS0 = null; R.wLog = null; R.base = 0; R.stages = []; await saveSettings(); render(); applyTrainer(); };
   const wa = $('#pWAdapt'); if (wa) wa.onclick = () => wed(); const wn = $('#pWNew'); if (wn) wn.onclick = () => wed('new');
-  const ws = $('#pWork'); if (ws) ws.onchange = () => { P.workout = ws.value; R.wT = 0; R.run = runInit(); R.wDone = false; saveSettings(); render(); applyTrainer(); };
+  const ws = $('#pWork'); if (ws) ws.onchange = () => { P.workout = ws.value; R.wT = 0; R.run = runInit(); R.wDone = false; R.test = null; R.freeS0 = null; R.wLog = null; R.base = 0; R.stages = []; saveSettings(); render(); applyTrainer(); };
   el.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { if (Date.now() - swiped > 400) tileSheet(+b.dataset.t); });
   el.querySelectorAll('[data-pg]').forEach(b => b.onclick = () => goPage(+b.dataset.pg - P.page));
   el.querySelectorAll('[data-z]').forEach(b => b.onclick = () => zoom(+b.dataset.z)); { const e = $('#pEdit'); if (e) e.onclick = () => bigSheet(); }
@@ -297,8 +398,7 @@ function wire() {
     pp.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }, { passive: true });
     pp.addEventListener('touchend', e => { if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0; x0 = null; if (Math.abs(dx) > 55 && Math.abs(dx) > 1.6 * Math.abs(dy)) { swiped = Date.now(); goPage(dx < 0 ? 1 : -1); } }, { passive: true }); }
   $('#pBig').onclick = () => { if (Date.now() - swiped > 400 && R.state !== 'run') bigSheet(); }; // while riding only the Edit key opens the editor
-  const on = (id, f) => { const x = $(id); if (x) x.onclick = f; };
-  on('#pStart', start); on('#pPause', pause); on('#pLap', lap); on('#pNext', wNext); on('#pEnd', endSheet);
+  on('#pStart', start); on('#pPause', pause); on('#pLap', lap); on('#pNext', wNext); on('#pEnd', endSheet); on('#pTestEnd', askEndTest);
 }
 
 let swiped = 0;
@@ -307,7 +407,7 @@ function paint() {
   const w = shown(), z = zoneOf(w), t = targetW();
   const bigK = pg().big, bigV = bigK === 'pow' ? (noData() ? '–' : Math.round(w)) : M[bigK]?.v() ?? '–';
   if ($('#pPow').textContent !== String(bigV)) $('#pPow').textContent = bigV; $('#pPow').classList.toggle('nd', bigV === '–');
-  $('#pTarget').textContent = (bigK === 'pow' || noData() ? '' : `${Math.round(w)} W · `) + (t != null ? `Target ${t} W` : P.mode === 'grade' ? `Grade ${fmtNum(P.grade, 1)} %` : ''); // power stays in sight on every screen
+  $('#pTarget').textContent = (bigK === 'pow' || noData() ? '' : `${Math.round(w)} W · `) + (t != null ? `Target ${t} W` : P.mode === 'grade' || freeNow() ? `Grade ${fmtNum(gradeNow(), 1)} %` : ''); // power stays in sight on every screen
   $('#pZone').textContent = noData() ? '' : `${z[1]} · ${Math.round(w / ftp() * 100)} % FTP`;
   $('#pZbar').style.cssText = `width:${Math.min(100, w / ftp() / 1.5 * 100)}%;background:${z[2]}`;
   $('#pBig').style.setProperty('--z', z[2]);
@@ -318,7 +418,7 @@ function paint() {
   if (a && $('#pStep')) {
     const ei = a.done ? null : endInfo(a.step, R.run, wSample()), ti = a.done ? null : tgtInfo(a.step.tgt, wSample(), { hrMax: S.hrMax }), t2 = a.done ? null : tgtInfo(a.step.tgt2, wSample(), { hrMax: S.hrMax });
     const band = t => t ? ` · <span class="ptgt ${t.state || ''}">${esc(t.text)}${t.val != null ? ` · ${t.val} ${esc(t.unit)}` : ''}</span>` : '';
-    $('#pStep').innerHTML = a.done ? 'Workout done' : `<b>${esc(a.step.label || '')}</b> · ${ei ? (ei.kind === 'lap' ? 'press <b>Lap</b> or <b>Next step</b> when done' : `${esc(ei.text)} ${esc(ei.sub)}`) : `${fmtTime(a.left)} left`}${band(ti)}${band(t2)}${a.step.note ? `<br><small>${esc(a.step.note)}</small>` : ''}${a.next ? ` · then ${a.next.free && a.next.type ? 'no power target' : `${tunedTarget(a.next, Math.round(a.nextTarget * R.intensity / 100), R.wAdj)} W`}` : ''}`;
+    $('#pStep').innerHTML = a.done ? 'Workout done' : `<b>${esc(a.step.label || '')}</b> · ${ei ? (ei.kind === 'lap' ? 'press <b>Lap</b> or <b>Next step</b> when done' : `${esc(ei.text)} ${esc(ei.sub)}`) : `${fmtTime(a.left)} left`}${band(ti)}${band(t2)}${a.step.note ? `<br><small>${esc(a.step.note)}</small>` : ''}${a.next ? ` · then ${a.next.free ? 'your own pace' : `${isTest() ? a.nextTarget : tunedTarget(a.next, Math.round(a.nextTarget * R.intensity / 100), R.wAdj)} W`}` : ''}`;
     const w0 = work(); if (w0 && R.state === 'run') $('#pWsvg').innerHTML = workoutSVG(wView(), R.wT, 40, R.wAdj, ftp());
   }
   $('#pSens')?.classList.toggle('on', sensOn());
@@ -378,8 +478,7 @@ function bigSheet(pickFor = null) {
 }
 function settingsSheet() {
   const s = sheet(`<div class="label">Settings</div>
-    <label class="prow">FTP<input id="sFtp" type="number" inputmode="numeric" value="${S.ftp || ''}"><small>W</small></label>
-    <label class="prow">Weight<input id="sKg" type="number" inputmode="decimal" value="${S.riderKg}"><small>kg</small></label>
+    <button type="button" class="psens pnums" id="sNum"><div><b>My numbers</b><small>FTP ${S.ftp || '–'} W · max HR ${S.hrMax || '–'} · ${fmtNum(S.riderKg, 1)} kg</small></div><i>›</i></button>
     <label class="prow">Smooth power<select id="sSm">${[1, 3, 5, 10].map(n => `<option value="${n}" ${P.smooth === n ? 'selected' : ''}>${n} s</option>`).join('')}</select></label>
     <label class="prow">Auto-Pause<input id="sAp" type="checkbox" class="toggle" ${P.autoPause ? 'checked' : ''}></label>
     <label class="prow">Virtual gears<input id="sVg" type="checkbox" class="toggle" ${VG() ? 'checked' : ''}></label>
@@ -387,10 +486,10 @@ function settingsSheet() {
     <p class="phint">One sprocket (Zwift Cog: big ring × ${COG_TEETH}) or a bike left in one gear: − / + or a Zwift Click shift like real gears. Grade mode only, ERG holds the watts.</p>
     <button class="btn ghost small" id="sReset" style="margin-top:6px">Reset screens and fields</button>
     <div class="pfoot"><button class="btn" id="sOk">Done</button></div>`);
+  $('#sNum', s).onclick = () => { s.remove(); openNumbers({ riding: R.state !== 'ready', onSaved: takeNumbers }); };
   $('#sVg', s).onchange = e => { $('#sRgRow', s).hidden = !e.target.checked; };
   $('#sReset', s).onclick = () => { P.tiles = ['cad', 'hr', 'time', 'dist', 'speed', 'avg', 'np', 'kj', 'lapTime', 'lapAvg', 'max', 'tss']; P.pages = null; P.page = 0; fixPages(); };
   $('#sOk', s).onclick = () => {
-    S.ftp = Math.max(50, Math.min(700, +$('#sFtp', s).value || S.ftp)); S.riderKg = Math.max(30, Math.min(200, parseFloat($('#sKg', s).value.replace(',', '.')) || S.riderKg));
     P.smooth = +$('#sSm', s).value; P.autoPause = $('#sAp', s).checked;
     S.shiftMode = $('#sVg', s).checked ? 'virtual' : 'real';
     const rg = $('#sRg', s).value; if (rg !== curGear()) { S.realGear = rg; G = gearSet(S); }
@@ -455,15 +554,18 @@ async function clickResume() {
   } catch {}
 }
 function endSheet() {
+  const own = testOn() && testNow(), had = !!own?.w; if (had) R.test = { ...own, old: S.ftp || 0 }; // finished inside a test that is long enough: its result here
   const rec = record(), rows = [['Time', fmtTime(rec.duration)], ['Distance', fmtNum(rec.distance / 1000, 2) + ' km'], ['Avg power', rec.avgPower + ' W'], ['NP', rec.np + ' W'],
     ['Max', rec.maxPower + ' W'], ['Work', rec.kj + ' kJ'], ['TSS', M.tss.v()], ['IF', M.if.v()], ['Avg HR', avgHr() || '–'], ['Max HR', R.hrMax || '–']];
   const s = sheet(`<div class="label">Finish ride</div><h2 class="display" style="font-size:34px;margin:8px 0 14px">${esc(rec.workout)}</h2>
-    <div class="psum">${rows.map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('')}</div>
+    ${R.test?.w ? `<div class="tbox">${testHTML()}</div>` : ''}<div class="psum">${rows.map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('')}</div>
     ${rec.laps ? `<div class="label" style="margin:14px 0 6px">Laps</div><div class="plaps">${rec.laps.map((l, i) => `<div><span>${i + 1}</span><span>${fmtTime(l.t)}</span><span>${fmtNum(l.d / 1000, 2)} km</span><b>${l.w} W</b></div>`).join('')}</div>` : ''}
     <div class="pfoot col"><button class="btn" id="eSave">Save</button><button class="btn ghost" id="eStrava">Save + Strava</button>
       <button class="btn ghost" id="eBack">Resume</button><button class="btn danger" id="eDrop">Discard</button></div>`);
   const save = async () => { R.state = 'done'; trainer.setPower(null); dropDraft(); await db.put('rides', rec).catch(() => {}); import('./account.js').then(a => a.pushRide?.(rec)).catch(() => {}); };
-  $('#eBack', s).onclick = () => s.remove();
+  if (R.test?.w) wireTest(s, { onDone: () => { Object.assign(rec, testRec()); $('.tbox', s).innerHTML = testHTML(); } });
+  const resume = () => { s.remove(); if (had && !R.test?.applied) { R.test = null; render(); } }; s.onclick = e => { if (e.target === s) resume(); };
+  $('#eBack', s).onclick = resume;
   $('#eDrop', s).onclick = async () => { if (!confirm('Really discard this ride?')) return; R.state = 'done'; trainer.setPower(null); await dropDraft(); location.href = './pure.html' + location.search; };
   $('#eSave', s).onclick = async () => { await save(); s.remove(); doneScreen(rec); };
   if (S.autoStrava) { $('#eSave', s).onclick = () => $('#eStrava', s).click(); $('#eSave', s).textContent = 'Save + Strava'; $('#eStrava', s).hidden = true; } // settings: upload on its own
@@ -483,15 +585,16 @@ async function toStrava(btn, rec) {
 function doneScreen(rec) {
   el.innerHTML = `<header class="ptop"><a class="pback" href="${appHome()}">‹</a><div class="pbrand">RIDEFRAME <span>Indoor</span></div></header>
     <section class="pdone"><div class="label">Saved</div><h1 class="display">${fmtTime(rec.duration)}</h1>
-    <p>${fmtNum(rec.distance / 1000, 1)} km · avg ${rec.avgPower} W · NP ${rec.np} W · ${rec.kj} kJ</p>
+    ${R.test?.w ? `<div class="tbox">${testHTML()}</div>` : ''}<p>${fmtNum(rec.distance / 1000, 1)} km · avg ${rec.avgPower} W · NP ${rec.np} W · ${rec.kj} kJ</p>
     <div class="pfoot col"><a class="btn" href="./pure.html${location.search}">New ride</a><a class="btn ghost" href="${appHome()}">Back to app</a></div></section>`;
+  if (R.test?.w) wireTest(el, { rec });
 }
 
 // ---------------- data ----------------
-trainer.addEventListener('data', e => { live.power = e.detail.power || 0; live.cad = e.detail.cadence || 0; if (!hrStrap.connected && e.detail.hr) live.hr = e.detail.hr; });
+trainer.addEventListener('data', e => { live.power = e.detail.power || 0; live.cad = e.detail.cadence || 0; if (!hrStrap.connected && e.detail.hr) { live.hr = e.detail.hr; live.hrAt = performance.now(); } });
 trainer.addEventListener('status', () => { if (R.state !== 'done') render(); sensDraw?.(); });
 trainer.addEventListener('link', () => { if (R.state !== 'done') render(); }); // dropped: it keeps reconnecting by itself (js/rejoin.js), the pill says so
-hrStrap.addEventListener('hr', e => { live.hr = e.detail; });
+hrStrap.addEventListener('hr', e => { live.hr = e.detail; live.hrAt = performance.now(); });
 hrStrap.addEventListener('change', () => { if (!hrStrap.connected) live.hr = 0; sensDraw?.(); });
 
 let last = performance.now(), lastWall = Date.now(), bufAt = 0;
@@ -515,7 +618,7 @@ document.addEventListener('keydown', e => {
   if (e.code === 'Space') { e.preventDefault(); R.state === 'run' ? pause() : R.state !== 'done' && start(); }
   else if (e.key === 'l' || e.key === 'L') lap();
   else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); goPage(e.key === 'ArrowRight' ? 1 : -1); } // laptop: the screens you swipe on the phone
-  else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && P.mode === 'work') { e.preventDefault(); tune((e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 1 : 5)); } // workout: interval watts, Shift 1 W
+  else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && P.mode === 'work' && !freeNow()) { e.preventDefault(); tune((e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 1 : 5)); } // workout: interval watts, Shift 1 W
   else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') el.querySelector(`[data-d="${e.key === 'ArrowUp' ? (P.mode === 'erg' ? 5 : 0.5) : (P.mode === 'erg' ? -5 : -0.5)}"]`)?.click();
   else if ('qQ,-'.includes(e.key) || e.key === 'PageDown') { e.preventDefault(); shift(-1); } // as in the 3D ride; PageUp/Down: presenters and media remotes
   else if ('eE.+='.includes(e.key) || e.key === 'PageUp') { e.preventDefault(); shift(1); }
@@ -523,6 +626,7 @@ document.addEventListener('keydown', e => {
 
 await loadSettings();
 render();
+syncNumbers().then(st => { if (st && R.state === 'ready') takeNumbers(st); }).catch(() => {}); // FTP, heart rate and weight as last set on any device
 const draft = await db.kvGet('pureDraft').catch(() => null);
 if (draft?.samples?.length && Date.now() - draft.savedAt < 12 * 3600e3) {
   const s = sheet(`<div class="label">Unfinished ride</div><h2 class="display" style="font-size:26px;margin:8px 0">${fmtNum(draft.d / 1000, 2)} km · ${fmtTime(draft.moving)}</h2>
@@ -545,6 +649,7 @@ function padTick() {
   if (hit(0) || hit(9) || hit(16)) R.state === 'run' ? pause() : R.state !== 'done' && start();
   else if (hit(1)) { if (R.state === 'run') lap(); }
   else if (hit(8)) setMode({ erg: 'grade', grade: 'work', work: 'erg' }[P.mode] || 'erg');
+  else if (freeNow()) { if (hit(4) || hit(5)) shift(hit(5) ? 1 : -1); else if (up || dn) d(up ? 0.5 : -0.5); }
   else if (P.mode === 'work') { if (up || dn) tune(up ? 1 : -1); else if (big) tune(big * 5); }
   else if (P.mode === 'erg') { if (up || dn) d(up ? 5 : -5); else if (big) d(big * 25); }
   else if (P.mode === 'grade') { if (hit(4) || hit(5)) shift(hit(5) ? 1 : -1); else if (up || dn) d(up ? 0.5 : -0.5); else if (big) d(big); }

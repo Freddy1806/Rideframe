@@ -70,7 +70,7 @@ function detail(k, w) {
   if (!w) return;
   document.getElementById('wkSheet')?.remove();
   const s = document.createElement('div'); s.className = 'psheet'; s.id = 'wkSheet'; s.style.setProperty('--wc', SPORT[k].col); document.body.append(s);
-  const own = w.group === 'own', personal = k === 'ride' && own && w.w.personal, builtin = k === 'ride' && !own;
+  const own = w.group === 'own', personal = k === 'ride' && own && w.w.personal, builtin = k === 'ride' && !own && w.group !== 'test'; // a fitness test only means something as it is
   let err = '';
   const draw = () => {
     s.innerHTML = `<div class="psheetin wkd" role="dialog" aria-modal="true" aria-labelledby="wkdT"><div class="label">${SPORT[k].name} · ${GROUP_NAME[w.group]}${w.min ? ` · ${w.min} min` : ''}</div>

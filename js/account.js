@@ -1,6 +1,7 @@
 // Player accounts on the host (tools/accounts-api.mjs): name + password + email (16.11.: welcome mail, "Passwort vergessen"), keeps settings (incl. the chosen rider) and all rides.
 // Without the host (zip on localhost) this stays invisible and everything lives only in this browser as before.
 import { db } from './db.js';
+import { stampNumbers, mergeNumbers, pickNumbers } from './numbers.js';
 
 const KEY = 'rf_account';
 const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { return null; } };
@@ -29,8 +30,9 @@ export async function syncAccount(state, preferServer = false) {
   if (!me.email && !emailAsked) { emailAsked = true; setTimeout(() => emailModal(), 600); } /* accounts from before 16.11.: ask once per visit */
   const localAt = (await db.kvGet('settingsAt').catch(() => 0)) || 0;
   if (me.settings && (preferServer || me.settingsAt > localAt)) {
-    Object.assign(state.settings, me.settings); await db.kvSet('settings', state.settings); await db.kvSet('settingsAt', me.settingsAt);
-  } else await pushSettings(state.settings, localAt || Date.now());
+    const mine = pickNumbers(state.settings); Object.assign(state.settings, me.settings); if (!preferServer) mergeNumbers(state.settings, mine); // FTP, heart rate and weight: the newest value, whichever device it is from (js/numbers.js)
+    await db.kvSet('settings', state.settings); await db.kvSet('settingsAt', me.settingsAt); if (!preferServer) await syncNumbers().catch(() => {});
+  } else { if (mergeNumbers(state.settings, me.settings)) await db.kvSet('settings', state.settings); await pushSettings(state.settings, localAt || Date.now()); }
   const { ids } = await api('rides'), have = new Set(ids), local = await db.all('rides'), mine = new Set(local.map(r => r.id));
   for (const r of local) if (!have.has(r.id)) await pushRide(r);
   for (const id of ids) if (!mine.has(id)) { const r = await api('rides/' + id).catch(() => null); if (r?.id) await db.put('rides', r); }
@@ -44,6 +46,24 @@ async function pushSettings(settings, at) { if (acc) await api('settings', { met
 export function settingsChanged(settings) {
   const at = Date.now(); db.kvSet('settingsAt', at).catch(() => {});
   if (!acc) return; clearTimeout(pushT); pushT = setTimeout(() => pushSettings(settings, at).catch(() => {}), 1500);
+}
+/** the rider's numbers both ways (js/numbers.js): this device's go up, the newest of both come back. Only the numbers, never the rest of
+ *  the settings, so a phone does not push its old settings over the laptop's. Returns the stored settings when they changed, else null. */
+export async function syncNumbers({ timeout = 6000 } = {}) {
+  if (!acc) return null;
+  const st = (await db.kvGet('settings').catch(() => null)) || {}, at = (await db.kvGet('settingsAt').catch(() => 0)) || 0;
+  const r = await api('numbers', { method: 'PUT', body: JSON.stringify({ numbers: pickNumbers(st), at }), signal: AbortSignal.timeout?.(timeout) });
+  const now = (await db.kvGet('settings').catch(() => null)) || {}; // changed meanwhile: the newer value stays
+  if (!mergeNumbers(now, r.numbers, !!r.newer)) return null;
+  await db.kvSet('settings', now); return now;
+}
+/** the one way to change FTP, max / resting heart rate or weight on a phone page: stored here with its time, then sent to the account.
+ *  null clears a value (max heart rate back to the measured one). Returns the stored settings. */
+export async function saveNumbers(patch) {
+  const old = (await db.kvGet('settings').catch(() => null)) || {}, st = { ...old, ...patch };
+  for (const k in patch) if (patch[k] == null) delete st[k];
+  if (stampNumbers(st, old).length) { await db.kvSet('settings', st).catch(() => {}); syncNumbers().catch(() => {}); } // offline: the next page start sends it
+  return st;
 }
 /** rides on the host that this device does not have yet (the watch's activities, another phone); before the Strava import */
 export async function pullRides() {

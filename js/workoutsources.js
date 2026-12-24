@@ -3,16 +3,17 @@
 //   ride:     own (the builder's personal workouts and the old "My workouts"), coach (coach/workouts.json), standard (js/workouts.js)
 //   run:      own run workouts (js/runworkouts.js)
 //   strength: the account's watch workouts (exercises × sets × reps; Start = kraft.html?watch=<id>) and this phone's templates (kraft.html?tpl=)
-// item = { id, name, min, group: 'own' | 'coach' | 'std' | 'watch' | 'tpl', href (Start), shape (svg) | line, w (the source) }
+// item = { id, name, min, group: 'own' | 'coach' | 'test' | 'std' | 'watch' | 'tpl', href (Start), shape (svg) | line, w (the source) }
+import { TESTS } from './numbers.js';
 const enc = encodeURIComponent;
 export async function loadSources({ acc = null, S = {} } = {}) {
   const out = { ride: [], run: [], strength: [] };
   try {
     const W = await import('./workouts.js'); W.setMyWorkouts(S.myWorkouts); if (S.ftp) W.setFtp(S.ftp);
     await Promise.all([import('./myworkouts-store.js').then(m => m.loadPersonal()).catch(() => {}), import('./coachworkouts.js').then(m => m.loadCoach({ timeout: 2500 })).catch(() => {})]);
-    const it = (w, group) => ({ id: w.id, name: w.name, min: Math.round(W.workoutDuration(w) / 60), group, href: 'pure.html?workout=' + enc(w.id), shape: W.workoutSVG(w, null, 40), what: w.what || '', w });
-    out.ride = [...W.PERSONAL.map(w => it(w, 'own')), ...W.MY.map(w => it(w, 'own')), ...W.catalog().map(w => it(w, w.coach ? 'coach' : 'std'))];
-    const G = { own: 0, coach: 1, std: 2 }; out.ride.sort((a, b) => G[a.group] - G[b.group]); // stable: own, then coach, then standard
+    const it = (w, group) => ({ id: w.id, name: w.name, min: TESTS[w.id]?.min || Math.round(W.workoutDuration(w) / 60), group, href: 'pure.html?workout=' + enc(w.id), shape: W.workoutSVG(w, null, 40), what: w.what || '', w });
+    out.ride = [...W.PERSONAL.map(w => it(w, 'own')), ...W.MY.map(w => it(w, 'own')), ...[W.EASY, ...W.catalog()].map(w => it(w, w.coach ? 'coach' : TESTS[w.id] ? 'test' : 'std'))];
+    const G = { own: 0, coach: 1, test: 2, std: 3 }; out.ride.sort((a, b) => G[a.group] - G[b.group]); // stable: own, then coach, then standard
   } catch {}
   try { const R = await import('./runworkouts.js'), l = await R.loadRuns();
     out.run = l.map(w => ({ id: w.id, name: w.name, min: R.runMinutes(w), group: 'own', href: 'outdoor.html?sport=run', shape: R.runSVG(w, 40), what: R.runLine(w), w })); } catch {}
@@ -27,4 +28,4 @@ export async function loadSources({ acc = null, S = {} } = {}) {
   } catch {}
   return out;
 }
-export const GROUP_NAME = { own: 'Mine', coach: 'Coach', std: 'Standard', watch: 'Watch workout', tpl: 'Template' };
+export const GROUP_NAME = { own: 'Mine', coach: 'Coach', test: 'Fitness test', std: 'Standard', watch: 'Watch workout', tpl: 'Template' };
