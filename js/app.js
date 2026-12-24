@@ -16,7 +16,7 @@ import { dashboardHTML, wireDashboard } from './dashboard.js';
 import { gameVersion } from './uebridge.js';
 import { fovOf, FOV_MIN, FOV_MAX } from './fov.js';
 import { fmtTime, fmtKm, fmtNum, esc, bestAvg } from './util.js';
-import { stampNumbers, mergeNumbers, GROUPS } from './numbers.js'; // FTP, heart rate, weight: one set for laptop and phone, the newest value counts
+import { stampNumbers, mergeNumbers, GROUPS, TESTS } from './numbers.js'; // FTP, heart rate, weight: one set for laptop and phone, the newest value counts
 import { openControllerTest, PAD_RIDE, PAD_MENU, KEYS_RIDE, KEYS_MENU } from './controller.js';
 import { initRemote, openRemote, miniRemote } from './remotepad.js';
 import { click } from './zwiftclick.js';
@@ -1026,6 +1026,14 @@ async function startRide(id, opts = {}) {
   let ghostName = '';
   if (state.settings.ghost?.startsWith('s:')) { ghost = (state.shared || []).find(r => 's:' + r.id === state.settings.ghost && r.routeId === id) || bestRide(id); ghostName = ghost?.rider || ''; }
   const workout = opts.resume ? opts.resume.workout : opts.group || opts.free ? null : workoutById(state.settings.workout); /* free: the open world starts without the route page's workout (pick one in the ride: Workout & mode) */ // a resumed ride: its own workout (personal / coach ones too)
+  if (workout?.id === 'easy' && !opts.resume) { location.href = 'pure.html?workout=easy'; return; } // only the Indoor page ends it at the heart rate limit
+  if (TESTS[workout?.id] && !opts.resume && !opts.autopilot) { // 24.12.: the owner's father (61) rode the ramp test and took it for the easy one: every way into a test to the limit asks first
+    const { ask } = await import('./myworkouts-ui.js'), n = TESTS[workout.id].name;
+    const go = await ask({ title: `${n}: to your limit`, text: `${workout.id === 'ramp' ? 'It gets harder every minute until you cannot go on.' : 'You ride 20 minutes as hard as you can.'} It does not stop at a heart rate. With heart or blood pressure trouble or heart medication, ask your doctor first. The Easy test stops by itself at 85 % of your max heart rate.`,
+      buttons: [{ label: 'Easy test instead', value: 'easy', cls: 'primary' }, { label: `Start ${n}`, value: 'go' }, { label: 'Cancel', value: null }] });
+    if (go === 'easy') { location.href = 'pure.html?workout=easy'; return; }
+    if (go !== 'go') return;
+  }
   const keep = state.settings.resume?.[id]; // island: go on where you stopped last time (ride.js _keepPlace)
   if (keep && !opts.resume && !opts.group && !opts.at && !opts.autopilot && keep.d > 300 && keep.d < route.track.length - 400 && Date.now() - keep.at < 60 * 864e5) {
     const { ask } = await import('./myworkouts-ui.js');

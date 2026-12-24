@@ -1,7 +1,8 @@
 // Training tab: all standard workouts, started with one click on the coast road, plus the workout helper
 // (5 questions -> the best workout for today).
-import { WORKOUTS, catalog, MY, buildMy, defFrom, setMyWorkouts, workoutById, workoutDuration, workoutSVG } from './workouts.js';
+import { WORKOUTS, catalog, MY, buildMy, defFrom, setMyWorkouts, workoutById, workoutDuration, workoutSVG, EASY } from './workouts.js';
 import { esc } from './util.js';
+import { TESTS } from './numbers.js';
 
 // what each workout is good for: goal, how hard (1-5)
 const META = {
@@ -125,6 +126,11 @@ export function editorModal(def0, ftp, isNew = !def0) {
   });
 }
 
+/** the easy fitness test sits right before the ones to the limit; it runs on the Indoor page, where the heart rate ends it */
+const easyCard = () => `<div class="panel wcard" data-wid="easy">
+      <div class="label">${TESTS.easy.min} min · not to your limit</div><h3>${esc(EASY.name)}</h3><p>${esc(EASY.what)}</p>${workoutSVG(EASY)}
+      <div style="display:flex;gap:8px"><a class="btn small" href="pure.html?workout=easy" style="white-space:nowrap;text-decoration:none;color:#0b0b0b">Start ▸</a></div></div>`;
+
 /** the Training tab; ctx = { state, saveSettings, startRide, routeById } */
 export function trainingView(main, ctx) {
   const { state } = ctx, coast = ctx.routeById('kueste60') ? 'kueste60' : 'demo', ftp = state.settings.ftp || 200;
@@ -141,7 +147,7 @@ export function trainingView(main, ctx) {
       <div style="display:flex;gap:8px"><button class="btn small" data-go="${w.id}" style="white-space:nowrap">Start ▸</button><button class="btn ghost small" data-edit="${w.id}">Edit</button></div></div>`).join('')
       : '<p class="hint">No workouts of your own yet.</p>'}</div>
     <h3 style="margin:0 0 10px">Standard workouts</h3>
-    <div class="wgrid">${catalog().map(w => { const m = META[w.id] || {}, tag = w.coach ? 'Coach' : HARD[m.hard] || ''; return `<div class="panel wcard${w.coach ? ' wcoach' : ''}" data-wid="${esc(w.id)}">
+    <div class="wgrid">${catalog().map(w => { const m = META[w.id] || {}, tag = w.coach ? 'Coach' : TESTS[w.id] ? 'to your limit' : HARD[m.hard] || ''; return `${w.id === 'ramp' ? easyCard() : ''}<div class="panel wcard${w.coach ? ' wcoach' : ''}" data-wid="${esc(w.id)}">
       <div class="label">${Math.round(workoutDuration(w) / 60)} min${tag ? ` · ${tag}` : ''}</div><h3>${esc(w.name)}</h3><p>${esc(w.what)}</p>${workoutSVG(w)}
       <div style="display:flex;gap:8px"><button class="btn small" data-go="${w.id}" style="white-space:nowrap">Start ▸</button>${m.goal === 'test' ? '' : `<button class="btn ghost small" data-adapt="${w.id}">Adjust</button>`}</div></div>`; }).join('')}</div>
   </section>`;

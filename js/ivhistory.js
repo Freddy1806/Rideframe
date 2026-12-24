@@ -41,7 +41,7 @@ export function intervalRecords({ workout, samples = [], elapsed = Infinity, ftp
     const ps = sm.map(x => x[2] || 0), hr = sm.map(x => x[5] || 0).filter(x => x > 0), cad = sm.map(x => x[4] || 0).filter(x => x > 0);
     const label = st.label || st.name || 'Interval', name = /\d/.test(label) ? (++n, label) : `${label} ${++n}`;
     const sa = stepAdj[k], adj = sa?.[1] ? Math.round(sa[0] / sa[1]) : 0, pct = Math.round(avgPct(st));
-    const base = Math.round(pct / 100 * (ftp || 0)), target = !st.free && st.pct >= HARD_PCT && adj ? Math.max(50, base + adj) : base;
+    const base = Math.round(pct / 100 * (ftp || 0)), target = !st.free && st.pct >= HARD_PCT && adj ? Math.max(30, base + adj) : base;
     const { kind, label: kl } = kindOf(st, workout);
     out.push({ name, t: Math.round(b - a), w: Math.round(mean(ps)), wMax: Math.round(Math.max(...ps)),
       hr: hr.length ? Math.round(mean(hr)) : undefined, hrMax: hr.length ? Math.max(...hr) : undefined, cad: cad.length ? Math.round(mean(cad)) : undefined,
