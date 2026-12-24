@@ -30,3 +30,4 @@
 #fRecSheet .fest, #fTotSheet .fest { margin-top: 4px; } #fRecSheet .hall, #fTotSheet .hall { padding: 12px 0; }
 @media (max-width: 380px) { .fkey b { font-size: 18px; } .fkey em, .fkey span { font-size: 10px; } .fkeys { gap: 5px; } }
 button.fkey { font: inherit; color: inherit; cursor: pointer; } button.fkey:active { background: var(--ink-3); }
+@media (max-width: 340px) { .fkey b { font-size: 16px; } }
