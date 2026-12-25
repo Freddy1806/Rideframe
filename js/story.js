@@ -8,7 +8,7 @@
 // Ledger (kv 'story'): life (km, Hm, never expires, builds your village), day caps, week key + this week's points (weekWp,
 // the leaderboard), wallet wp = { earned, spent, owned, credited }. Structured workouts: no lines, no wizard, but everything counts.
 import { db } from './db.js';
-import { loadStep, ridePoints, splitOf, migrateLedger, earn, balanceOf, fmtWp, PARTS, WP, STR_DAY, STR_DAYS, EXERCISES, strengthPts, weekKey } from './wizpoints.js';
+import { loadStep, ridePoints, splitOf, migrateLedger, earn, earnedOf, balanceOf, fmtWp, PARTS, WP, STR_DAY, STR_DAYS, EXERCISES, strengthPts, weekKey } from './wizpoints.js';
 
 export const WHO = {
   wizard: { name: 'Wizard', icon: '🧙', color: '#6fb6ff' },
@@ -38,7 +38,7 @@ export async function loadLedger() {
   migrateLedger(L, wk); // before the roll-over: this week's old three-figure points still count
   if (L.week !== wk) { const last = L.pts && leaderOf(L.pts); L.colour = L.week ? last : null; L.lastPts = L.pts || null; L.week = wk; L.pts = zero(); L.weekWp = 0; L.newWeek = true; }
   L.pts ||= zero(); L.weekWp ||= 0;
-  const g = testGrant(); if (g != null) L.wp.grant = GRANT ??= g - (L.wp.earned - L.wp.spent); // once per page: buying lowers it
+  const g = testGrant(); if (g != null) L.wp.grant = GRANT ??= g - (earnedOf(L.wp) - L.wp.spent); // once per page: buying lowers it
   return L;
 }
 /** saves locally and to the account; under the ?wp test hook only locally and without the grant */

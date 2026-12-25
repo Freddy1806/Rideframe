@@ -119,12 +119,12 @@ export async function pushStory(L) {
 }
 /** the wallet from the server merged into this device's ledger (max earned, max spent, union owned); on a device that owned
  *  nothing yet, the worn shop items come back onto the rider. Then, and only when the account answered (so what other devices already
- *  credited is known), the watch rides on this device are paid (js/wizpoints.js creditActivities); the page shows event 'rf-points'. */
+ *  credited is known), the recorded rides on this device are paid (js/wizpoints.js creditActivities); the page shows event 'rf-points'. */
 async function syncStory(state) {
   const [{ loadLedger }, { mergeWallet, creditActivities }, { applyEquip, equipOf }] = await Promise.all([import('./story.js'), import('./wizpoints.js'), import('./shop.js')]);
   const L = await loadLedger(), s = await api('story').catch(() => null);
   if (s?.wallet) {
-    const had = L.wp.owned.length, m = mergeWallet(L.wp, s.wallet); Object.assign(L.wp, m);
+    const had = L.wp.owned.length, m = mergeWallet(L.wp, s.wallet); delete L.wp.credited; Object.assign(L.wp, m);
     if (s.week === L.week && +s.wp > (L.weekWp || 0)) L.weekWp = +s.wp;
     await db.kvSet('story', L.wp.grant != null ? { ...L, wp: { ...m } } : L);
     const look = state.settings.look;
@@ -139,7 +139,7 @@ async function syncStory(state) {
   if (paid.length) window.dispatchEvent(new CustomEvent('rf-points', { detail: paid }));
 }
 let pointsRun = null;
-/** the phone's start page after pullRides: the wallet both ways and new watch rides paid, one run at a time */
+/** the phone's start page after pullRides: the wallet both ways and new recorded rides paid, one run at a time */
 export function syncPoints() {
   if (!acc) return Promise.resolve();
   return pointsRun ||= (async () => syncStory({ settings: (await db.kvGet('settings').catch(() => null)) || {} }))().finally(() => { pointsRun = null; });

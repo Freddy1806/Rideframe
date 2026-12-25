@@ -236,7 +236,7 @@ export async function accountsApi(req, res, path) {
       const s = await readJSON(join(dir, 'story.json'), null), wk = weekKey();
       return send(res, 200, { week: wk, wp: weekWp(s, wk) || 0, wallet: s?.wallet ? cleanWallet(s.wallet) : null, equip: s?.equip ? cleanEquip(s.equip) : null }); }
     if (op === 'story' && req.method === 'PUT') { /* the week's points: the higher value wins, so a second device with an empty ledger never wipes them;
-      the wallet (Wizard points, 19.11.): max of earned and of spent, union of owned and of credited (paid watch rides); old clients send only { week, pts } */
+      the wallet (Wizard points, 19.11.): max of earned and of spent, union of owned and of credited (paid recorded rides); old clients send only { week, pts } */
       const b = await body(req, 6e4), wk = weekKey(), f = join(dir, 'story.json'), old = (await readJSON(f, null)) || {}, out = { ...old, at: Date.now() };
       if (b.week === wk) {
         const op0 = old.week === wk ? old.pts || {} : {}, pts = {};

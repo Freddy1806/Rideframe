@@ -201,7 +201,7 @@ function settings() {
   s.onclick = e => { if (e.target === s) { s.remove(); watchAsk = 0; checkWatch(); } }; draw();
 }
 let stv = null, stvMsg = ''; const stvHide = () => { try { return localStorage.getItem('rf-strava-hint') === 'off'; } catch { return false; } };
-addEventListener('rf-points', async e => flash((await import('./wizpoints.js')).creditText(e.detail))); // watch rides just paid (js/account.js syncStory)
+addEventListener('rf-points', async e => flash((await import('./wizpoints.js')).creditText(e.detail))); // recorded rides just paid (js/account.js syncStory)
 await load(); render(); nav('home');
 // handy.html#settings, #settings-watch, #settings-coach: Settings opened (and scrolled there) from the cards and the Today page's first steps
 const hashOpen = () => { const m = /^#settings(?:-(watch|coach))?$/.exec(location.hash); if (!m) return; history.replaceState(null, '', location.pathname + location.search); settings();
@@ -209,9 +209,9 @@ const hashOpen = () => { const m = /^#settings(?:-(watch|coach))?$/.exec(locatio
 addEventListener('hashchange', hashOpen); hashOpen();
 { const q = new URLSearchParams(location.search), d = q.get('plan'); // handy.html?plan=YYYY-MM-DD (old Training links): that day's planner
   if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) { history.replaceState(null, '', location.pathname); todayP?.then(t => t?.plan(q.get('add') ? 'day' : 'week', q.get('add') ? { day: d } : d)); } }
-const pull = () => acc && import('./account.js').then(async a => { const n = kraft.length, u = await a.syncNumbers().catch(() => null), m = await a.pullRides().catch(() => 0); await a.syncPoints().catch(() => {}); await a.syncKraft(); await load(); if (u || m || kraft.length !== n) render(); }).catch(() => {}); // strength from the watch or another device, activities the host imported from Strava (tools/strava-auto.mjs)
+const pull = () => acc && import('./account.js').then(async a => { const n = kraft.length, u = await a.syncNumbers().catch(() => null), m = await a.pullRides().catch(() => 0); await a.syncKraft(); await load(); if (u || m || kraft.length !== n) render(); await a.syncPoints(); }).catch(() => {}); // strength from the watch or another device, activities the host imported from Strava (tools/strava-auto.mjs)
 pull();
-const stravaIn = async force => { const m = await import('./actimport.js'), r = force ? await m.importStrava() : await m.autoImport(S); if (r?.added) { stvMsg = r.text.replace('.', ' from Strava.'); await load(); render(); } else if (force && r?.text) { stvMsg = r.text; render(); } };
+const stravaIn = async force => { const m = await import('./actimport.js'), r = force ? await m.importStrava() : await m.autoImport(S); if (r?.added) { stvMsg = r.text.replace('.', ' from Strava.'); await load(); render(); import('./account.js').then(a => a.syncPoints()).catch(() => {}); } else if (force && r?.text) { stvMsg = r.text; render(); } };
 import('./stravaup.js').then(async su => { stv = await su.stravaStatus(); if (stv.configured && (!stv.connected || !stv.canImport)) render(); else stravaIn(false); }).catch(() => {}); // new Strava activities, at most every 5 min
 document.addEventListener('click', async e => { if (e.target.closest?.('#hStravaX')) { try { localStorage.setItem('rf-strava-hint', 'off'); } catch {} return render(); } if (!e.target.closest?.('#hStrava')) return; const su = await import('./stravaup.js'), ok = await su.stravaConnect(!!stv?.connected); stv = await su.stravaStatus(); render(); if (ok && stv.canImport) stravaIn(true); });
 const again = () => { if (document.hidden) return; pull(); if (stv?.canImport) stravaIn(false).catch(() => {}); }; // back from the Strava app or back online: look again (at most every 5 min)

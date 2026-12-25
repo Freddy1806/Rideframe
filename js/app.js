@@ -153,6 +153,7 @@ async function stravaAuto() {
     await (await import('./actimport.js')).autoImport(state.settings);
     const fresh = (await db.all('rides').catch(() => [])).filter(r => !before.has(r.id) && r.source === 'strava').sort((x, y) => y.date - x.date);
     if (!fresh.length) return;
+    a?.syncPoints().catch(() => {}); // outdoor rides among them earn Wizard points
     stvNews = { n: fresh.length + (stvNews && Date.now() - stvNews.at < 36e5 ? stvNews.n : 0), names: [...fresh.map(r => r.workout || 'Activity'), ...(stvNews?.names || [])], at: Date.now() };
     await reload(); const t = `${fresh.length} new ${fresh.length === 1 ? 'activity' : 'activities'} from Strava`;
     if (state.view === 'history') history(); else toast(t, 4000);
@@ -185,7 +186,7 @@ export function toast(msg, ms = 2600) {
   setTimeout(() => t.remove(), ms);
 }
 
-window.addEventListener('rf-points', async e => toast((await import('./wizpoints.js')).creditText(e.detail), 5000)); // watch rides just paid (js/account.js syncStory)
+window.addEventListener('rf-points', async e => { toast((await import('./wizpoints.js')).creditText(e.detail), 5000); const b = $('#shopBalLib'); if (b) b.textContent = await (await import('./shop-ui.js')).shopLabel(); }); // recorded rides just paid (js/account.js syncStory)
 
 // ---------------- router ----------------
 export function go(view, arg) {
