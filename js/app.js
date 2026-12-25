@@ -185,6 +185,8 @@ export function toast(msg, ms = 2600) {
   setTimeout(() => t.remove(), ms);
 }
 
+window.addEventListener('rf-points', async e => toast((await import('./wizpoints.js')).creditText(e.detail), 5000)); // watch rides just paid (js/account.js syncStory)
+
 // ---------------- router ----------------
 export function go(view, arg) {
   state.view = view;

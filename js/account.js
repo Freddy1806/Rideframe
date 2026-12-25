@@ -114,13 +114,14 @@ export async function deleteKraftRemote(id) { if (acc) await api('kraft/' + id, 
 export async function pushStory(L) {
   if (!acc || !L?.week || L.wp?.grant != null) return; // the ?wp test hook never reaches the account
   const { equipOf } = await import('./shop.js'), look = (await db.kvGet('settings').catch(() => null))?.look;
-  const wallet = L.wp ? { earned: L.wp.earned, spent: L.wp.spent, owned: L.wp.owned } : undefined;
+  const wallet = L.wp ? { earned: L.wp.earned, spent: L.wp.spent, owned: L.wp.owned, credited: L.wp.credited } : undefined;
   await api('story', { method: 'PUT', body: JSON.stringify({ week: L.week, pts: L.pts, wp: L.weekWp || 0, wallet, equip: equipOf(look) }) }).catch(() => {});
 }
 /** the wallet from the server merged into this device's ledger (max earned, max spent, union owned); on a device that owned
- *  nothing yet, the worn shop items come back onto the rider */
+ *  nothing yet, the worn shop items come back onto the rider. Then, and only when the account answered (so what other devices already
+ *  credited is known), the watch rides on this device are paid (js/wizpoints.js creditActivities); the page shows event 'rf-points'. */
 async function syncStory(state) {
-  const [{ loadLedger }, { mergeWallet }, { applyEquip, equipOf }] = await Promise.all([import('./story.js'), import('./wizpoints.js'), import('./shop.js')]);
+  const [{ loadLedger }, { mergeWallet, creditActivities }, { applyEquip, equipOf }] = await Promise.all([import('./story.js'), import('./wizpoints.js'), import('./shop.js')]);
   const L = await loadLedger(), s = await api('story').catch(() => null);
   if (s?.wallet) {
     const had = L.wp.owned.length, m = mergeWallet(L.wp, s.wallet); Object.assign(L.wp, m);
@@ -129,7 +130,19 @@ async function syncStory(state) {
     const look = state.settings.look;
     if (!had && s.equip && look && !Object.keys(equipOf(look)).length) { const nl = applyEquip(look, s.equip, L.wp); if (JSON.stringify(nl) !== JSON.stringify(look)) { state.settings.look = nl; await db.kvSet('settings', state.settings); } }
   }
+  let paid = [];
+  if (s && L.wp.grant == null) {
+    paid = creditActivities(L, await db.all('rides').catch(() => []), { ftp: +state.settings.ftp || 0 });
+    await db.kvSet('story', L);
+  }
   await pushStory(L);
+  if (paid.length) window.dispatchEvent(new CustomEvent('rf-points', { detail: paid }));
+}
+let pointsRun = null;
+/** the phone's start page after pullRides: the wallet both ways and new watch rides paid, one run at a time */
+export function syncPoints() {
+  if (!acc) return Promise.resolve();
+  return pointsRun ||= (async () => syncStory({ settings: (await db.kvGet('settings').catch(() => null)) || {} }))().finally(() => { pointsRun = null; });
 }
 /** weekly leaderboard of all accounts on this host (null without an account) */
 export async function loadBoard() { return acc ? api('board').catch(() => null) : null; }
