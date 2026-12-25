@@ -36,6 +36,7 @@ const EXPECT = { voll: 'hr cad speed dist time avg grade', kompakt: 'hr cad spee
       await p.evaluate(async set => { const m = await import('/js/app.js'); Object.assign(m.state.settings, { ftp: 250, erg: true, wbView: 'big', hud: { preset: 'voll' }, eagle: false }, set); }, set);
       await p.click('.tab[data-view="library"]'); await p.click('.card[data-id="demo"]'); await p.waitForSelector('#workSel');
       await p.selectOption('#workSel', wid); await p.click('#rideBtn');
+      if (wid === 'ftp20' || wid === 'ramp') await p.click('.mwask [data-k="1"]'); // a test to the limit asks first (24.12.)
       await p.waitForFunction(() => window.__ride?.running && !document.querySelector('.countdown'), null, { timeout: 60000 });
       // a live trainer (FTMS data, no control point: the targets are kept in trainer.erg) and a heart rate from it
       await p.evaluate(() => { const r = window.__ride, t = r.state.trainer; r.eg = null; t.device = { gatt: { connected: true } }; t.mode = "ftms"; t.cp = { writeValueWithResponse: async () => {} }; t.data = { power: 150, cadence: 90, speed: 9, hr: 140 };
