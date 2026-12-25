@@ -3,8 +3,8 @@
 // that belong to the person (weight, FTP, heart rate) and the export of all data.
 import { db } from './db.js';
 import { fmtNum, esc } from './util.js';
-import { icon, applyTheme, MODES } from './theme.js';
-import { profileOf, loadOf, pmcAll, vo2, streak, bests, totals } from './fitness.js';
+import { icon, applyTheme } from './theme.js';
+import { profileOf, loadOf, vo2, streak } from './fitness.js';
 import { nav } from './nav.js';
 import { collapse } from './actimport.js';
 import { openNumbers } from './numbers-ui.js';
@@ -21,12 +21,10 @@ async function load() {
   pic = await db.kvGet('profilePic').catch(() => null);
   try { acc = (await import('./account.js')).account(); } catch {}
 }
-const paceT = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
-const formTxt = v => v > 15 ? 'very fresh' : v > 5 ? 'fresh' : v > -10 ? 'training' : v > -25 ? 'tired' : 'very tired';
 const level = p => { const L = [[0, 'Beginner'], [500, 'Active'], [2000, 'Fit'], [5000, 'Strong'], [10000, 'Very strong'], [20000, 'Elite']]; let i = 0; while (i < L.length - 1 && p >= L[i + 1][0]) i++; return { name: L[i][1], next: L[i + 1]?.[0] || null, from: L[i][0] }; };
 
 // 27.11. (owner: "totally overloaded, it overwhelms me"): the header, four key numbers in one row, the FTP estimate in one line, then short
-// rows that open the rest: My numbers (js/numbers-ui.js), Records & bests, Totals, Settings, Export. "My workouts" and the builder live on Workouts now.
+// rows that open the rest: My numbers (js/numbers-ui.js), Stats & records (js/statpage.js), Settings, Export. "My workouts" and the builder live on Workouts now.
 let extra = { vo2w: null, kg: null }; // the watch's VO2max and the newest weigh-in (signed in)
 const estSrc = est => { const u = Array.isArray(est?.sources) ? est.sources.filter(x => x?.used && x.kind === 'estimate' && x.label).map(x => x.label).slice(0, 3) : []; if (u.length) return u; const l = Array.isArray(est?.sources) ? est.sources.map(x => typeof x === 'string' ? x : x?.label || x?.what || x?.from || '').filter(Boolean).slice(0, 3) : []; return l; };
 function render() {
@@ -45,45 +43,14 @@ function render() {
     ${est && est.w !== ftp ? `<div class="fsug"><span><b>Estimated FTP ${est.w} W</b>${src.length ? `<small>based on ${src.map(esc).join(', ')}</small>` : ''}</span><button class="btn ghost ksmall" id="fFtp">Apply</button></div>` : !est && P.ftpEv?.floor > ftp ? `<div class="fsug"><span><b>FTP at least ${P.ftpEv.floor} W</b><small>your rides held that; a hard effort of 5 to 20 minutes gives an estimate</small></span></div>` : ''}
     <nav class="flinks" aria-label="Profile">
       ${link('personal', 'user', 'My numbers', 'FTP, max heart rate, weight, zones, tests', 'fSet')}
-      ${link('records', 'chart', 'Records &amp; bests', 'Power, run times, lifts, VO2max')}
-      ${link('totals', 'list', 'Totals', 'Fitness, hours and kilometres per sport')}
+      <a class="hrow hlink frow2" href="statistik.html" id="fStat">${icon('chart', 'rico')}<div><b>Stats &amp; records</b><small>Fitness, bests, totals per sport</small></div><i>›</i></a>
       <a class="hrow hlink frow2" href="handy.html#settings">${icon('gear', 'rico')}<div><b>Settings</b><small>Appearance, Strava, watch, scale, coach</small></div><i>›</i></a>
       <button type="button" class="hrow hlink frow2" id="fExport">${icon('other', 'rico')}<div><b>Export</b><small>All your data as one file</small></div><i>›</i></button></nav>`;
   $('#fPic').onclick = () => $('#fFile').click();
   $('#fFile').onchange = async e => { const f = e.target.files[0]; if (!f) return; pic = await shrink(f).catch(() => null); if (pic) { await db.kvSet('profilePic', pic).catch(() => {}); render(); } };
-  el.querySelectorAll('[data-open]').forEach(b => b.onclick = () => ({ personal: dataSheet, records: recordsSheet, totals: totalsSheet })[b.dataset.open]());
+  el.querySelectorAll('[data-open]').forEach(b => b.onclick = dataSheet);
   const fb = $('#fFtp'); if (fb) fb.onclick = async () => { S = await saveNumbers({ ftp: est.w, ftpSrc: 'rides', ftpSrcAt: Date.now() }); render(); };
   $('#fExport').onclick = exportAll;
-}
-const sheet = (id, html) => { document.getElementById(id)?.remove(); const s = document.createElement('div'); s.className = 'psheet'; s.id = id; s.innerHTML = `<div class="psheetin">${html}<div class="pfoot"><button class="btn" data-ok>Done</button></div></div>`;
-  s.onclick = e => { if (e.target === s || e.target.closest('[data-ok]')) s.remove(); }; document.body.append(s); return s; };
-const row = (l, v, s = '') => `<div class="prow2"><span>${l}</span><b>${v}</b>${s ? `<small>${s}</small>` : ''}</div>`;
-function recordsSheet() {
-  const P = profileOf(S, acts), V = vo2(acts, P), B = bests(acts), d = t => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-  sheet('fRecSheet', `<div class="label">Records &amp; bests</div><section class="fest">
-    ${row('Best 20 min power', B.p20 ? `${Math.round(B.p20)} W` : '–')}${row('Best 5 min power', B.p5 ? `${Math.round(B.p5)} W` : '–')}${row('Longest ride', B.longest ? `${fmtNum(B.longest.distance / 1000, 1)} km` : '–', B.longest ? d(B.longest.date) : '')}
-    ${[1, 5, 10].map(n => row(`Run ${n} km`, B.run[n] ? paceT(B.run[n].t) : '–', B.run[n] ? d(B.run[n].date) : '')).join('')}
-    ${row('Threshold pace', P.runThr ? `≈ ${paceT(1000 / P.runThr)} /km` : '–')}
-    ${row('VO2max bike', extra.vo2b ? `${extra.vo2b} watch` : V.bike ? `≈ ${fmtNum(V.bike.v, 0)}` : '–', V.bike ? `estimate from ${esc(V.bike.from)}` : '')}${row('VO2max run', extra.vo2r ? `${extra.vo2r} watch` : V.run ? `≈ ${fmtNum(V.run.v, 0)}` : '–', V.run ? `estimate from ${esc(V.run.from)}` : '')}
-    ${B.lifts.map(([n, v]) => row(esc(n), `${fmtNum(v, 1)} kg`, 'estimated 1RM')).join('')}${row('Strength records', B.prs ? `🏆 ${B.prs}` : '–')}</section>
-    <a class="hall" href="statistik.html">All stats: weeks, intervals, heart rate vs power ›</a>`);
-}
-function totalsSheet() {
-  const P = profileOf(S, acts), pm = pmcAll(acts, P, 90), now = pm[pm.length - 1] || { ctl: 0, atl: 0, tsb: 0 }, ago = pm[Math.max(0, pm.length - 29)] || now, T = totals(acts);
-  const stat = (v, l, s = '') => `<div><b>${v}</b><small>${l}</small>${s ? `<em class="wd">${s}</em>` : ''}</div>`;
-  const hrs = s => fmtNum(s / 3600, s >= 36000 ? 0 : 1) + ' h';
-  sheet('fTotSheet', `<div class="label">Totals</div>
-    <div class="kstats k3">${stat(fmtNum(now.ctl, 0), 'Fitness', `${now.ctl - ago.ctl >= 0 ? '▲ +' : '▼ −'}${fmtNum(Math.abs(now.ctl - ago.ctl), 0)} in 4 weeks`)}${stat(fmtNum(now.atl, 0), 'Fatigue', '7 days')}${stat((now.tsb > 0 ? '+' : '') + fmtNum(now.tsb, 0), 'Form', formTxt(now.tsb))}</div>
-    ${pmChart(pm)}
-    <section class="fest">${Object.entries(T).sort((a, b) => b[1].sec - a[1].sec).map(([k, t]) => row(esc(MODES[k]?.name || k), hrs(t.sec), `${t.n}×${t.m ? ` · ${fmtNum(t.m / 1000, 0)} km` : ''}${t.gain ? ` · ${fmtNum(t.gain)} m climb` : ''}`)).join('') || '<p class="hint">Nothing recorded yet.</p>'}</section>`);
-}
-/** fitness (line) and form (bars up/down) of the last 90 days */
-function pmChart(pm) {
-  if (pm.length < 2 || !pm.some(p => p.load > 0)) return '<p class="hint">After your first sessions you will see your fitness trend here.</p>';
-  const W = 320, H = 96, hi = Math.max(10, ...pm.map(p => Math.max(p.ctl, p.atl))), x = i => i / (pm.length - 1) * W, y = v => H - 4 - v / hi * (H - 12);
-  const line = k => pm.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p[k]).toFixed(1)}`).join('');
-  return `<svg class="kchart fpm" viewBox="0 0 ${W} ${H}" role="img" aria-label="Fitness and fatigue, 90 days"><path d="${line('atl')}" class="fatl"/><path d="${line('ctl')}" class="kline"/></svg>
-    <div class="fleg"><span><i class="l1"></i>Fitness</span><span><i class="l2"></i>Fatigue</span><span>last 90 days</span></div>`;
 }
 /** picture -> square 256 px JPEG data URL (stays on this device) */
 function shrink(file) { return new Promise((ok, no) => { const im = new Image(); im.onload = () => { const c = document.createElement('canvas'); c.width = c.height = 256; const s = Math.min(im.width, im.height);

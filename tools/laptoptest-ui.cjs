@@ -48,7 +48,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     };
     const go = async (p, view, sel) => { await p.goto(BASE + Q + view); await p.waitForSelector(sel); await p.locator(sel).first().scrollIntoViewIfNeeded(); };
     const easyPart = async () => {
-      await easyFrom('laptop, History', async p => { await go(p, 'history', '.dtest a'); await shot(p, 'laptop_history'); await p.click('.dtest a'); }, LAP, 'laptop');
+      await easyFrom('laptop, History', async p => { await go(p, 'history', '#dTest'); await shot(p, 'laptop_history'); await p.click('#dTest'); await p.click('[data-wid=easy] a'); }, LAP, 'laptop');
       await easyFrom('laptop, Training', async p => { await go(p, 'training', '[data-wid=easy]'); const tc = await p.$eval('[data-wid=easy] a', e => [getComputedStyle(e).color, getComputedStyle(e).backgroundColor]); ok('Training: the Start label is readable', tc[0] !== tc[1], tc.join(' on ')); await shot(p, 'laptop_training'); await p.click('[data-wid=easy] a'); });
       await easyFrom('laptop, route page', async p => { await go(p, 'detail&id=demo', '#workSel'); ok('route page: the tests under one heading, easy first', (await p.$$eval('#workSel optgroup[label="Fitness test"] option', o => o.map(x => x.value))).join() === 'easy,ramp,ftp20');
         await p.selectOption('#workSel', 'easy'); ok('route page: a test cannot be customised', !(await p.isVisible('#wCustom'))); await shot(p, 'laptop_strecke'); await p.click('#rideBtn'); });
@@ -58,7 +58,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     const limitPart = async () => {
       const p = await phone(false, LAP); await p.goto(`${BASE}/pure.html`); await set(p, DAD);
       const none = async () => { await wait(400); return !(await p.$('#hWork')) && !/pure/.test(p.url()); };
-      for (const id of ['ramp', 'ftp20']) { await go(p, 'history', `[data-test=${id}]`); await p.click(`[data-test=${id}]`); await p.waitForSelector('.mwask'); ok(`${id}: asks first, says it does not stop at a heart rate`, /to your limit/.test(await p.textContent('.mwask')) && /does not stop at a heart rate/.test(await p.textContent('.mwask')));
+      for (const id of ['ramp', 'ftp20']) { await go(p, 'training', `[data-go=${id}]`); await p.click(`[data-go=${id}]`); await p.waitForSelector('.mwask'); ok(`${id}: asks first, says it does not stop at a heart rate`, /to your limit/.test(await p.textContent('.mwask')) && /does not stop at a heart rate/.test(await p.textContent('.mwask')));
         if (id === 'ramp') await shot(p, 'laptop_nachfrage'); await p.keyboard.press('Escape'); ok(`${id}: Escape starts nothing`, await none()); }
       await go(p, 'training', '[data-go=ramp]'); await p.click('[data-go=ramp]'); await p.click('.mwask [data-k="0"]'); await p.waitForURL(/pure\.html\?workout=easy/); ok('ramp: "Easy test instead" opens the easy test', true);
       await go(p, 'detail&id=demo', '#workSel'); await p.selectOption('#workSel', 'ramp'); await p.click('#rideBtn'); await p.waitForSelector('.mwask'); await p.click('.mwask [data-k="1"]');

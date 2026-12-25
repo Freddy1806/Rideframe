@@ -228,3 +228,8 @@ body.handy, body.kraft, body.outdoor { height: auto; min-height: 100dvh; overflo
   .pctl .pval b { font-size: clamp(26px, 3.6vh, 42px); }
   .pfoot button { font-size: clamp(14px, 1.9vh, 20px); }
 }
+
+.ptop [hidden] { display: none; } .pzoom[data-z] { font-size: 11px; letter-spacing: 0; padding: 0 12px; }
+.tinfo summary { cursor: pointer; color: var(--muted); font-size: 13px; padding: 6px 0; } .tinfo .phint { margin-top: 2px; }
+.pdots .pzoom { flex: none; } .pdots .pdotrow { flex: 1 1 0; min-width: 0; } .pfoot .btn:disabled { opacity: .45; }
+@media (max-width: 360px) { .pdots { gap: 4px; } .pdots .pzoom { min-width: 0; padding: 0 9px; letter-spacing: 0; } .pdots .pdotrow { gap: 0; } }

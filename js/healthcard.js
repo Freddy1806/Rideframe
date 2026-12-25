@@ -46,7 +46,7 @@ export function rhrCompare(days) {
 export const WATCH = ['ss', 'bb', 'rt', 'st', 'rhr', 'v2r', 'v2b', 'ts', 'rr', 'spo2', 'steps'];
 export const watchDays = days => (days || []).filter(d => WATCH.some(k => d[k] != null));
 /** data = GET /api/account/health ({ days: newest first, latest }) or null (signed out: nothing) */
-export function renderHealthCard(el, data, { now = Date.now() } = {}) {
+export function renderHealthCard(el, data, { now = Date.now(), hero = false } = {}) { // hero: on Today, where the ring above shows body battery and resting HR already
   if (!el) return; if (!data) { el.innerHTML = ''; return; }
   style();
   const days = watchDays(data.days), L = data.latest || {};
@@ -55,12 +55,13 @@ export function renderHealthCard(el, data, { now = Date.now() } = {}) {
   const tile = (label, v, unit, sub = '', cls = '') => tiles.push(`<div class="hct"><span>${label}</span><b>${v}${unit ? `<small> ${unit}</small>` : ''}</b>${sub ? `<em class="${cls}">${sub}</em>` : ''}</div>`);
   const from = k => L[k] && L[k].day !== top.day ? ago(L[k].day, now) : staleTime(L[k], now, k);
   if (L.ss) tile('Sleep score', L.ss.v, '', from('ss') || word(L.ss.v, WORDS.ss));
-  if (L.bb) tile('Body battery', L.bb.v, '', from('bb') || word(L.bb.v, WORDS.bb));
+  if (L.bb && !hero) tile('Body battery', L.bb.v, '', from('bb') || word(L.bb.v, WORDS.bb));
   const R = rhrCompare(days);
-  if (R) tile('Resting HR', R.v, 'bpm', R.d == null ? 'first day' : R.d === 0 ? '= 7 days' : `${R.d > 0 ? '+' : '−'}${Math.abs(R.d)} vs 7 days`, R.d != null && R.d <= 0 ? 'hcgood' : '');
+  if (R && !hero) tile('Resting HR', R.v, 'bpm', R.d == null ? 'first day' : R.d === 0 ? '= 7 days' : `${R.d > 0 ? '+' : '−'}${Math.abs(R.d)} vs 7 days`, R.d != null && R.d <= 0 ? 'hcgood' : '');
   if (L.rt) { const h = Math.round(L.rt.v / 60); tile('Recovery', L.rt.v ? (h >= 1 ? h : '<1') : '0', 'h', from('rt') || (L.rt.v ? 'to recover' : 'recovered'), L.rt.v ? '' : 'hcgood'); }
-  if (L.v2r || L.v2b) tile('VO2max', L.v2r ? L.v2r.v : L.v2b.v, '', L.v2r && L.v2b ? `run · bike ${L.v2b.v}` : L.v2r ? 'running' : 'cycling');
+  if ((L.v2r || L.v2b) && !hero) tile('VO2max', L.v2r ? L.v2r.v : L.v2b.v, '', L.v2r && L.v2b ? `run · bike ${L.v2b.v}` : L.v2r ? 'running' : 'cycling');
   if (L.st && tiles.length < 6) tile('Stress', L.st.v, '', from('st') || word(L.st.v, WORDS.st));
+  if (hero && !tiles.length) { el.innerHTML = ''; return; }
   const when = fresh ? `today ${hm(top.last)}` : ago(top.day, now);
   el.innerHTML = `<section class="hcard" aria-label="Recovery values from your Garmin watch, ${esc(when)}"><div class="hchead"><span class="hcico" aria-hidden="true">${ICON}</span>
     <div><span class="label">Recovery</span><small>Garmin watch · ${esc(when)}${L.ts ? ' · ' + esc(L.ts.v) : ''}</small></div></div>

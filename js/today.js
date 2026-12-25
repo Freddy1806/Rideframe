@@ -18,7 +18,7 @@ import { sleepInfo, connectSleep, autoSync } from './sleepsync.js';
 const DAY = 864e5, $ = (s, r = document) => r.querySelector(s);
 const KIND_ICON = { ride: 'ride', run: 'run', strength: 'kraft', rest: 'rest', other: 'other' };
 const kindIcon = (k, cls) => k === 'rest' ? `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>` : icon(KIND_ICON[k] === 'kraft' ? 'kraft' : KIND_ICON[k] || 'other', cls);
-const kindMode = k => k === 'strength' ? 'kraft' : k === 'ride' ? 'ride' : k === 'run' ? 'run' : 'other';
+const kindMode = (k, ref) => k === 'strength' ? 'kraft' : k === 'ride' ? (ref ? 'trainer' : 'ride') /* a planned workout starts on the Indoor page: its colour */ : k === 'run' ? 'run' : 'other';
 const fresh = (day, now) => { if (!day) return false; const [y, m, d] = day.split('-').map(Number); return (new Date(now).setHours(0, 0, 0, 0) - new Date(y, m - 1, d).getTime()) / DAY <= 1; }; // today's or yesterday's value
 
 /** the readiness inputs from the account's health answer and the activities: only fresh values, form and yesterday only with recent training */
@@ -69,12 +69,12 @@ export function planHTML({ entries = null, acts = [], r = null, form = null, acc
   const T = (entries || []).filter(e => e.day === today), actDays = new Map(); for (const a of acts) { const k = dayKey(a.date); actDays.set(k, (actDays.get(k) || 0) + 1); }
   const doneAct = e => e.done && acts.find(a => String(a.id) === String(e.done) || 'watch-' + a.watch === e.done);
   const meta = (e, sh) => [KIND_NAME[e.kind], e.minutes ? `${e.minutes} min` : sh?.min ? `${sh.min} min` : '', e.by === 'coach' ? 'from your coach' : ''].filter(Boolean).join(' · ');
-  const big = e => { const href = startHref(e), d = doneAct(e), m = kindMode(e.kind), sh = shape(e);
+  const big = e => { const href = startHref(e), d = doneAct(e), m = kindMode(e.kind, e.ref), sh = shape(e);
     return `<div class="tdplan tdbig${e.done ? ' tddone' : ''}" style="--mc:${MODES[m].color};--mcl:${MODES[m].light}">
       <div class="tdbt"><span class="tdpi">${kindIcon(e.kind, 'tdpico')}</span><div class="tdpt"><b>${esc(e.title)}</b><small>${meta(e, sh)}</small></div></div>
       ${sh?.svg ? `<div class="tdshape" aria-hidden="true">${sh.svg}</div>` : ''}${e.note ? `<p class="tdnote">${esc(e.note)}</p>` : ''}
       ${e.done ? `<a class="tdok" href="${d ? 'aktivitaeten.html?open=' + encodeURIComponent(keyOf(d)) : 'aktivitaeten.html'}">${svg('<path d="m5 12 5 5 9-10"/>')}Done</a>` : href ? `<a class="btn tdstart" href="${href}">Start</a>` : ''}</div>`; };
-  const small = e => { const href = startHref(e), m = kindMode(e.kind);
+  const small = e => { const href = startHref(e), m = kindMode(e.kind, e.ref);
     return `<div class="tdplan${e.done ? ' tddone' : ''}" style="--mc:${MODES[m].color};--mcl:${MODES[m].light}"><span class="tdpi">${kindIcon(e.kind, 'tdpico')}</span><div class="tdpt"><b>${esc(e.title)}</b><small>${meta(e, shape(e))}</small></div>
       ${e.done ? `<span class="tdok">${svg('<path d="m5 12 5 5 9-10"/>')}Done</span>` : href ? `<a class="btn ghost tdstart" href="${href}">Start</a>` : ''}</div>`; };
   const none = () => { const s = suggestion(r, form);

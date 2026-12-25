@@ -83,7 +83,7 @@ const BTN = { A: 0, B: 1, up: 12, down: 13, left: 14, right: 15 };
     // ---- a low balance: Buy disabled, missing points shown ----
     await p.goto(BASE + '/?desktop&noprofile&laptest&wp=350'); await p.waitForSelector('#shopBtnLib'); await p.click('#shopBtnLib'); await p.waitForSelector('.shopcard');
     const cr = p.locator('[data-item="crown"] button');
-    ok(await cr.isDisabled() && /Not enough points · 2 150 missing/.test(await cr.textContent()), 'low balance: crown button disabled, "2 150 missing"', await cr.textContent());
+    ok(await cr.isDisabled() && /2\s150 more needed/.test(await cr.textContent()), 'low balance: crown button disabled, "2 150 missing"', await cr.textContent());
     ok(await p.locator('[data-buy="eagle-feather"]').isEnabled(), 'the feather (300) can still be bought');
     ok(await p.locator('[data-item="crown"][tabindex="0"]').count() === 1, 'a card with a disabled button is itself a pad stop');
 

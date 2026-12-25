@@ -336,8 +336,8 @@ function render() {
   el.innerHTML = `
   <header class="ptop">
     <a class="pback" href="${appHome()}" title="Back to app">‹</a><div class="pbrand"><b>RIDEFRAME </b><span>Indoor</span></div>
-    <button class="ppill ${trainer.connected || DEMO ? 'on' : ''}" id="pTr"><i></i><span class="pname">${DEMO ? 'Demo' : trainer.connected ? esc(trainer.device?.name || 'Trainer') : trainer.rejoining ? 'Reconnecting …' : 'Trainer'}</span></button>
-    <button class="ppill ${sensOn() ? 'on' : ''}" id="pSens"><i></i>Sensors</button>
+    <button ${freeReady() && !DEMO ? 'hidden ' : ''}class="ppill ${trainer.connected || DEMO ? 'on' : ''}" id="pTr"><i></i><span class="pname">${DEMO ? 'Demo' : trainer.connected ? esc(trainer.device?.name || 'Trainer') : trainer.rejoining ? 'Reconnecting …' : 'Trainer'}</span></button>
+    <button ${freeReady() && !DEMO ? 'hidden ' : ''}class="ppill ${sensOn() ? 'on' : ''}" id="pSens"><i></i>Sensors</button>
     <button class="pgear" id="pSetBtn" title="Settings" aria-label="Settings">${icon('gear', 'gico')}</button>
   </header>
   ${!bleOk && !DEMO ? `<div class="pnote">${BT_HELP}</div>` : ''}
@@ -349,9 +349,9 @@ function render() {
     <div class="pzbar"><i id="pZbar"></i></div>
   </section>
   <section class="ptiles n${pg().show}">${pg().tiles.slice(0, pg().show).map((k, i) => `<button class="ptile" data-t="${i}"><span class="label">${M[k]?.l || k}</span><b data-k="${k}">–</b><small>${M[k]?.u || ''}</small></button>`).join('')}</section>
-  <nav class="pdots" id="pDots" aria-label="Screens"><button class="pzoom" data-z="-1" aria-label="Fewer, bigger fields" ${pg().show <= 0 ? 'disabled' : ''}>−</button>
+  <nav class="pdots" id="pDots" aria-label="Screens"><button class="pzoom" data-z="-1" aria-label="Fewer, bigger fields" ${pg().show <= 0 ? 'disabled' : ''}>Fewer</button>
     <span class="pdotrow">${P.pages.map((_, i) => `<button class="pdot ${i === P.page ? 'on' : ''}" data-pg="${i}" aria-label="Screen ${i + 1}"></button>`).join('')}</span>
-    <button class="pzoom" data-z="1" aria-label="More fields" ${pg().show >= pg().tiles.length ? 'disabled' : ''}>+</button><button class="pzoom pedit" id="pEdit" aria-label="Edit screens">Edit</button></nav>
+    <button class="pzoom" data-z="1" aria-label="More fields" ${pg().show >= pg().tiles.length ? 'disabled' : ''}>More</button><button class="pzoom pedit" id="pEdit" aria-label="Edit screens">Edit</button></nav>
   </div>
   <section class="pmode">
     <div class="pseg"${(testOn() && R.state !== 'ready') || (freeReady() && !DEMO) ? ' hidden' : ''}>${[['erg', 'ERG'], ['grade', 'Grade'], ['work', 'Workout']].map(([k, n]) => `<button class="${P.mode === k ? 'on' : ''}" data-m="${k}">${n}</button>`).join('')}</div>
@@ -359,7 +359,7 @@ function render() {
   </section>
   <footer class="pfoot">
     ${R.state === 'run' ? `<button class="btn ghost" id="pPause">Pause</button>${testOn() ? '<button class="btn" id="pTestEnd">End test</button>' : `<button class="btn ghost" id="pLap">Lap</button>${P.mode === 'work' && !R.wDone ? '<button class="btn ghost" id="pNext">Next step</button>' : ''}`}`
-      : `<button class="btn" id="pStart"${freeReady() && !DEMO && !trainer.connected ? ' disabled' : ''}>${R.state === 'pause' ? 'Resume' : 'Start'}</button>${R.state === 'pause' ? '<button class="btn ghost" id="pEnd">Finish</button>' : ''}`}
+      : `<button class="btn" id="pStart"${freeReady() && !DEMO && !trainer.connected ? ' disabled' : ''}>${R.state === 'pause' ? 'Resume' : freeReady() && !DEMO && !trainer.connected ? 'Connect trainer first' : 'Start'}</button>${R.state === 'pause' ? '<button class="btn ghost" id="pEnd">Finish</button>' : ''}`}
   </footer>
   <div class="pflash" id="pflash"></div>`;
   wire(); paint(); fitRO.disconnect(); fitRO.observe($('.ptiles'));

@@ -1240,3 +1240,10 @@ html.rf-lite .wbar { background: rgba(11,11,11,.84); }
 .rpbest { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 14px; } .rpbest div { display: grid; gap: 4px; } .rpbest b { font-size: 28px; font-weight: 900; } .rpbest small { color: var(--muted); }
 .rpacts { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 40px; } .rpacts span { flex: 1; } .rpacts a { text-decoration: none; }
 @media (max-width: 760px) { .rprow { grid-template-columns: minmax(0, 1fr) auto 16px; padding: 10px 14px; } .rprow span:nth-child(1), .rprow span:nth-child(4), .rprow span:nth-child(5) { display: none; } .rpnums { gap: 10px 22px; } .rpnums b { font-size: 26px; } .rpcard, .rpcharts { padding: 14px; } .rpz { grid-template-columns: 24px 78px minmax(0, 1fr) 58px; } }
+
+/* one task, one place (25.12.): the second big entry on the start page, more options on the route page, other sports under the workouts */
+.freeride { width: 100%; box-sizing: border-box; font: inherit; text-align: left; cursor: pointer; } .freeride.second { border-color: var(--line-2); margin-top: -6px; } .freeride.second:hover { border-color: var(--accent); }
+.moreopt { margin-top: 12px; border-top: 1px solid var(--line); } .moreopt summary { padding: 12px 0 2px; cursor: pointer; font-weight: 700; color: var(--muted); } .moreopt summary:hover, .moreopt[open] summary { color: var(--paper); }
+.moresports { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 32px; padding-top: 20px; border-top: 1px solid var(--line); } .moresports a { text-decoration: none; }
+.avatar-modal input[type=range] { accent-color: var(--accent); } .avright .mhead h2 { font-size: 30px; }
+.moreopt:not([open]) > :not(summary) { display: none; }

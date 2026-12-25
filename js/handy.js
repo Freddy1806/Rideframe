@@ -48,7 +48,7 @@ function render() {
     ${stv?.configured && (stv.connected ? !stv.canImport : !stvHide()) ? `<button class="hstrava" id="hStrava">${stv.connected ? '' : '<i id="hStravaX" role="button" aria-label="Hide">✕</i>'}<b>${stv.connected ? 'Strava import is off' : 'Strava is not connected'}</b><small>${stv.connected ? 'Tap to reconnect and allow reading your activities, then everything you upload to Strava shows up here.' : 'Tap to connect, then everything you upload to Strava shows up here.'}</small></button>` : stvMsg ? `<p class="hint" role="status">${esc(stvMsg)}</p>` : ''}
     ${installEvt && !window.__rfNative ? `<button class="btn ghost" id="hInstall">Install as app</button>` : ''}
     <div class="tdhello" id="hHello"></div><div id="hHero"></div><div id="hPlan"></div>
-    <nav class="hmodes hstart" aria-labelledby="hRecH"><h2 class="label" id="hRecH">Record</h2><div>${['ride', 'run', 'trainer', 'world', 'kraft'].map(card).join('')}</div></nav>
+    <nav class="hmodes hstart" aria-labelledby="hRecH"><h2 class="label" id="hRecH">Start</h2><div>${['ride', 'run', 'trainer', 'world', 'kraft'].map(card).join('')}</div></nav>
     <div id="hOv"></div>`;
   const again = async () => { await load(); render(); };
   const ctx = { acts: D.acts, P: D.P, S, acc, openAct: a => detail(a, D.P, again), signIn: () => $('#hAcc').click(),
@@ -149,12 +149,11 @@ function settings() {
       <h3 class="ksec">Friends &amp; riding now</h3>
       ${acc ? `<label class="prow">Show me as online<input id="tLive" type="checkbox" class="toggle" ${S.liveShow !== false ? 'checked' : ''}></label>
       <label class="prow">Friends can join me without asking<input id="tLiveAuto" type="checkbox" class="toggle" ${S.liveAuto !== false ? 'checked' : ''}></label>
-      <p class="phint" id="tLiveHint">Friends see a green dot while RIDEFRAME is open, and your route and kilometre while you ride in the 3D world. Off for joining = a short question in the ride first. Applies on every device.</p>`
+      <details class="tinfo" id="tLiveHint"><summary>What friends see</summary><p class="phint">A green dot while RIDEFRAME is open, and your route and kilometre while you ride in the 3D world. Off for joining = a short question in the ride first. Applies on every device.</p></details>`
       : '<p class="phint">Sign in to see which friends are riding right now and to show up for them.</p>'}
       <h3 class="ksec">Devices</h3>
-      <p class="phint">For indoor rides, the smart trainer, heart rate strap and Zwift Click connect on the Indoor page (Indoor trainer → Sensors). Bluetooth does not carry over from page to page, so connect them there.</p>
       <a class="hrow hlink" href="pure.html#sensors" id="tDev"><div><b>Indoor trainer: Sensors</b><small>Trainer, heart rate, Zwift Click</small></div><i>›</i></a>
-      <p class="phint">Click v2: open it in the Zwift app once a day, or it drops after a minute.</p>
+      <details class="tinfo"><summary>Zwift Click v2 drops out?</summary><p class="phint">Open it in the Zwift app once a day, or it drops after a minute.</p></details>
       <a class="hrow hlink" href="remote.html?auto" id="tRemote"><div><b>Remote</b><small>Control RIDEFRAME on your laptop with this phone</small></div><i>›</i></a>
       <h3 class="ksec" id="tWatchSec">Watch</h3>
       <div id="tWatch"></div><div id="tWcfg"></div><div id="tMcp"></div>

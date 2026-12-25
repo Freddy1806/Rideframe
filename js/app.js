@@ -203,9 +203,9 @@ export function go(view, arg) {
 /** own workouts in the routes feed (Freddy 16.11.): start right here, build and edit in the Training tab */
 function myWorkoutsRow() {
   const my = allWorkouts().filter(w => w.mine);
-  return `<div class="mywk"><div class="mywkhead"><h2 class="section">My workouts</h2><button class="btn ghost small" data-wtab="1">${my.length ? 'Edit' : '+ Build workout'}</button></div>
-    ${my.length ? `<div class="wgrid">${my.map(w => `<div class="panel wcard"><div class="label">${Math.round(workoutDuration(w) / 60)} min</div><h3>${esc(w.name)}</h3>${workoutSVG(w)}<button class="btn small" data-wgo="${w.id}">Start ▸</button></div>`).join('')}</div>`
-      : '<p class="hint">Build your own blocks in the Training tab or adjust a standard workout. They will then show up here.</p>'}</div>`;
+  if (!my.length) return ''; // building one has its home on the Workouts page
+  return `<div class="mywk"><div class="mywkhead"><h2 class="section">My workouts</h2><button class="btn ghost small" data-wtab="1">Edit</button></div>
+    <div class="wgrid">${my.map(w => `<div class="panel wcard"><div class="label">${Math.round(workoutDuration(w) / 60)} min</div><h3>${esc(w.name)}</h3>${workoutSVG(w)}<button class="btn small" data-wgo="${w.id}">Start ▸</button></div>`).join('')}</div></div>`;
 }
 function library() {
   const routes = allRoutes();
@@ -213,15 +213,15 @@ function library() {
   <section class="view">
     <div id="live" class="live" aria-live="polite"></div>
     <a class="freeride" id="freeRide" href="pure.html?free"><span><b class="display">Ride free</b><small>No route, just numbers</small></span><span class="btn">Go ▸</span></a>
+    <button type="button" class="freeride second" id="goWork"><span><b class="display">Ride a workout</b><small>The trainer holds the watts</small></span><span class="btn ghost">Choose ▸</span></button>
     <div id="islandHero"></div>
     <div class="view-head">
       <div>
-        <div class="label">Library</div>
-        <h1 class="display" style="margin-top:14px">Your<br>routes</h1>
+        <h1 class="display">Routes</h1>
         <div class="meta">${routes.length} ${routes.length === 1 ? 'route' : 'routes'} · ${fmtKm(routes.reduce((s, r) => s + r.track.length, 0))} km · ${fmtNum(routes.reduce((s, r) => s + r.track.gain, 0))} m climbing</div>
       </div>
       <div class="libside"><div id="rmMiniBox"></div>
-      <div class="libacts"><button class="btn ghost" id="wishBtnLib" hidden>Wish list</button><button class="btn ghost" id="lookBtnLib">My rider</button><button class="btn ghost" id="groupBtnLib">Ride together</button><button class="btn" id="uploadBtn">＋ Upload route</button><button class="btn ghost" id="shopBtnLib" title="Spend your Wizard points on looks for your rider">Shop <span class="shopbtnbal" id="shopBalLib">🧙</span></button></div></div>
+      <div class="libacts"><button class="btn ghost" id="wishBtnLib" hidden>Wish list</button><button class="btn ghost" id="lookBtnLib">My rider</button><button class="btn ghost" id="groupBtnLib">Ride together</button><button class="btn ghost" id="shopBtnLib" title="Spend your Wizard points on looks for your rider">Shop <span class="shopbtnbal" id="shopBalLib">🧙</span></button></div></div>
     </div>
     <div id="board" hidden></div>
     ${myWorkoutsRow()}
@@ -230,11 +230,12 @@ function library() {
       <button class="add-card" id="addCard">
         <div class="plus">+</div>
         <div><h3 class="display">Drop a GoPro<br>video here</h3>
-        <p>MP4 straight from the GoPro with GPS. Select several chapters (GX01…, GX02…) together. Optionally with a GPX file.</p></div>
+        <p>MP4 with GPS, several chapters at once, or a GPX file</p></div>
       </button>
     </div>
   </section>`;
-  $('#uploadBtn').onclick = $('#addCard').onclick = () => $('#fileInput').click();
+  $('#goWork').onclick = () => go('training');
+  $('#addCard').onclick = () => $('#fileInput').click();
   miniRemote($('#rmMiniBox')); // phone remote: the QR code is simply there (js/remotepad.js)
   $('#groupBtnLib').onclick = () => groupModal({ startRide });
   $('#lookBtnLib').onclick = () => import('./avatar-ui.js').then(x => x.avatarModal());
@@ -416,38 +417,32 @@ function detail(id) {
         </div>
         <div class="panel workout-pick" style="margin-top:22px">
           <div class="field" style="border:0;padding:0;gap:10px;flex-wrap:wrap;justify-content:flex-start">
-            <span class="label" style="min-width:130px">Training</span>
-            <span class="mwpick"><select id="workSel" style="width:auto">${workoutOptions(id)}</select><button type="button" class="btn ghost small" id="wCustom" title="Adjust the chosen workout for this route and save it under your name">Customise</button><button type="button" class="mwlink" id="wMine" title="All your personal workouts and your FTP, in the profile">My workouts</button></span>
+            <span class="label" style="min-width:130px">Workout</span>
+            <span class="mwpick"><select id="workSel" style="width:auto">${workoutOptions(id)}</select><button type="button" class="btn ghost small" id="wCustom" title="Adjust the chosen workout for this route and save it under your name">Customise</button></span>
             <label style="display:flex;gap:8px;align-items:center;margin-left:auto" title="The trainer holds the target watts itself, however steep the route is"><input type="checkbox" class="toggle" id="ergChk" ${state.settings.erg !== false ? 'checked' : ''}> ERG (trainer holds the watts)</label>
           </div>
           <div id="workInfo"></div><div class="mwfitinfo" id="mwFitInfo"></div>
+          <div class="field" style="border:0;padding:10px 0 0;gap:10px;flex-wrap:wrap;justify-content:flex-start" title="At the finish you start again from the start until all laps are done (not in group rides)">
+            <span class="label" style="min-width:130px">Laps</span>
+            <select id="lapSel" style="width:auto">${[1, 2, 3, 4, 5, 10].map(n => `<option value="${n}">${n === 1 ? '1 lap' : n + ' laps'} · ${fmtKm(t.length * n)} km</option>`).join('')}</select>
+          </div>
+          <details class="moreopt" id="moreOpt"><summary>More options</summary>
           <div class="field" id="chRow" style="border:0;padding:10px 0 0;gap:10px;flex-wrap:wrap;justify-content:flex-start" title="Along the way a knight, a granny, a gull, a sea eagle or a kid challenges you to short races. To accept, just attack (or press K). Never during a workout.">
             <span class="label" style="min-width:130px">Challenges</span>
             <select id="chSel" style="width:auto">${[0, 2, 3, 4, 6, 8].map(n => `<option value="${n}">${n ? n + ' per ride' : 'off'}</option>`).join('')}</select>
-          </div>
-          <div class="field" style="border:0;padding:10px 0 0;gap:10px;flex-wrap:wrap;justify-content:flex-start" title="Lower levels load fewer models: less memory, faster start, smoother on weaker laptops. When riding together everyone picks their own level.">
-            <span class="label" style="min-width:130px">Graphics</span>
-            <select id="wmSel" style="width:auto">${[['voll', '4 · Full life'], ['ruhig', '3 · Fewer people and animals'], ['natur', '2 · Hardly any people or animals'], ['leer', '1 · Landscape only']].map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select>
-          </div>
-          <div class="field" style="border:0;padding:10px 0 0;gap:10px;flex-wrap:wrap;justify-content:flex-start" title="Economy is built for laptops without a graphics card: simpler ground, fewer rocks and grass, the resolution follows the frame rate. Auto picks it by itself on weak graphics.">
-            <span class="label" style="min-width:130px">Performance</span>
-            <select id="gfxSel" style="width:auto"><option value="auto">Auto</option><option value="eco">Economy</option><option value="full">Full quality</option></select>
           </div>
           <div class="field" style="border:0;padding:10px 0 0;gap:10px;flex-wrap:wrap;justify-content:flex-start" title="The sun sets during the ride: on the horizon at halfway, dusk at the end">
             <span class="label" style="min-width:130px">Light</span>
             <select id="lightSel" style="width:auto"><option value="sunset">Sunset during the ride</option><option value="fest">Evening sun (stays)</option></select>
           </div>
-          <div class="field" style="border:0;padding:10px 0 0;gap:10px;flex-wrap:wrap;justify-content:flex-start" title="At the finish you start again from the start until all laps are done (not in group rides)">
-            <span class="label" style="min-width:130px">Laps</span>
-            <select id="lapSel" style="width:auto">${[1, 2, 3, 4, 5, 10].map(n => `<option value="${n}">${n === 1 ? '1 lap' : n + ' laps'} · ${fmtKm(t.length * n)} km</option>`).join('')}</select>
-          </div>
+</details>
         </div>
         ${t.intervals?.length ? intervalPlan(t) : ''}
         ${segmentTable(t, ridesFor(r.id))}
         <h2 class="section" style="margin-top:44px">Your times</h2>
         ${ranked.length ? `<table class="table">
           <tr><th class="label">#</th><th class="label">Date</th><th class="label">Time</th><th class="label">Avg W</th><th class="label">Avg km/h</th><th class="label"></th></tr>
-          ${ranked.slice(0, 8).map((x, i) => `<tr class="${i === 0 ? 'pb' : ''}"><td class="rank">${i + 1}</td><td>${new Date(x.date).toLocaleDateString('en-GB')}</td><td>${fmtTime(x.duration)}</td><td>${x.avgPower} W</td><td>${fmtNum(x.distance / x.duration * 3.6, 1)}</td><td><button class="btn ghost small share" data-id="${x.id}" title="Send as a file to friends so they can race against you">Share</button></td></tr>`).join('')}
+          ${ranked.slice(0, 8).map((x, i) => `<tr class="${i === 0 ? 'pb' : ''}"><td class="rank">${i + 1}</td><td>${new Date(x.date).toLocaleDateString('en-GB')}</td><td>${fmtTime(x.duration)}</td><td>${x.avgPower > 0 ? x.avgPower + ' W' : '–'}</td><td>${fmtNum(x.distance / x.duration * 3.6, 1)}</td><td><button class="btn ghost small share" data-id="${x.id}" title="Send as a file to friends so they can race against you">Share</button></td></tr>`).join('')}
         </table>` : '<div class="empty">No complete ride yet. Your first time will be your best time.</div>'}
         <div class="row-actions" style="margin-top:32px">
           ${r.source !== 'demo' ? `<button class="btn ghost small" id="renameBtn">Rename</button>
@@ -468,15 +463,11 @@ function detail(id) {
   $('#chSel').value = String(state.settings.challenges ?? 4);
   $('#lapSel').value = String(state.settings.laps || 1);
   $('#lapSel').onchange = e => { state.settings.laps = +e.target.value; saveSettings(); };
-  $('#wmSel').value = state.settings.worldMode || 'leer';
-  $('#wmSel').onchange = e => { state.settings.worldMode = e.target.value; saveSettings(); };
-  $('#gfxSel').value = ['eco', 'full'].includes(state.settings.gfx) ? state.settings.gfx : 'auto';
-  $('#gfxSel').onchange = e => { state.settings.gfx = e.target.value; saveSettings(); globalThis.__rfGfx = e.target.value; }; // takes effect with the next page load once a world was built (the world module decides once)
   $('#lightSel').value = state.settings.light === 'fest' ? 'fest' : 'sunset';
   $('#lightSel').onchange = e => { state.settings.light = e.target.value; saveSettings(); };
   $('#chSel').onchange = e => { state.settings.challenges = +e.target.value; saveSettings(); };
   wireDashboard(main, { state, saveSettings, toast, rerender: history,
-    startTest: id => { state.settings.workout = id; saveSettings(); startRide(workoutRoute()); },
+    openTests: () => { go('training'); main.querySelector('[data-wid=easy]')?.scrollIntoView({ block: 'center' }); },
     deleteRides: async list => { const { deleteRideRemote } = await import('./account.js'); let n = 0;
       for (const x of list) { try { await deleteRideRemote(x.id); await db.del('rides', x.id); db.kvDel('photo:' + x.id).catch(() => {}); n++; } catch (e) { toast('Server: ' + e.message); break; } }
       await reload(); toast(`${n} ${n === 1 ? 'ride' : 'rides'} deleted`); } });
@@ -510,9 +501,14 @@ function history() {
   const longest = rides.slice().sort((a, b) => b.distance - a.distance)[0];
   main.innerHTML = `
   <section class="view">
-    <div class="view-head"><div><div class="label">History</div><h1 class="display" style="margin-top:14px">Rides &amp;<br>records</h1>${newsHTML()}</div></div>
+    <div class="view-head"><div><h1 class="display">Rides &amp; records</h1>${newsHTML()}</div></div>
     ${rides[0] ? `<h2 class="section">Last ride</h2>${lastRideHTML(rides, rideCtx())}` : ''}
-    <h2 class="section">Training</h2>
+    <h2 class="section">All rides</h2>
+    ${rides.length ? `<table class="table">
+      <tr><th class="label">Date</th><th class="label">Route</th><th class="label">Time</th><th class="label">Distance</th><th class="label">Climb</th><th class="label">Avg W</th><th class="label">Avg km/h</th><th class="label"></th><th class="label"></th></tr>
+      ${rides.map(x => { const pb = x.routeId !== 'pure' && x.routeId !== 'outdoor' && bestRide(x.routeId)?.id === x.id; return `<tr class="rrow${pb ? ' pb' : ''}" data-ride="${x.id}" tabindex="0"><td>${new Date(x.date).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })}</td><td>${esc(rideName(x))}</td><td>${fmtTime(x.duration)}</td><td>${fmtKm(x.distance)} km</td><td>${fmtNum(x.gain)} m</td><td>${x.avgPower > 0 ? x.avgPower + ' W' : '–'}</td><td>${fmtNum(x.distance / x.duration * 3.6, 1)}</td><td>${pb ? 'BEST TIME' : x.complete ? '' : '<span style="color:var(--muted)">stopped</span>'}</td><td class="rgo">›</td></tr>`; }).join('')}
+    </table>` : '<div class="empty">No rides yet. Pick a route and start riding.</div>'}
+    <h2 class="section">Fitness</h2>
     ${dashboardHTML(rides, state.settings)}
     <h2 class="section">Records</h2>
     <div class="records">
@@ -525,17 +521,12 @@ function history() {
     <div id="ivHist"></div>
     <h2 class="section">Heart rate vs power</h2>
     <div id="hrpHist"></div>
-    <h2 class="section">All rides</h2>
-    ${rides.length ? `<table class="table">
-      <tr><th class="label">Date</th><th class="label">Route</th><th class="label">Time</th><th class="label">Distance</th><th class="label">Climb</th><th class="label">Avg W</th><th class="label">Avg km/h</th><th class="label"></th><th class="label"></th></tr>
-      ${rides.map(x => { const pb = x.routeId !== 'pure' && x.routeId !== 'outdoor' && bestRide(x.routeId)?.id === x.id; return `<tr class="rrow${pb ? ' pb' : ''}" data-ride="${x.id}" tabindex="0"><td>${new Date(x.date).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })}</td><td>${esc((routeName(x.routeId) || 'Deleted route') + ((x.routeId === 'pure' || x.routeId === 'outdoor') && x.workout ? ' · ' + x.workout : ''))}</td><td>${fmtTime(x.duration)}</td><td>${fmtKm(x.distance)} km</td><td>${fmtNum(x.gain)} m</td><td>${x.avgPower} W</td><td>${fmtNum(x.distance / x.duration * 3.6, 1)}</td><td>${pb ? 'BEST TIME' : x.complete ? '' : '<span style="color:var(--muted)">stopped</span>'}</td><td class="rgo">›</td></tr>`; }).join('')}
-    </table>` : '<div class="empty">No rides yet. Pick a route and start riding.</div>'}
   </section>`;
   stravaAuto(); // opening Rides & records looks for new Strava activities too (at most every 5 min, quietly)
   import('./ivview.js').then(m => m.mountIvHistory(main.querySelector('#ivHist'), rides, { kg: state.settings.riderKg })).catch(() => {}); // ivview.js: the ridden watts per interval kind
   import('./hrpview.js').then(m => m.mountHrpHistory(main.querySelector('#hrpHist'), rides)).catch(e => console.warn('hrp', e)); // hrpview.js: heart rate vs power, recovery index over the rides of a workout
   wireDashboard(main, { state, saveSettings, toast, rerender: history,
-    startTest: id => { state.settings.workout = id; saveSettings(); startRide(workoutRoute()); },
+    openTests: () => { go('training'); main.querySelector('[data-wid=easy]')?.scrollIntoView({ block: 'center' }); },
     deleteRides: async list => { const { deleteRideRemote } = await import('./account.js'); let n = 0;
       for (const x of list) { try { await deleteRideRemote(x.id); await db.del('rides', x.id); db.kvDel('photo:' + x.id).catch(() => {}); n++; } catch (e) { toast('Server: ' + e.message); break; } }
       await reload(); toast(`${n} ${n === 1 ? 'ride' : 'rides'} deleted`); } });
@@ -543,7 +534,7 @@ function history() {
 }
 
 const rideCtx = () => ({ name: rideName, settings: state.settings, best: x => x.routeId !== 'pure' && x.routeId !== 'outdoor' && bestRide(x.routeId)?.id === x.id });
-const rideName = x => (x.routeId === 'pure' || x.routeId === 'outdoor') && x.workout ? x.workout : (routeName(x.routeId) || 'Deleted route') + (x.workout ? ' · ' + x.workout : '');
+const rideName = x => { const r = routeName(x.routeId); return (x.routeId === 'pure' || x.routeId === 'outdoor' || !r) && x.workout ? x.workout : r ? r + (x.workout ? ' · ' + x.workout : '') : x.routeId === 'run' ? 'Run' : 'Deleted route'; };
 /** what you can do with a ride: Strava, share, image, delete (buttons with .strava / .share / .rimg / .rdel and data-id) */
 function wireRideActions(rides) {
   main.querySelectorAll('.share').forEach(b => b.onclick = () => shareRide(rides.find(r => r.id === b.dataset.id)));
@@ -682,7 +673,7 @@ export { connectTrainer };
 function settings() {
   const s = state.settings, root = setRoot || main, inRide = !!setRoot; // in the ride (owner 27.11.): no device rows (Pause → Devices) and no shifting switch (Pause → Workout & mode)
   const tabs = `<div class="settabs" role="tablist" aria-label="Settings">${[['general', 'General'], ['ctrl', 'Controller']].map(([k, n]) => `<button type="button" role="tab" class="settab${setTab === k ? ' on' : ''}" aria-selected="${setTab === k}" data-stab="${k}">${n}</button>`).join('')}</div>`;
-  const head = setRoot ? tabs : `<div class="view-head"><div><div class="label">Setup</div><h1 class="display" style="margin-top:14px">Settings</h1></div></div>${tabs}`;
+  const head = setRoot ? tabs : `<div class="view-head"><div><h1 class="display">Settings</h1></div></div>${tabs}`;
   wireInf(root);
   const wireTabs = () => root.querySelectorAll('[data-stab]').forEach(b => b.onclick = () => { if (setTab === b.dataset.stab) return; setTab = b.dataset.stab; settings(); root.querySelector(`[data-stab="${setTab}"]`)?.focus(); });
   if (setTab === 'ctrl') {
@@ -743,13 +734,13 @@ function settings() {
         <label class="field"><div>Friends can join me without asking ${inf('lva', 'Their Join opens a group in your ride and they start right next to you. Off = you are asked first.')}</div><input type="checkbox" class="toggle" id="liveAuto" ${s.liveAuto !== false ? 'checked' : ''}></label>
         ${account() ? '' : '<div class="hint" style="padding-top:10px">Needs an account: sign in at the top right.</div>'}
       </div>
-      <div class="panel"><h3>Your rider</h3>
-        <div class="field"><div>Look</div><button class="btn ghost small" id="lookBtn">Design rider</button></div>
-      </div>
+      ${inRide ? '<div class="panel"><h3>My rider</h3><div class="field"><div>Clothes, bike, name</div><button class="btn ghost small" id="lookBtn">My rider</button></div></div>' : ''}
       <div class="panel"><h3>Display while riding</h3>
         <div id="hudBox">${hudControlsHTML(hudPrefs(s))}</div>
       </div>
       <div class="panel"><h3>3D world view</h3>
+        ${inRide ? '' : `<label class="field"><div>Graphics ${inf('wm', 'Lower levels load fewer models: less memory, faster start, smoother on weaker laptops. In a group everyone has their own level.')}</div><select id="wmSel" style="width:auto">${[['voll', '4 · Full life'], ['ruhig', '3 · Fewer people and animals'], ['natur', '2 · Hardly any people or animals'], ['leer', '1 · Landscape only']].map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></label>
+        <label class="field"><div>Performance ${inf('gfx', 'Economy is built for laptops without a graphics card: simpler ground, fewer rocks and grass, the resolution follows the frame rate. Auto picks it by itself.')}</div><select id="gfxSel" style="width:auto"><option value="auto">Auto</option><option value="eco">Economy</option><option value="full">Full quality</option></select></label>`}
         <label class="field"><div>Field of view <b id="fovV">${fovOf(s)}°</b></div><input type="range" id="fov" min="${FOV_MIN}" max="${FOV_MAX}" step="1" value="${fovOf(s)}"></label>
         <label class="field"><div>Ride in Unreal (beta) ${inf('ue', 'The ride keeps running here (trainer, group, workout); the picture comes from the Unreal app, and the browser stops drawing its own 3D world.')}</div><input type="checkbox" class="toggle" id="ueBridge" ${s.ueBridge ? 'checked' : ''}></label>
         <label class="field"><div>Weather in Unreal ${inf('uew', 'Auto = the weather changes with the section of the route.')}</div>${seg('ueWeather', s.ueWeather || 'auto', UE_WEATHER_OPTS)}</label>
@@ -779,7 +770,7 @@ function settings() {
   const stp = (id, key, fb) => wireStepper(root, id, v => { s[key] = v; saveSettings(); }, fb);
   stp('riderKg', 'riderKg', 75); stp('bikeKg', 'bikeKg', 8.5); stp('ftp', 'ftp', 250); stp('hrMax', 'hrMax', 185); stp('hrRest', 'hrRest', 60); stp('cadence', 'cadence', 90); stp('wheel', 'wheel', 2105);
   wireHudControls($('#hudBox'), () => s, h => { s.hud = h; saveSettings(); $('#hudBox').innerHTML = hudControlsHTML(hudPrefs(s)); });
-  $('#lookBtn').onclick = () => import('./avatar-ui.js').then(x => x.avatarModal());
+  if ($('#lookBtn')) $('#lookBtn').onclick = () => import('./avatar-ui.js').then(x => x.avatarModal());
   import('./ownmusic.js').then(async om => { // own music folder: pick, show what is in it, forget
     const v = $('#ownMusicV'), btn = $('#ownMusicBtn'), off = $('#ownMusicOff'); if (!v) return;
     const show = i => { off.hidden = !i; if (!i) return;
@@ -820,6 +811,12 @@ function settings() {
     $('#poseUp').onclick = e => { e.preventDefault(); cal('up'); }; $('#poseAero').onclick = e => { e.preventDefault(); cal('aero'); };
     $('#poseCam').onchange = e => { s.poseCam = e.target.checked; saveSettings(); }; }
   $('#ueBridge').onchange = e => { s.ueBridge = e.target.checked; saveSettings(); };
+  if ($('#wmSel')) {
+  $('#wmSel').value = state.settings.worldMode || 'leer';
+  $('#wmSel').onchange = e => { state.settings.worldMode = e.target.value; saveSettings(); };
+  $('#gfxSel').value = ['eco', 'full'].includes(state.settings.gfx) ? state.settings.gfx : 'auto';
+  $('#gfxSel').onchange = e => { state.settings.gfx = e.target.value; saveSettings(); globalThis.__rfGfx = e.target.value; }; // takes effect with the next page load once a world was built (the world module decides once)
+  }
   $('#fov').oninput = e => { s.fov = +e.target.value; s.lensMm = 0; $('#fovV').textContent = s.fov + '°'; saveSettings(); };
   wireSeg(root, 'ueWeather', v => { s.ueWeather = v; saveSettings(); });
   wireSeg(root, 'view3d', v => { s.view3d = +v; saveSettings(); });
@@ -861,14 +858,14 @@ function updateTrainerPill() {
   const t = state.trainer, pill = $('#trainerPill');
   const on = t.connected;
   pill.classList.toggle('on', on);
-  pill.querySelector('.t').innerHTML = on ? `✓ ${esc(t.device.name || 'Trainer')} connected <span class="sub">${t.mode === 'pm' ? 'power meter only' : t.mode === 'ftms' ? 'FTMS' : t.mode === 'wahoo' ? 'Wahoo' : 'watts only'}</span>` : t.rejoining ? 'Trainer lost · reconnecting …' : t.pmOnly ? 'Connect power meter' : 'Connect KICKR';
+  pill.querySelector('.t').innerHTML = on ? `✓ ${esc(t.device.name || 'Trainer')} connected <span class="sub">${t.mode === 'pm' ? 'power meter only' : t.mode === 'ftms' ? 'FTMS' : t.mode === 'wahoo' ? 'Wahoo' : 'watts only'}</span>` : t.rejoining ? 'Trainer lost · reconnecting …' : t.pmOnly ? 'Power meter' : 'Trainer';
   pill.title = on ? 'Connected. Click to disconnect.' : 'Connect trainer via Bluetooth';
 }
 function updateHrPill() { // heart rate strap: its own Bluetooth connection, runs alongside the KICKR
   const h = state.hr, on = !!h?.connected, pill = $('#hrPill');
   pill.classList.toggle('on', on);
   const bat = h?.battery != null ? ` · battery ${h.battery} %` : '';
-  pill.querySelector('.t').textContent = on ? (h.hr ? `♥ ${h.hr}${bat}` : `♥ connected, waiting for HR${bat}`) : h?.device && !h.closing ? 'HR: connection lost …' : 'Connect HR';
+  pill.querySelector('.t').textContent = on ? (h.hr ? `♥ ${h.hr}${bat}` : `♥ connected, waiting for HR${bat}`) : h?.device && !h.closing ? 'Heart rate: connection lost …' : 'Heart rate';
   if (on && h.battery != null && h.battery <= 15 && !h._warned) { h._warned = true; toast(`HR strap battery only ${h.battery} %. Replace the battery soon (usually CR2032).`, 6000); }
 }
 async function connectHR(all) {

@@ -21,9 +21,9 @@ export function avatarModal({ onDone } = {}) {
   m.innerHTML = `<div class="box avbox">
     <div class="avleft"><canvas class="avcanvas"></canvas>
       <div class="avname"><input type="text" id="avName" maxlength="20" placeholder="Your name" value="${esc(state.settings.riderName || '')}"></div>
-      <div class="avbtns"><button class="btn ghost small" id="avRand">🎲 Zufall</button><button class="btn ghost small" id="avSpin">⟳ Drehen</button></div></div>
-    <div class="avright"><div class="label">Your rider</div><div class="avtabs"></div><div class="avopts"></div>
-      <div class="actions"><button class="btn ghost small" id="avCancel">Cancel</button><button class="btn" id="avSave">Done</button></div></div></div>`;
+      <div class="avbtns"><button class="btn ghost small" id="avRand">🎲 Random</button><button class="btn ghost small" id="avSpin">⟳ Rotate</button></div></div>
+    <div class="avright"><div class="mhead"><button type="button" class="btn ghost rmback" id="avCancel">‹ Back</button><h2 class="display">My rider</h2></div><div class="avtabs"></div><div class="avopts"></div>
+      <div class="actions"><button class="btn" id="avSave">Done</button></div></div></div>`;
   document.body.append(m);
   const prev = new AvatarPreview(m.querySelector('.avcanvas')); prev.set(look);
   const q = s => m.querySelector(s);

@@ -98,9 +98,8 @@ export function groupModal({ routeId = null, code = null, startRide }) {
         <label class="field"><div>Your name</div><input type="text" id="gName" maxlength="20" placeholder="Name" value="${esc(state.settings.riderName || account()?.name || '')}"></label>
         <div class="field"><div>Join with a code</div><div class="gjoin"><input type="text" id="gCode" placeholder="Code" maxlength="5" aria-label="Group code" value="${esc(code || '')}"><button type="button" class="btn ghost" id="gJoin">Join</button></div></div>
         <p id="gMsg" class="gmsg"></p>
-        ${foot('<button type="button" class="btn ghost" id="gLook2">Look</button>', '<button type="button" class="btn" id="gHost">Create group</button>')}</div>`;
+        ${foot('', '<button type="button" class="btn" id="gHost">Create group</button>')}</div>`;
       m.querySelector('#gClose').onclick = close;
-      m.querySelector('#gLook2').onclick = () => import('./avatar-ui.js').then(x => x.avatarModal());
       const go = async opts => {
         const nn = (m.querySelector('#gName')?.value || '').trim().slice(0, 20);
         if (nn && nn !== state.settings.riderName) { state.settings.riderName = nn; saveSettings(); }
@@ -132,7 +131,7 @@ export function groupModal({ routeId = null, code = null, startRide }) {
       ${workHTML(g, route)}
       <div class="label">Riders (${others.length + 1})</div>
       <div class="group-list"><div><span>${esc(me.name)} (you)</span><span>${g.host ? 'Host' : ''}</span></div>${others.map(r => `<div><span>${esc(r.name)}</span><span>${r.riding ? 'riding · ' + fmtKm(r.d) + ' km' : 'ready'}</span></div>`).join('')}</div>
-      ${foot('<button type="button" class="btn ghost" id="gLeave">Leave group</button><button type="button" class="btn ghost" id="gLook">Look</button>',
+      ${foot('<button type="button" class="btn ghost" id="gLeave">Leave group</button><button type="button" class="btn ghost" id="gLook">My rider</button>',
         g.host ? `<button type="button" class="btn" id="gStart" ${route ? '' : 'disabled'}>Start everyone ▸</button>` : `<button type="button" class="btn" id="gSolo" ${route ? '' : 'disabled'}>Start riding now ▸</button>`)}</div>`;
     m.querySelector('#gRoute')?.addEventListener('change', e => { const v = e.target.value; e.target.blur(); if (v) g.setRoute(v); });
     m.querySelector('#gWork').addEventListener('change', e => { const w = allWorkouts().find(x => x.id === e.target.value) || null; e.target.blur(); g.setWorkout(w ? packWorkout(w, ftp()) : null); });

@@ -29,7 +29,7 @@ export async function shopModal({ onClose, focus } = {}) {
   const show = () => { prev?.set(trying()); const it = tryId && itemById(tryId);
     q('#shCap').innerHTML = it ? `${look[it.key] === it.value ? 'Wearing' : 'Trying on'} <b>${esc(it.name)}</b>` : 'Your rider'; };
   const btn = (it, st) => ({ buy: `<button class="btn small" data-buy="${it.id}">Buy · 🧙 ${fmtWp(it.price)}</button>`,
-    short: `<button class="btn small" disabled data-short="${it.id}">Not enough points · ${fmtWp(st.missing)} missing</button>`,
+    short: `<button class="btn small" disabled data-short="${it.id}">${fmtWp(st.missing)} more needed</button>`,
     owned: `<button class="btn ghost small" data-wear="${it.id}">Wear</button>`,
     wearing: `<button class="btn ghost small on" data-off="${it.id}">Wearing · Take off</button>` })[st.state];
   const card = it => { const st = itemState(it, W, look);

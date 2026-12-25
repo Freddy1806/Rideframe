@@ -71,7 +71,7 @@ function render() {
   $('#bMore')?.addEventListener('click', () => { allWeeks = true; render(); });
   if (last) { drawChart(); est(); } comp(); // 27.11.: the tiles (scale and watch values) even before the first weigh-in
 }
-const head = () => `<header class="ptop"><a class="pback" href="handy.html" title="Back" aria-label="Back">‹</a><div class="pbrand"><b>RIDEFRAME </b><span>Body</span></div>
+const head = () => `<header class="ptop"><div class="pbrand"><b>RIDEFRAME </b><span>Body</span></div>
   <button class="pgear" id="bSet" title="Settings" aria-label="Body settings">${'<svg class="gico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg>'}</button></header>`;
 const wireHead = () => { $('#bSet').onclick = () => settingsSheet(false); };
 const signIn = async () => { const a = await import('./account.js'); await a.accountModal({ settings: S }, async () => { await load(); render(); }); };

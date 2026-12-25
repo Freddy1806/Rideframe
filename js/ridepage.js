@@ -45,7 +45,7 @@ export function zoneTimes(r, S = {}) {
 
 /** the top of Rides & Records: the last ride big, the two before it as rows; everything opens the ride */
 export function lastRideHTML(rides, ctx) {
-  const r = rides[0], s = rideStats(r, ctx.settings), row = x => `<button class="rprow" data-ride="${x.id}"><span>${when(x.date)}</span><b>${esc(ctx.name(x))}</b><span>${fmtKm(x.distance)} km</span><span>${fmtTime(x.duration)}</span><span>${x.avgPower} W</span><i>›</i></button>`;
+  const r = rides[0], s = rideStats(r, ctx.settings), row = x => `<button class="rprow" data-ride="${x.id}"><span>${when(x.date)}</span><b>${esc(ctx.name(x))}</b><span>${fmtKm(x.distance)} km</span><span>${fmtTime(x.duration)}</span><span>${x.avgPower > 0 ? x.avgPower + ' W' : '–'}</span><i>›</i></button>`;
   return `<div class="rplast"><button class="rpcard" data-ride="${r.id}"><div class="rphead"><div><div class="label">${when(r.date)}</div><h3>${esc(ctx.name(r))}</h3></div><i>›</i></div>
       <div class="rpnums"><div><b>${fmtKm(s.dist)}</b><small>km</small></div><div><b>${fmtTime(s.dur)}</b><small>time</small></div><div><b>${fmtNum(s.kmh, 1)}</b><small>km/h</small></div><div><b>${dash(s.avgW)}</b><small>avg W</small></div><div><b>${dash(s.hr)}</b><small>avg bpm</small></div></div>${charts(r, false)}</button>
     ${rides.length > 1 ? `<div class="rprows">${rides.slice(1, 4).map(row).join('')}</div>` : ''}</div>`;

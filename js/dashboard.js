@@ -79,16 +79,14 @@ const formWord = tsb => tsb > 15 ? 'very fresh, time for something hard' : tsb >
 export function dashboardHTML(allRides, settings) {
   const rides = usable(allRides), ftp = settings.ftp || 0, junk = junkRides(allRides);
   const clean = junk.length ? `<div class="djunk"><span>${junk.length} ${junk.length === 1 ? 'short attempt' : 'short attempts'} (under 3 min or almost 0 km)</span><button class="btn ghost small" id="dJunk">Delete all</button></div>` : '';
-  const tests = `<div class="dtest"><div><div class="label">Fitness test</div><p>Measures your FTP again. Afterwards you can apply the value with one click and all target watts adjust.</p>
-      ${(() => { const t = allRides.filter(testFtp).sort((a, b) => b.date - a.date)[0]; return t ? `<p class="dim">Last test:  ${new Date(t.date).toLocaleDateString('en-GB')} · ${t.ftpTest} W</p>` : ''; })()}</div>
-      <div class="dbtns"><a class="btn small" href="pure.html?workout=easy" style="color:#0b0b0b;text-decoration:none">Easy test · stops at 85 % heart rate</a><button class="btn ghost small" data-test="ramp">Ramp test · to your limit</button><button class="btn ghost small" data-test="ftp20">20-min test · to your limit</button></div></div>`;
-  if (!rides.length) return `<div class="dash">${tests}${clean}<div class="empty">No ride with power data yet. After your first ride you will see fitness, form and your power curve here.</div></div>`;
+  const last = allRides.filter(testFtp).sort((a, b) => b.date - a.date)[0]; // the tests themselves have one home, the Workouts page
+  if (!rides.length) return `<div class="dash">${clean}<div class="empty">No ride with power data yet. After your first ride you will see fitness, form and your power curve here.<br><button class="btn ghost small" id="dTest" style="margin-top:14px">Fitness test ▸</button></div></div>`;
   const days = pmc(rides, ftp || 200), today = days[days.length - 1], wkAgo = days[days.length - 8] || days[0];
   const cv = powerCurve(rides), wk = weekly(rides, ftp || 200), est = estimateFTP(rides), thisWk = wk[wk.length - 1];
   const dCtl = today.ctl - wkAgo.ctl;
   return `<div class="dash">
     <div class="records dtiles">
-      <div class="record"><div class="label">FTP</div><div class="v">${ftp || '–'}<small>W</small></div><div class="s">${est ? `Estimated ${est.w} W · ${esc(est.from)}${ftp && Math.abs(est.w - ftp) >= 5 ? ` <button class="btn ghost small" id="dFtp" data-w="${est.w}">Apply ${est.w} W</button>` : ''}` : 'Ride 20 min in one go or do a test'}${settings.riderKg && ftp ? ` · ${n1(ftp / settings.riderKg)} W/kg` : ''}</div></div>
+      <div class="record"><div class="label">FTP</div><div class="v">${ftp || '–'}<small>W</small></div><div class="s">${est ? `Estimated ${est.w} W · ${esc(est.from)}${ftp && Math.abs(est.w - ftp) >= 5 ? ` <button class="btn ghost small" id="dFtp" data-w="${est.w}">Apply ${est.w} W</button>` : ''}` : 'Ride 20 min in one go or do a test'}${last ? ` · last test ${last.ftpTest} W, ${new Date(last.date).toLocaleDateString('en-GB')}` : ''} <button class="btn ghost small" id="dTest">Test ▸</button>${settings.riderKg && ftp ? ` · ${n1(ftp / settings.riderKg)} W/kg` : ''}</div></div>
       <div class="record"><div class="label">Fitness</div><div class="v">${n0(today.ctl)}</div><div class="s">${dCtl >= 0.5 ? '+' + n0(dCtl) : dCtl <= -0.5 ? '−' + n0(-dCtl) : '±0'} in 7 days · average load over 6 weeks</div></div>
       <div class="record"><div class="label">Form</div><div class="v">${today.tsb > 0.5 ? '+' : ''}${n0(today.tsb)}</div><div class="s">${formWord(today.tsb)} · fatigue ${n0(today.atl)}</div></div>
       <div class="record"><div class="label">This week</div><div class="v">${n1(thisWk.h)}<small>h</small></div><div class="s">${n0(thisWk.km)} km · ${n0(thisWk.hm)} m climb · ${thisWk.n} ${thisWk.n === 1 ? 'ride' : 'rides'} · load ${n0(thisWk.load)}</div></div>
@@ -99,13 +97,13 @@ export function dashboardHTML(allRides, settings) {
         <table class="table dtab"><tr>${cv.map(c => `<th class="label">${c.label}</th>`).join('')}</tr><tr>${cv.map(c => `<td>${c.all ? n0(c.all) : '–'}</td>`).join('')}</tr>${settings.riderKg ? `<tr>${cv.map(c => `<td class="dim">${c.all ? n1(c.all / settings.riderKg) : '–'}</td>`).join('')}</tr>` : ''}</table></div>
       <div class="dcard"><div class="dhead"><h3>Hours per week</h3><div class="dleg">12 weeks</div></div>${(W = 640, weeksSVG(wk, ftp))}</div>
     </div>
-    ${tests}${clean}</div>`;
+    ${clean}</div>`;
 }
 
-/** buttons: take over the FTP estimate, start a test, delete the junk */
-export function wireDashboard(main, { state, saveSettings, startTest, deleteRides, rerender, toast }) {
+/** buttons: take over the FTP estimate, go to the tests, delete the junk */
+export function wireDashboard(main, { state, saveSettings, openTests, deleteRides, rerender, toast }) {
   main.querySelector('#dFtp')?.addEventListener('click', async e => { const w = +e.currentTarget.dataset.w; if (!confirm(`Change FTP from ${state.settings.ftp} W to ${w} W?`)) return; state.settings.ftp = w; await saveSettings(); toast(`FTP now ${w} W`); rerender(); });
-  main.querySelectorAll('[data-test]').forEach(b => b.onclick = () => startTest(b.dataset.test));
+  main.querySelector('#dTest')?.addEventListener('click', openTests);
   main.querySelector('#dJunk')?.addEventListener('click', async () => {
     const j = junkRides(state.rides); if (!j.length) return;
     if (!confirm(`Delete ${j.length} short ${j.length === 1 ? 'ride' : 'rides'} for good?\n\n` + j.slice(0, 12).map(r => `${new Date(r.date).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })} · ${Math.round((r.duration || 0) / 60)} min · ${((r.distance || 0) / 1000).toFixed(1)} km`).join('\n') + (j.length > 12 ? `\n… and ${j.length - 12} more` : ''))) return;

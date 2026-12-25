@@ -55,10 +55,8 @@ const pad = n => String(n).padStart(2, '0'), dk = t => { const d = new Date(t); 
     ok(/Recovery/.test(txt) && /Garmin watch · today/.test(txt) && /Productive/.test(txt), 'the head: from the watch, today, training status');
     const tile = l => P.evaluate(l => [...document.querySelectorAll('.hct')].find(e => e.querySelector('span').textContent === l)?.textContent || '', l);
     ok(/Sleep score86good/.test(await tile('Sleep score')), 'sleep score with its word');
-    ok(/Body battery81charged/.test(await tile('Body battery')), 'body battery');
-    ok(/Resting HR47 bpm−3 vs 7 days/.test(await tile('Resting HR')), 'resting HR against the 7-day average: ' + await tile('Resting HR'));
+    ok(!await tile('Body battery') && !await tile('Resting HR') && !await tile('VO2max'), 'body battery, resting HR and VO2max are not doubled here (ring above, Profile)');
     ok(/Recovery7 hto recover/.test(await tile('Recovery')), 'recovery time in hours');
-    ok(/VO2max54run · bike 56/.test(await tile('VO2max')), 'VO2max run and bike');
     ok(await P.evaluate(() => { const a = document.querySelector('#hBody'), h = document.querySelector('#hHealth'), ca = a.closest('.cd') || a, ch = h.closest('.cd') || h; return ca.compareDocumentPosition(ch) & Node.DOCUMENT_POSITION_FOLLOWING && a.getBoundingClientRect().bottom <= h.getBoundingClientRect().top; }), 'below the weight card (27.11.: Weight leads the body group, Recovery after it)');
     const cut = () => P.evaluate(() => [...document.querySelectorAll('.hct > *')].filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent));
     for (const wd of [360, 320]) { await P.setViewportSize({ width: wd, height: 800 }); await wait(150); const o = await overflow(); ok(!o.side && !o.bad.length, `full card: nothing overflows at ${wd} px ` + JSON.stringify(o)); const c = await cut(); ok(!c.length, `no tile text cut at ${wd} px ` + JSON.stringify(c)); }

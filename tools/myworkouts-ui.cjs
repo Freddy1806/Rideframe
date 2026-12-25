@@ -392,7 +392,7 @@ const layoutOf = (page, root) => page.evaluate(root => {
     ok(await padTo('#mwSave'), 'pad: reaches Save workout'); await press('A'); await G.waitForSelector('.mwbox', { state: 'detached' }); await G.waitForTimeout(300);
     const padW = (await listOf(token)).find(w => w.name === nm);
     ok(!!padW && padW.v === 2 && padW.steps[1].target.pct === p0 + 2 && padW.steps.at(-2).type === 'work' && padW.steps.at(-1).type === 'cooldown', 'pad: saved on the server with the value and the new step (in before the cool-down)');
-    ok(await padTo('#wMine'), 'pad: reaches “My workouts”'); await press('A'); await G.waitForURL(/workouts\.html/); await G.waitForSelector('#wk-ride .wkr'); await G.waitForTimeout(500);
+    await G.goto(new URL('workouts.html#ride', G.url()).href); await G.waitForSelector('#wk-ride .wkr'); await G.waitForTimeout(500);
     await press('down');
     const rowSel = `#wk-ride .wkr[data-i="${await wkRow(G, nm).getAttribute('data-i')}"]`;
     ok(await padTo(rowSel, 120), 'pad: on Workouts, reaches the new workout'); await press('A'); await G.waitForSelector('#wkSheet'); await G.waitForTimeout(200);

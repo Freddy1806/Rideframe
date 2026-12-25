@@ -132,7 +132,7 @@ export const CARDS = [
   { id: 'recovery', title: 'Recovery', area: 'rec', sizes: ['full'], size: 'full', account: true, bare: true, elId: 'hHealth', desc: 'Sleep score, body battery, resting heart rate, recovery time from your watch',
     load: async ctx => { const h = await health(ctx); return (await import('./healthcard.js')).watchDays(h?.days).length ? h : { empty: true }; }, // 8.12.: phone sleep alone is not the watch's card
     empty: () => 'Open the RIDEFRAME app on your Garmin watch once a day: it sends sleep score, body battery, resting heart rate and recovery time.',
-    async render(el, h) { (await import('./healthcard.js')).renderHealthCard(el, h); } },
+    async render(el, h) { (await import('./healthcard.js')).renderHealthCard(el, h, { hero: true }); } },
   { id: 'load', title: 'Training load', area: 'main', sizes: ['full', 'half'], size: 'full', href: 'statistik.html', desc: 'The last 7 days, a bar per day in the colour of each sport',
     load: ctx => C.loadDays(ctx.acts, ctx.ld), quickEmpty: ctx => !ctx.acts.length,
     empty: () => 'Every session adds load points: 100 = one hour at your threshold.',
