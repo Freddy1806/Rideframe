@@ -63,12 +63,12 @@ export const WORKOUTS = [
     steps: [R(8, 40, 66, 'Warm-up'), W(20, 66, 'Endurance'), W(5, 80, 'Tempo'), W(20, 66, 'Endurance'), W(5, 80, 'Tempo'), W(16, 66, 'Endurance'), W(5, 80, 'Tempo'), W(5, 66, 'Endurance'), R(6, 60, 35, 'Cool-down')] },
   { id: 'rec30', name: 'Recovery 30 min', what: '30 min very easy, never above 55 % FTP. Loosens the legs after hard days.',
     steps: [R(5, 40, 52, 'Easy spin'), W(20, 52, 'Easy'), R(5, 50, 35, 'Easy spin down')] },
-  { id: 'ramp', name: 'Ramp test (FTP)', what: 'Every minute +6 % FTP until you cannot go on. New FTP ≈ 75 % of the best minute.',
+  { id: 'ramp', name: 'Max ramp test (FTP)', what: 'Every minute +6 % FTP until you cannot go on. New FTP ≈ 75 % of the best minute.',
     // 24.12.: 10 min warm-up that runs into the first step without a jump (it was 5 min to 55 %), 10 min cool-down: right for a 61-year-old too.
     // The watts come from the FTP; the Indoor page shows and adjusts them before the start (js/numbers.js testBase)
     steps: [R(10, 35, 60, 'Warm-up'), ...Array.from({ length: 25 }, (_, i) => W(1, 60 + i * 6, `Step ${i + 1}`)), R(10, 50, 30, 'Cool-down')] },
   // classic 20-min test (Freddy 12.11. "fitnesstest"): the 20 minutes are ridden freely (no ERG), new FTP = 95 % of their average
-  { id: 'ftp20', name: '20-min test (FTP)', what: 'Warm-up, 5 min opener, then 20 min as hard as you can hold evenly. No ERG, you set the pace. New FTP = 95 % of it.',
+  { id: 'ftp20', name: 'Max 20-min test (FTP)', what: 'Warm-up, 5 min opener, then 20 min as hard as you can hold evenly. No ERG, you set the pace. New FTP = 95 % of it.',
     steps: [R(10, 40, 75, 'Warm-up'), W(0.5, 110, 'Opener 1/3'), W(1, 50, 'Spin'), W(0.5, 110, 'Opener 2/3'), W(1, 50, 'Spin'), W(0.5, 110, 'Opener 3/3'), W(2.5, 50, 'Spin'), W(5, 105, 'Opener 5 min'), W(10, 50, 'Easy'), { ...W(20, 100, 'Test 20 min'), free: true }, R(10, 55, 35, 'Cool-down')] },
   { id: 'c_30_15_3x13', name: '30 / 15 · 3 × 13', coach: true, rampIn: 3, rampOut: 2,
     what: '19.5 min warm-up that builds up to the interval power in three openers, then 3 sets of 13 × 30 s at 370 W with 15 s easy at 125 W, 3 min easy between the sets, 10 min cool-down. The first reps feel too easy, from the middle of the set it gets hard. 370 W is the 360 W ridden on 20.11. plus 10 (owner 27.11.); take the watts down with − if the third set does not hold.',
@@ -216,12 +216,13 @@ export function tgtInfo(t, s = {}, o = {}) {
 }
 
 /** live watt tuning in a workout (Freddy 17.11.: "turn the watts up when I can push more"): an offset in W on the hard
- *  intervals only (pct >= 88, not a free test block), ±150 W, never below 50 W; rest and warm-up stay as they are */
-export const WADJ_MAX = 150;
+ *  intervals only (pct >= 88, not a free test block), up to +150 W, never below 30 W; rest and warm-up stay as they are */
+export const WADJ_MAX = 150, TARGET_MIN = 30; // up at most 150 W; down as far as the rider wants, the target itself stops at 30 W (24.12.: −150 W was not enough in the ramp)
 export const SHORT_HARD = 60; // s
 export const isHard = s => !!s && !s.free && s.pct >= 88;
-export const tuneAdj = (adj, d) => Math.max(-WADJ_MAX, Math.min(WADJ_MAX, Math.round((+adj || 0) + (+d || 0))));
-export const tunedTarget = (step, target, adj) => target == null || !adj || !isHard(step) ? target : Math.max(50, target + adj);
+/** base: the step's own watts; the offset stops where the target reaches TARGET_MIN, so + works again with the first press */
+export const tuneAdj = (adj, d, base = 2000) => { const a = +adj || 0, lo = Math.min(0, a, TARGET_MIN - base); return Math.max(lo, Math.min(WADJ_MAX, Math.round(a + (+d || 0)))); };
+export const tunedTarget = (step, target, adj) => target == null || !adj || !isHard(step) ? target : Math.max(Math.min(TARGET_MIN, target), target + adj);
 export const fmtAdj = a => `${a > 0 ? '+' : a < 0 ? '−' : '±'}${Math.abs(a || 0)} W`;
 
 /** % FTP of a step after `into` seconds: flat, or on the way from pct to pct2 on a ramp */
@@ -238,13 +239,13 @@ export const pctAt = (st, into = 0) => st.pct2 == null ? st.pct : st.pct + (st.p
  *  change, else 0), rampTo / nextRampTo (W at the end of a ramp step), steps: [{ dur, pct (height incl. offset), pct2, hard, label }] } */
 export function workoutState(w, t, ftp, o = {}) {
   setFtp(ftp); const hardAdj = o.hardAdj || 0, easyAdj = o.easyAdj || 0, rampIn = o.rampIn ?? w.rampIn ?? 10, rampOut = o.rampOut ?? w.rampOut ?? 5, steps = w.steps; // short on / off sets bring their own short ramps
-  const W0 = (st, into) => { const b = Math.round(pctAt(st, into) / 100 * ftp); return isHard(st) ? tunedTarget(st, b, hardAdj) : easyAdj && !st.free ? Math.max(50, b + easyAdj) : b; };
+  const W0 = (st, into) => { const b = Math.round(pctAt(st, into) / 100 * ftp); return isHard(st) ? tunedTarget(st, b, hardAdj) : easyAdj && !st.free ? Math.max(Math.min(TARGET_MIN, b), b + easyAdj) : b; };
   // intervals are counted within their series ("VO2max 2/5" is 2 of 5; the openers before it are their own series of 3)
   // (a builder workout's repeat blocks are series of their own: three sets "Bike 1/13 … 13/13" are 3 × 13, not 1 of 39 with the sprints before)
   const stem = x => (x?.label || '').replace(/\s*\d+\/\d+$/, '') + (x?.rep?.at != null ? '#' + x.rep.at : ''), series = x => steps.filter(y => isHard(y) && stem(y) === stem(x));
   const total = workoutDuration(w), main = steps.filter(isHard).map(stem).sort((a, b) => series({ label: b }).length - series({ label: a }).length)[0];
   const hardCount = steps.filter(x => isHard(x) && stem(x) === main).length;
-  const ea = (p, st) => ftp && easyAdj && !st.free ? Math.max(50, p / 100 * ftp + easyAdj) / ftp * 100 : p; // the easy parts' offset (charts)
+  const ea = (p, st) => ftp && easyAdj && !st.free ? Math.max(TARGET_MIN, p / 100 * ftp + easyAdj) / ftp * 100 : p; // the easy parts' offset (charts)
   const list = steps.map(st => ({ dur: st.dur, open: isOpen(st), type: st.type || null, pct: ftp && hardAdj && isHard(st) ? tunedTarget(st, st.pct / 100 * ftp, hardAdj) / ftp * 100 : isHard(st) ? st.pct : ea(st.pct, st), pct2: st.pct2 != null ? (isHard(st) ? (ftp && hardAdj ? tunedTarget(st, st.pct2 / 100 * ftp, hardAdj) / ftp * 100 : st.pct2) : ea(st.pct2, st)) : null, hard: isHard(st), label: st.label || '' }));
   let s = 0, i = 0; for (; i < steps.length && t >= s + steps[i].dur; i++) s += steps[i].dur;
   if (i >= steps.length) return { done: true, i: steps.length, step: null, next: null, prev: steps[steps.length - 1] || null, left: 0, inStep: 0, target: null, plateau: null, lo: null, hi: null, ramp: null, hard: false,

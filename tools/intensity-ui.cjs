@@ -3,7 +3,7 @@
 // (faked) trainer: interval / step watts, never keyboard watts; the group tailwind never touches the ERG target.
 // 3D ride (Passo Demo, no trainer, 2D demo scene) with the "VO2max 5 × 5" preset: W / S keys (Shift 1 W), the − / + buttons in
 // the workout panel, pause Options and a fake gamepad (navigator.getGamepads replaced before the app loads; D-pad ↑ / ↓ in a
-// workout) move the hard intervals' target in watts (±150 W); rests stay; the gear keys + / − and pad R still shift; the saved
+// workout) move the hard intervals' target in watts (up to +150 W, down to a target of 30 W); rests stay; the gear keys + / − and pad R still shift; the saved
 // ride keeps wAdj and its time-weighted average, the summary shows "Intervals +10 W". Also: the preset in the Training tab
 // and route picker, a free ride without the control, and the phone indoor page ("Intensity" %, interval watts by buttons,
 // arrows, Q/E/PageUp/PageDown; a builder workout in absolute watts: 30 / 15 with the offset during the interval, the float, the next set).
@@ -90,9 +90,10 @@ function fakePad() { // a standard-mapping gamepad; window.__pad.press(i) holds 
     for (let i = 0; i < 40; i++) await p.keyboard.press('w');
     await p.waitForTimeout(150); const h3 = await H();
     ok(h3.a === 150 && h3.t === T(150), `clamped at +150 W (${T(150)} W)`, JSON.stringify(h3));
-    for (let i = 0; i < 70; i++) await p.keyboard.press('s');
+    for (let i = 0; i < 90; i++) await p.keyboard.press('s');
     await p.waitForTimeout(150); const h4 = await H();
-    ok(h4.a === -150 && h4.t === T(-150), `clamped at −150 W (${T(-150)} W)`, JSON.stringify(h4));
+    ok(h4.a === 30 - B && +h4.t === 30, `no stop at −150 W: down to a target of 30 W (${h4.a} W)`, JSON.stringify(h4));
+    for (let i = 0; i < 20 && (await H()).a < -150; i++) await p.keyboard.press((await H()).a <= -155 ? 'w' : 'Shift+W');
 
     // ---- the "then" preview in a rest is the next interval, tuned ----
     for (let i = 0; i < 32; i++) await p.keyboard.press('w'); // −150 + 160 -> +10
@@ -181,7 +182,7 @@ function fakePad() { // a standard-mapping gamepad; window.__pad.press(i) holds 
     ok(rec && rec.wAdj === 10 && Number.isFinite(rec.wAdjAvg) && rec.wAdjAvg !== 0 && Math.abs(rec.wAdjAvg) <= 150, `saved ride: wAdj 10, time-weighted average ${rec?.wAdjAvg}`, JSON.stringify(rec && { a: rec.wAdj, v: rec.wAdjAvg }));
     ok(rec && rec.workoutId === 'vo2_5x5' && rec.wAdjE === 10, 'saved ride: workoutId vo2_5x5, easy parts offset wAdjE 10');
     const iv = rec?.ivs?.[0];
-    ok(!iv || (iv.target > B && iv.target <= B + 150), `interval summary target uses the tuned watts (${iv?.target ?? 'no interval row'})`, JSON.stringify(rec?.ivs));
+    ok(!iv || (iv.target > B - 150 && iv.target <= B + 150), `interval summary target uses the tuned watts (${iv?.target ?? 'no interval row'})`, JSON.stringify(rec?.ivs));
     if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'ride_summary_1280.png') });
     await ctx.close();
 

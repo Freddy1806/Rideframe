@@ -200,8 +200,8 @@ function targetW() {
 /** workout: the hard intervals a few watts up or down (as in the 3D ride), on top of the % intensity; ERG follows */
 function tune(d) {
   const w = work(); if (!w || R.wDone || freeNow()) return; if (testOn()) return flash('The test sets the watts');
-  R.wAdj = tuneAdj(R.wAdj, d); const b = $('#pAdj b'); if (b) { b.textContent = fmtAdj(R.wAdj); $('#pAdj').classList.toggle('adj', !!R.wAdj); }
   const a = wAt(), i = a?.i ?? 0, st = isHard(w.steps[i]) ? w.steps[i] : w.steps.slice(i).find(isHard) || w.steps.find(isHard);
+  R.wAdj = tuneAdj(R.wAdj, d, st ? Math.round(st.pct * ftp() / 100 * R.intensity / 100) : undefined); const b = $('#pAdj b'); if (b) { b.textContent = fmtAdj(R.wAdj); $('#pAdj').classList.toggle('adj', !!R.wAdj); }
   flash(`Intervals ${fmtAdj(R.wAdj)}${st ? ` · target ${tunedTarget(st, Math.round(Math.round(st.pct * ftp() / 100) * R.intensity / 100), R.wAdj)} W` : ''}`, 2000);
   applyTrainer(); paint(); const sv = $('#pWsvg'); if (sv) sv.innerHTML = workoutSVG(w, R.wT, 40, R.wAdj, ftp());
 }

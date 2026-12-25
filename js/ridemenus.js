@@ -42,7 +42,7 @@ function groupRow(r) {
 export function pauseHTML(r) {
   const row = ([id, name, hint]) => `<button type="button" class="pmi" id="${id}"><span><b>${name}</b>${hint ? `<small>${hint}</small>` : ''}</span><i aria-hidden="true">›</i></button>`, E = pauseEntries(r);
   return `${sheetHead('Paused', `<span class="rmstat">${fmtKm(r.lapOff + r.d)} km · ${fmtTime(r.elapsed)}</span>`, false)}
-    <div class="padmenu pmlist">${E.slice(0, 3).map(row).join('')}${r.autopilot ? '' : groupRow(r)}${row(E[3])}</div>
+    <div class="padmenu pmlist">${row(E[0])}${r.workout && !r.wDone ? row(['pWStop', 'Stop workout', 'Your ride goes on and is recorded']) : ''}${E.slice(1, 3).map(row).join('')}${r.autopilot ? '' : groupRow(r)}${row(E[3])}</div>
     ${sheetFoot('<button type="button" class="btn ghost" id="pEnd">End ride</button>', '<button type="button" class="btn rsgo" id="pResume">Resume ▸</button>')}`;
 }
 /** the Ride together row: open the group (then the code and the copy button stand in its place), copy the join link */

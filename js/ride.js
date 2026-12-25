@@ -12,7 +12,7 @@ import { stravaButton } from './stravaup.js';
 import { padButtons, activePad } from './controller.js';
 import { pickInDir } from './padnav.js';
 import { pauseHTML, openDevices, openDisplay, openEnd, wireGroupRow } from './ridemenus.js';
-import { openSetup } from './ridesetup.js';
+import { openSetup, setWorkout } from './ridesetup.js';
 import { click } from './zwiftclick.js';
 import { routeFns } from './tcx.js';
 import { gearsFrom, gearName, parseGear, estimateGear, virtualGrade } from './gears.js';
@@ -698,7 +698,7 @@ export class RideSession {
       this._coolW = Math.max(30, Math.min(900, this._coolW + d)); this.state.trainer.setPower(this._coolW); this._workoutHUD(this.power); return this._flash(`Cool-down ${this._coolW} W`, 1200); }
     if (!this.workout || this.wDone) return;
     const w = workoutState(this._wv(), this._wClock(), this.ftp); if (w.done || !w.step || w.step.free) return this._flash(w.step?.tgt ? 'This step has no power target: ride by the band shown' : 'Free block: ride as you like');
-    const k = isHard(w.step) ? 'wAdj' : 'wAdjE'; this[k] = tuneAdj(this[k], d);
+    const k = isHard(w.step) ? 'wAdj' : 'wAdjE'; this[k] = tuneAdj(this[k], d, w.plateau);
     this._wT = 0; this._workout(0); this._workoutHUD(this.power); // HUD, chart and ERG follow right away
     this._flash(`Target ${this.wNow.plateau} W (${fmtAdj(this[k])} ${k === 'wAdj' ? 'on the intervals' : 'on the easy parts'})`);
   }
@@ -733,9 +733,22 @@ export class RideSession {
   /** the lap button / "Next step" (bar button, X, D-pad →, phone remote): the step running now ends, the next one starts */
   _wNext(src = '') {
     if (!this.workout || this.wDone || !this.running || this.paused) return false;
+    if (this._testRuns()) return this._toCool(); // in a test to the limit the next step would only be harder: this ends it
     const run = this._wRun ||= runInit();
     if (!runNext(this.workout, run, this._wClock(), this._wSample())) return false;
     this._wT = 0; this._workout(0); this._workoutHUD(this.power);
+    return true;
+  }
+  /** the hard part of a fitness test runs: every step of the ramp, the free 20 minutes */
+  _testRuns() { const i = this._wRun?.i ?? 0, n = this.workout?.steps.length; return !this.wDone && (this.workout?.id === 'ramp' ? i >= 1 && i < n - 1 : this.workout?.id === 'ftp20' && !!this.workout.steps[i]?.free); }
+  /** the workout still has an easy last step to go to */
+  _hasCool() { const l = this.workout?.steps.at(-1); return !!l && !this.wDone && !l.free && !isHard(l) && (this._wRun?.i ?? 0) < this.workout.steps.length - 1; }
+  /** straight to the cool-down (24.12.: the owner's father was in the ramp test and there was no way out of the steps): the steps between never reach the trainer */
+  _toCool() {
+    if (!this._hasCool() || !this.running || this.paused) return false;
+    const run = this._wRun ||= runInit(), last = this.workout.steps.length - 1;
+    while (run.i < last && runNext(this.workout, run, this._wClock(), this._wSample()));
+    this._wT = 0; this._workout(0); this._workoutHUD(this.power); this._flash(`Cool-down · ${this.wNow.target} W`, 4000);
     return true;
   }
   /** ERG control on / off over the ride (seconds): only a marker (owner 17.11.: the climb, best times, segments and the export
@@ -940,21 +953,21 @@ export class RideSession {
     if (x.flags) (this._chFlags ||= []).push({ f: x.flags, at: x.finish });
   }
 
+  /** the workout ends, the ride does not: free riding on the road's grade, everything goes on being recorded (24.12., owner) */
+  _stopWorkout() {
+    if (!this.workout) return; setWorkout(this, null); this._flash('Workout stopped · your ride goes on and is recorded', 5000); this._saveDraft();
+  }
   /** "Beenden" in the workout panel: stop the workout and ride on freely, or end and save the ride */
   _wireWorkoutStop() {
     const q = this.q, ask = q('#hWAsk'); if (!ask) return;
     q('#hWAdj')?.querySelectorAll('[data-wa]').forEach(b => b.onclick = e => { e.currentTarget.blur(); this._wTune(+b.dataset.wa); });
-    q('#hWStop').onclick = () => { ask.hidden = false; };
+    q('#hWStop').onclick = () => { q('#hWCool').hidden = !this._hasCool(); ask.hidden = false; };
+    q('#hWCool').onclick = () => { ask.hidden = true; this._toCool(); };
     q('#hWView').onclick = e => { e.currentTarget.blur(); this._cycleWbView(); };
     q('#hWNextBtn').onclick = e => { e.currentTarget.blur(); this._wNext(); };
     q('#hWNo').onclick = () => { ask.hidden = true; };
     q('#hWSave').onclick = () => this._end(true);
-    q('#hWFree').onclick = () => {
-      this._wName = this.workout.name + ' (ended early)'; this.workout = null; this.wNow = null;
-      if (this.erg) this.state.trainer.setPower(null);
-      q('#hWork')?.remove(); this.el.classList.remove('wk'); q('.metric.power')?.classList.remove('z-lo', 'z-ok', 'z-hi');
-      this._flash('Workout ended · ride on freely');
-    };
+    q('#hWFree').onclick = () => this._stopWorkout();
   }
 
   /** the workout bar, design C (owner 17.11.: "like in the other apps: at the bottom, really big, all the watts"): a ring with
@@ -976,7 +989,7 @@ export class RideSession {
         <div class="wb-next"><div class="lbl">Next</div><div class="n" id="hWNextN">–</div><div class="d" id="hWNext">–</div>
           <div class="wb-end"><span class="lbl" id="hWName">${esc(this.workout.name)}${this.erg ? ' · ERG' : ''}</span><button class="wstop wnext" id="hWNextBtn" title="End this step now and start the next (X · D-pad → · phone remote: Next step / Lap)">Next step ›</button><button class="wstop" id="hWView" title="Interval display: big / compact / focus (L, or pause menu Options)">View</button><button class="wstop" id="hWStop" title="End workout early">End</button></div></div>
       </div>
-      <div class="wask" id="hWAsk" hidden><div class="label">End workout?</div><button class="btn small" id="hWFree">Keep riding freely</button><button class="btn ghost small" id="hWSave">Save ride &amp; finish</button><button class="btn ghost small" id="hWNo">Back</button></div>
+      <div class="wask" id="hWAsk" hidden><div class="label">Stop workout?</div><button class="btn small" id="hWCool">Cool down now</button><button class="btn ghost small" id="hWFree">Stop workout, ride on</button><button class="btn ghost small" id="hWSave">Save ride &amp; finish</button><button class="btn ghost small" id="hWNo">Back</button></div>
       <div class="wb-chart" id="hWChart"></div></div>`;
   }
 
@@ -1025,8 +1038,9 @@ export class RideSession {
       const ergOff = this._ergOn && this._ergOffAt && now - this._ergOffAt > 12000;
       const z = this._ergOn && zRaw ? 'ok' : zRaw;
       q('#hWStep').textContent = w.step.label || 'Block';
+      { const nb = q('#hWNextBtn'), tx = this._testRuns() ? 'End test · cool down' : 'Next step ›'; if (nb.textContent !== tx) nb.textContent = tx; }
       const ei = w.endI, ti = w.tgtI, t2 = w.tgt2I; // ends by lap / distance / … ; a target only shown (heart rate, cadence, speed); a second one
-      q('#hWOf').textContent = hard ? `${/^opener/i.test(w.series) ? 'opener' : 'interval'} ${w.hardNo} of ${w.hardCount}${w.range ? ` · ${w.lo}–${w.hi} W` : ''}` : w.ramp === 'in' ? 'ramp up' : w.ramp === 'out' ? 'ramp down' : w.ramp === 'step' ? `ramp to ${w.rampTo} W` : w.range ? `${w.lo}–${w.hi} W` : ti ? ti.text : '';
+      q('#hWOf').textContent = this.workout.id === 'ramp' ? 'ramp test · to your limit' : hard ? `${/^opener/i.test(w.series) ? 'opener' : 'interval'} ${w.hardNo} of ${w.hardCount}${w.range ? ` · ${w.lo}–${w.hi} W` : ''}` : w.ramp === 'in' ? 'ramp up' : w.ramp === 'out' ? 'ramp down' : w.ramp === 'step' ? `ramp to ${w.rampTo} W` : w.range ? `${w.lo}–${w.hi} W` : ti ? ti.text : '';
       const nt = q('#hWNote'), note = w.step.note || ''; if (nt.textContent !== note) nt.textContent = note; nt.hidden = !note;
       if (ti) { // heart rate / cadence / speed: the band is the target, the rider's value next to it; the trainer is left alone
         q('#hWT').textContent = ti.lo != null ? `${ti.lo}–${ti.hi}` : `Z${w.step.tgt.zone}`; q('#hWTU').textContent = ti.unit;
@@ -1159,7 +1173,7 @@ export class RideSession {
   _key(e) {
     if (document.querySelector('.rideset')) return; // the settings sheet over the ride takes the keys
     if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && this.ow?.open && !this.paused) { e.preventDefault(); this.ow.choose(e.key === 'ArrowLeft' ? -1 : 1); return; } // open world: pick the road at the junction
-    if (e.key.startsWith('Arrow') && this._trainerLive()) return this._arrowWithTrainer(e);
+    if (e.key.startsWith('Arrow') && (this._trainerLive() || this._hadTr)) return this._arrowWithTrainer(e);
     if (!this.running && !e.key.startsWith('Arrow')) return; // still loading / counting down: only the power keys
     if (e.key === 'ArrowUp' || e.key === 'ArrowDown') this.keyPower = true; /* watts from the keyboard: fine for trying things out, never a saved ride (Freddy 12.11.) */
     if (e.key === 'ArrowUp') { this.manualPower = Math.min(1500, this.manualPower + (e.shiftKey ? 50 : 10)); e.preventDefault(); }
@@ -1184,6 +1198,7 @@ export class RideSession {
     else if ((e.key === 'x' || e.key === 'X') && this.workout) this._wNext(); // next workout step (the lap button of a bike computer)
     else if (e.key === 'n') { this.music?.skip(); setTimeout(() => this._flash('♫ ' + (this.music?.title() || '')), 300); }
   }
+  /** 24.12.: also while the trainer is lost for a moment: one arrow press then marked the whole ride as typed, never saved */
   _trainerLive() { const t = this.state.trainer; return !!(t.connected && t.lastData && performance.now() - t.lastData < 3000); }
   /** Freddy 17.11.: his 8BitDo in keyboard mode sent the D-pad as arrow keys, ↑ / ↓ switched to keyboard test watts and wrecked
    *  the ERG workout. With a trainer delivering power the arrows never set watts: in a workout ↑ / ↓ move the target 1 W (Shift
@@ -1257,7 +1272,7 @@ export class RideSession {
     this.el.append(o);
     const sub = (id, fn) => o.querySelector('#' + id)?.addEventListener('click', () => { this._backs = [() => this._pause(id)]; fn(); });
     o.querySelector('#pResume').onclick = () => this._resume();
-    sub('pSetup', () => this._setup()); sub('pDev', () => this._devices()); sub('pOpts', () => this._options()); sub('pEnd', () => openEnd(this));
+    sub('pSetup', () => this._setup()); this.q('#pWStop')?.addEventListener('click', () => { this._resume(); this._stopWorkout(); }); sub('pDev', () => this._devices()); sub('pOpts', () => this._options()); sub('pEnd', () => openEnd(this));
     o.querySelector('#pSet').onclick = () => this._settings();
     wireGroupRow(this, o);
     this._repaint = () => this._pause(document.activeElement?.closest?.('#pauseOverlay') ? document.activeElement.id || 'pResume' : 'pResume');
