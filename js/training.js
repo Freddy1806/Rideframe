@@ -133,12 +133,12 @@ const easyCard = () => `<div class="panel wcard" data-wid="easy">
 
 /** the Training tab; ctx = { state, saveSettings, startRide, routeById } */
 export function trainingView(main, ctx) {
-  const { state } = ctx, coast = ctx.routeById('kueste60') ? 'kueste60' : 'demo', ftp = state.settings.ftp || 200;
+  const { state } = ctx, coast = ctx.workoutRoute(), ftp = state.settings.ftp || 200;
   main.innerHTML = `
   <section class="view">
     <div class="view-head"><div><div class="label">Training</div><h1 class="display" style="margin-top:14px">Work&shy;outs</h1>
-      <div class="meta">${catalog().length} standard workouts${MY.length ? ` + ${MY.length} of your own` : ''} on the ${coast === 'kueste60' ? 'coast road' : 'Rocky Coast'} · target watts from your FTP (${ftp} W)</div></div>
-      <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end"><a class="btn ghost" href="pure.html" style="text-decoration:none" title="Just watts, numbers and workouts, no map">Pure mode ▸</a><a class="btn ghost" href="outdoor.html" style="text-decoration:none" title="Record real outdoor rides with your phone: GPS map, speed, climbing, heart rate, watts">Ride outdoors ▸</a><a class="btn ghost" href="kraft.html" style="text-decoration:none" title="Log strength workouts like in Strong: sets, weights, history, records">Strength ▸</a><button class="btn" id="helperBtn">Which workout fits today? ▸</button></div></div>
+      <div class="meta">${catalog().length} standard workouts${MY.length ? ` + ${MY.length} of your own` : ''} on ${esc(ctx.routeById(coast)?.name || 'the road')} · target watts from your FTP (${ftp} W)</div></div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end"><a class="btn ghost" href="pure.html?free" style="text-decoration:none" title="No route, just your numbers">Ride free ▸</a><a class="btn ghost" href="outdoor.html" style="text-decoration:none" title="Record real outdoor rides with your phone: GPS map, speed, climbing, heart rate, watts">Ride outdoors ▸</a><a class="btn ghost" href="kraft.html" style="text-decoration:none" title="Log strength workouts like in Strong: sets, weights, history, records">Strength ▸</a><button class="btn" id="helperBtn">Which workout fits today? ▸</button></div></div>
     <label style="display:flex;gap:8px;align-items:center;margin:0 0 18px" title="The trainer holds the target watts itself"><input type="checkbox" class="toggle" id="ergChk2" ${state.settings.erg !== false ? 'checked' : ''}> ERG (trainer holds the watts)</label>
     <div class="view-head" style="margin-top:6px"><div><h3 style="margin:0">My workouts</h3><div class="meta">Build your own blocks or adjust a standard workout (watts, length, laps)</div></div>
       <div><button class="btn ghost" id="newWBtn">+ Build your own workout</button></div></div>

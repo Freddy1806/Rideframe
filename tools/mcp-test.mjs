@@ -255,7 +255,7 @@ test('coach tools: profile, activities (all sources), one activity, fitness', as
   assert.equal((await call('PUT', '/api/account/rides/r1', { token: C, body: ride })).status, 200);
   await call('PUT', '/api/account/rides/st123', { token: C, body: { id: 'st123', routeId: 'ext', sportType: 'Run', sport: 'run', source: 'strava', stravaId: '123', strava: 'https://www.strava.com/activities/123',
     start: now - 3 * day, date: now - 3 * day, duration: 2700, elapsed: 2800, distance: 9000, gain: 60, avgHr: 152, maxHr: 171, kcal: 640, workout: 'Easy run', kmSplits: [300, 298, 305, 301, 299, 300, 302, 297, 298] } });
-  await call('PUT', '/api/account/rides/demo1', { token: C, body: { id: 'demo1', routeId: 'demo', date: now - day, duration: 600, distance: 5000 } });
+  await call('PUT', '/api/account/rides/demo1', { token: C, body: { id: 'demo1', seed: true, routeId: 'demo', date: now - day, duration: 600, distance: 5000 } });
   await call('PUT', '/api/account/kraft/k1', { token: C, body: { id: 'k1', name: 'Leg day', start: now - 2 * day, date: now - 2 * day + 3600e3, dur: 3000,
     ex: [{ k: 'squat', n: 'Squat (barbell)', t: 'w', sets: [{ kg: 40, r: 10, done: true, warm: true }, { kg: 100, r: 5, done: true }] }, { k: 'plank', n: 'Plank', t: 'time', sets: [{ kg: '', r: '', s: 60, done: true }] }] } });
   const wa = await call('POST', '/api/watch/activity', { bearer: cwatch, body: { id: 'wact01', type: 'Hike', start: Math.round((now - 4 * day) / 1000), duration: 5400, moving: 5000, dist: 8000, climb: 400, hr: 110, maxHr: 140, kcal: 700 } });
@@ -267,13 +267,17 @@ test('coach tools: profile, activities (all sources), one activity, fitness', as
   assert.ok(!/@example\.org/.test(p.text) && !/token/i.test(Object.keys(p.data).join()), 'no e-mail, no tokens'); assert.equal(p.data.name, 'Coach Carla');
 
   const l = await tool(cpath, 'list_activities', {}); assert.ok(l.ok, l.text);
-  assert.deepEqual(l.data.activities.map(a => a.id), ['r1', 'k1', 'st123', 'watch-wact01'], 'newest first, every source, no demo ride');
+  assert.deepEqual(l.data.activities.map(a => a.id), ['r1', 'k1', 'st123', 'watch-wact01'], 'newest first, every source, no example ride');
   const [r, k, run, hike] = l.data.activities;
   assert.equal(r.type, 'ride'); assert.equal(r.env, 'indoor'); assert.equal(r.minutes, 30); assert.equal(r.np, 210); assert.equal(r.avg_hr, 140); assert.ok(r.load > 30 && r.load < 50, 'load from the watts: ' + r.load); assert.equal(r.load_from, 'power');
   assert.equal(k.type, 'strength'); assert.equal(k.sets, 2, 'warm-up left out'); assert.equal(k.load, 38);
   assert.equal(run.type, 'run'); assert.equal(run.source, 'Strava import'); assert.equal(run.on_strava, true); assert.equal(run.distance_km, 9); assert.equal(run.kcal, 640); assert.equal(run.load_from, 'heart rate');
   assert.equal(hike.type, 'other'); assert.equal(hike.sport, 'Hike'); assert.equal(hike.source, 'Garmin watch (RIDEFRAME app)'); assert.equal(hike.climb_m, 400);
   assert.ok(!l.text.includes('"samples"'), 'no streams in the list');
+  // 25.12.: a real ride on Passo Demo was left out; it is in the list the moment it was saved
+  await call('PUT', '/api/account/rides/passo1', { token: C, body: { id: 'passo1', routeId: 'demo', date: now, duration: 7200, distance: 40000, avgPower: 72, samples: samples(7200, 72, 106) } });
+  assert.equal((await tool(cpath, 'list_activities', {})).data.activities[0].id, 'passo1'); assert.ok((await tool(cpath, 'get_fitness', {})).data.today.load !== 0);
+  await call('DELETE', '/api/account/rides/passo1', { token: C });
   assert.deepEqual((await tool(cpath, 'list_activities', { type: 'run' })).data.activities.map(a => a.id), ['st123']);
   assert.deepEqual((await tool(cpath, 'list_activities', { days: 2 })).data.activities.map(a => a.id), ['r1']);
   const lim = await tool(cpath, 'list_activities', { limit: 1 }); assert.equal(lim.data.count, 1); assert.equal(lim.data.total, 4); assert.match(lim.data.more, /3 more/);

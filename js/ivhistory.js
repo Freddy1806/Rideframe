@@ -8,6 +8,7 @@
 // · compare(): this ride against the last session of the same kind ("Last time (12 Oct): avg 281 W · today 288 W (+7 W) …")
 // Samples are [t s, d m, watts, km/h, rpm, bpm]. Old rides only carry { name, t, w } per interval: they still count.
 
+import { rodeSteps } from './stats.js';
 export const HARD_PCT = 88;
 const stemOf = l => String(l || '').replace(/\s*\d+\s*\/\s*\d+$/, '').replace(/\s+\d+$/, '').trim() || 'Interval';
 const slug = s => stemOf(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'iv';
@@ -70,7 +71,7 @@ const maxOf = (list, f) => { const v = list.map(x => x[f]).filter(x => x > 0); r
 export function sessions(rides, o = {}) {
   const by = new Map();
   for (const r of rides || []) {
-    if (!r?.ivs?.length || !r.date || r.unsaved) continue;
+    if (!r?.ivs?.length || !r.date || r.unsaved || !rodeSteps(r)) continue;
     const wk = r.workoutId && o.workoutById ? o.workoutById(r.workoutId) : null, per = new Map();
     for (const iv of r.ivs) {
       if (iv.part || isPrep(iv.name) || !(iv.w > 0)) continue;
@@ -100,7 +101,7 @@ const day = t => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month
 const sgn = d => `${d > 0 ? '+' : d < 0 ? '−' : '±'}${Math.abs(d)}`;
 /** this ride against the last earlier session of each kind it has: [{ kind, label, now, prev, dw, dhr, line }] (prev null: first time) */
 export function compare(rec, rides, o = {}) {
-  if (!rec?.ivs?.length) return [];
+  if (!rec?.ivs?.length || !rodeSteps(rec)) return [];
   const all = sessions([...(rides || []).filter(r => r.id !== rec.id), rec], o);
   const out = [];
   for (const e of all) {

@@ -77,8 +77,8 @@ let boardCache = null, boardGen = 0; // { at, week, rows } – rebuilt at most e
 const sums = new Map(); /* file -> { m: mtime, date, km, hm } so a rebuild never re-parses big ride files */
 /** what the leaderboard and profiles need of a ride (never the samples) */
 const summary = (m, r) => ({ ...summary0(m, r), segs: Array.isArray(r?.segs) ? r.segs.slice(0, 300).map(e => ({ id: String(e?.id || '').slice(0, 40), t: +e?.t || 0, w: Math.round(+e?.w || 0) })).filter(e => e.id && e.t > 0) : undefined });
-/* demo: also the other sports (ice skating, yoga … imported from Strava or entered by hand): they stay out of the ride leaderboard and profile like demo rides */
-const summary0 = (m, r) => ({ m, id: r?.id, date: +r?.date || 0, km: (+r?.distance || 0) / 1000, hm: +r?.gain || 0, demo: r?.routeId === 'demo' || (!!r?.sportType && !/(Ride|Run)$|^(Velomobile|Handcycle)$/.test(r.sportType)), routeId: r?.routeId || '', routeName: r?.routeName || '', workout: r?.workout || '', dur: +r?.duration || 0, pw: +r?.avgPower || 0, complete: !!r?.complete });
+/* demo: also the other sports (ice skating, yoga … imported from Strava or entered by hand): they stay out of the ride leaderboard and profile like the seeded example rides (seed). Real rides on Passo Demo count (25.12.: a 2 h ride was missing in the connector) */
+const summary0 = (m, r) => ({ m, id: r?.id, date: +r?.date || 0, km: (+r?.distance || 0) / 1000, hm: +r?.gain || 0, seed: !!r?.seed, demo: !!r?.seed || (!!r?.sportType && !/(Ride|Run)$|^(Velomobile|Handcycle)$/.test(r.sportType)), routeId: r?.routeId || '', routeName: r?.routeName || '', workout: r?.workout || '', dur: +r?.duration || 0, pw: +r?.avgPower || 0, complete: !!r?.complete });
 /** a player's profile for everyone on this host: look, totals, the last 40 rides */
 /** segment times of everyone on this host for one route: { segId: [{ name, t, w }] } best per player, fastest first */
 async function segBoard(a, routeId) {
@@ -107,7 +107,7 @@ async function profile(u) {
   const look = (await readJSON(join(userDir(u.id), 'settings.json'), null))?.settings?.look || null;
   const tot = rides.reduce((t, r) => ({ km: t.km + r.km, hm: t.hm + r.hm, dur: t.dur + r.dur }), { km: 0, hm: 0, dur: 0 });
   return { name: u.name, since: u.created || 0, look, count: rides.length, km: Math.round(tot.km * 10) / 10, hm: Math.round(tot.hm), dur: Math.round(tot.dur),
-    rides: rides.slice(0, 40).map(({ m, demo, segs, ...r }) => ({ ...r, km: Math.round(r.km * 10) / 10, hm: Math.round(r.hm) })) };
+    rides: rides.slice(0, 40).map(({ m, demo, seed, segs, ...r }) => ({ ...r, km: Math.round(r.km * 10) / 10, hm: Math.round(r.hm) })) };
 }
 
 /** this week's Wizard points of a story file (old clients sent the three-figure points: their sum stands in) */
@@ -269,7 +269,8 @@ export async function accountsApi(req, res, path) {
     if (op === 'stravagone') { /* Strava ids deleted here (any device): the import never brings them back (js/actimport.js, tools/strava-auto.mjs) */
       if (req.method === 'PUT') { const b = await body(req, 2e5); return send(res, 200, { ids: await noteGone(dir, Array.isArray(b.ids) ? b.ids : [], true) }); }
       return send(res, 200, { ids: await goneOf(dir) }); }
-    if (op === 'rides') { const f = await readdir(join(dir, 'rides')).catch(() => []); return send(res, 200, { ids: f.filter(x => x.endsWith('.json')).map(x => x.slice(0, -5)) }); }
+    if (op === 'rides') { const f = await readdir(join(dir, 'rides')).catch(() => []), rev = await readFile(join(dir, 'ridefix.json'), 'utf8').then(JSON.parse).catch(() => undefined); /* { rideId: ms }: rides corrected on the host; devices that have them fetch them again (js/account.js pullFixed) */
+      return send(res, 200, { ids: f.filter(x => x.endsWith('.json')).map(x => x.slice(0, -5)), rev }); }
     const m = op.match(/^rides\/([\w-]{1,64})$/);
     if (m) {
       const f = join(dir, 'rides', m[1] + '.json');

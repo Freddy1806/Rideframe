@@ -1,7 +1,7 @@
 // Training dashboard on top of "Fahrten & Rekorde" (Freddy 12.11.: "statistiken genau wie bei strava"): FTP and fitness at a
 // glance, fitness/fatigue/form over 90 days, the power curve, weekly volume, the FTP trend, the fitness tests and a
 // clean-up for junk rides. Numbers from js/stats.js; charts are plain SVG with a hover title on every point/bar.
-import { usable, pmc, powerCurve, weekly, estimateFTP } from './stats.js';
+import { usable, pmc, powerCurve, weekly, estimateFTP, testFtp } from './stats.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const n0 = v => Math.round(v || 0).toLocaleString('en-GB');
@@ -80,7 +80,7 @@ export function dashboardHTML(allRides, settings) {
   const rides = usable(allRides), ftp = settings.ftp || 0, junk = junkRides(allRides);
   const clean = junk.length ? `<div class="djunk"><span>${junk.length} ${junk.length === 1 ? 'short attempt' : 'short attempts'} (under 3 min or almost 0 km)</span><button class="btn ghost small" id="dJunk">Delete all</button></div>` : '';
   const tests = `<div class="dtest"><div><div class="label">Fitness test</div><p>Measures your FTP again. Afterwards you can apply the value with one click and all target watts adjust.</p>
-      ${(() => { const t = allRides.filter(r => r.ftpTest).sort((a, b) => b.date - a.date)[0]; return t ? `<p class="dim">Last test:  ${new Date(t.date).toLocaleDateString('en-GB')} · ${t.ftpTest} W</p>` : ''; })()}</div>
+      ${(() => { const t = allRides.filter(testFtp).sort((a, b) => b.date - a.date)[0]; return t ? `<p class="dim">Last test:  ${new Date(t.date).toLocaleDateString('en-GB')} · ${t.ftpTest} W</p>` : ''; })()}</div>
       <div class="dbtns"><a class="btn small" href="pure.html?workout=easy" style="color:#0b0b0b;text-decoration:none">Easy test · stops at 85 % heart rate</a><button class="btn ghost small" data-test="ramp">Ramp test · to your limit</button><button class="btn ghost small" data-test="ftp20">20-min test · to your limit</button></div></div>`;
   if (!rides.length) return `<div class="dash">${tests}${clean}<div class="empty">No ride with power data yet. After your first ride you will see fitness, form and your power curve here.</div></div>`;
   const days = pmc(rides, ftp || 200), today = days[days.length - 1], wkAgo = days[days.length - 8] || days[0];

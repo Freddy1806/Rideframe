@@ -2,6 +2,7 @@
 // time" on Rides & Records (desktop) and the phone Stats page: pick a kind, the average ridden watts per session over time
 // (one orange line; heart rate as its own small chart under it, same time axis, never a second y-axis), best and latest
 // session and a table. HTML strings only; the numbers come from ivhistory.js.
+import { rodeSteps } from './stats.js';
 import { sessions, compare } from './ivhistory.js';
 import { workoutById } from './workouts.js';
 
@@ -15,7 +16,7 @@ const opts = o => ({ workoutById, ...o });
 
 /** the ridden intervals of one ride, set by set, each set with its comparison line (cmp = compare(), may be empty) */
 export function ivSummaryHTML(rec, cmp = []) {
-  const ivs = rec?.ivs || []; if (!ivs.some(x => x.kind)) return '';
+  const ivs = rec?.ivs || []; if (!ivs.some(x => x.kind) || !rodeSteps(rec)) return '';
   const groups = []; for (const iv of ivs) { const g = groups[groups.length - 1]; if (g && g.kind === (iv.kind || iv.name)) g.ivs.push(iv); else groups.push({ kind: iv.kind || iv.name, ivs: [iv] }); }
   const hasHr = ivs.some(x => x.hr > 0), hasCad = ivs.some(x => x.cad > 0);
   const head = `<tr><th>Interval</th><th>Time</th><th>Avg W</th><th class="ivx">Max W</th>${hasHr ? '<th>Avg HR</th><th class="ivx">Max HR</th>' : ''}${hasCad ? '<th class="ivx">rpm</th>' : ''}</tr>`;
@@ -28,6 +29,12 @@ export function ivSummaryHTML(rec, cmp = []) {
 export const ivCompare = (rec, rides, kg) => compare(rec, rides, opts({ kg }));
 
 // ---------- history ----------
+/** the axis reaches past every value: one tick more at each end when the round numbers fall inside. With values 1-10 W apart there was
+ *  only ONE tick, the scale became 1 W high and the line ran across the whole page (the red line on Rides & Records, 25.12.) */
+export function axisTicks(lo, hi, ticks) {
+  let t = ticks(lo, hi); const st = t.length > 1 ? t[1] - t[0] : Math.max(1, Math.ceil((hi - lo) / 2));
+  if (!t.length) t = [Math.floor(lo / st) * st]; while (t[0] > lo + 1e-9 && t[0] > 0) t.unshift(Math.max(0, t[0] - st)); while (t[t.length - 1] < hi - 1e-9) t.push(t[t.length - 1] + st); return t;
+}
 /** watts per session over time, HR as its own small chart under it; W = drawing width in px (1 user unit = 1 px, labels stay readable) */
 export function ivChartHTML(list, W = 640) {
   const P = { l: 44, r: 14, t: 24, b: 26 }, n = list.length; if (!n) return '';
@@ -42,7 +49,7 @@ export function ivChartHTML(list, W = 640) {
   const chart = (key, h, cls, dot, unit, aria, labels) => {
     const pts = list.filter(s => s[key] > 0); if (!pts.length) return '';
     const vals = pts.map(s => s[key]), lo0 = Math.min(...vals), hi0 = Math.max(...vals), pad = Math.max(5, (hi0 - lo0) * 0.15);
-    const tk = ticks(Math.max(0, lo0 - pad), hi0 + pad), lo = tk[0], hi = tk[tk.length - 1], y = val => P.t + (1 - (val - lo) / (hi - lo || 1)) * (h - P.t - P.b);
+    const tk = axisTicks(Math.max(0, lo0 - pad), hi0 + pad, ticks), lo = tk[0], hi = tk[tk.length - 1], y = val => P.t + (1 - (val - lo) / (hi - lo || 1)) * (h - P.t - P.b);
     const grid = tk.map(k => `<line x1="${P.l}" x2="${W - P.r}" y1="${y(k).toFixed(1)}" y2="${y(k).toFixed(1)}" class="grid"/><text x="${P.l - 6}" y="${(y(k) + 4).toFixed(1)}" class="ax" text-anchor="end">${Math.round(k)}</text>`).join('');
     const line = pts.length > 1 ? `<path d="${pts.map((s, i) => `${i ? 'L' : 'M'}${x(s).toFixed(1)},${y(s[key]).toFixed(1)}`).join('')}" class="${cls}"/>` : '';
     const lab = labels ? labels.map(([s, txt]) => `<text x="${Math.min(W - P.r, Math.max(P.l, x(s))).toFixed(1)}" y="${(y(s[key]) - 10).toFixed(1)}" class="ivlab" text-anchor="${x(s) > W - 60 ? 'end' : x(s) < P.l + 40 ? 'start' : 'middle'}">${txt}</text>`).join('') : '';

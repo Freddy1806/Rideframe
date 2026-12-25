@@ -17,7 +17,7 @@ export const ORDER = ['ride', 'run', 'trainer', 'world', 'kraft', 'walk', 'swim'
 /** every activity of every sport, newest first; strength sessions come as copies with kraft: true and date = start (the form fitness.js expects) */
 export async function loadActs() {
   const S = (await db.kvGet('settings').catch(() => null)) || {};
-  const rides = (await db.all('rides').catch(() => [])).filter(r => r.routeId !== 'demo' && !r.unsaved && r.date);
+  const rides = (await db.all('rides').catch(() => [])).filter(r => !r.seed && !r.unsaved && r.date);
   const kraft = ((await db.kvGet('kraft').catch(() => null)) || []).map(k => ({ ...k, kraft: true, date: k.start || k.date }));
   const acts = collapse([...rides, ...kraft]).sort((a, b) => b.date - a.date); // a watch session and its Strava copy are one entry (actimport.js)
   return { S, acts, P: profileOf(S, acts) };

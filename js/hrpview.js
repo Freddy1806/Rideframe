@@ -1,6 +1,7 @@
 // Heart rate vs power, the views (owner 20.11.): the section on the ride summary, the same for a past ride on Rides & Records
 // (desktop) and the phone Stats page, with the trend of the recovery index and of the heart rate at the target power over the
 // rides of the same workout. HTML strings and one mount function; all numbers come from js/hrpower.js.
+import { rodeSteps } from './stats.js';
 import { hrpOf, compareHrp, trend } from './hrpower.js';
 import { workoutById } from './workouts.js';
 
@@ -75,7 +76,7 @@ export function hrpSectionHTML(rec, list = [], o = {}) {
 }
 
 /** the analysis of every workout ride (stored, or worked out now from the samples of an older ride) */
-export const withHrp = rides => (rides || []).filter(r => r?.workoutId && !r.unsaved).map(r => { const hrp = hrpOf(r, workoutById); return hrp ? { id: r.id, date: r.date, workoutId: r.workoutId, workout: r.workout || '', hrp } : null; }).filter(Boolean);
+export const withHrp = rides => (rides || []).filter(r => r?.workoutId && !r.unsaved && rodeSteps(r)).map(r => { const hrp = hrpOf(r, workoutById); return hrp ? { id: r.id, date: r.date, workoutId: r.workoutId, workout: r.workout || '', hrp } : null; }).filter(Boolean);
 
 /** on the summary after a ride */
 export function mountHrpRide(box, rec, rides) {

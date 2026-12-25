@@ -48,7 +48,7 @@ async function lightDir(d, kraft) {
  *  demo and unsaved ones left out, a watch record and its Strava / phone twin as one (collapse); newest first */
 export async function activities(uid) {
   const dir = userDir(uid);
-  const rides = (await lightDir(join(dir, 'rides'), false)).filter(r => r.routeId !== 'demo' && !r.unsaved && r.date);
+  const rides = (await lightDir(join(dir, 'rides'), false)).filter(r => !r.seed && !r.unsaved && r.date);
   const kraft = (await lightDir(join(dir, 'kraft'), true)).filter(k => k.date > 0);
   return collapse([...rides, ...kraft]).sort((a, b) => b.date - a.date);
 }

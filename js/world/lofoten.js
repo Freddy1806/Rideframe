@@ -248,6 +248,11 @@ export class WorldScene {
     // island: same icy look as the Lofoten above ~520 m (Freddy 19.11.: "vereist, verschneit, übelst geil"); field.snowLine/rockLine can lift it per world
     const renderer = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !LITE, powerPreference: 'high-performance', preserveDrawingBuffer: !!track.__shot }); // economy: no 4x multisampling (every pixel shaded and stored four times over on an integrated GPU)
     this.lite = LITE; this.perf = PERF; this.baseRatio = LITE ? Math.min(devicePixelRatio || 1, 1) : Math.min(devicePixelRatio || 1, 1.25); this.scaler = new Scaler();
+    // the browser lost the graphics card (driver reset, memory full; 25.12.: a friend's laptop rode an hour before a black screen).
+    // three.js would restore the same heavy scene into the same trouble, so the ride builds a lighter world instead (js/ride.js _rescueWorld).
+    this.safe = track.__safe || 0; this._lost = track.__lost || 0;
+    canvas.addEventListener('webglcontextlost', () => { if (this.dead) return; this._lost++; this.gone = true; console.warn('RIDEFRAME Grafikkarte verloren', this._lost); this._report(); this.onLost?.(); });
+    if (this.safe) { this.baseRatio = Math.min(this.baseRatio, this.safe > 1 ? 0.6 : 0.75); renderer.capabilities.maxTextureSize = Math.min(renderer.capabilities.maxTextureSize, this.safe > 1 ? 512 : 1024); this.noGrass = true; } // three.js shrinks every picture to this size on upload: the biggest part of the graphics memory
     renderer.setPixelRatio(this.baseRatio); // Retina at 2x costs 4x the pixels; 1.25 is still sharp at riding distance
     renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
     renderer.shadowMap.enabled = true; renderer.shadowMap.type = LITE ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
@@ -278,7 +283,7 @@ export class WorldScene {
     this.sunGlow = sunGlow(); scene.add(this.sunGlow); // fake bloom: soft halo around the low sun, cut by the terrain in front
 
     const light = this.light = new THREE.DirectionalLight(0xffd8bc, 3.0);
-    light.castShadow = !QS.has('noshadow'); light.shadow.mapSize.set(LITE ? 1024 : 2048, LITE ? 1024 : 2048);
+    light.castShadow = !QS.has('noshadow') && !this.safe; if (this.safe) this._shOff = true; light.shadow.mapSize.set(LITE ? 1024 : 2048, LITE ? 1024 : 2048);
     const sc = light.shadow.camera; sc.left = -110; sc.right = 110; sc.top = 110; sc.bottom = -110; sc.near = 10; sc.far = 900;
     light.shadow.camera.layers.enable(1); // layer 1 = seen and shadowed, but not mirrored by the sea
     // smaller normal offset: shadows start at the foot of walls, rocks and posts instead of floating a metre away
@@ -350,7 +355,8 @@ export class WorldScene {
     const tuft = grassTuft(256, 11, false), tuftF = grassTuft(256, 12, true);
     const card = () => { const g = new THREE.PlaneGeometry(1, 1); g.translate(0, .5, 0); const g2 = g.clone().rotateY(Math.PI / 2); return mergeGeos([g, g2]); };
     this.tuftGeo = card();
-    this.grassTime = { value: 0 }; this.clumpGeo = clumpGeometry(LITE ? 4 : 7, 3); /* economy: 4 blades a clump (16 triangles instead of 28) */ this.clumpMat = grassMaterial(this.grassTime, LITE);
+    this.grassTime = { value: 0 }; this.clumpGeo = clumpGeometry(LITE ? 4 : 7, 3); // economy: 4 blades a clump (16 triangles instead of 28)
+    this.clumpMat = grassMaterial(this.grassTime, LITE); // (stood behind the comment above from 23.12. to 25.12.: the grass was unlit and still)
     this.tuftMats = [tuft, tuftF].map(t => hellCollapse(new THREE.MeshStandardMaterial({ map: t, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 1 })));
     this.shrubGeo = shrubGeometry(); this.shrubMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, map: leafTex(), alphaTest: 0.3, side: THREE.DoubleSide });
     charred(this.shrubMat, true);
@@ -394,7 +400,7 @@ export class WorldScene {
     this._report(); this._fpsEl?.remove(); document.documentElement.classList.remove('rf-lite');
     this.dead = true; this.events?.sound.destroy();
     this.scene.traverse(o => { o.geometry?.dispose?.(); });
-    this.renderer.dispose();
+    this.renderer.dispose(); try { this.renderer.forceContextLoss(); } catch {} // give the graphics memory back now, not whenever the browser tidies up
   }
 
   // ---- road geometry in 500 m chunks ----
@@ -1750,7 +1756,7 @@ export class WorldScene {
       console.info(`RIDEFRAME ${fps.toFixed(1)} fps · Stufe ${this.quality}${this.lite ? ' Spar' : ''} · Auflösung ${Math.round(this.scaler.scale * 100)} % · ${this._calls} Draw-Calls · ${(this._tris / 1e6).toFixed(2)} Mio. Dreiecke · ${this.props?.filter(o => o.visible).length} Objekte sichtbar · Kacheln ${this.tiles.size}`);
       (this.fpsLog ||= []).push(Math.round(fps)); if (this.fpsLog.length > 1800) this.fpsLog.shift();
       if (this._fpsEl) this._fpsEl.textContent = `${fps.toFixed(0)} fps · ${this.lite ? 'eco' : 'full'} · step ${this.quality} · ${Math.round(this.scaler.scale * 100)} % · ${this.c.width}×${this.c.height}${this._shOff ? ' · no shadows' : ''}`;
-      if (this.fpsLog.length % 30 === 15) this._report();
+      if ((this._repN = (this._repN || 0) + 1) % 30 === 15) this._report(); // counted, not by the log's length: that stops at 1800 (an hour), and so did the reports
       if (!this.autoQ) return;
       if (this.quality > 0) { this.slow = fps < 45 ? (this.slow || 0) + 1 : 0;
         if (this.slow >= 2) { this.slow = 0; this._setQuality(this.quality - 1); } return; } // two slow windows in a row
@@ -1763,7 +1769,7 @@ export class WorldScene {
   perfStats() { const L = [...(this.fpsLog || [])].sort((a, b) => a - b), q = x => L.length ? L[Math.min(L.length - 1, Math.floor(L.length * x))] : null;
     return { gpu: this.perf.gpu, lite: this.lite, why: this.perf.why, mode: this.track.__mode || '', route: this.track.id || this.track.name || '', step: this.quality, scale: this.scaler.scale, shadows: !this._shOff, grass: !this.noGrass,
       buf: [this.c.width, this.c.height], css: [this.c.clientWidth, this.c.clientHeight], dpr: +(devicePixelRatio || 1).toFixed(2), fps: { med: q(0.5), p10: q(0.1), min: q(0), n: L.length }, hitches: this._hitch || 0,
-      calls: this._calls, tris: this._tris, cores: navigator.hardwareConcurrency || 0, mem: navigator.deviceMemory || 0, who: this.track.__who || '' }; }
+      calls: this.gone ? 0 : this._calls, tris: this.gone ? 0 : this._tris, lost: this._lost || 0, safe: this.safe || 0, tex: this.renderer?.info?.memory?.textures || 0, cores: navigator.hardwareConcurrency || 0, mem: navigator.deviceMemory || 0, who: this.track.__who || '' }; }
   _report() { try { if (QS.has('laptest') || location.protocol === 'file:') return; const b = new Blob([JSON.stringify(this.perfStats())], { type: 'application/json' }); navigator.sendBeacon?.('/api/perf', b); } catch {} }
   /** the next workout step on the road ahead: { d, text, color } or null (js/world/roadmark.js) */
   setMark(m) { if (m || this.mark) (this.mark ||= new RoadMark(this.field, this.scene)).set(m); }

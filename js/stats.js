@@ -12,6 +12,17 @@ export function normPower(pw) {
   return (acc / n) ** 0.25;
 }
 /** best average over `sec` seconds (sliding window) */
+/** a workout that was stopped in its warm-up (js/workoutlaps.js wSteps: nothing ridden after the first step) says nothing about intervals or
+ *  FTP: 25.12. a ramp test stopped after 3 min and 2 h of easy riding gave "FTP 125 W" and 20 intervals nobody rode */
+const afterWarm = r => (r?.wSteps || []).slice(1).reduce((s, x) => s + (x.t || 0), 0);
+export const rodeSteps = r => !(r?.wSteps?.length > 1) || !/ended early/.test(r.workout || '') || afterWarm(r) >= 30;
+/** a fitness test counts only when at least 3 min of it were ridden after the warm-up */
+export const testRidden = r => !(r?.wSteps?.length > 1) || afterWarm(r) >= 180;
+export const testFtp = r => r?.ftpTest > 0 && testRidden(r) ? r.ftpTest : 0;
+/** the result of a test ride from the test itself, not from a sprint in the free ride after it */
+export function rideTest(r) { if (!testRidden(r)) return 0; const w = (r.wSteps || []).filter(x => x.t > 0 && x.at != null), end = w.length ? Math.max(...w.map(x => x.at + x.t)) : Infinity;
+  return testResult(r.workoutId, (r.samples || []).filter(s => s[0] <= end)); }
+
 export function best(pw, sec) {
   if (pw.length < sec) return 0; let s = 0, m = 0;
   for (let i = 0; i < pw.length; i++) { s += pw[i]; if (i >= sec) s -= pw[i - sec]; if (i >= sec - 1 && s > m) m = s; }
@@ -53,7 +64,7 @@ export function weekly(rides, ftp, weeks = 12) {
   for (let k = 0; k < weeks; k++) out.push({ t: start + k * 7 * DAY, h: 0, km: 0, hm: 0, n: 0, load: 0, eftp: 0 });
   for (const r of rides) { const i = Math.floor((monday(r.date) - start) / (7 * DAY)); const w = out[i]; if (!w) continue;
     w.h += (r.duration || 0) / 3600; w.km += (r.distance || 0) / 1000; w.hm += r.gain || 0; w.n++; w.load += tss(r, ftp);
-    const pw = power(r); w.eftp = Math.max(w.eftp, best(pw, 1200) * 0.95, r.ftpTest || 0); }
+    const pw = power(r); w.eftp = Math.max(w.eftp, best(pw, 1200) * 0.95, testFtp(r)); }
   return out;
 }
 
@@ -61,7 +72,7 @@ export function weekly(rides, ftp, weeks = 12) {
  *  first (the athlete's own measurement), else the multi-evidence estimate over 90 days; null without maximal-looking efforts */
 export function estimateFTP(rides, days = 42, o = {}) {
   const now = o.now ?? Date.now(), since = now - days * DAY, rs = (rides || []).filter(r => r.date >= since && r.date <= now);
-  const test = rs.filter(r => r.ftpTest).sort((a, b) => b.date - a.date)[0];
+  const test = rs.filter(testFtp).sort((a, b) => b.date - a.date)[0];
   if (test) return { w: test.ftpTest, from: 'test on ' + new Date(test.date).toLocaleDateString('en-GB'), confidence: 'high', test: true };
   const ev = o.ev !== undefined ? o.ev : ftpEvidence(rides, { ...o, now, days: Math.max(days, 90) }); // o.ev: already worked out (fitness.js profileOf)
   return ev && ev.w ? { w: ev.w, from: ev.from, lo: ev.lo, hi: ev.hi, confidence: ev.confidence, floor: ev.floor, sources: ev.sources, updated: ev.updated } : null;
@@ -136,7 +147,7 @@ export function ftpEvidence(rides, o = {}) {
   const rs = (rides || []).filter(r => r && !r.kraft && r.date > since && r.date <= now);
   for (const r of rs) {
     const M = r.samples?.length >= 120 ? rideMM(r.samples) : null, hasP = !!M?.hasP;
-    if (!hasP && !(r.best5 > 0) && !(r.best20 > 0) && !(r.np > 0) && !(r.ftpTest > 0) && !r.ivs) continue;
+    if (!hasP && !(r.best5 > 0) && !(r.best20 > 0) && !(r.np > 0) && !testFtp(r) && !r.ivs) continue;
     n++; oldest = Math.min(oldest, r.date); if (!o.hrMax) maxHr = Math.max(maxHr, M?.hrTop || 0, +r.maxHr || 0);
     if (hasP) for (const [d, w, h] of M.mm) { up(d, w, r.date, h); if (h > 0 && d >= 480) hrs.push({ d, h, w, date: r.date }); }
     else { if (r.best5 > 0) up(300, +r.best5, r.date); if (r.best20 > 0) up(1200, +r.best20, r.date); }
@@ -144,9 +155,9 @@ export function ftpEvidence(rides, o = {}) {
     const dur = r.duration || M?.len || 0, np = hasP ? M.np : +r.np || 0, avg = hasP ? M.avg : +r.avgPower || 0, vi = avg > 0 ? np / avg : null;
     if (np > 0 && dur >= 2400 && (vi == null || vi <= 1.2)) { const div = (dur >= 4500 ? 1 : dur >= 3300 ? 1.03 : 1.08) * (vi == null ? 1.02 : 1);
       floors.push({ k: hasP ? 'np' : 'np-summary', w: np / div * fade(r.date), label: `${Math.round(np)} W normalized over ${Math.round(dur / 60)} min${hasP ? '' : ' (summary)'}`, date: r.date }); }
-    if (r.ftpTest > 0) cand.push({ k: 'test', w: +r.ftpTest, label: `fitness test ${Math.round(r.ftpTest)} W`, date: r.date, weight: 3 * rw(r.date), always: true });
+    if (testFtp(r)) cand.push({ k: 'test', w: +r.ftpTest, label: `fitness test ${Math.round(r.ftpTest)} W`, date: r.date, weight: 3 * rw(r.date), always: true });
     // a structured workout's completed steps (ride.ivs): short-interval sets and threshold steps
-    const iv = (r.ivs || []).filter(x => x && x.w > 0 && x.t > 0 && !x.part && (!x.target || x.w >= 0.97 * x.target));
+    const iv = (rodeSteps(r) && r.ivs || []).filter(x => x && x.w > 0 && x.t > 0 && !x.part && (!x.target || x.w >= 0.97 * x.target));
     const sh = iv.filter(x => x.t <= 90 && (x.pct || 0) >= 105), on = sh.reduce((s, x) => s + x.t, 0);
     if (sh.length >= 6 && on >= 180) { const w = sh.reduce((s, x) => s + x.w * x.t, 0) / on, len = on / sh.length, div = len <= 35 ? 1.3 : len <= 60 ? 1.25 : 1.2;
       cand.push({ k: 'set', w: w / div * fade(r.date), label: `${sh.length} × ${Math.round(len)} s set at ${Math.round(w)} W`, date: r.date, weight: (sh.length >= 8 ? 0.6 : 0.4) * rw(r.date), always: true }); }
