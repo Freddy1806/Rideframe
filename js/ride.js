@@ -223,7 +223,7 @@ export class RideSession {
     this.music = new Music(this.group ? 'race' : this.workout ? 'workout' : 'world', st.musicVol ?? 0.45);
     this.coach = new Coach(st.coachVol ?? 0.9);
     this.el.querySelector('#hMusic')?.addEventListener('click', () => this._toggleMusic());
-    if (this.group) this._wireGroupChip();
+    if (this.group) { this._wireGroupChip(); this._wireGroupWork(); }
     this._initChallenges();
     this._initWizard();
     this._initEagle();
@@ -1113,7 +1113,7 @@ export class RideSession {
     if (this._cgD != null) list.push({ id: 'cghost', ghost: true, look: this.state.settings.look || null, name: 'Your best', d: this._cgD, v: this.v, color: 0x9aa3ad });
     if (this.ghost && ghostD != null) list.push({ id: 'ghost', ghost: true, look: this.ghost.look || look, name: this.ghostName || (this.state.settings.ghost === 'last' ? 'Last ride' : 'Best time'), d: ghostD + (this.ghost.startD || 0), v: this.v, color: 0x9aa3ad });
     if (this.group) {
-      this.group.update({ look, d: this.d, v: this.v, w: this.power, hr: this.hr, riding: !this.paused, done: this.finished, el: Math.round(this.elapsed) });
+      this.group.update({ look, d: this.d, v: this.v, w: this.power, hr: this.hr, riding: !this.paused, done: this.finished, el: Math.round(this.elapsed), wk: this._gwm?.wkState(this) || null });
       const os = this.group.others();
       for (const r of os) list.push({ id: r.id, name: r.name, d: r.d, v: r.riding ? r.v : 0, look: r.look });
       { let k = 0, who = null; // the slipstream (Freddy 12.11.: not glued, stronger or weaker): up to 30 % less drag 1-3 m behind, fading smoothly to 0 at 15 m.
@@ -1134,7 +1134,7 @@ export class RideSession {
       const gl = this.q?.('#hGroup .glist');
       if (gl) gl.innerHTML = os.length ? os.sort((a, b) => b.d - a.d).slice(0, 5).map(r => {
         const gap = r.d - this.d, txt = r.done ? 'finished' : (gap >= 0 ? '+' : '−') + (Math.abs(gap) >= 1000 ? fmtKm(Math.abs(gap)) + ' km' : Math.round(Math.abs(gap)) + ' m');
-        return `<div class="grow ${gap >= 0 ? 'behind' : 'ahead'}" data-rid="${esc(r.id)}" title="Click: jump to ${esc(r.name)} (does not count as distance)"><span>${esc(r.name)}</span><b class="num">${txt}</b><i class="num">${r.w} W · <span class="ghr">${r.hr > 0 ? r.hr : '–'}</span> bpm</i></div>`; // heart rate next to the watts, – without a strap
+        return `<div class="grow ${gap >= 0 ? 'behind' : 'ahead'}" data-rid="${esc(r.id)}" title="Click: jump to ${esc(r.name)} (does not count as distance)"><span>${esc(r.name)}</span><b class="num">${txt}</b><i class="num">${r.w} W${r.wk?.i >= 0 && r.wk.id === this._gw?.id ? ` · ${r.wk.p} %` : ''} · <span class="ghr">${r.hr > 0 ? r.hr : '–'}</span> bpm</i></div>`; // heart rate next to the watts, – without a strap
       }).join('') : '<div class="grow"><span>Nobody here yet</span></div>';
     }
     if (list.length || this._hadRiders) { this.player?.setRiders?.(list); this._hadRiders = list.length > 0; }
@@ -1373,7 +1373,7 @@ export class RideSession {
       const right = this.q('.hud-right'), gear = this.q('#hGearChip');
       if (right && !this.q('#hGroup')) { gear.insertAdjacentHTML('beforebegin', `<div class="chip glass groupchip" id="hGroup"><div class="label">Group <button class="gcode" id="hGCode" title="Code for friends: click to copy the invite link">${esc(g.code)}</button></div><div class="glist">waiting …</div></div>`);
         this._wireGroupChip(); }
-      this.presence?.beat(); // the code goes to "Riding now" right away
+      this._wireGroupWork(); this.presence?.beat(); // the code goes to "Riding now" right away
       return g;
     })().finally(() => { this._hosting = null; });
   }
@@ -1408,6 +1408,8 @@ export class RideSession {
       c.querySelector('#jqYes').onclick = () => answer(true); c.querySelector('#jqNo').onclick = () => answer(false);
     });
   }
+  /** a workout for everyone (js/groupwork.js): the offer comes over the group, each rides it at the own FTP */
+  _wireGroupWork() { import('./groupwork.js').then(m => { this._gwm = m; if (this.group && !this._closed) this.group.onWk = o => m.offer(this, o); }).catch(() => {}); }
   /** the group chip: the code copies the link, a click on a rider jumps to him */
   _wireGroupChip() {
     this.q('#hGCode')?.addEventListener('click', e => { e.stopPropagation(); navigator.clipboard?.writeText(this.group.link).then(() => this._flash('Invite link copied · code ' + this.group.code), () => this._flash('Code for friends: ' + this.group.code)); });

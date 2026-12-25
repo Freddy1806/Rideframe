@@ -6,6 +6,10 @@ import { Group, lastGroup, rejoinAt } from './group.js';
 import { cleanLook } from './look.js';
 import { esc, fmtTime, fmtKm } from './util.js';
 import { account } from './account.js';
+import { groupChoices, packWorkout, summary } from './groupwork.js';
+import { allWorkouts, workoutDuration, workoutSVG, setFtp } from './workouts.js';
+import { workoutChoices } from './ridesetup.js';
+import { fitRoute } from './routefit.js';
 
 // ---------- name ----------
 export function riderName(ask = true) {
@@ -77,7 +81,17 @@ export function groupModal({ routeId = null, code = null, startRide }) {
   // the same frame as the ride's windows (owner 27.11. evening): "‹ Back" top left, the title once, the main action bottom right
   const head = `<div class="mhead"><button type="button" class="btn ghost rmback" id="gClose">‹ Back</button><h2 class="display">Ride together</h2></div>`;
   const foot = (left, main) => `<div class="mfoot"><div class="mfl">${left}</div>${main}</div>`;
+  // the lobby is told of every change once a second: it is drawn again only when something in it changed, and never under an open list
+  let sig = '', dirty = false; const ftp = () => +state.settings.ftp || 200;
+  const update = () => { const g = group, s = g ? JSON.stringify([g.routeId, g.wk, g.wkBy, g.others().map(r => [r.id, r.name, r.riding, Math.round(r.d / 100)])]) : ''; if (g && s === sig) return;
+    if (document.activeElement?.tagName === 'SELECT' && m.contains(document.activeElement)) { dirty = true; return; } render(); };
+  m.addEventListener('focusout', () => { if (dirty) setTimeout(update, 0); });
+  const workHTML = (g, route) => { const w = g.wk, F = ftp(); setFtp(F); const list = workoutChoices(groupChoices(allWorkouts())), known = w && list.some(x => x.id === w.id);
+    const fit = w && route ? fitRoute(route.track, w, state.settings) : null;
+    return `<div class="label">Workout for everyone</div><select id="gWork" style="width:100%;margin-bottom:12px"><option value="">No workout</option>${w && !known ? `<option value="${esc(w.id)}" selected>${esc(w.name)}</option>` : ''}${list.map(x => `<option value="${esc(x.id)}" ${w?.id === x.id ? 'selected' : ''}>${x.own ? '★ ' : ''}${esc(x.name)} · ${x.min} min</option>`).join('')}</select>
+      ${w ? `<div class="gwk">${workoutSVG(w, null, 44)}<p>You: ${esc(summary(w, F))}</p>${fit?.verdict === 'short' ? `<p class="warn">Route ends after about ${Math.round(fit.routeSec / 60)} of ${Math.round(workoutDuration(w) / 60)} min</p>` : ''}</div>` : ''}`; };
   const render = () => {
+    dirty = false; { const g = group; sig = g ? JSON.stringify([g.routeId, g.wk, g.wkBy, g.others().map(r => [r.id, r.name, r.riding, Math.round(r.d / 100)])]) : ''; }
     const g = group, me = g?.me, others = g ? g.others() : [];
     if (!g) {
       m.innerHTML = `<div class="box gbox">${head}
@@ -92,7 +106,7 @@ export function groupModal({ routeId = null, code = null, startRide }) {
         if (nn && nn !== state.settings.riderName) { state.settings.riderName = nn; saveSettings(); }
         name = nn || riderName(false);
         m.querySelector('#gMsg').textContent = 'Connecting …';
-        const g2 = new Group({ name, look: state.settings.look, ...opts, onChange: () => render(), onError: msg => { const el = m.querySelector('#gMsg'); if (el) el.textContent = msg; else toast(msg, 5000); },
+        const g2 = new Group({ name, look: state.settings.look, ...opts, onChange: () => update(), onError: msg => { const el = m.querySelector('#gMsg'); if (el) el.textContent = msg; else toast(msg, 5000); },
           onStart: ({ routeId: rid, at, d }) => { const r = routeById(rid); if (!r) return toast("You don't have this route."); close(); const own = rejoinAt(g2.code, rid, null), dd = own ?? d, el = own != null ? lastGroup()?.el || 0 : 0; setTimeout(() => startRide(rid, { group: g2, ...(dd ? { at: dd } : {}), elapsed0: el, catchUp: own == null }), Math.max(0, at - Date.now())); toast('Starting in a moment!', 3000); } });
         try { await g2.connect(); group = g2; const lg2 = opts.hostCode ? lastGroup() : null, lr = lg2?.routeId; if (g2.host && (routeId || lr)) g2.setRoute(routeId || lr);
           // host reopened his group after a reload: straight back onto the road at his own spot, the others reconnect by themselves
@@ -114,12 +128,14 @@ export function groupModal({ routeId = null, code = null, startRide }) {
       ${g.host ? `<div class="gcopy"><button type="button" class="btn ghost small" id="gCopy">Copy code</button><button type="button" class="btn ghost small" id="gLink">Copy invite link</button></div>` : ''}</div>
       <div class="label" style="margin-top:18px">Route</div>
       ${g.host ? `<select id="gRoute" style="width:100%;margin-bottom:12px">${g.routeId ? '' : '<option value="">Choose route …</option>'}${allRoutes().map(r => `<option value="${esc(r.id)}" ${r.id === g.routeId ? 'selected' : ''}>${esc(r.name)} · ${fmtKm(r.track.length)} km</option>`).join('')}</select>`
-        : `<p style="color:var(--paper);font-weight:700">${route ? esc(route.name) + ' · ' + fmtKm(route.track.length) + ' km' : g.routeId ? 'You are missing route “' + esc(g.routeId) + '”' : 'Host is choosing …'}</p>`}
+        : `<p style="color:var(--paper);font-weight:700;margin:6px 0 16px">${route ? esc(route.name) + ' · ' + fmtKm(route.track.length) + ' km' : g.routeId ? 'You are missing route “' + esc(g.routeId) + '”' : 'Host is choosing …'}</p>`}
+      ${workHTML(g, route)}
       <div class="label">Riders (${others.length + 1})</div>
       <div class="group-list"><div><span>${esc(me.name)} (you)</span><span>${g.host ? 'Host' : ''}</span></div>${others.map(r => `<div><span>${esc(r.name)}</span><span>${r.riding ? 'riding · ' + fmtKm(r.d) + ' km' : 'ready'}</span></div>`).join('')}</div>
       ${foot('<button type="button" class="btn ghost" id="gLeave">Leave group</button><button type="button" class="btn ghost" id="gLook">Look</button>',
         g.host ? `<button type="button" class="btn" id="gStart" ${route ? '' : 'disabled'}>Start everyone ▸</button>` : `<button type="button" class="btn" id="gSolo" ${route ? '' : 'disabled'}>Start riding now ▸</button>`)}</div>`;
-    m.querySelector('#gRoute')?.addEventListener('change', e => { if (e.target.value) g.setRoute(e.target.value); });
+    m.querySelector('#gRoute')?.addEventListener('change', e => { const v = e.target.value; e.target.blur(); if (v) g.setRoute(v); });
+    m.querySelector('#gWork').addEventListener('change', e => { const w = allWorkouts().find(x => x.id === e.target.value) || null; e.target.blur(); g.setWorkout(w ? packWorkout(w, ftp()) : null); });
     m.querySelector('#gLook').onclick = () => import('./avatar-ui.js').then(x => x.avatarModal({ onDone: () => render() }));
     m.querySelector('#gClose').onclick = close; // the window closes, the group stays open (Ride together opens it again)
     m.querySelector('#gLeave').onclick = () => { group?.close(); group = null; close(); toast('Left the group'); };
@@ -128,6 +144,6 @@ export function groupModal({ routeId = null, code = null, startRide }) {
     m.querySelector('#gStart')?.addEventListener('click', () => { const at = g.start(g.routeId); close(); toast('Start in 5 seconds for everyone', 3000); const ra = rejoinAt(g.code, g.routeId); setTimeout(() => startRide(g.routeId, { group: g, ...(ra ? { at: ra } : {}) }), Math.max(0, at - Date.now())); });
     m.querySelector('#gSolo')?.addEventListener('click', () => { close(); const ra = rejoinAt(g.code, g.routeId); startRide(g.routeId, { group: g, ...(ra ? { at: ra } : {}) }); });
   };
-  if (group?.open) { if (group.host && routeId && routeId !== group.routeId) group.setRoute(routeId); group.onChange = () => render(); }
+  if (group?.open) { if (group.host && routeId && routeId !== group.routeId) group.setRoute(routeId); group.onChange = () => update(); }
   render();
 }

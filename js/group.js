@@ -4,6 +4,7 @@
 // join with it. The host relays every rider's position to all, about twice a second, and starts the ride for all.
 import { cleanLook } from './look.js';
 import { cleanWz } from './ivgate.js';
+import { cleanWorkout, LEAD, LEAD_LOBBY } from './groupwork.js';
 
 const PREFIX = 'rideframe-grp-';
 const ALPHA = 'abcdefghjkmnpqrstuvwxyz23456789';
@@ -69,7 +70,7 @@ export class Group {
 
   _wire(c) {
     this.conns.push(c);
-    c.on('open', () => { c.send({ t: 'hello', r: this.me }); if (this.host && this.routeId) c.send({ t: 'route', routeId: this.routeId }); });
+    c.on('open', () => { c.send({ t: 'hello', r: this.me }); if (this.host && this.routeId) c.send({ t: 'route', routeId: this.routeId }); if (this.host && this.wk) c.send({ t: 'wk', w: this.wk, by: this.wkBy }); });
     c.on('data', m => this._recv(m, c));
     c.on('close', () => {
       this.conns = this.conns.filter(x => x !== c);
@@ -101,6 +102,9 @@ export class Group {
       for (const x of m.list || []) { const r = this._clean(x); if (r && r.id !== this.me.id) { r.seen = now; this.riders.set(r.id, r); } }
       const ids = new Set((m.list || []).map(x => x.id)); for (const id of this.riders.keys()) if (!ids.has(id)) this.riders.delete(id);
       this.onChange?.(this);
+    } else if (m.t === 'wk') { this._setWk(m.w ? cleanWorkout(m.w) : null, this.host ? this.riders.get(c._rid)?.name : m.by); // the lobby's workout, picked by anyone
+    } else if (m.t === 'wkask' && this.host) { const w = cleanWorkout(m.w), r = this.riders.get(c._rid); if (w && r) this._go(w, r.name, r.id, LEAD, false); // a friend starts one for everyone
+    } else if (m.t === 'wkgo' && !this.host) { const w = cleanWorkout(m.w); if (w) this.onWk?.({ id: String(m.id).slice(0, 12), w, by: String(m.by || 'Rider').slice(0, 20), mine: m.byId === this.me.id, auto: !!m.auto, in: Math.min(60e3, Math.max(0, +m.in || 0)), into: Math.max(0, +m.into || 0) });
     } else if (m.t === 'route' && !this.host) { this.routeId = String(m.routeId); this.onChange?.(this); }
     else if (m.t === 'start' && !this.host && !(this.me.d > 0 && !this.me.done) && !(this._started && !this.me.done)) this._started = true, this.onStart?.({ routeId: String(m.routeId), at: Number(m.at) || 0, d: Math.max(0, Number(m.d) || 0) });
   }
@@ -108,7 +112,7 @@ export class Group {
   _clean(r) { // never trust what comes over the wire
     if (!r || typeof r.id !== 'string') return null;
     const n = v => (Number.isFinite(+v) ? +v : 0);
-    return { id: r.id.slice(0, 16), name: String(r.name || 'Rider').slice(0, 20), d: n(r.d), v: n(r.v), w: Math.round(n(r.w)), hr: Math.round(n(r.hr)), riding: !!r.riding, done: !!r.done, sg: Array.isArray(r.sg) ? r.sg.slice(-6).filter(x => Array.isArray(x) && typeof x[0] === 'string').map(x => [x[0].slice(0, 40), n(x[1])]) : [], cr: Array.isArray(r.cr) ? r.cr.slice(-4).filter(x => Array.isArray(x) && typeof x[0] === 'string').map(x => [x[0].slice(0, 30), x[1] ? 1 : 0, Math.round(n(x[2]))]) : [], look: r.look && typeof r.look === 'object' ? cleanLook(r.look) : null, ...(cleanWz(r.wz) ? { wz: cleanWz(r.wz) } : {}) }; // wz: the wizard (ivgate.js), only when one is on; an older peer drops it
+    return { id: r.id.slice(0, 16), name: String(r.name || 'Rider').slice(0, 20), d: n(r.d), v: n(r.v), w: Math.round(n(r.w)), hr: Math.round(n(r.hr)), riding: !!r.riding, done: !!r.done, wk: r.wk && typeof r.wk === 'object' ? { id: String(r.wk.id).slice(0, 12), i: Math.round(n(r.wk.i)), p: Math.max(0, Math.min(999, Math.round(n(r.wk.p)))) } : null, sg: Array.isArray(r.sg) ? r.sg.slice(-6).filter(x => Array.isArray(x) && typeof x[0] === 'string').map(x => [x[0].slice(0, 40), n(x[1])]) : [], cr: Array.isArray(r.cr) ? r.cr.slice(-4).filter(x => Array.isArray(x) && typeof x[0] === 'string').map(x => [x[0].slice(0, 30), x[1] ? 1 : 0, Math.round(n(x[2]))]) : [], look: r.look && typeof r.look === 'object' ? cleanLook(r.look) : null, ...(cleanWz(r.wz) ? { wz: cleanWz(r.wz) } : {}) }; // wz: the wizard (ivgate.js), only when one is on; an older peer drops it
   }
 
   _relayAll() {
@@ -117,6 +121,7 @@ export class Group {
     // leaves the list, else everybody keeps seeing a ghost with his last watts; his next state brings him back (hidden tab)
     const now = performance.now(); let gone = false; for (const [id, r] of this.riders) if (this._live?.has(id) && now - r.seen > 10000) { this.riders.delete(id); this._live.delete(id); gone = true; } // never someone still waiting in the lobby (no states yet)
     if (gone) this.onChange?.(this);
+    this._late();
     const list = [this.me, ...this.riders.values()].map(({ seen, ...r }) => r);
     for (const c of this.conns) if (c.open) c.send({ t: 'all', list });
   }
@@ -127,6 +132,28 @@ export class Group {
 
   /** host: choose the route everybody rides */
   setRoute(routeId) { this.routeId = routeId; if (this.host) for (const c of this.conns) if (c.open) c.send({ t: 'route', routeId }); this.onChange?.(this); }
+
+  /* ---- a workout together (js/groupwork.js): wk = the lobby's choice, run = the one started for everyone (host) ---- */
+  /** pick the group's workout in the lobby (null = none), anyone may */
+  setWorkout(w) { if (this.host) this._setWk(w, this.me.name); else { for (const c of this.conns) if (c.open) c.send({ t: 'wk', w }); this._setWk(w, this.me.name); } }
+  _setWk(w, by) { this.wk = w; this.wkBy = String(by || '').slice(0, 20); if (this.host) for (const c of this.conns) if (c.open) c.send({ t: 'wk', w, by: this.wkBy }); this.onChange?.(this); }
+  /** in the ride: start this workout for everyone; the others are asked (onWk) */
+  startWorkout(w) { if (this.host) this._go(w, this.me.name, this.me.id, LEAD, false); else for (const c of this.conns) if (c.open) c.send({ t: 'wkask', w }); }
+  _go(w, by, byId, ms, auto) {
+    const run = this.run = { id: newCode(), w, by, byId, at: performance.now() + ms, sec: w.steps.reduce((a, s) => a + s.dur, 0), offered: new Set() };
+    for (const c of this.conns) if (c.open) { c.send({ t: 'wkgo', id: run.id, w, by, byId, auto, in: ms }); const r = this.riders.get(c._rid); if (r && (r.riding || r.d > 0)) run.offered.add(c._rid); }
+    this.onWk?.({ id: run.id, w, by, mine: byId === this.me.id, auto, in: ms, into: 0 });
+  }
+  /** host, once a second: the lobby's workout starts when everybody is on the road (their worlds load at different speeds), after a minute without
+   *  the missing ones; whoever arrives while it runs is asked too and starts in the step the others are in */
+  _late() {
+    const now = performance.now(), out = r => r.riding || r.d > 0;
+    if (this.wk && this.me.riding && this.onWk) { this._rodeAt ||= now;
+      if ([...this.riders.values()].every(out) || now - this._rodeAt > 60e3) { const w = this.wk; this.wk = null; this._go(w, this.wkBy, null, LEAD_LOBBY, true); } }
+    const run = this.run; if (!run || now - run.at > run.sec * 1000) return;
+    for (const c of this.conns) { const r = this.riders.get(c._rid); if (!c.open || !r || !out(r) || run.offered.has(r.id)) continue; run.offered.add(r.id);
+      c.send({ t: 'wkgo', id: run.id, w: run.w, by: run.by, byId: run.byId, in: Math.max(0, run.at - now), into: Math.max(0, (now - run.at) / 1000) }); }
+  }
 
   /** host: start the ride for everyone in 5 seconds (each rider's own clock; a second off is fine) */
   start(routeId) {

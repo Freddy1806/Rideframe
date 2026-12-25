@@ -7,7 +7,7 @@
 // button; no browser dialogs. Power source (Freddy 18.11. 11:34): trainer control, or a power meter only (pedals / crank,
 // Cycling Power Service) as pure data source while another app runs the trainer: never both, no ERG, no gradient then. The pure part (choices, which mode is on) is tested in Node (tools/ridesetup-test.mjs).
 import { esc } from './util.js';
-import { allWorkouts, workoutDuration, workoutSVG, setFtp, fmtAdj } from './workouts.js';
+import { allWorkouts, workoutDuration, workoutSVG, setFtp, fmtAdj, rideCat } from './workouts.js';
 
 if (typeof document !== 'undefined' && !document.querySelector('link[data-rs]')) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'css/ridesetup.css'; l.dataset.rs = '1'; document.head.append(l); }
 
@@ -205,7 +205,7 @@ const mmss = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2
 const durStep = (dur, d) => { const st = (d < 0 ? dur <= 120 : dur < 120) ? 15 : 60; return Math.max(15, Math.min(7200, dur + d * st)); };
 export function openAdjust(r, w, rows = stepGroups(w.steps), focus) {
   const box = sheetBox(r, 'adjust'); if (!box) return;
-  const ftp = r.ftp || 200; setFtp(ftp); const W = p => Math.round(p / 100 * ftp), out = applyGroups(w, rows), total = out.steps.reduce((a, s) => a + s.dur, 0), warm = warmupRows(rows), warmOff = warm.length > 0 && warm.every(g => g.skip);
+  const ftp = r.ftp || 200; setFtp(ftp); const W = p => Math.round(p / 100 * ftp), out = applyGroups(w, rows), total = out.steps.reduce((a, s) => a + s.dur, 0), warm = warmupRows(rows), warmOff = warm.length > 0 && warm.every(g => g.skip), together = !!(r.group?.open && r.group.others().length && rideCat(w) !== 'ftp'); // together: the same steps for the group, each at the own FTP (js/groupwork.js)
   box.innerHTML = `${sheetHead(esc(w.name)).replace('<h2 class="display">', '<h2 class="display rsah">')}
     <div class="rsasum">${Math.round(total / 60)} min · FTP ${ftp} W<span class="rsmini rsabig">${out.steps.length ? workoutSVG(out, null, 44) : ''}</span></div>
     <div class="padmenu rs">
@@ -215,11 +215,12 @@ export function openAdjust(r, w, rows = stepGroups(w.steps), focus) {
         <div class="rsaf">${g.free ? '<span class="rsafree">free</span>' : `<button type="button" data-a="w-" aria-label="Fewer watts">−</button><span><b>${g.pct2 != null ? `${W(g.pct)}–${W(g.pct2)}` : W(g.pct)}</b><small>W</small></span><button type="button" data-a="w+" aria-label="More watts">+</button>`}</div>
         <button type="button" class="rsask" data-a="skip" aria-pressed="${g.skip}">${g.skip ? 'Left out' : 'Leave out'}</button></div>`).join('')}</div>
     </div>
-    ${sheetFoot(warm.length ? `<button type="button" class="btn ghost" id="raWarm" aria-pressed="${warmOff}">${warmOff ? 'Warm-up skipped ✓' : 'Skip warm-up'}</button>` : '', `<button type="button" class="btn rsgo" id="raGo"${out.steps.length ? '' : ' disabled'}>Start workout ▸</button>`)}`;
+    ${sheetFoot(warm.length ? `<button type="button" class="btn ghost" id="raWarm" aria-pressed="${warmOff}">${warmOff ? 'Warm-up skipped ✓' : 'Skip warm-up'}</button>` : '', together ? `<span class="rsgo2"><button type="button" class="btn ghost" id="raGo">Only me</button><button type="button" class="btn rsgo" id="raAll"${out.steps.length ? '' : ' disabled'}>Start for everyone ▸</button></span>` : `<button type="button" class="btn rsgo" id="raGo"${out.steps.length ? '' : ' disabled'}>Start workout ▸</button>`)}`;
   r._repaint = () => again(document.activeElement);
   const again = el => openAdjust(r, w, rows, Math.max(0, [...box.querySelectorAll('.padmenu button')].indexOf(el)));
   wireTop(r, box);
   box.querySelector('#raGo').onclick = () => { setWorkout(r, applyGroups(w, rows), true); r._resume(); };
+  const all = box.querySelector('#raAll'); if (all) all.onclick = () => import('./groupwork.js').then(m => { r.group.startWorkout(m.packWorkout(applyGroups(w, rows), ftp)); r._resume(); });
   const wb = box.querySelector('#raWarm'); if (wb) wb.onclick = () => { const on = !warmOff; warm.forEach(g => g.skip = on); again(wb); };
   box.querySelectorAll('.rsar [data-a]').forEach(b => b.onclick = () => {
     const g = rows[+b.closest('.rsar').dataset.i], a = b.dataset.a, d = a.endsWith('+') ? 1 : -1;
@@ -227,5 +228,5 @@ export function openAdjust(r, w, rows = stepGroups(w.steps), focus) {
     else if (a[0] === 't') g.dur = durStep(g.dur, d);
     else { const dp = d * 5 / ftp * 100, cl = v => Math.max(30, Math.min(200, Math.round((v + dp) * 10) / 10)); g.pct = cl(g.pct); if (g.pct2 != null) g.pct2 = cl(g.pct2); }
     again(b); });
-  r._padFocus(focus ?? goIndex(box, '#raGo'));
+  r._padFocus(focus ?? goIndex(box, together ? '#raAll' : '#raGo'));
 }
