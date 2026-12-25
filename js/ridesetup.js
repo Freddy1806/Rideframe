@@ -86,8 +86,9 @@ export function setWorkout(r, w, again = false) {
   if (old && w && old.id === w.id && !r.wDone && !again) return; // again: the same workout adjusted (openAdjust) starts over
   if (old) r._wName = old.name + (r.wDone ? '' : ' (ended early)');
   const wasErg = old && r.erg && !r.wDone;
+  if (old && !w && !r.wDone && r._wClock) r._wEnd = r._wClock(); // stopped early: its intervals end here (js/ride.js _wDefReal)
   r.workout = w || null; r.wNow = null; r.wDone = false; r._wi = undefined; r._wT = 0; r._wbh = 0;
-  if (w) { r._wDef = w; r._wId = w.id; r._wT0 = r.elapsed; r._wRun = { i: 0, t0: 0, d0: 0, k0: 0, durs: [], holdT: null, same: true }; /* js/workouts.js runInit */ r._wLog = { s: [], last: null, end: null }; /* js/workoutlaps.js newLog */ r.wAdj = 0; r.wAdjE = 0; r._adjAcc = 0; r._adjT = 0; r._stepAdj = []; r._wName = ''; }
+  if (w) { r._wEnd = null; r._wDef = w; r._wId = w.id; r._wT0 = r.elapsed; r._wRun = { i: 0, t0: 0, d0: 0, k0: 0, durs: [], holdT: null, same: true }; /* js/workouts.js runInit */ r._wLog = { s: [], last: null, end: null }; /* js/workoutlaps.js newLog */ r.wAdj = 0; r.wAdjE = 0; r._adjAcc = 0; r._adjT = 0; r._stepAdj = []; r._wName = ''; }
   if (sourceOf(r) === 'pm') r.erg = false; // targets shown only
   if (wasErg && !(w && r.erg)) { t.setPower(null); r._ergSpan(false); }
   r.q('#hWork')?.remove(); r.el.classList.toggle('wk', !!w); r.q('.metric.power')?.classList.remove('z-lo', 'z-ok', 'z-hi');

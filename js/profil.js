@@ -15,7 +15,7 @@ let S = {}, acts = [], kraft = [], acc = null, pic = null;
 
 async function load() {
   S = (await db.kvGet('settings').catch(() => null)) || {}; applyTheme(S, null);
-  const rides = (await db.all('rides').catch(() => [])).filter(r => r.routeId !== 'demo' && !r.unsaved && r.date);
+  const rides = (await db.all('rides').catch(() => [])).filter(r => !r.seed && !r.unsaved && r.date);
   kraft = ((await db.kvGet('kraft').catch(() => null)) || []).map(k => ({ ...k, kraft: true, date: k.start || k.date }));
   acts = collapse([...rides, ...kraft]).sort((a, b) => a.date - b.date);
   pic = await db.kvGet('profilePic').catch(() => null);

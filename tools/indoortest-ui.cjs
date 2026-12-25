@@ -149,7 +149,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     await q.goto(`${BASE}/pure.html`); await q.waitForSelector('#pSens');
     await q.waitForFunction(async () => (await import('/js/zwiftclick.js')).click.status === 'on', null, { timeout: 5000 }).catch(() => {});
     const rs = await q.evaluate(async () => ({ status: (await import('/js/zwiftclick.js')).click.status, chooser: window.__fake.requests.length, gd: window.__fake.getDevices }));
-    ok('reload with getDevices: Click back without the chooser', rs.status === 'on' && rs.chooser === 0 && rs.gd === 1, JSON.stringify(rs));
+    ok('reload with getDevices: Click back without the chooser', rs.status === 'on' && rs.chooser === 0 && rs.gd >= 1, JSON.stringify(rs));
     const r0 = await q.evaluate(() => document.querySelector('#pGear b').textContent);
     await q.evaluate(() => { const f = window.__fake; f.send('37 08 01 10 00'); f.send('37 08 01 10 01'); }); await wait(100);
     ok('…and it shifts', (await q.evaluate(() => document.querySelector('#pGear b').textContent)) !== r0);

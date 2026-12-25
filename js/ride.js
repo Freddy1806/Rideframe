@@ -21,7 +21,7 @@ import { fovOf, FOV_MIN, FOV_MAX, FOV_DEFAULT } from './fov.js';
 import { workoutState, workoutSVG, timelineSVG, isHard, tunedTarget, tuneAdj, fmtAdj, runInit, runTick, runNext, runView, endInfo, tgtInfo } from './workouts.js';
 import { Challenges } from './challenges.js';
 import { findSegments, segmentBests, segmentLast, SEG_KIND } from './segments.js';
-import { testResult } from './stats.js';
+import { rideTest, testRidden } from './stats.js';
 import { heldHr } from './numbers.js';
 import { Wizard, WIZ } from './wizard.js';
 import { intervalRecords } from './ivhistory.js';
@@ -712,7 +712,10 @@ export class RideSession {
   /** the workout as ridden so far (js/workouts.js runView): finished steps at their real length, an open one growing */
   _wv() { return this.workout ? runView(this.workout, this._wRun ||= runInit(), this._wClock()) : null; }
   /** the definition as ridden, for the saved ride (Strava intervals, heart rate per power): the steps' real times */
-  _wDefReal() { const d = this._wDef; return d && this._wRun ? runView(d, this._wRun, this._wClock()) : d; }
+  _wDefReal() { const d = this._wDef; if (!d || !this._wRun) return d; if (this._wEnd == null) return runView(d, this._wRun, this._wClock());
+    let s = 0; const w = runView(d, this._wRun, this._wEnd), steps = []; // stopped early (25.12.): only what was ridden, not the plan running on through the free ride
+    for (const x of w.steps) { const dur = Math.min(x.dur, this._wEnd - s); if (dur < 1) break; steps.push(dur < x.dur ? { ...x, dur } : x); s += dur; }
+    return { ...w, steps }; }
   /** the numbers that end a step: ridden metres, work (kJ), heart rate, power, speed, cadence */
   _wSample() { return { d: this._ridden(), kj: (this._mlJ || 0) / 1000, hr: this.hr, power: this.power, kmh: this.v * 3.6, cad: this.cadence }; }
   /** the lap button / "Next step" (bar button, X, D-pad →, phone remote): the step running now ends, the next one starts */
@@ -935,7 +938,7 @@ export class RideSession {
     q('#hWNo').onclick = () => { ask.hidden = true; };
     q('#hWSave').onclick = () => this._end(true);
     q('#hWFree').onclick = () => {
-      this._wName = this.workout.name + ' (ended early)'; this.workout = null; this.wNow = null;
+      this._wName = this.workout.name + ' (ended early)'; if (!this.wDone) this._wEnd = this._wClock(); this.workout = null; this.wNow = null;
       if (this.erg) this.state.trainer.setPower(null);
       q('#hWork')?.remove(); this.el.classList.remove('wk'); q('.metric.power')?.classList.remove('z-lo', 'z-ok', 'z-hi');
       this._flash('Workout ended · ride on freely');
@@ -1575,7 +1578,7 @@ export class RideSession {
   /** after a fitness test: the result and a button to take it as the new FTP */
   _testHTML(rec) {
     if (rec.workoutId !== 'ramp' && rec.workoutId !== 'ftp20') return '';
-    const w = testResult(rec.workoutId, rec.samples), old = this.state.settings.ftp || 0;
+    if (!testRidden(rec)) return ''; const w = rideTest(rec), old = this.state.settings.ftp || 0;
     if (!w) return `<div class="chsum">Fitness test: too short for a result${rec.workoutId === 'ftp20' ? ' (it needs 20 minutes in one go)' : ''}</div>`;
     return `<div class="ftptest"><div><div class="label">Fitness test · ${rec.workoutId === 'ramp' ? '75 % of your best minute' : '95 % of your best 20 minutes'}</div>
       <div class="v">${w}<small>W</small></div><div class="dim">before ${old || '–'} W${old ? ` · ${w >= old ? '+' : '−'}${Math.abs(w - old)} W` : ''}</div></div>

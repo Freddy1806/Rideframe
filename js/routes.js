@@ -229,7 +229,7 @@ export function makeRealTrack(j) {
   const seaSide = (a, b) => { let s = 0; for (let k = Math.floor(a / STEP); k < Math.min(n, b / STEP); k++) s += side[k]; return s < 0 ? -1 : 1; };
   const open = (a, b) => { if (b - a > 50) segs.push({ name: 'Coast road', from: a, to: b, land: seaOn(a, b) ? 'coast' : 'valley', seaSide: seaSide(a, b) }); };
   let at = 0;
-  if (j.roads?.length) { // the island (tools/island.mjs): each road of the tour keeps its own landscape (coast, cliff, valley, switchbacks)
+  if (j.roads?.some(r => r.edge)) { // only island roads have an edge (kueste60 / reine_aa carry plain street names: they threw here from 18.11. to 25.12., so both routes were missing and every workout started on Passo Demo). The island (tools/island.mjs): each road of the tour keeps its own landscape (coast, cliff, valley, switchbacks)
     const cut = []; for (const rd of j.roads) { const [ea, eb] = rd.edge.split('-'), end = rd.dir === 1 ? eb : ea; // the junction this road leads to
       cut.push({ name: rd.name, from: rd.from_m, to: rd.to_m, land: rd.land, top: rd.edge === 'P1-G' && rd.dir === 1 ? 'castle' : /^P\d$/.test(end) ? 'pass' : undefined, hospiz: end === 'P1' || undefined, edge: rd.edge }); }
     for (const p of places) { // a village splits the road it lies on

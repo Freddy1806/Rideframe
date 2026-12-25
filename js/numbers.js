@@ -3,7 +3,7 @@
 // laptop's Rider settings show the same values, and every change goes through saveNumbers() (js/account.js).
 // Each number carries the time it was changed (settings.numAt), so the newest value wins wherever it was typed, tested or weighed, and a
 // device with older settings never takes it back. Pure functions, no DOM and no storage: the host uses them too (tools/accounts-api.mjs).
-import { best, perSecond, testResult } from './stats.js';
+import { best, perSecond, testResult, testFtp, rideTest } from './stats.js';
 import { HR_ZONES } from './workouts.js';
 
 /** the numbers and what travels with them; the time of a group is settings.numAt[group] */
@@ -108,6 +108,6 @@ export function testOutcome(id, samples) {
 }
 /** the tests ridden so far, newest first: [{ id, name, date, w, applied }] */
 export function testHistory(rides) {
-  return (rides || []).filter(r => r.date && !r.unsaved && (TESTS[r.workoutId] || r.ftpTest > 0 || r.ftpEasy > 0)).sort((a, b) => b.date - a.date)
-    .map(r => ({ id: r.workoutId, name: TESTS[r.workoutId]?.name || 'Fitness test', date: r.date, w: r.ftpTest || r.ftpEasy || (TESTS[r.workoutId]?.sec ? testResult(r.workoutId, r.samples) : 0), applied: !!r.ftpTest || !!r.ftpEasyOn, est: !!r.ftpEasy })).filter(t => t.w > 0);
+  return (rides || []).filter(r => r.date && !r.unsaved && (TESTS[r.workoutId] || testFtp(r) || r.ftpEasy > 0)).sort((a, b) => b.date - a.date)
+    .map(r => ({ id: r.workoutId, name: TESTS[r.workoutId]?.name || 'Fitness test', date: r.date, w: testFtp(r) || r.ftpEasy || (TESTS[r.workoutId]?.sec ? rideTest(r) : 0), applied: !!testFtp(r) || !!r.ftpEasyOn, est: !!r.ftpEasy })).filter(t => t.w > 0);
 }

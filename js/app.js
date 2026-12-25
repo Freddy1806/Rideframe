@@ -24,6 +24,7 @@ import { stravaButton } from './stravaup.js';
 import { routeFns } from './tcx.js';
 import { hudPrefs, hudControlsHTML, wireHudControls } from './hudprefs.js';
 import { allWorkouts, setMyWorkouts, workoutById, workoutDuration, workoutSVG, setFtp } from './workouts.js';
+import { lastRideHTML, ridePageHTML, mountRidePage, wireRideLinks } from './ridepage.js';
 import { loadShared, sharedFor, shareRide, importShared, groupModal } from './share.js';
 import { workoutOptions, wireRoutePick } from './myworkouts-ui.js';
 import { loadPersonal } from './myworkouts-store.js';
@@ -175,7 +176,9 @@ function applyAccent() {
 }
 
 export function allRoutes() { return [...state.routes, ...Object.keys(BUILTIN).filter(id => id !== 'insel_frei' && (id !== 'demo' || new URLSearchParams(location.search).has('demo'))).map(getBuiltin)]; } /* Passo Demo hidden from the list (Freddy 12.11.); it stays as an internal fallback (routeById, ?view=ride default, ?demo shows it) */
-const routeName = id => id === 'pure' ? 'Pure (phone)' : id === 'outdoor' ? 'Outdoors' : routeById(id)?.name;
+const routeName = id => id === 'pure' ? 'Indoor' : id === 'outdoor' ? 'Outdoors' : routeById(id)?.name;
+/** where a workout without a chosen route runs: the flat Coast Road, else the flattest route there is (never the hidden Passo Demo: 10 % climbs) */
+export const workoutRoute = () => routeById('kueste60') ? 'kueste60' : allRoutes().filter(r => r.track?.length > 5000).sort((a, b) => a.track.gain / a.track.length - b.track.gain / b.track.length)[0]?.id || 'demo';
 export function routeById(id) { return BUILTIN[id] ? getBuiltin(id) : state.routes.find(r => r.id === id); }
 export function ridesFor(id) { return state.rides.filter(r => r.routeId === id); }
 export function bestRide(id) { return ridesFor(id).filter(r => r.complete).sort((a, b) => a.duration - b.duration)[0]; }
@@ -188,9 +191,9 @@ export function toast(msg, ms = 2600) {
 // ---------------- router ----------------
 export function go(view, arg) {
   state.view = view;
-  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.view === view || (view === 'detail' && t.dataset.view === 'library')));
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.view === view || (view === 'detail' && t.dataset.view === 'library') || (view === 'rideview' && t.dataset.view === 'history')));
   main.scrollTop = 0;
-  ({ library, detail, history, settings, training: () => trainingView(main, { state, saveSettings, startRide, routeById }) })[view](arg);
+  ({ library, detail, history, rideview, settings, training: () => trainingView(main, { state, saveSettings, startRide, routeById, workoutRoute }) })[view](arg);
 }
 
 // ---------------- library ----------------
@@ -206,6 +209,7 @@ function library() {
   main.innerHTML = `
   <section class="view">
     <div id="live" class="live" aria-live="polite"></div>
+    <a class="freeride" id="freeRide" href="pure.html?free"><span><b class="display">Ride free</b><small>No route, just numbers</small></span><span class="btn">Go ▸</span></a>
     <div id="islandHero"></div>
     <div class="view-head">
       <div>
@@ -235,7 +239,7 @@ function library() {
   $('#shopBtnLib').onclick = () => import('./shop-ui.js').then(x => x.shopModal({ onClose: shopBal })); shopBal(); // Wizard points shop (owner 19.11.)
   accountsAvailable().then(ok => { const b = $('#wishBtnLib'); if (!ok || !b) return; b.hidden = false; b.onclick = () => import('./wishes.js').then(x => x.wishModal(state, accountChanged)); }); /* wish list: only where RIDEFRAME is hosted with accounts */
   main.querySelectorAll('.card').forEach(c => c.addEventListener('click', () => go('detail', c.dataset.id)));
-  main.querySelectorAll('[data-wgo]').forEach(b => b.onclick = () => { state.settings.workout = b.dataset.wgo; saveSettings(); startRide(routeById('kueste60') ? 'kueste60' : 'demo'); });
+  main.querySelectorAll('[data-wgo]').forEach(b => b.onclick = () => { state.settings.workout = b.dataset.wgo; saveSettings(); startRide(workoutRoute()); });
   main.querySelectorAll('[data-wtab]').forEach(b => b.onclick = () => go('training'));
   showBoard();
   showLive();
@@ -469,7 +473,7 @@ function detail(id) {
   $('#lightSel').onchange = e => { state.settings.light = e.target.value; saveSettings(); };
   $('#chSel').onchange = e => { state.settings.challenges = +e.target.value; saveSettings(); };
   wireDashboard(main, { state, saveSettings, toast, rerender: history,
-    startTest: id => { state.settings.workout = id; saveSettings(); startRide(routeById('kueste60') ? 'kueste60' : 'demo'); },
+    startTest: id => { state.settings.workout = id; saveSettings(); startRide(workoutRoute()); },
     deleteRides: async list => { const { deleteRideRemote } = await import('./account.js'); let n = 0;
       for (const x of list) { try { await deleteRideRemote(x.id); await db.del('rides', x.id); db.kvDel('photo:' + x.id).catch(() => {}); n++; } catch (e) { toast('Server: ' + e.message); break; } }
       await reload(); toast(`${n} ${n === 1 ? 'ride' : 'rides'} deleted`); } });
@@ -503,8 +507,8 @@ function history() {
   const longest = rides.slice().sort((a, b) => b.distance - a.distance)[0];
   main.innerHTML = `
   <section class="view">
-    <div class="view-head"><div><div class="label">History</div><h1 class="display" style="margin-top:14px">Rides &amp;<br>records</h1>${newsHTML()}</div>
-      ${rides[0] ? `<div class="stvbig">${rides[0].strava ? `<a class="btn ghost" href="${esc(rides[0].strava)}" target="_blank" rel="noopener" style="text-decoration:none">Last ride is on Strava ✓</a>` : `<button class="btn strava" id="stvLast" data-id="${rides[0].id}">Upload last ride to Strava</button>`}<div class="hint">${esc(routeName(rides[0].routeId) || 'Ride')} · ${new Date(rides[0].date).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })} · ${fmtKm(rides[0].distance)} km</div></div>` : ''}</div>
+    <div class="view-head"><div><div class="label">History</div><h1 class="display" style="margin-top:14px">Rides &amp;<br>records</h1>${newsHTML()}</div></div>
+    ${rides[0] ? `<h2 class="section">Last ride</h2>${lastRideHTML(rides, rideCtx())}` : ''}
     <h2 class="section">Training</h2>
     ${dashboardHTML(rides, state.settings)}
     <h2 class="section">Records</h2>
@@ -521,22 +525,29 @@ function history() {
     <h2 class="section">All rides</h2>
     ${rides.length ? `<table class="table">
       <tr><th class="label">Date</th><th class="label">Route</th><th class="label">Time</th><th class="label">Distance</th><th class="label">Climb</th><th class="label">Avg W</th><th class="label">Avg km/h</th><th class="label"></th><th class="label"></th></tr>
-      ${rides.map(x => { const pb = x.routeId !== 'pure' && x.routeId !== 'outdoor' && bestRide(x.routeId)?.id === x.id; return `<tr class="${pb ? 'pb' : ''}"><td>${new Date(x.date).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })}</td><td>${esc((routeName(x.routeId) || 'Deleted route') + ((x.routeId === 'pure' || x.routeId === 'outdoor') && x.workout ? ' · ' + x.workout : ''))}</td><td>${fmtTime(x.duration)}</td><td>${fmtKm(x.distance)} km</td><td>${fmtNum(x.gain)} m</td><td>${x.avgPower} W</td><td>${fmtNum(x.distance / x.duration * 3.6, 1)}</td><td>${pb ? 'BEST TIME' : x.complete ? '' : '<span style="color:var(--muted)">stopped</span>'}</td><td style="white-space:nowrap">${x.strava ? `<a class="btn ghost small onstrava" style="text-decoration:none" href="${esc(x.strava)}" target="_blank" rel="noopener" title="Open this ride on Strava">On Strava ✓</a>` : `<button class="btn ghost small strava" data-id="${x.id}" title="Upload this ride to Strava">Upload to Strava</button>`} <button class="btn ghost small share" data-id="${x.id}">Share</button> <button class="btn ghost small rimg" data-id="${x.id}" title="Make a picture of the ride">Image</button> <button class="btn ghost small rdel" data-id="${x.id}" title="Delete ride">✕</button></td></tr>`; }).join('')}
+      ${rides.map(x => { const pb = x.routeId !== 'pure' && x.routeId !== 'outdoor' && bestRide(x.routeId)?.id === x.id; return `<tr class="rrow${pb ? ' pb' : ''}" data-ride="${x.id}" tabindex="0"><td>${new Date(x.date).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })}</td><td>${esc((routeName(x.routeId) || 'Deleted route') + ((x.routeId === 'pure' || x.routeId === 'outdoor') && x.workout ? ' · ' + x.workout : ''))}</td><td>${fmtTime(x.duration)}</td><td>${fmtKm(x.distance)} km</td><td>${fmtNum(x.gain)} m</td><td>${x.avgPower} W</td><td>${fmtNum(x.distance / x.duration * 3.6, 1)}</td><td>${pb ? 'BEST TIME' : x.complete ? '' : '<span style="color:var(--muted)">stopped</span>'}</td><td class="rgo">›</td></tr>`; }).join('')}
     </table>` : '<div class="empty">No rides yet. Pick a route and start riding.</div>'}
   </section>`;
   stravaAuto(); // opening Rides & records looks for new Strava activities too (at most every 5 min, quietly)
   import('./ivview.js').then(m => m.mountIvHistory(main.querySelector('#ivHist'), rides, { kg: state.settings.riderKg })).catch(() => {}); // ivview.js: the ridden watts per interval kind
   import('./hrpview.js').then(m => m.mountHrpHistory(main.querySelector('#hrpHist'), rides)).catch(e => console.warn('hrp', e)); // hrpview.js: heart rate vs power, recovery index over the rides of a workout
   wireDashboard(main, { state, saveSettings, toast, rerender: history,
-    startTest: id => { state.settings.workout = id; saveSettings(); startRide(routeById('kueste60') ? 'kueste60' : 'demo'); },
+    startTest: id => { state.settings.workout = id; saveSettings(); startRide(workoutRoute()); },
     deleteRides: async list => { const { deleteRideRemote } = await import('./account.js'); let n = 0;
       for (const x of list) { try { await deleteRideRemote(x.id); await db.del('rides', x.id); db.kvDel('photo:' + x.id).catch(() => {}); n++; } catch (e) { toast('Server: ' + e.message); break; } }
       await reload(); toast(`${n} ${n === 1 ? 'ride' : 'rides'} deleted`); } });
+  wireRideLinks(main, id => go('rideview', id)); wireRideActions(rides);
+}
+
+const rideCtx = () => ({ name: rideName, settings: state.settings, best: x => x.routeId !== 'pure' && x.routeId !== 'outdoor' && bestRide(x.routeId)?.id === x.id });
+const rideName = x => (x.routeId === 'pure' || x.routeId === 'outdoor') && x.workout ? x.workout : (routeName(x.routeId) || 'Deleted route') + (x.workout ? ' · ' + x.workout : '');
+/** what you can do with a ride: Strava, share, image, delete (buttons with .strava / .share / .rimg / .rdel and data-id) */
+function wireRideActions(rides) {
   main.querySelectorAll('.share').forEach(b => b.onclick = () => shareRide(rides.find(r => r.id === b.dataset.id)));
   main.querySelectorAll('.rdel').forEach(b => b.onclick = async () => { const x = rides.find(r => r.id === b.dataset.id); if (!x) return;
     if (!confirm(`Delete the ride from ${new Date(x.date).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })} (${fmtKm(x.distance)} km) for good?`)) return;
     try { const { deleteRideRemote } = await import('./account.js'); await deleteRideRemote(x.id); } catch (e) { toast('Server: ' + e.message); return; }
-    await db.del('rides', x.id); db.kvDel('photo:' + x.id).catch(() => {}); await reload(); history(); toast('Ride deleted'); });
+    await db.del('rides', x.id); db.kvDel('photo:' + x.id).catch(() => {}); await reload(); go('history'); toast('Ride deleted'); });
   main.querySelectorAll('.rimg').forEach(b => b.onclick = async () => { // share image later, also for older rides (then without photo: sky + route name)
     const x = rides.find(r => r.id === b.dataset.id), r = x && routeById(x.routeId); if (!r?.track) return toast('The route of this ride no longer exists.');
     const t = b.textContent; b.disabled = true; b.textContent = '…';
@@ -545,6 +556,12 @@ function history() {
     catch (e) { toast('Image failed: ' + (e.message || e), 5000); }
     b.disabled = false; b.textContent = t; });
   main.querySelectorAll('.strava').forEach(b => b.onclick = () => { const x = rides.find(r => r.id === b.dataset.id); if (x?.samples?.length) { const r = routeById(x.routeId), t = r?.track; stravaButton(b, x, routeName(x.routeId) || 'Ride', routeFns(t)); } else toast('This ride has no recorded data.'); });
+}
+/** one ride, everything about it (js/ridepage.js; opened from Rides & Records) */
+function rideview(id) {
+  const x = state.rides.find(r => r.id === id); if (!x) return go('history');
+  main.innerHTML = ridePageHTML(x, rideCtx()); $('#rpBack').onclick = () => go('history');
+  mountRidePage(main, x, state.rides, state.settings); wireRideActions(state.rides);
 }
 
 // ---- form controls: stepper (− value +) with optional "no answer", segmented switch ----
@@ -1042,7 +1059,7 @@ async function startRide(id, opts = {}) {
 async function seedDemoRides() {
   if (state.rides.some(r => r.routeId === 'demo')) return;
   const t = getDemoRoute().track;
-  const mk = (daysAgo, pw) => { const sim = simulateRide(t, pw, state.settings); return { id: uid(), routeId: 'demo', date: Date.now() - daysAgo * 864e5, duration: sim.duration, distance: Math.round(t.length), gain: t.gain, avgPower: pw, maxPower: pw + 140, best5: pw + 22, best20: pw + 6, complete: true, samples: sim.samples }; };
+  const mk = (daysAgo, pw) => { const sim = simulateRide(t, pw, state.settings); return { id: uid(), routeId: 'demo', date: Date.now() - daysAgo * 864e5, duration: sim.duration, distance: Math.round(t.length), gain: t.gain, avgPower: pw, maxPower: pw + 140, best5: pw + 22, best20: pw + 6, complete: true, seed: true, samples: sim.samples }; };
   for (const r of [mk(2, 238), mk(9, 226), mk(16, 214), mk(23, 205)]) await db.put('rides', r);
   await reload();
 }

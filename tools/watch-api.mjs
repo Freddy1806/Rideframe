@@ -233,9 +233,9 @@ async function summaryOf(u) {
   const rd = join(userDir(u.id), 'rides'), dates = [], recent = [];
   for (const f of (await readdir(rd).catch(() => [])).filter(x => x.endsWith('.json'))) {
     const fp = join(rd, f), st = await stat(fp).catch(() => null); if (!st) continue;
-    let s = shared.sums.get(fp); if (!s || s.m !== st.mtimeMs) { const r = await readJSON(fp, null); s = shared.summary(st.mtimeMs, r); shared.sums.set(fp, s); if (r && s.date >= since && r.routeId !== 'demo') recent.push(r); }
-    else if (s.date >= since && s.routeId !== 'demo') { const r = await readJSON(fp, null); if (r) recent.push(r); }
-    if (s.date && s.routeId !== 'demo') dates.push({ date: s.date });
+    let s = shared.sums.get(fp); if (!s || s.m !== st.mtimeMs) { const r = await readJSON(fp, null); s = shared.summary(st.mtimeMs, r); shared.sums.set(fp, s); if (r && s.date >= since && !r.seed) recent.push(r); }
+    else if (s.date >= since && !s.seed) { const r = await readJSON(fp, null); if (r) recent.push(r); }
+    if (s.date && !s.seed) dates.push({ date: s.date });
   }
   const AI = await import('../js/actimport.js').catch(() => null), one = l => AI ? AI.collapse(l) : l; // a watch session and its Strava copy count once
   const acts = one([...recent.filter(r => !r.unsaved && r.date), ...kr.filter(k => k.date >= since)]);

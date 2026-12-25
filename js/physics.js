@@ -21,6 +21,10 @@ export function step(v, power, gradePct, dt, p) {
   const a = (fPedal - fGrav - fRoll - fAero) / (p.mass * 1.04); // +4% for rotating mass
   let nv = v + a * dt;
   if (nv < 0) nv = 0;
+  // Below 1 m/s the pedal force is capped (no launch spike from a standstill), and on a climb that cap alone used to stop a light
+  // effort for good: 80 W, 120 kg, 6.3 % = 0 km/h for 1 h 40 (25.12.). Real power moves you at P / resistance, however slowly.
+  const res = fGrav + fRoll;
+  if (power >= 1 && nv < 1 && res > 0) { const crawl = Math.min(1, power * p.drivetrain / res); if (nv < crawl) nv = Math.max(nv, Math.min(crawl, v + 0.5 * dt)); }
   if (power < 1 && nv < 0.4 && gradePct >= 0) nv = 0;
   return Math.min(nv, 30);
 }

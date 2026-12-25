@@ -33,9 +33,10 @@ export async function syncAccount(state, preferServer = false) {
     const mine = pickNumbers(state.settings); Object.assign(state.settings, me.settings); if (!preferServer) mergeNumbers(state.settings, mine); // FTP, heart rate and weight: the newest value, whichever device it is from (js/numbers.js)
     await db.kvSet('settings', state.settings); await db.kvSet('settingsAt', me.settingsAt); if (!preferServer) await syncNumbers().catch(() => {});
   } else { if (mergeNumbers(state.settings, me.settings)) await db.kvSet('settings', state.settings); await pushSettings(state.settings, localAt || Date.now()); }
-  const { ids } = await api('rides'), have = new Set(ids), local = await db.all('rides'), mine = new Set(local.map(r => r.id));
+  const { ids, rev } = await api('rides'), have = new Set(ids), local = await db.all('rides'), mine = new Set(local.map(r => r.id));
   for (const r of local) if (!have.has(r.id)) await pushRide(r);
   for (const id of ids) if (!mine.has(id)) { const r = await api('rides/' + id).catch(() => null); if (r?.id) await db.put('rides', r); }
+  await pullFixed(rev, mine).catch(() => {});
   await syncKraft().catch(() => {});
   await syncStory(state).catch(() => {}); /* the Wizard points wallet both ways; the leaderboard shows this week's points */
   return true;
@@ -65,9 +66,15 @@ export async function saveNumbers(patch) {
   if (stampNumbers(st, old).length) { await db.kvSet('settings', st).catch(() => {}); syncNumbers().catch(() => {}); } // offline: the next page start sends it
   return st;
 }
+/** rides corrected on the host (rev = { id: ms }) that this device still has as they were: fetched again, once per correction */
+async function pullFixed(rev, mine) {
+  const seen = (await db.kvGet('rideFix').catch(() => null)) || {}; let n = 0;
+  for (const id in rev || {}) { if (seen[id] === rev[id]) continue; if (mine.has(id)) { const r = await api('rides/' + id).catch(() => null); if (!r?.id) continue; await db.put('rides', r); n++; } seen[id] = rev[id]; }
+  if (rev) await db.kvSet('rideFix', seen); return n;
+}
 /** rides on the host that this device does not have yet (the watch's activities, another phone); before the Strava import */
 export async function pullRides() {
-  if (!acc) return 0; const { ids } = await api('rides'), mine = new Set((await db.all('rides')).map(r => r.id)); let n = 0;
+  if (!acc) return 0; const { ids, rev } = await api('rides'), mine = new Set((await db.all('rides')).map(r => r.id)); let n = await pullFixed(rev, mine).catch(() => 0);
   for (const id of ids) if (!mine.has(id)) { const r = await api('rides/' + id).catch(() => null); if (r?.id) { await db.put('rides', r); n++; } }
   return n;
 }
