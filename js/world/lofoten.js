@@ -337,7 +337,7 @@ export class WorldScene {
 
     this.roadBlur = { value: 0 }; // speed blur on the asphalt, strongest right in front of the wheel
     this.roadWet = { value: 0 }; this.roadTime = { value: 0 }; // rain on the road (see the weather in render)
-    this.roadMat = roadMaterial({ col: tex('asphalt', 'col', [128, 128, 130]), nrm: tex('asphalt', 'nrm', [128, 128, 255]), blur: this.roadBlur, hell: HELL, wet: this.roadWet, time: this.roadTime, lite: LITE });
+    this.roadMat = roadMaterial({ col: tex('asphalt', 'col', [128, 128, 130]), nrm: tex('asphalt', 'nrm', [128, 128, 255]), blur: this.roadBlur, hell: HELL, wet: this.roadWet, snow: (this.roadSnow = { value: 0 }), time: this.roadTime, lite: LITE });
     this.rockGeos = [1, 2, 3, 4].map(rockGeo);
     this.rockMat = terrainMaterial({ lite: LITE, rock: true });
     for (const g of this.rockGeos) { const n = g.attributes.position.count; g.setAttribute('splat', new THREE.Float32BufferAttribute(new Float32Array(n * 4).map((_, i) => i % 4 === 1 ? 1 : 0), 4)); g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(n * 3).fill(0.85), 3)); }
@@ -1678,6 +1678,7 @@ export class WorldScene {
       this.envRT?.dispose(); this.envRT = rt; this.scene.environment = rt.texture;
     }
     this.scene.fog.density = 0.00042 * (1 + 2.2 * rain);
+    { const sl = this.field.snowLine || 520; this.roadSnow.value = sl > 1000 ? 0 : smooth(sl + 30, sl + 150, this.camera.position.y); } // the verge turns white where the slopes do
     this.roadWet.value = this.rainPlan.reduce((m, s) => Math.max(m, smooth(s.a - 500, s.a + 100, d) * smooth(s.b + 3000, s.b + 300, d)), 0) * (1 - (this.hellK || 0)); SOAK.value = this.roadWet.value; // road and ground stay wet for a while after the shower
     this.rain.visible = rain > 0.02 && !(this.tunnelK > 0.5); this.rain.material.uniforms.uRain.value = rain;
     this.light.intensity *= 1 - 0.72 * over; if (LITE) LITE_AMB.value.multiplyScalar(1 - 0.18 * over); this.hemi.color.lerp(H_GREY, rain * 0.5);

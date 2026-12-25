@@ -98,7 +98,7 @@ function TILE_S(res) { return 192 / res; }
   const dir = fileURLToPath(new URL('../js/', import.meta.url)), bad = []; // decoded path: Freddy's folder has spaces
   const walk = d => fs.readdirSync(d, { withFileTypes: true }).forEach(e => e.isDirectory() ? walk(path.join(d, e.name)) : e.name.endsWith('.js') && fs.readFileSync(path.join(d, e.name), 'utf8').split('\n').forEach((l, i) => {
     const c = l.indexOf(' // '); if (c < 0 || !l.slice(0, c).trim() || /['"`]/.test(l.slice(c))) return;
-    if (/;\s+(this\.|const |let |var |[A-Za-z_$][\w.$]*\s*=[^=>])/.test(l.slice(c))) bad.push(`${e.name}:${i + 1}`);
+    if (/;\s+(this\.|const |let |var |[A-Za-z_$][\w.$]*\s*=[^=>])/.test(l.slice(c)) || /\sthis\.\w+ = .*;/.test(l.slice(c))) bad.push(`${e.name}:${i + 1}`);
   }));
   walk(dir);
   report('Kein Code im Kommentar verschluckt', bad.length === 0, bad.length ? bad.join(', ') : 'ok');

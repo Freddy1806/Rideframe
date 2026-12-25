@@ -33,7 +33,7 @@ export function roadNoise(size = 256, seed = 71) {
 }
 
 const HEAD = lite => /* glsl */`
-uniform sampler2D tAsph, tAsphN, tRoad; uniform float uBlur, uHell, uWet, uRoadTime;
+uniform sampler2D tAsph, tAsphN, tRoad; uniform float uBlur, uHell, uWet, uSnow, uRoadTime;
 varying vec3 vAsphMean;
 ${lite ? '#define ROAD_LITE' : ''}
 ${ROAD_LINES_GLSL}
@@ -88,6 +88,8 @@ const COLOUR = /* glsl */`
   // the edge crumbles: gravel and dust from the verge, grass creeping in
   float eN = nB.g * .30 + nA.g * .16; float edge = smoothstep(2.90 + eN * .75, 2.95 + eN * .75 + aa, ax);
   float stones = .55 + .9 * nB.a; vec3 verge = mix(vec3(.300, .262, .205) * stones, vec3(.230, .240, .080) * (.55 + .9 * nB.a), smoothstep(.44, .60, nB.g + (ax - 3.14) * 1.5));
+  if (uSnow > .01) { vec3 sn = vec3(.74, .78, .84) * (.86 + .22 * nB.a); verge = mix(verge, sn, uSnow * smoothstep(.36, .5, nB.g + (ax - 3.) * .9)); // up in the snow: white verge, blown snow over the edge
+    col = mix(col, sn, uSnow * smoothstep(2.2, 3.15, ax + (nA.g - .5) * 1.2 + (nB.g - .5) * .5) * .75); }
   float dust = smoothstep(2.35, 3.05, ax) * (.12 + .45 * nA.g) * nB.g; // light dust the traffic never sweeps
   col = mix(col, vec3(.185, .168, .138), dust * .5); col = mix(col, verge, edge); line *= 1. - edge;
 
@@ -116,15 +118,15 @@ const NORMAL = /* glsl */`
       g += rdPuddle * .020 * vec2(sin(rq.y * 5.1 + tm * 3.1 + sin(rq.x * 3.7)), sin(rq.x * 6.3 - tm * 2.3 + sin(rq.y * 4.1))); }
     normal = normalize(normal + across * g.x + along * g.y); }`;
 
-/** @param o.col/o.nrm photo asphalt textures, o.blur/o.hell/o.wet/o.time uniforms { value }, o.lite economy version */
-export function roadMaterial({ col, nrm, blur, hell, wet, time, lite = false }) {
+/** @param o.col/o.nrm photo asphalt textures, o.blur/o.hell/o.wet/o.snow/o.time uniforms { value }, o.lite economy version */
+export function roadMaterial({ col, nrm, blur, hell, wet, snow, time, lite = false }) {
   const noise = roadNoise(); noise.anisotropy = lite ? 1 : 2; col.anisotropy = lite ? 1 : 4; nrm.anisotropy = lite ? 1 : 2;
   const blank = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); blank.needsUpdate = true; // three only hands out vMapUv when there is a map; it is never sampled
   const m = new THREE.MeshStandardMaterial({ map: blank, roughness: 1, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 });
   m.userData.tex = { noise, col };
   m.customProgramCacheKey = () => 'rf-road-' + (lite ? 'lite' : 'full');
   m.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, { tAsph: { value: col }, tAsphN: { value: nrm }, tRoad: { value: noise }, uBlur: blur, uHell: hell, uWet: wet, uRoadTime: time });
+    Object.assign(sh.uniforms, { tAsph: { value: col }, tAsphN: { value: nrm }, tRoad: { value: noise }, uBlur: blur, uHell: hell, uWet: wet, uSnow: snow, uRoadTime: time });
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform sampler2D tAsph; varying vec3 vAsphMean;')
       .replace('#include <uv_vertex>', '#include <uv_vertex>\n  vAsphMean = max(textureLod(tAsph, vec2(.5), 12.).rgb, vec3(.01)); // the photo\'s average colour: only its structure is used');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>' + HEAD(lite))
