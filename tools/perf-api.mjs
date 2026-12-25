@@ -17,7 +17,7 @@ const pair = v => Array.isArray(v) ? v.slice(0, 2).map(num) : null;
 export function cleanPerf(b = {}) {
   const f = b.fps || {};
   return { gpu: str(b.gpu), lite: !!b.lite, why: str(b.why, 20), mode: str(b.mode, 12), route: str(b.route, 40), step: num(b.step), scale: num(b.scale), shadows: !!b.shadows, grass: b.grass !== false,
-    buf: pair(b.buf), css: pair(b.css), dpr: num(b.dpr), fps: { med: num(f.med), p10: num(f.p10), min: num(f.min), n: num(f.n) }, hitches: num(b.hitches), calls: num(b.calls), tris: num(b.tris), cores: num(b.cores), mem: num(b.mem), who: str(b.who, 40) };
+    buf: pair(b.buf), css: pair(b.css), dpr: num(b.dpr), fps: { med: num(f.med), p10: num(f.p10), min: num(f.min), n: num(f.n) }, hitches: num(b.hitches), calls: num(b.calls), tris: num(b.tris), lost: num(b.lost), safe: num(b.safe), tex: num(b.tex), cores: num(b.cores), mem: num(b.mem), who: str(b.who, 40) };
 }
 
 export async function perfApi(req, res, path) {

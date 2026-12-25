@@ -188,7 +188,7 @@ export class RideSession {
           { const q = new URLSearchParams(location.search).get('sunset'); this.track.__sunset = q != null ? q === '1' : this.state.settings.light !== 'fest'; } /* the sun sets over the ride (route page: Licht) */
           this.track.__mode = mode; /* Voll / Ohne Menschen / ... (route page) */
           this.track.__gfxFps = !!this.state.settings.showFps; this.track.__who = (await import('./account.js').then(m => m.account()?.name, () => '')) || ''; this.track.__look = this.state.settings.look || null; /* shop gloves on the first-person bars */
-          this.player = new WorldScene(c, this.track); window.__world = this.player; }
+          this.player = new WorldScene(c, this.track); window.__world = this.player; this.player.onLost = () => this._rescueWorld(); }
         catch (e) { console.warn('3D world failed, using 2D scene', e); }
         clearInterval(tk); ld0.remove();
       }
@@ -203,7 +203,7 @@ export class RideSession {
       }
     }
     this.profile = el.querySelector('#hudProfile');
-    { const mc = el.querySelector('#hMap'); this.minimap = new MiniMap(mc, this.track, this.player?.field?.pose ? d => this.player.field.pose(d) : null); if (!this.minimap.ok) mc.parentElement.remove(); }
+    { const mc = el.querySelector('#hMap'); const fld = this.player?.field; /* the field itself: the world may be swapped during the ride */ this.minimap = new MiniMap(mc, this.track, fld?.pose ? d => fld.pose(d) : null); if (!this.minimap.ok) mc.parentElement.remove(); }
     this.q = s => el.querySelector(s);
     if (this.route.leg && this.player?.field) { const { OpenWorld, islandMap } = await import('./openworld.js'); this.ow = new OpenWorld(this, await islandMap(), this.route.leg); const ds = el.querySelector('#hDistSub'); if (ds) ds.textContent = this._distSub(); } // open world on the island
     this._wireWorkoutStop();
@@ -1544,7 +1544,7 @@ export class RideSession {
       const P = new WorldScene(c, t);
       P.currentTime = 0; P.setFov ? P.setFov(fovOf(this.state.settings)) : null; P.setView?.(this.state.settings.view3d || 0); P.setCockpit?.(this.state.settings.cockpit !== false); P._placeCockpit?.();
       if (P.ready) await Promise.race([P.ready, new Promise(res => setTimeout(res, 60000))]);
-      const was = this.player; this.player = P; window.__world = P; P._rideOn = true; was.destroy?.(); c0.remove();
+      const was = this.player; this.player = P; window.__world = P; P._rideOn = true; P.onLost = () => this._rescueWorld(); was.destroy?.(); c0.remove();
       this.lapOff = this._ridden(); // everything so far, with the metres ridden while it loaded
       this.track = t; this.route = { ...this.route, track: t, leg: l, place: r.place };
       this.d = 0; this._lapBase = 0; this.lastEle = eleAt(t, 0);
@@ -1554,6 +1554,37 @@ export class RideSession {
     } catch (e) { console.warn('open world', e); this._flash?.('The next road did not load. You ride on here.'); ow.done(ow.leg); this.d = 0; }
     ow.busy = false; fade.classList.remove('in'); setTimeout(() => fade.remove(), 900);
   }
+  /** the graphics card is gone (the browser dropped the 3D picture): the ride goes on in the plain 2D view at once and a lighter
+   *  3D world is built behind it. Two tries, then it stays 2D: never a black screen (25.12.) */
+  async _rescueWorld() {
+    if (this._rescuing || this._closed || this.finished) return; this._rescuing = true;
+    const put = P => { P.currentTime = this.player.currentTime; P.playbackRate = this.player.playbackRate; P.sleep = this.player.sleep; if (!this.paused) P.play?.(); this.player = P; };
+    const canvas = () => { const c = document.createElement('canvas'); c.className = 'scene'; this.el.prepend(c); return c; };
+    const n = this._rescues = (this._rescues || 0) + 1, was = this.player, c0 = was.c;
+    if (this.eagle?.busy) this.eagle.stop?.(); this.eagle = null; if (this.eg) this.eg.state = 'done';
+    if (this.ch?.active) this._chEnd(this.ch.active, null, 0); // the figures went with the old world
+    for (const id of ['#hCh', '#hWiz', '#hHell', '#hWizFx']) this.q?.(id)?.remove();
+    this.ch = null; this.wiz = null; this._goalWiz = null; this._hadRiders = false;
+    const c2 = canvas(); put(new DemoScene(c2, this.track)); was.destroy?.(); c0.remove();
+    if (n > 2) { this._flash('3D is off for this ride', 5000); this._rescuing = false; return; }
+    this._flash('3D view restarts …', 5000);
+    let P = null, c = null, again = false;
+    try {
+      await new Promise(r => setTimeout(r, n * 4000)); // the driver needs a moment after a reset
+      if (this._closed || this.finished) return;
+      while (this.ow?.busy) await new Promise(r => setTimeout(r, 500));
+      const { WorldScene } = await import('./world/lofoten.js'); this.track.__safe = n; this.track.__lost = n;
+      c = canvas(); P = new WorldScene(c, this.track); let bad = false; P.onLost = () => { bad = true; };
+      P.currentTime = this.player.currentTime; P.setFov?.(fovOf(this.state.settings)); P.setView?.(this.state.settings.view3d || 0); P.setCockpit?.(this.state.settings.cockpit !== false); P._placeCockpit?.();
+      const until = performance.now() + 90000;
+      let stands = false; P.ready.then(() => { stands = true; }); while (!stands && !bad && !this._closed && performance.now() < until) await new Promise(r => setTimeout(r, 250));
+      if (this._closed || this.finished) { P.destroy(); c.remove(); return; }
+      if (bad || !stands) throw new Error(bad ? 'lost again' : 'not ready');
+      put(P); window.__world = P; P._rideOn = true; P.onLost = () => this._rescueWorld(); c2.remove();
+    } catch (e) { console.warn('3D rescue', e); try { P?.destroy(); } catch {} c?.remove(); again = !this._closed; }
+    this._rescuing = false; if (again) this._rescueAgain();
+  }
+  _rescueAgain() { if ((this._rescues || 0) < 2) this._rescueWorld(); else this._flash('3D is off for this ride', 5000); }
   _ridden() { return this.lapOff + this.d - this._lapBase; } // metres ridden in this session, over all laps
   _distSub() { if (this.ow) return 'open world'; return this.laps > 1 ? `Lap ${this.lap}/${this.laps} · of ${fmtKm(this.track.length * this.laps - this.startD)} km` : `of ${fmtKm(this.track.length)} km`; }
   _lapRows() { return [...this.lapList, { t: Math.round(this.elapsed - this._lapT0), d: Math.round(this.d - this._lapBase) }]; }
