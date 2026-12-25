@@ -13,8 +13,8 @@ export async function prepareWorld(track) {
   DEM = DEMS.get(key); useSatellite(DEM, track?.dem?.sat || 'lofoten_s2.jpg');
   console.info('RIDEFRAME Gelände', key, DEM ? `${DEM.n}² ${(DEM.size / 1000).toFixed(1)} km${DEM.real ? ' echt' : ''}` : 'fehlt');
 }
-import { asphalt, cobble, grassTuft, planks, stone } from './tex.js';
-import { terrainMaterial, tex, texReady, TIME, HELL, useSatellite, LITE_AMB, texAniso } from './terrainmat.js';
+import { cobble, grassTuft, planks, stone } from './tex.js';
+import { terrainMaterial, tex, texReady, TIME, HELL, SOAK, useSatellite, LITE_AMB, texAniso } from './terrainmat.js';
 import { perfProfile, rememberWeak, Scaler } from './perf.js';
 import { Water } from '../../vendor/jsm/objects/Water.js';
 import { mergeGeometries } from '../../vendor/jsm/utils/BufferGeometryUtils.js';
@@ -22,7 +22,8 @@ import { loadAssets, upgradeAssets, worldView } from './assets.js';
 import { buildVillage, tickVillage } from './village.js';
 import { Riders } from './riders.js';
 import { makeCockpit, gloveCockpit, gloveMaterial } from './avatar.js';
-import { ROAD_LINES_GLSL } from './roadlines.js';
+import { cloudLayer, cumulusLayer, envCeiling, overcast } from './clouds.js';
+import { roadMaterial, ROAD_WRAP } from './road.js';
 import { Events } from './events.js';
 import { placeWaterfalls } from './waterfalls.js';
 import { Siege } from './siege.js';
@@ -265,13 +266,13 @@ export class WorldScene {
     su.uHell = HELL; // hell: a smoke-red sky
     sky.material.fragmentShader = skyGrade(sky.material.fragmentShader).replace('void main() {', 'uniform float uHell;\nvoid main() {')
       .replace('gl_FragColor = vec4( retColor, 1.0 );', 'gl_FragColor = vec4( mix( retColor, vec3( .32, .07, .03 ) * ( .55 + .45 * dot( retColor, vec3( .3, .5, .2 ) ) ) + retColor * vec3( .25, .06, .02 ), uHell ), 1.0 );');
-    this.sky2 = sky.clone(); this.envScene = new THREE.Scene(); this.envScene.add(this.sky2);
+    this.sky2 = sky.clone(); this.envScene = new THREE.Scene(); this.envScene.add(this.sky2); this.envCeil = envCeiling(); this.envScene.add(this.envCeil);
     this.pmrem = new THREE.PMREMGenerator(renderer);
     scene.environmentIntensity = ENV_I;
     scene.fog = new THREE.FogExp2(0xbfc6cd, 0.00042); // a bit more aerial perspective: far ridges step back in layers
-    this.clouds = cloudLayer(sun); scene.add(this.clouds);
+    this.clouds = cloudLayer(sun, HELL); scene.add(this.clouds);
     this.rain = rainLayer(); scene.add(this.rain); this.rainPlan = planRain(track.length || 40000, QS.has('rain'));
-    this.cumulus = cumulusLayer(sun); scene.add(this.cumulus); // thick cumulus heaps (impostors) under the thin fbm deck
+    this.cumulus = cumulusLayer(sun, HELL); scene.add(this.cumulus); // thick cumulus heaps (impostors) under the thin fbm deck
     this.mist = mistLayer(); scene.add(this.mist); // mist rags drifting between the hairpins above ~850 m (island region 1)
     this.sunGlow = sunGlow(); scene.add(this.sunGlow); // fake bloom: soft halo around the low sun, cut by the terrain in front
 
@@ -334,31 +335,9 @@ export class WorldScene {
     if (QS.has('noreflect')) { const wr = this.water.onBeforeRender; let k = 0; this.water.onBeforeRender = (...x) => { if (k++ < 30) wr.apply(this.water, x); }; } // mirror frozen after the first frames
 
 
-    const at = asphalt(256, 1024, 9, true, false); at.anisotropy = LITE ? 4 : 16; at.repeat.set(1, 1);
-    this.roadMat = new THREE.MeshStandardMaterial({ map: at, roughness: 0.95, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 });
-    // photo asphalt (assets/tex/asphalt_*) under the painted lines of the procedural texture
-    const aC = tex('asphalt', 'col', [128, 128, 130]), aN = tex('asphalt', 'nrm', [128, 128, 255]);
     this.roadBlur = { value: 0 }; // speed blur on the asphalt, strongest right in front of the wheel
-    this.roadMat.onBeforeCompile = sh => {
-      sh.uniforms.tAsph = { value: aC }; sh.uniforms.tAsphN = { value: aN }; sh.uniforms.uBlur = this.roadBlur; sh.uniforms.uHell = HELL;
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D tAsph, tAsphN; uniform float uBlur, uHell;\nconst int RB = ' + (LITE ? 1 : 5) + ';' + ROAD_LINES_GLSL)
-        .replace('#include <map_fragment>', `
-  float bl = uBlur * clamp(6. / max(length(vViewPosition), .5), 0., 1.) * .012;
-  vec4 painted = vec4(0.); vec3 asph = vec3(0.);
-  for (int i = 0; i < RB; i++) { // economy: one tap, no speed smear (15 lookups a pixel on a quarter of the screen otherwise)
-    vec2 uvo = vMapUv + vec2(0., (float(i) - float(RB - 1) * .5) * bl);
-    painted += texture2D(map, uvo) / float(RB);
-    vec2 auv = vec2(uvo.x * 6.6, uvo.y * 40.) / 2.5;
-    asph += mix(texture2D(tAsph, auv).rgb, texture2D(tAsph, auv * 0.23 + .5).rgb, .35) / float(RB);
-  }
-  float line = roadPaint(vMapUv, bl * 160.); // edge lines + centre dashes (roadlines.js), speed blur stretches the dashes
-  float aL = max(dot(asph, vec3(.333)), 1e-3); asph = vec3(.14) * (.6 + .4 * clamp(aL / .06, 0., 2.5)) * mix(vec3(1.), asph / aL, .3) * vec3(1.04, 1., .95); // linear space: photo mean ~.06 -> ~.14 (sRGB ~.41), grain kept // light, grippy grey asphalt (albedo ~0.35), not the sun-glared black
-  float edge = smoothstep(.0, .06, vMapUv.x) * (1. - smoothstep(.94, 1., vMapUv.x));
-  diffuseColor.rgb *= mix(mix(painted.rgb, asph * .95, edge), vec3(.74, .74, .70), line);
-  diffuseColor.rgb *= mix(vec3(1.), vec3(.62, .42, .36), uHell); // hell: sooty, warm-dark asphalt instead of the cool grey`)
-        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-  { vec3 an = texture2D(tAsphN, vec2(vMapUv.x * 6.6, vMapUv.y * 40.) / 2.5).xyz * 2. - 1.; normal = normalize(normal + (viewMatrix * vec4(an.x, 0., an.y, 0.)).xyz * .35); }`);
-    };
+    this.roadWet = { value: 0 }; this.roadTime = { value: 0 }; // rain on the road (see the weather in render)
+    this.roadMat = roadMaterial({ col: tex('asphalt', 'col', [128, 128, 130]), nrm: tex('asphalt', 'nrm', [128, 128, 255]), blur: this.roadBlur, hell: HELL, wet: this.roadWet, time: this.roadTime, lite: LITE });
     this.rockGeos = [1, 2, 3, 4].map(rockGeo);
     this.rockMat = terrainMaterial({ lite: LITE, rock: true });
     for (const g of this.rockGeos) { const n = g.attributes.position.count; g.setAttribute('splat', new THREE.Float32BufferAttribute(new Float32Array(n * 4).map((_, i) => i % 4 === 1 ? 1 : 0), 4)); g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(n * 3).fill(0.85), 3)); }
@@ -370,7 +349,7 @@ export class WorldScene {
     const tuft = grassTuft(256, 11, false), tuftF = grassTuft(256, 12, true);
     const card = () => { const g = new THREE.PlaneGeometry(1, 1); g.translate(0, .5, 0); const g2 = g.clone().rotateY(Math.PI / 2); return mergeGeos([g, g2]); };
     this.tuftGeo = card();
-    this.grassTime = { value: 0 }; this.clumpGeo = clumpGeometry(LITE ? 4 : 7, 3); // economy: 4 blades a clump (16 triangles instead of 28) this.clumpMat = grassMaterial(this.grassTime, LITE);
+    this.grassTime = { value: 0 }; this.clumpGeo = clumpGeometry(LITE ? 4 : 7, 3); /* economy: 4 blades a clump (16 triangles instead of 28) */ this.clumpMat = grassMaterial(this.grassTime, LITE);
     this.tuftMats = [tuft, tuftF].map(t => hellCollapse(new THREE.MeshStandardMaterial({ map: t, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 1 })));
     this.shrubGeo = shrubGeometry(); this.shrubMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, map: leafTex(), alphaTest: 0.3, side: THREE.DoubleSide });
     charred(this.shrubMat, true);
@@ -424,7 +403,7 @@ export class WorldScene {
     const pos = [], uv = [], idx = [];
     for (let i = i0; i <= i1; i++) {
       const rx = -f.tz[i], rz = f.tx[i];
-      const y = f.e[i] + 0.04, v = i * DS / 40;
+      const y = f.e[i] + 0.04, v = (i0 * DS % ROAD_WRAP + (i - i0) * DS) / 40;
       pos.push(f.x[i] - rx * ROAD_W, y, f.z[i] - rz * ROAD_W, f.x[i] + rx * ROAD_W, y, f.z[i] + rz * ROAD_W);
       uv.push(0, v, 1, v);
       if (i < i1) { const a = (i - i0) * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
@@ -1692,14 +1671,16 @@ export class WorldScene {
       if (hb) { this._herdBack = null; for (const o of herd) { o.userData.hellHidden = true; o.visible = false; } }
       else { const c = this.camera.position; this._herdBack = herd.sort((p, q) => p.position.distanceToSquared(c) - q.position.distanceToSquared(c)); } }
     if (this._herdBack?.length) for (let k = 0; k < 2 && this._herdBack.length; k++) this._herdBack.shift().userData.hellHidden = false; // back two per frame: all ~15 skinned animals in one frame stalled it 0.7 s (Mac mini QA)
-    if (!this.envSun || this.envSun.distanceToSquared(s) > (LITE ? 2e-4 : 1.2e-5)) { // economy: re-bake the sky light every ~0.8 deg of sun instead of 0.2 (each bake is a visible hitch on integrated graphics)
-      (this.envSun ||= new THREE.Vector3()).copy(s);
+    const over = overcast(cover); // a shower closes the sky: grey light from everywhere instead of the sun, and grey mirrors in the puddles (3 re-bakes on the way in)
+    if (!this.envSun || this.envSun.distanceToSquared(s) > (LITE ? 2e-4 : 1.2e-5) || Math.abs(over - this.envCeil.material.uniforms.uOver.value) > (LITE ? 0.45 : 0.3)) { // economy: re-bake the sky light every ~0.8 deg of sun instead of 0.2 (each bake is a visible hitch on integrated graphics)
+      (this.envSun ||= new THREE.Vector3()).copy(s); { const e = this.envCeil.material.uniforms; e.uOver.value = over > 0.85 ? 1 : over < 0.1 ? 0 : over; e.uDusk.value = dusk; this.envCeil.visible = e.uOver.value > 0; }
       const rt = this.pmrem.fromScene(this.envScene, 0, 0.1, 9000);
       this.envRT?.dispose(); this.envRT = rt; this.scene.environment = rt.texture;
     }
     this.scene.fog.density = 0.00042 * (1 + 2.2 * rain);
+    this.roadWet.value = this.rainPlan.reduce((m, s) => Math.max(m, smooth(s.a - 500, s.a + 100, d) * smooth(s.b + 3000, s.b + 300, d)), 0) * (1 - (this.hellK || 0)); SOAK.value = this.roadWet.value; // road and ground stay wet for a while after the shower
     this.rain.visible = rain > 0.02 && !(this.tunnelK > 0.5); this.rain.material.uniforms.uRain.value = rain;
-    this.light.intensity *= 1 - 0.35 * rain; this.hemi.color.lerp(H_GREY, rain * 0.5);
+    this.light.intensity *= 1 - 0.72 * over; if (LITE) LITE_AMB.value.multiplyScalar(1 - 0.18 * over); this.hemi.color.lerp(H_GREY, rain * 0.5);
     const wk = QS.has('week') ? WEEK_TINT[this.track.__village?.colour] : null; /* Freddy 12.11.: no week colours, the world stays in its own (orange) light; only ?week= for tests */ /* week colouring: the leader of the bet tints the light a little */
     if (wk) { this.light.color.lerp(wk.l, 0.55); this.hemi.color.lerp(wk.h, 0.45); this.scene.fog.color.lerp(wk.f, 0.38); }
     const hk = this.hellK || 0; HELL.value = hk;
@@ -1810,7 +1791,7 @@ export class WorldScene {
     this.light.position.set(cam.x + this.sunDir.x * 400, cam.y + Math.max(0.03, this.sunDir.y) * 400 + 40, cam.z + this.sunDir.z * 400); // below the horizon the (dim) light stays just above it: no shadows from underneath
     this.light.target.position.set(cam.x - this.sunDir.x * 40, cam.y, cam.z - this.sunDir.z * 40);
     this.sky.position.copy(this.camera.position);
-    this.roadBlur.value = Math.max(0, Math.min(1, ((this.speed || 0) * 3.6 - 12) / 50));
+    this.roadTime.value = time; this.roadBlur.value = Math.max(0, Math.min(1, ((this.speed || 0) * 3.6 - 12) / 50));
     this._speedBlur(Math.max(0, Math.min(1, ((this.speed || 0) * 3.6 - 24) / 36))); /* visible from ~28 km/h, full at 60 (at 42 it smeared the mountains, Mac mini 12.11.) */
     this.streaks.position.copy(this.camera.position); this.streaks.quaternion.copy(this.camera.quaternion); this.streaks.userData.tick(dt, this.speed || 0, this.view === 2 || this._shot ? 0 : this.fast || 0);
     this.water.position.x = Math.round(cam.x / 100) * 100; this.water.position.z = Math.round(cam.z / 100) * 100;
@@ -2022,90 +2003,6 @@ float sn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); r
   gl_FragColor = vec4( retColor, 1.0 );`);
 }
 
-// Cumulus heaps as impostors: ~70 camera-facing cards 1.2-2 km up, wrapped around the camera so the sky is never empty.
-// Each card samples one of 4 baked cloud shapes (built once from overlapping spheres): alpha, a sphere normal and the
-// thickness. The shader lights the normal with the real sun (sunlit tops and edges, slate-blue shaded undersides,
-// silver lining when the sun stands behind a heap). Coverage follows the weather (uCover), the veil dims the sunlit side.
-function cumulusTexture() {
-  const W = 256, H = 128, V = 4, data = new Uint8Array(W * H * V * 4), rr = rng(911), nz = createNoise2D(rng(17));
-  for (let v = 0; v < V; v++) {
-    const puffs = [], base = H * 0.78;
-    const nb = 5 + Math.floor(rr() * 3);
-    for (let k = 0; k < nb; k++) { const x = W * (0.16 + 0.68 * (k + rr() * 0.6) / nb), r = H * (0.17 + rr() * 0.1); puffs.push([x, base - r * 0.55, r]); }
-    for (let k = 0; k < 7 + v; k++) { const a = puffs[Math.floor(rr() * puffs.length)], r = a[2] * (0.6 + rr() * 0.45);
-      const x = a[0] + (rr() - 0.5) * a[2] * 1.2, y = a[1] - a[2] * (0.45 + rr() * 0.45); if (y - r > 2 && x - r > 2 && x + r < W - 2) puffs.push([x, y, r]); }
-    for (const [cx, cy, r] of puffs.slice()) for (let k = 0; k < 4; k++) { // cauliflower: small lumps on the upper rims
-      const an = -Math.PI * (0.1 + 0.8 * rr()), rs = r * (0.25 + rr() * 0.18), x = cx + Math.cos(an) * r * 0.8, y = cy + Math.sin(an) * r * 0.8;
-      if (y - rs > 1 && x - rs > 1 && x + rs < W - 1) puffs.push([x, y, rs]); }
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      let best = -1, nx = 0, ny = 0, nzz = 0, th = 0;
-      for (const [cx, cy, r] of puffs) { const dx = (x - cx) / r, dy = (y - cy) / r, d2 = dx * dx + dy * dy; if (d2 >= 1) continue;
-        const z = Math.sqrt(1 - d2), wgt = z * z * r; th += z * r; best = Math.max(best, z); nx += dx * wgt; ny -= dy * wgt; nzz += z * wgt; } // blended normals: one soft heap, not separate balls
-      { const l = Math.hypot(nx, ny, nzz) || 1; nx /= l; ny /= l; nzz = best; }
-      const i = ((v * H + y) * W + x) * 4;
-      if (best < 0) { data[i] = 128; data[i + 1] = 128; data[i + 2] = 0; data[i + 3] = 0; continue; }
-      const flat = Math.min(1, Math.max(0, (base + H * 0.06 - y) / (H * 0.1))); // flat, slightly soft base
-      const edge = Math.min(1, nzz * 3.2) * (0.7 + 0.3 * (nz(x / 7 + v * 40, y / 7) * 0.35 + nz(x / 3 + v * 40, y / 3) * 0.15 + 0.5)); // dense body, soft frayed rims
-      data[i] = (nx * 0.5 + 0.5) * 255; data[i + 1] = (ny * 0.5 + 0.5) * 255; data[i + 2] = Math.min(1, th / (H * 0.5)) * 255;
-      data[i + 3] = Math.min(1, edge * 1.15) * flat * 255;
-    }
-  }
-  const t = new THREE.DataTexture(data, W, H * V); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
-  t.flipY = false; t.needsUpdate = true; return t;
-}
-function cumulusLayer(sun) {
-  const N = 90, rr = rng(4711), g = new THREE.InstancedBufferGeometry();
-  g.index = new THREE.BufferAttribute(new Uint16Array([0, 1, 2, 0, 2, 3]), 1);
-  g.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0], 3));
-  const a = new Float32Array(N * 4), b = new Float32Array(N * 4);
-  for (let i = 0; i < N; i++) {
-    a.set([(rr() - 0.5) * 16000, 1900 + rr() * 1100, (rr() - 0.5) * 16000, 2400 + rr() * 3000], i * 4); // x, base height (high enough to sit behind the peaks, not on the meadows), z, width
-    b.set([Math.floor(rr() * 4), rr(), rr() < 0.5 ? 1 : -1, 0.55 + rr() * 0.3], i * 4); // shape, threshold, mirror, height ratio
-  }
-  g.setAttribute('iA', new THREE.InstancedBufferAttribute(a, 4)); g.setAttribute('iB', new THREE.InstancedBufferAttribute(b, 4));
-  g.instanceCount = N;
-  const m = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, fog: false,
-    uniforms: { tC: { value: cumulusTexture() }, uHell: HELL, uTime: { value: 0 }, uSun: { value: sun.clone() }, uCover: { value: 0.4 }, uLow: { value: 0 }, uVeil: { value: 0 }, uDusk: { value: 0 } },
-    vertexShader: `attribute vec4 iA, iB; uniform float uTime, uCover; varying vec2 vUv; varying float vFade, vShape, vToSun, vFar; varying vec3 vR, vU, vV; uniform vec3 uSun;
-void main() {
-  vec2 c = iA.xz + vec2(uTime * 4., uTime * 1.5); // drift with the wind
-  c = mod(c - cameraPosition.xz + 8000., 16000.) - 8000.; // wrapped around the camera
-  vec3 C = vec3(cameraPosition.x + c.x, iA.y, cameraPosition.z + c.y);
-  vec3 V = normalize(cameraPosition - C); vec3 R = normalize(cross(vec3(0., 1., 0.), V)); vec3 U = cross(V, R);
-  U = normalize(mix(vec3(0., 1., 0.), U, .35)); // stays upright, leans only a little towards a camera below
-  float w = iA.w, h = w * .5 * iB.w;
-  vec3 P = C + R * position.x * w * iB.z + U * (position.y * h - h * .12);
-  float d = length(c);
-  float on = smoothstep(iB.y, iB.y + .12, uCover * 1.25 + .05); // how many heaps exist follows the cloud cover
-  vFade = on * (1. - smoothstep(6000., 7900., d)) * smoothstep(.01, .06, normalize(P - cameraPosition).y);
-  vUv = vec2(position.x + .5, (iB.x + 1. - position.y) / 4.);
-  vFar = smoothstep(2500., 7800., d);
-  vR = R * iB.z; vU = U; vV = V; vShape = iB.x; vToSun = max(dot(-V, uSun), 0.);
-  gl_Position = projectionMatrix * viewMatrix * vec4(P, 1.);
-}`,
-    fragmentShader: `uniform sampler2D tC; uniform vec3 uSun; uniform float uHell; uniform float uLow, uVeil, uCover, uDusk; varying vec2 vUv; varying float vFade, vShape, vToSun, vFar; varying vec3 vR, vU, vV;
-void main() {
-  vec4 t = texture2D(tC, vUv);
-  float a = smoothstep(.05, .75, t.a) * vFade; if (a < .01) discard; // soft, frayed rims instead of a cut-out cotton-wool edge
-  vec2 n2 = t.rg * 2. - 1.; vec3 n = normalize(vR * n2.x + vU * n2.y + vV * sqrt(max(0., 1. - dot(n2, n2))));
-  float l = smoothstep(-.35, .9, dot(n, uSun));
-  float hgt = 1. - fract(vUv.y * 4.); // 0 = base, 1 = top of the card
-  vec3 shade = mix(vec3(.36, .33, .42), vec3(.4, .4, .46), uCover) * (.62 + .38 * smoothstep(.0, .7, hgt)) * (.85 + .25 * n.y * .5 + .1);
-  vec3 lit = mix(vec3(1.02, .76, .56), vec3(1.12, .62, .4), uLow) * (1. - .45 * uVeil); // midnight-sun gold, never paper white
-  lit = mix(lit, vec3(1.25, .4, .3), uDusk); shade *= mix(vec3(1.), vec3(.6, .52, .78), uDusk); // red-lit undersides, then violet
-  vec3 col = mix(shade, lit, l * (.55 + .45 * hgt));
-  col += vec3(1.3, .62, .3) * pow(vToSun, 6.) * (1. - t.b) * 1.2; // silver lining against the sun
-  col = mix(col, mix(vec3(1., .74, .62), vec3(.9, .4, .38), uDusk), vFar * .45); // far heaps sink into the warm horizon haze
-  col *= mix(vec3(1.), vec3(.58, .34, .4), uDusk); // after sunset the heaps glow dusky rose, not white (no cardboard)
-  col = mix(col, col * vec3(.5, .2, .12) + vec3(.1, .025, .01), uHell); // hell: smoke-red, sooty heaps
-  gl_FragColor = vec4(col, a * .82 * (1. - .3 * uDusk)); // a little sky shows through: they sit in the haze, not on it
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
-}` });
-  const o = new THREE.Mesh(g, m); o.frustumCulled = false; o.renderOrder = -1; o.layers.set(1); return o;
-}
-
 // mist rags in the mountains (Freddy 18.11., island region 1: "Nebel ab 900 m"): soft grey-white cards hanging at 850-1250 m
 // around the rider, drifting slowly. They only appear once the road itself is high up, thin out near the camera (no grey wall
 // in the face) and leave the low coast untouched.
@@ -2144,41 +2041,6 @@ void main() {
   #include <colorspace_fragment>
 }` });
   const o = new THREE.Mesh(g, m); o.frustumCulled = false; o.layers.set(1); return o;
-}
-
-// cumulus deck 1.5 km up: fbm noise drifting with the wind; coverage follows the weather (uCover). Undersides
-// slate-violet, edges facing the low sun glow red-orange, thin parts near the sun light up (silver lining)
-function cloudLayer(sun) {
-  const m = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, fog: false, side: THREE.BackSide,
-    uniforms: { uHell: HELL, uTime: { value: 0 }, uSun: { value: sun.clone() }, uCover: { value: 0.4 }, uLow: { value: 0 }, uDusk: { value: 0 } },
-    vertexShader: 'varying vec3 vW; void main() { vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-    fragmentShader: `varying vec3 vW; uniform float uTime, uCover, uLow, uHell, uDusk; uniform vec3 uSun;
-float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
-float fbm(vec2 p) { float v = 0., a = .5; for (int k = 0; k < 5; k++) { v += a * n(p); p = p * 2.03 + 17.1; a *= .5; } return v; }
-void main() {
-  vec3 dir = normalize(vW - cameraPosition); // cloud deck 1.5 km up, seen through a dome: no far-plane edge at the horizon
-  if (dir.y < .015) discard;
-  vec2 p = (cameraPosition.xz + dir.xz / dir.y * 1500.) / 1700. + vec2(uTime * .004, uTime * .0015);
-  float f = mix(fbm(p), fbm(vec2(p.x * .55 + p.y * .1, p.y * 1.8)), (uDusk * .55 + uLow * .2) * smoothstep(.05, .3, dir.y)); // gentle streaks, none near the horizon (it fanned out like warp speed, Mac mini 13.11.) // towards sunset the deck draws out into long streaks
-  float c = smoothstep(.56 - .2 * uCover - .06 * uDusk, .8 - .12 * uCover, f);
-  vec2 sd = normalize(uSun.xz + 1e-4);
-  float lit = clamp(.5 + (f - fbm(p - sd * .045)) * 5., 0., 1.);
-  float toSun = pow(max(dot(dir, uSun), 0.), 4.);
-  vec3 dark = mix(vec3(.30, .30, .40), vec3(.36, .34, .40), uCover);
-  vec3 sunlit = mix(mix(vec3(1.25, .78, .58), vec3(1.35, .58, .34), uLow), vec3(1.45, .36, .3), uDusk);
-  dark = mix(dark, vec3(.24, .2, .34), uDusk);
-  vec3 col = mix(dark, sunlit, lit * (.55 + .45 * toSun)) * (.8 + .3 * smoothstep(.5, .9, fbm(p * 1.7)));
-  col += vec3(1.3, .5, .2) * toSun * (1. - c) * .9;
-  float fade = smoothstep(.015, .2, dir.y);
-  col = mix(col, col * vec3(.5, .2, .12) + vec3(.1, .025, .01), uHell); // hell: smoke-red, sooty heaps
-  gl_FragColor = vec4(col, c * .85 * fade);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
-}` });
-  const g = new THREE.SphereGeometry(7000, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2); // upper half dome around the camera
-  const o = new THREE.Mesh(g, m); o.renderOrder = -1; o.frustumCulled = false; return o;
 }
 
 // leaf clusters on transparent ground; the centre stays solid for the shrub core

@@ -18,6 +18,7 @@ export function texAniso(n) { ANISO = n; }
 export const TIME = { value: 0 };
 /** The wizard's hell, 0..1: scorched ash ground with glowing lava cracks (set by the world each frame). */
 export const HELL = { value: 0 };
+export const SOAK = { value: 0 }; // 0..1 rain-soaked ground: darker, a little greener (lofoten.js _weather)
 /** Resolves when every texture requested so far has loaded (or failed). */
 export const texReady = () => Promise.all(pending);
 const url = key => new URL(`../../assets/tex/${key}.jpg`, import.meta.url).href;
@@ -72,7 +73,7 @@ function stoneUniforms() {
 // GLSL: helpers (go after #include <common>)
 const HELPERS = `
 varying vec4 vSplat; varying vec3 vWP; varying vec3 vWN;
-uniform sampler2D tGrass, tGrassN, tSand; uniform vec2 uCam; uniform float uTime; uniform float uHell; uniform float uHole; uniform sampler2D tSat; uniform float uSatOn; uniform vec4 uSatRot;
+uniform sampler2D tGrass, tGrassN, tSand; uniform vec2 uCam; uniform float uTime; uniform float uHell, uWet; uniform float uHole; uniform sampler2D tSat; uniform float uSatOn; uniform vec4 uSatRot;
 uniform sampler2D tR0, tR0N, tR1, tR1N, tR2, tR2N, tR3, tR3N; uniform vec4 uRockHas;
 vec3 nrmXZ(sampler2D t, vec2 uv) { vec3 n = texture2D(t, uv).xyz * 2. - 1.; return vec3(n.x, n.z, n.y); }
 float hash12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
@@ -258,12 +259,16 @@ const ALBEDO = `
     float sl = dot(sd, vec3(.299, .587, .114)); sd = max(mix(vec3(sl), sd, 1.35) * mix(vec3(1.), vec3(.95, 1.05, .82), sp.x), 0.); // summer meadows: richer green than the hazy satellite pixel
     alb = mix(alb, sd, mix(.45, .85, smoothstep(60., 900., tDist)) * smoothstep(1., 4., vWP.y) * (1. - .4 * sp.y)); // rock keeps more of its own crag structure
   }
+  if (tDist < 130. && sp.x > .1) { // the meadow beside the road takes the colour of the grass tufts standing on it, with darker gaps between them
+    float k = (1. - smoothstep(30., 130., tDist)) * sp.x * (1. - .55 * gDry) * smoothstep(1., 3., vWP.y), t = vnoise(P.xz * 2.3) * .6 + vnoise(P.xz * .7 + 3.) * .4; float l = dot(alb, vec3(.299, .587, .114));
+    alb = mix(alb, l * mix(vec3(.7, .98, .38), vec3(1.04, 1.26, .46), t) * (.62 + .5 * t), .72 * k); }
   // wet dark band + rolling surf where land meets the sea (water plane at y = 0)
   float wl = vWP.y - .12 * sin(uTime * .8 + vWP.x * .05 + vWP.z * .04);
   alb *= mix(1., .62, (1. - smoothstep(.2, 1.4, wl)) * smoothstep(-.6, .1, wl));
   float foam = (1. - smoothstep(.0, .35, abs(wl - .05))) * smoothstep(.35, .7, vnoise(vWP.xz * .9 + uTime * .3) * .6 + vnoise(vWP.xz * .23 - uTime * .1) * .6);
   alb = mix(alb, vec3(.92, .95, .96), foam * .85 * (1. - sp.y * .6));
   diffuseColor.rgb *= alb * 1.25;
+  diffuseColor.rgb *= mix(vec3(1.), vec3(.5, .56, .55), uWet); // soaked ground
   if (uHell > .002) { // hell: the meadows burn to ash and dark scorched rock
     float hn = vnoise(vWP.xz / 6.) * .6 + vnoise(vWP.xz / 1.7) * .4;
     diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.07, .05, .045), vec3(.2, .1, .07), hn), uHell * .88 * smoothstep(-.5, .5, vWP.y));
@@ -285,7 +290,7 @@ function noiseTex() {
 export const LITE_AMB = { value: new THREE.Color(0.3, 0.33, 0.38) };
 const LITE_HELPERS = `
 varying vec4 vSplat; varying vec3 vWP; varying vec3 vWN;
-uniform sampler2D tGrass, tSand, tR0, tNoise, tSat; uniform vec2 uCam; uniform float uTime, uHell, uHole, uSatOn; uniform vec4 uSatRot; uniform vec3 uAmb;
+uniform sampler2D tGrass, tSand, tR0, tNoise, tSat; uniform vec2 uCam; uniform float uTime, uHell, uWet, uHole, uSatOn; uniform vec4 uSatRot; uniform vec3 uAmb;
 vec4 nz(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return textureLod(tNoise, (i + f + .5) / 64., 0.); } // smooth value noise from one bilinear lookup, 4 independent channels, cell = 1 unit of p
 `;
 const LITE_ALBEDO = `
@@ -345,12 +350,18 @@ const LITE_ALBEDO = `
     alb = mix(alb, sd, mix(.45, .85, smoothstep(60., 900., tDist)) * smoothstep(1., 4., vWP.y) * (1. - .4 * sp.y));
   }
 #endif
+#ifndef LITE_ROCK
+  if (tDist < 130. && sp.x > .1) { // the meadow beside the road takes the colour of the grass tufts standing on it, with darker gaps between them
+    float k = (1. - smoothstep(30., 130., tDist)) * sp.x * (1. - .55 * gDry) * smoothstep(1., 3., vWP.y), t = nC.b * .55 + nC.r * .45; float l = dot(alb, vec3(.299, .587, .114));
+    alb = mix(alb, l * mix(vec3(.7, .98, .38), vec3(1.04, 1.26, .46), t) * (.62 + .5 * t), .72 * k); }
+#endif
   float wl = vWP.y - .12 * sin(uTime * .8 + vWP.x * .05 + vWP.z * .04);
   alb *= mix(1., .62, (1. - smoothstep(.2, 1.4, wl)) * smoothstep(-.6, .1, wl));
 #ifndef LITE_ROCK
   if (wl < .5) { vec4 nF = nz(vWP.xz * .9 + uTime * .3); alb = mix(alb, vec3(.92, .95, .96), (1. - smoothstep(.0, .35, abs(wl - .05))) * smoothstep(.35, .7, nF.r * .6 + nF.g * .6) * .85 * (1. - sp.y * .6)); }
 #endif
   diffuseColor.rgb *= alb * 1.25;
+  diffuseColor.rgb *= mix(vec3(1.), vec3(.5, .56, .55), uWet); // soaked ground
   if (uHell > .002) diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.07, .05, .045), vec3(.2, .1, .07), nC.r * .6 + nC.g * .4), uHell * .88 * smoothstep(-.5, .5, vWP.y));`;
 
 function liteTerrain(opts) {
@@ -358,7 +369,7 @@ function liteTerrain(opts) {
   const U = {
     tGrass: { value: tex('grass', 'col', [92, 120, 60]) }, tSand: { value: tex('sand', 'col', [200, 185, 150]) },
     tR0: { value: tex('granitface', 'col', [120, 120, 118], 'rock') }, tNoise: { value: noiseTex() }, uAmb: LITE_AMB,
-    uCam: opts.cam || { value: new THREE.Vector2() }, uTime: TIME, uHell: HELL, uHole: opts.hole || { value: 1780 }, tSat: { value: satTex() }, uSatOn: SAT.on, uSatRot: { value: satRot },
+    uCam: opts.cam || { value: new THREE.Vector2() }, uTime: TIME, uHell: HELL, uWet: SOAK, uHole: opts.hole || { value: 1780 }, tSat: { value: satTex() }, uSatOn: SAT.on, uSatRot: { value: satRot },
   };
   m.userData.U = U;
   if (opts.rock) m.defines = { LITE_ROCK: '' };
@@ -389,7 +400,7 @@ export function terrainMaterial(opts = {}) {
     tGrass: { value: tex('grass', 'col', [92, 120, 60]) }, tGrassN: { value: tex('grass', 'nrm', [128, 128, 255]) },
     tSand: { value: tex('sand', 'col', [200, 185, 150]) },
     ...stoneUniforms(), uRockHas: HAS,
-    uCam: opts.cam || { value: new THREE.Vector2() }, uTime: TIME, uHell: HELL, uHole: opts.hole || { value: 1780 }, tSat: { value: satTex() }, uSatOn: SAT.on, uSatRot: { value: satRot },
+    uCam: opts.cam || { value: new THREE.Vector2() }, uTime: TIME, uHell: HELL, uWet: SOAK, uHole: opts.hole || { value: 1780 }, tSat: { value: satTex() }, uSatOn: SAT.on, uSatRot: { value: satRot },
   };
   m.userData.U = U;
   m.customProgramCacheKey = () => 'terrain2-' + (opts.far ? 'far' : 'near');
