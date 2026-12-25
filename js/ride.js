@@ -1614,6 +1614,7 @@ export class RideSession {
         <div><div class="label">Climb</div><div class="v">${fmtNum(rec.gain)}<small>m</small></div></div>
         <div><div class="label">Work</div><div class="v">${fmtNum(rec.avgPower * rec.duration / 1000)}<small>kJ</small></div></div>
       </div>
+      <div id="fGain"></div>
       ${this._segSummary()}
       <div id="fIvs"></div>
       <div id="fHrp"></div>
@@ -1626,6 +1627,7 @@ export class RideSession {
       ${rec.wizard ? `<div class="chsum">🧙 ${rec.wizard === 'fly' ? 'Passed the Wizard’s test · flew over the island' : 'Failed the Wizard’s test · rode through hell'}</div>` : ''}
       <div class="row-actions"><button class="btn ghost" id="fShare">Image to share</button><button class="btn ghost" id="fStrava">Upload to Strava</button><button class="btn" id="fDone">Done</button></div></div>`;
     this.el.append(o);
+    if (!rec.unsaved) import('./ridegain.js').then(m => m.mountGain(o.querySelector('#fGain'), rec, this.state.settings)).catch(e => console.warn('gain', e)); // best watts, week, fitness
     if (rec.ivs?.length) import('./ivview.js').then(async m => { const box = o.querySelector('#fIvs'); if (!box) return; // the ridden intervals, then "Last time …" per set
       box.innerHTML = m.ivSummaryHTML(rec); const rides = await db.all('rides').catch(() => []);
       box.innerHTML = m.ivSummaryHTML(rec, m.ivCompare(rec, rides, this.state.settings.riderKg)); }).catch(() => {});

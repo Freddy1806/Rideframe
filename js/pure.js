@@ -585,9 +585,10 @@ async function toStrava(btn, rec) {
 function doneScreen(rec) {
   el.innerHTML = `<header class="ptop"><a class="pback" href="${appHome()}">‹</a><div class="pbrand">RIDEFRAME <span>Indoor</span></div></header>
     <section class="pdone"><div class="label">Saved</div><h1 class="display">${fmtTime(rec.duration)}</h1>
-    ${R.test?.w ? `<div class="tbox">${testHTML()}</div>` : ''}<p>${fmtNum(rec.distance / 1000, 1)} km · avg ${rec.avgPower} W · NP ${rec.np} W · ${rec.kj} kJ</p>
+    ${R.test?.w ? `<div class="tbox">${testHTML()}</div>` : ''}<p>${fmtNum(rec.distance / 1000, 1)} km · avg ${rec.avgPower} W · NP ${rec.np} W · ${rec.kj} kJ</p><div id="pGain"></div>
     <div class="pfoot col"><a class="btn" href="./pure.html${location.search}">New ride</a><a class="btn ghost" href="${appHome()}">Back to app</a></div></section>`;
   if (R.test?.w) wireTest(el, { rec });
+  import('./ridegain.js').then(m => m.mountGain($('#pGain', el), rec, S)).catch(() => {}); // best watts, week, fitness
 }
 
 // ---------------- data ----------------

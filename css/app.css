@@ -1202,3 +1202,13 @@ body.handy .ptop .ppill { height: 44px; }
 html.rf-lite *, html.rf-lite *::before, html.rf-lite *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
 html.rf-lite .glass { background: rgba(11,11,11,.8); }
 html.rf-lite .wbar { background: rgba(11,11,11,.84); }
+
+/* what this ride did: best watts next to the 90-day best, the week, fitness (js/ridegain.js), on the 3D summary and the phone's indoor ride */
+.rgain { margin: 18px 0 14px; text-align: left; font-variant-numeric: tabular-nums; }
+.rgain i { display: block; position: relative; height: 8px; border-radius: 4px; background: var(--line); font-style: normal; }
+.rgain i u { float: left; height: 100%; background: var(--muted); border-radius: 4px; text-decoration: none; } .rgain i u.was { background: var(--line-2); }
+.rgain i s { position: absolute; top: -4px; width: 2px; height: 16px; margin-left: -1px; background: var(--paper); }
+.rgain em { font-style: normal; font-size: 12px; font-weight: 700; color: var(--muted); } .rgain small { font-size: 12px; color: var(--muted); margin-left: 3px; }
+.rg-r { display: grid; grid-template-columns: 52px 1fr 64px 84px; gap: 12px; align-items: center; padding: 7px 0; font-size: 14px; font-weight: 700; } .rg-r b { text-align: right; font-size: 17px; }
+.rg-r.up i u { background: var(--accent); } .rg-r.up em { color: var(--accent); }
+.rg-2 { display: flex; gap: 28px; margin-top: 14px; } .rg-2 > div { flex: 1; } .rg-2 > div > b { display: block; font-size: 24px; margin: 4px 0 6px; } .rg-2 i { margin-bottom: 6px; } .rg-2 i u:not(.was) { background: var(--accent); }
