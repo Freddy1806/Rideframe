@@ -53,9 +53,10 @@ export function drawDetailProfile(canvas, track) {
 }
 
 /** Live HUD profile: ridden part in accent, rider + ghost markers. */
-export function drawHudProfile(canvas, track, d, ghostD) {
+export function drawHudProfile(canvas, track, d, ghostD, climb = null) {
   const { ctx, W, H } = setup(canvas);
   ctx.clearRect(0, 0, W, H);
+  if (climb) return drawClimb(ctx, W, H, track, d, climb);
   const lo = track.minEle - 5, hi = track.maxEle + 5, top = Math.min(24, H * 0.34), bottom = 16; // the rider pin needs ~16 px on top, the km labels 16 below
   const X = dd => dd / track.length * W;
   const Y = e => top + (1 - (e - lo) / Math.max(20, hi - lo)) * (H - top - bottom);
@@ -84,4 +85,26 @@ export function drawHudProfile(canvas, track, d, ghostD) {
   ctx.fillStyle = '#f4f4ef'; ctx.fillRect(rx - 1, ry - 16, 2, H - bottom - ry + 16);
   ctx.beginPath(); ctx.arc(rx, ry - 16, 7, 0, 7); ctx.fill();
   ctx.fillStyle = acc; ctx.beginPath(); ctx.arc(rx, ry - 16, 3.5, 0, 7); ctx.fill();
+}
+
+/** the climb you are on (or about to hit), as large as the profile strip: blocks coloured by gradient with their %, you on it */
+function drawClimb(ctx, W, H, track, d, c) {
+  const n = track.ele.length - 1, eleOf = x => { const u = Math.max(0, Math.min(n, x / STEP)), i = Math.min(n - 1, Math.floor(u)); return track.ele[i] + (track.ele[i + 1] - track.ele[i]) * (u - i); };
+  const pad = Math.min(150, c.len * 0.06), a = Math.max(0, c.from - Math.max(pad, c.from - d)), b = Math.min(track.length, c.to + pad), top = 19, bottom = 16;
+  let lo = eleOf(a), hi = lo; for (let x = a; x <= b; x += STEP) { const e = eleOf(x); lo = Math.min(lo, e); hi = Math.max(hi, e); }
+  const X = x => (x - a) / (b - a) * W, Y = e => top + (1 - (e - lo) / Math.max(12, hi - lo)) * (H - top - bottom - 4), foot = H - bottom;
+  const len = [50, 100, 200, 250, 500, 1000, 2000].find(s => (b - a) / s <= Math.max(6, W / 58)) || 2000;
+  ctx.font = '800 10px Archivo'; ctx.textAlign = 'center';
+  for (let x = Math.floor(a / len) * len; x < b; x += len) {
+    const x0 = Math.max(a, x), x1 = Math.min(b, x + len); if (x1 - x0 < 5) continue;
+    const g = (eleOf(x1) - eleOf(x0)) / (x1 - x0) * 100, past = x1 <= d, w = X(x1) - X(x0);
+    ctx.fillStyle = g >= 10 ? '#e8261c' : g >= 7 ? '#ff5a1f' : g >= 4 ? '#ff9a3d' : g >= 1.5 ? '#ffd08a' : 'rgba(244,244,239,.4)'; ctx.globalAlpha = past ? 0.35 : 0.95;
+    ctx.beginPath(); ctx.moveTo(X(x0), foot); for (let q = x0; q < x1; q += STEP) ctx.lineTo(X(q), Y(eleOf(q))); ctx.lineTo(X(x1), Y(eleOf(x1))); ctx.lineTo(X(x1), foot); ctx.closePath(); ctx.fill();
+    ctx.globalAlpha = 1; ctx.fillStyle = '#0b0b0b'; ctx.fillRect(X(x1) - 0.5, Y(eleOf(x1)), 1, foot - Y(eleOf(x1)));
+    if (w > 26) { ctx.fillStyle = past ? 'rgba(244,244,239,.4)' : 'rgba(244,244,239,.9)'; ctx.fillText(`${Math.round(g)}%`, X((x0 + x1) / 2), H - 4); }
+  }
+  ctx.textAlign = 'left';
+  const rx = X(d), ry = Y(eleOf(d));
+  ctx.fillStyle = '#f4f4ef'; ctx.fillRect(rx - 1, ry - 12, 2, foot - ry + 12); ctx.beginPath(); ctx.arc(rx, Math.max(8, ry - 14), 7, 0, 7); ctx.fill();
+  ctx.fillStyle = css('--accent'); ctx.beginPath(); ctx.arc(rx, Math.max(8, ry - 14), 3.5, 0, 7); ctx.fill();
 }

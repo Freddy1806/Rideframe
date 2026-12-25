@@ -22,6 +22,7 @@ import { loadAssets, upgradeAssets, worldView } from './assets.js';
 import { buildVillage, tickVillage } from './village.js';
 import { Riders } from './riders.js';
 import { makeCockpit, gloveCockpit, gloveMaterial } from './avatar.js';
+import { RoadMark } from './roadmark.js';
 import { cloudLayer, cumulusLayer, envCeiling, overcast } from './clouds.js';
 import { roadMaterial, ROAD_WRAP } from './road.js';
 import { Events } from './events.js';
@@ -1764,6 +1765,8 @@ export class WorldScene {
       buf: [this.c.width, this.c.height], css: [this.c.clientWidth, this.c.clientHeight], dpr: +(devicePixelRatio || 1).toFixed(2), fps: { med: q(0.5), p10: q(0.1), min: q(0), n: L.length }, hitches: this._hitch || 0,
       calls: this._calls, tris: this._tris, cores: navigator.hardwareConcurrency || 0, mem: navigator.deviceMemory || 0, who: this.track.__who || '' }; }
   _report() { try { if (QS.has('laptest') || location.protocol === 'file:') return; const b = new Blob([JSON.stringify(this.perfStats())], { type: 'application/json' }); navigator.sendBeacon?.('/api/perf', b); } catch {} }
+  /** the next workout step on the road ahead: { d, text, color } or null (js/world/roadmark.js) */
+  setMark(m) { if (m || this.mark) (this.mark ||= new RoadMark(this.field, this.scene)).set(m); }
   render(time = 0, dt = 1 / 60) {
     this._measure();
     const c = this.c, W = c.clientWidth || c.width, H = c.clientHeight || c.height;
@@ -1778,7 +1781,7 @@ export class WorldScene {
       }
       if (this.composer) this.composer.setSize(W, H);
     }
-    this.d = distAtTime(this.track, this.currentTime);
+    this.d = distAtTime(this.track, this.currentTime); this.mark?.tick(this.d, dt);
     this.hellK = (this.hellK || 0) + ((this._hellTo || 0) - (this.hellK || 0)) * Math.min(1, dt * 0.7);
     this._weather(this.d, time);
     const cam = this._camera(this.d, dt);

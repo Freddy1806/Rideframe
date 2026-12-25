@@ -5,6 +5,7 @@ import { STEP, eleAt, gradeAt, timeAt, videoSpeedAt } from './track.js';
 import { defaultParams, step as physStep } from './physics.js';
 import { DemoScene } from './demo.js';
 import { drawHudProfile } from './profile.js';
+import { planWatts, secondsLeft, fmtLeft } from './eta.js';
 import { fmtTime, fmtKm, fmtNum, esc, bestAvg } from './util.js';
 import { bestClimb, distAtTime } from './climbghost.js';
 import { stravaButton } from './stravaup.js';
@@ -18,7 +19,7 @@ import { gearsFrom, gearName, parseGear, estimateGear, virtualGrade } from './ge
 import { UEBridge } from './uebridge.js';
 import { MiniMap } from './minimap.js';
 import { fovOf, FOV_MIN, FOV_MAX, FOV_DEFAULT } from './fov.js';
-import { workoutState, workoutSVG, timelineSVG, isHard, tunedTarget, tuneAdj, fmtAdj, runInit, runTick, runNext, runView, endInfo, tgtInfo } from './workouts.js';
+import { workoutState, workoutSVG, timelineSVG, isHard, tunedTarget, tuneAdj, fmtAdj, runInit, runTick, runNext, runView, endInfo, tgtInfo, zoneColor } from './workouts.js';
 import { Challenges } from './challenges.js';
 import { findSegments, segmentBests, segmentLast, SEG_KIND } from './segments.js';
 import { testResult } from './stats.js';
@@ -590,6 +591,18 @@ export class RideSession {
     return which === 'hr' ? this._connHr() : this._connTrainer();
   }
 
+  /** time to the finish at the watts you hold, looked ahead over the climbs (js/eta.js); worked out every 5 s */
+  _etaText() {
+    if (this.ow || this.elapsed < 20 || this.v < 0.5) return this.v < 0.5 ? '' : this._eta || '';
+    if (this._eta && this.elapsed - this._etaAt < 5) return this._eta; this._etaAt = this.elapsed;
+    return this._eta = fmtLeft(secondsLeft(this.track, this.d, planWatts(this.powerHist, this.ftp), this.state.settings, { v: this.v, laps: this.laps - this.lap }));
+  }
+  /** the next workout step as a line on the road, where it will start at this speed (last 25 s of a step with a clock) */
+  _roadMark() {
+    if (!this.player.setMark) return;
+    const w = this.workout && !this.wDone ? this.wNow : null, d = w?.next && !w.open && w.left <= 25 && this.v > 1.5 ? this.d + this.v * w.left : null;
+    this.player.setMark(d == null || d > this.track.length - 15 || (w.step?.dur || 0) < 20 ? null : { d, text: w.next.free || w.nextTarget == null ? 'FREE' : `${w.nextTarget} W`, color: w.next.free ? '#f4f4ef' : zoneColor(w.next.pct) });
+  }
   _updateHUD(force) {
     const q = this.q; if (!q) return;
     const g = gradeAt(this.track, this.d);
@@ -599,7 +612,8 @@ export class RideSession {
     q('#hPow').textContent = sn.pw === 'ok' ? pShow : '–'; const wk = q('#hWkg'); if (wk) wk.textContent = sn.pw === 'ok' ? fmtNum(pShow / (this.state.settings.riderKg || 75), 1) : '–';
     q('#hPowSub').textContent = `avg ${avgP} W · ${fmtNum(pShow / this.state.settings.riderKg, 1)} W/kg`;
     q('#hSpd').textContent = fmtNum(this.v * 3.6, 1);
-    q('#hSpdSub').textContent = this.ow ? `${fmtNum(Math.max(0, this.track.length - this.d) / 1000, 1)} km to the junction` : this.track.world ? `${fmtNum(Math.max(0, this.track.length * (this.laps - this.lap + 1) - this.d) / 1000, 1)} km to go` : this.v < 0.3 ? 'Video paused' : `Video ×${fmtNum(this.rate || 1, 2)}`;
+{ const togo = Math.max(0, this.track.length * (this.laps - this.lap + 1) - this.d), eta = this._etaText();
+      q('#hSpdSub').textContent = this.ow ? `${fmtNum(Math.max(0, this.track.length - this.d) / 1000, 1)} km to the junction` : !this.track.world && this.v < 0.3 ? 'Video paused' : `${fmtNum(togo / 1000, 1)} km to go${eta ? ` · ${eta}` : ''}`; }
     q('#hCad').textContent = sn.cad === 'ok' ? this.cadence : '–';
     const tc = this.state.settings.cadence, cadOff = tc && this.cadence > 20 && sn.cad === 'ok' ? this.cadence - tc : 0;
     // ERG (owner 17.11.): the trainer sets the resistance, gears mean nothing: no shifting advice, at most "spin faster"
@@ -666,7 +680,8 @@ export class RideSession {
     this._workoutHUD(pShow);
     this._photoTick();
     this._others(ghostD);
-    drawHudProfile(this.profile, this.track, this.d, ghostD);
+    this._roadMark();
+    drawHudProfile(this.profile, this.track, this.d, ghostD, cur || (next && next.from - this.d < 250 ? next : null)); // on a climb the strip shows just the climb, block by block
     if (this.minimap?.ok && (!this._mapT || performance.now() - this._mapT > 150)) { // ~7 per second is plenty for a map
       this._mapT = performance.now();
       { const top = this.q('.hud-top'), mm = this.q('.minimap'); if (top && mm) { const y = Math.round(top.offsetTop + top.offsetHeight + 12) + 'px'; if (mm.style.top !== y) mm.style.top = y; } } // never under the chips (owner 18.11.)
