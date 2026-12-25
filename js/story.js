@@ -6,9 +6,9 @@
 // in the shop (js/shop.js). The three figures still talk, and which of distance (King) / climbing (Devil) / intensity
 // (Wizard) brought most points last week still colours the world (L.colour); no screen shows three kinds of points.
 // Ledger (kv 'story'): life (km, Hm, never expires, builds your village), day caps, week key + this week's points (weekWp,
-// the leaderboard), wallet wp = { earned, spent, owned }. Structured workouts: no lines, no wizard, but everything counts.
+// the leaderboard), wallet wp = { earned, spent, owned, credited }. Structured workouts: no lines, no wizard, but everything counts.
 import { db } from './db.js';
-import { loadStep, ridePoints, splitOf, migrateLedger, earn, balanceOf, fmtWp, PARTS, WP, STR_DAY, STR_DAYS, EXERCISES, strengthPts } from './wizpoints.js';
+import { loadStep, ridePoints, splitOf, migrateLedger, earn, earnedOf, balanceOf, fmtWp, PARTS, WP, STR_DAY, STR_DAYS, EXERCISES, strengthPts, weekKey } from './wizpoints.js';
 
 export const WHO = {
   wizard: { name: 'Wizard', icon: '🧙', color: '#6fb6ff' },
@@ -17,11 +17,7 @@ export const WHO = {
 };
 const OWNER = { knight: 'king', gull: 'wizard', eagle: 'wizard', oma: 'devil', kid: 'devil' }; // whose man each challenger is
 
-/** Monday-based week key in local time, e.g. "2026-11-09" (the Monday) */
-export function weekKey(t = Date.now()) {
-  const d = new Date(t); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
+export { weekKey };
 const dayKey = (t = Date.now()) => { const d = new Date(t); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
 const zero = () => ({ wizard: 0, king: 0, devil: 0 });
 export const leaderOf = pts => { const e = Object.entries(pts || {}).sort((a, b) => b[1] - a[1]); return e.length && e[0][1] > 0 && e[0][1] > (e[1]?.[1] ?? 0) ? e[0][0] : null; };
@@ -42,7 +38,7 @@ export async function loadLedger() {
   migrateLedger(L, wk); // before the roll-over: this week's old three-figure points still count
   if (L.week !== wk) { const last = L.pts && leaderOf(L.pts); L.colour = L.week ? last : null; L.lastPts = L.pts || null; L.week = wk; L.pts = zero(); L.weekWp = 0; L.newWeek = true; }
   L.pts ||= zero(); L.weekWp ||= 0;
-  const g = testGrant(); if (g != null) L.wp.grant = GRANT ??= g - (L.wp.earned - L.wp.spent); // once per page: buying lowers it
+  const g = testGrant(); if (g != null) L.wp.grant = GRANT ??= g - (earnedOf(L.wp) - L.wp.spent); // once per page: buying lowers it
   return L;
 }
 /** saves locally and to the account; under the ?wp test hook only locally and without the grant */
@@ -149,7 +145,7 @@ export class StoryRide {
 }
 
 /** what Wizard points are, in two sentences (the "?" on the result screen and the leaderboard) */
-export const WP_INFO = `Every ride earns Wizard points: 1 per kilometre, 1 per ${WP.hmPer} metres climbed and half your training load (one hour exactly at FTP = 100), plus ${WP.trial} for a passed wizard trial and ${WP.win} for a won challenge. Spend them in the shop on hats, jerseys, bikes and gloves for your rider; they only change the look, never the riding.`;
+export const WP_INFO = `Every ride earns Wizard points, rides recorded with your Garmin watch too: 1 per kilometre, 1 per ${WP.hmPer} metres climbed and half your training load (one hour exactly at FTP = 100), plus ${WP.trial} for a passed wizard trial and ${WP.win} for a won challenge. Spend them in the shop on hats, jerseys, bikes and gloves for your rider; they only change the look, never the riding.`;
 /** modal: what the points mean */
 export function betInfo() {
   const m = document.createElement('div'); m.className = 'modal'; m.style.zIndex = 400;

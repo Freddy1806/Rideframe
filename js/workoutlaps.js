@@ -81,7 +81,7 @@ export function stepsOfRec(rec, workout = null, ftp = 0) {
   const kinds = kindsOf(st), adjE = rec.wAdjE || 0;
   return st.map((x, i) => { const k = hard.indexOf(i), base = x.free ? 0 : Math.round((x.watts && x.pct2 == null ? x.watts : pctAvg(x) / 100 * F) || 0);
     const at = Math.round(t0 + starts[i]), t = Math.max(0, Math.min(Math.round(x.dur), end - at));
-    return { l: lab(x) || 'Step', k: kinds[i], at: t > 0 ? at : null, t, d: Math.round(x.dur), w: k >= 0 && ivs[k].target ? ivs[k].target : base && adjE && !x.free ? Math.max(50, base + adjE) : base,
+    return { l: lab(x) || 'Step', k: kinds[i], at: t > 0 ? at : null, t, d: Math.round(x.dur), w: k >= 0 && ivs[k].target ? ivs[k].target : base && adjE && !x.free ? Math.max(30, base + adjE) : base,
       ...(t <= 0 ? { s: 'n' } : t < x.dur - 2 ? { s: 'p' } : {}), ...(x.free ? { f: 1 } : {}) }; });
 }
 

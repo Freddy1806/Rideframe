@@ -374,8 +374,8 @@ const layoutOf = (page, root) => page.evaluate(root => {
     const val = sel => G.inputValue(sel);
     await press('down'); // the first press shows the focus
     ok(await padTo('#workSel'), 'pad: reaches the workout choice');
-    await press('A'); for (let i = 0; i < 40 && /^(pw_|c_|$)/.test(await val('#workSel')); i++) await press('down'); await press('B');
-    const pick = await val('#workSel'); ok(!/^(pw_|c_|$)/.test(pick), `pad: a standard workout chosen with A and ↓ (${pick})`);
+    await press('A'); for (let i = 0; i < 40 && /^(pw_|c_|easy$|ramp$|ftp20$|$)/.test(await val('#workSel')); i++) await press('down'); await press('B');
+    const pick = await val('#workSel'); ok(!/^(pw_|c_|easy$|ramp$|ftp20$|$)/.test(pick), `pad: a standard workout chosen with A and ↓ (${pick})`);
     ok(await padTo('#wCustom'), 'pad: reaches “Customise”'); await press('A'); await G.waitForSelector('.mwbox.wb');
     const nm = await val('#mwName'); ok(/^River Valley .+ \d+$/.test(nm), `pad: the builder opens with a default name (${nm})`);
     const pctSel = '.wbcard[data-p="1"] [data-f="pct"]', p0 = +await val(pctSel);

@@ -49,7 +49,7 @@ export function rowHtml(a, P) {
 /** wires every [data-act] in root to the detail sheet */
 export function wireRows(root, D, onChange) { root.querySelectorAll('[data-act]').forEach(b => b.onclick = () => detail(D.acts.find(a => keyOf(a) === b.dataset.act), D.P, onChange)); }
 
-function flash(t) { let f = $('#fflash'); if (!f) { f = document.createElement('div'); f.id = 'fflash'; f.className = 'pflash'; document.body.append(f); } f.textContent = t; f.classList.add('on'); clearTimeout(flash.t); flash.t = setTimeout(() => f.classList.remove('on'), 3200); }
+export function flash(t) { let f = $('#fflash'); if (!f) { f = document.createElement('div'); f.id = 'fflash'; f.className = 'pflash'; document.body.append(f); } f.textContent = t; f.classList.add('on'); clearTimeout(flash.t); flash.t = setTimeout(() => f.classList.remove('on'), 3200); }
 function sheet(html) { const s = document.createElement('div'); s.className = 'psheet'; s.innerHTML = `<div class="psheetin fdet">${html}</div>`; s.onclick = e => { if (e.target === s) s.remove(); }; document.body.append(s); return s; }
 
 const SRCN = { strava: 'from Strava', file: 'from a file', manual: 'entered by hand', watch: 'from the watch' };

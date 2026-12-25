@@ -1,7 +1,7 @@
 // Live watt tuning in a workout (js/workouts.js), workoutState (everything the workout display needs, ERG ramps, the
 // easy-step offset), ramp steps in own workouts, and the group wire format (nothing about a workout crosses it).
 // Live watt tuning: an offset in W on the hard intervals only (pct >= 88, not a free test
-// block), ±150 W, never below 50 W, the chart drawn at the tuned target; and the "VO2max 5 × 5" preset.
+// block), up to +150 W, never below 30 W, the chart drawn at the tuned target; and the "VO2max 5 × 5" preset.
 // Usage: node --test tools/intensity-test.mjs   (no browser, no network)
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,7 +16,7 @@ test('isHard: pct >= 88 and not a free test block', () => {
   assert.equal(isHard(null), false);
 });
 
-test('tuneAdj: steps of 5 or 1 W, clamped to ±150', () => {
+test('tuneAdj: steps of 5 or 1 W, up to +150, down until the target is 30 W', () => {
   assert.equal(WADJ_MAX, 150);
   assert.equal(tuneAdj(0, 5), 5);
   assert.equal(tuneAdj(5, 5), 10);
@@ -24,19 +24,21 @@ test('tuneAdj: steps of 5 or 1 W, clamped to ±150', () => {
   assert.equal(tuneAdj(0, -1), -1);
   assert.equal(tuneAdj(undefined, 5), 5, 'no offset yet counts as 0');
   let a = 0; for (let i = 0; i < 40; i++) a = tuneAdj(a, 5); assert.equal(a, 150);
-  a = 0; for (let i = 0; i < 40; i++) a = tuneAdj(a, -5); assert.equal(a, -150);
-  assert.equal(tuneAdj(148, 5), 150); assert.equal(tuneAdj(-148, -5), -150);
+  a = 0; for (let i = 0; i < 40; i++) a = tuneAdj(a, -5); assert.equal(a, -200);
+  assert.equal(tuneAdj(148, 5), 150);
+  a = 0; for (let i = 0; i < 80; i++) a = tuneAdj(a, -5, 216); assert.equal(a, -186, '216 W step: down to 30 W'); assert.equal(tuneAdj(a, 5, 216), -181, 'up again at once');
+  assert.equal(tuneAdj(-186, -5, 90), -186, 'a lower step never pulls the offset up');
   assert.equal(tuneAdj(0, 'x'), 0);
 });
 
-test('tunedTarget: only hard steps move, never below 50 W', () => {
+test('tunedTarget: only hard steps move, never below 30 W', () => {
   const hard = { pct: 110 }, rest = { pct: 50 }, free = { pct: 100, free: true };
   assert.equal(tunedTarget(hard, 275, 10), 285);
   assert.equal(tunedTarget(hard, 275, -5), 270);
   assert.equal(tunedTarget(hard, 275, 0), 275);
   assert.equal(tunedTarget(rest, 125, 10), 125, 'rest stays');
   assert.equal(tunedTarget(free, 250, 10), 250, 'a free test block stays');
-  assert.equal(tunedTarget(hard, 120, -150), 50, 'floor 50 W');
+  assert.equal(tunedTarget(hard, 120, -150), 30, 'floor 30 W');
   assert.equal(tunedTarget(hard, null, 10), null, 'no target stays no target');
   assert.equal(tunedTarget(null, 100, 10), 100);
 });
@@ -113,7 +115,7 @@ test('easy-parts offset (owner 17.11.): every non-hard step, kept the whole work
   const h = workoutState(V, A + 5, F, { hardAdj: 10, easyAdj: 15 }); assert.equal(h.target, 285, 'a hard step takes the interval offset only');
   assert.equal(workoutState(V, 100, F, { easyAdj: 15 }).target, workoutState(V, 100, F).target + 15, 'the warm-up ramp too');
   assert.equal(workoutState(V, RS + 3 * 540 + 100, F, { easyAdj: 15 }).target, workoutState(V, RS + 3 * 540 + 100, F).target + 15, 'a later rest too (not reset)');
-  assert.equal(workoutState(V, RS + 100, F, { easyAdj: -150 }).target, 50, 'floor 50 W');
+  assert.equal(workoutState(V, RS + 100, F, { easyAdj: -150 }).target, 30, 'floor 30 W');
   assert.equal(workoutState(V, RS + 100, F, { easyAdj: 15 }).nextTarget, 275, 'the next interval preview is not moved by it');
   assert.equal(workoutState(V, A + 5, F, { easyAdj: 15 }).nextTarget, 140, 'the next rest preview is');
   assert.equal(workoutState(V, B2 - 5, F, { ramp: true, easyAdj: 15, hardAdj: 10 }).target, Math.round(140 + (285 - 140) * 0.5), 'ramp-in starts from the adjusted easy step');
