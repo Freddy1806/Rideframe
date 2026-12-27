@@ -235,3 +235,4 @@ body.handy, body.kraft, body.outdoor { height: auto; min-height: 100dvh; overflo
 .pwlist button.on { border-color: var(--accent); } .pwlist b { font-size: 15px; overflow-wrap: anywhere; } .pwlist small { font-size: 13px; color: var(--muted); } .pwlist svg { width: 100%; height: 28px; display: block; align-self: end; }
 @media (min-width: 900px) { .psheetin:has(.pwlist) { max-width: 860px; } .pwlist { grid-template-columns: repeat(3, 1fr); } }
 @media (max-width: 360px) { .pclock { font-size: 15px; } }
+@media (max-width: 360px) { .pzoom.pedit { font-size: 10.5px; letter-spacing: 0; padding: 0 7px; } }
