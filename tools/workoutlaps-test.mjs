@@ -51,7 +51,7 @@ test('ridden as planned: every step once, at its planned second, target and resu
   assert.deepEqual(W.summary.sets.map(s => [s.n, s.done, s.target, s.w, s.hr]), [[13, 13, 370, 372, 175], [13, 13, 370, 372, 175], [13, 13, 370, 372, 175]]);
   assert.equal(W.summary.work.length, 39); assert.equal(W.summary.workT, 39 * 30);
   const row = W.summary.rows.find(x => x.kind === 'work'); assert.deepEqual([row.target, row.planned, row.ridden, row.w, row.wMax, row.hr, row.cad], [370, 30, 30, 372, 372, 175, 90]);
-  assert.equal(W.text.split('\n')[0], '30 / 15 · 3 × 13 · target 370 W');
+  assert.equal(W.text.split('\n')[0], '30 / 15 · 3 × 13');
   assert.equal(W.text.split('\n')[1], 'Set 1: 13/13 · avg 372 W · 175 bpm');
   assert.match(W.text.split('\n')[4], /^Work total 19:30 at 372 W · ride 1:\d\d:\d\d, avg \d+ W$/);
   assert.equal(W.text.split('\n').length, 5); // per set, not 39 lines
@@ -71,7 +71,7 @@ test('Next step: a rest cut short and a whole interval skipped; later steps move
   assert.equal(r.wSteps[k].at, S0[k] - 80); assert.equal(r.wSteps[k].t, 10); assert.equal(r.wSteps[k].s, 'x');
   assert.equal(r.wSteps[k + 1].at, S0[k] - 70); // the rest after #2 starts right away
   const W = L.workoutForStrava(r), lines = W.text.split('\n');
-  assert.equal(lines[0], 'VO2max 5 × 3 · target 336 W');
+  assert.equal(lines[0], 'VO2max 5 × 3');
   assert.equal(lines[1], 'VO2max 1/5: 3:00 · avg 338 W · 175 bpm');
   assert.equal(lines[2], 'VO2max 2/5: 0:10 of 3:00 · avg 338 W · 175 bpm');
   assert.equal(W.summary.done, 4);
@@ -86,7 +86,7 @@ test('ended early: the interval it ended in is partial, the rest not reached; he
   const r = ride(w, { [S0[k] + 12]: 'end' });
   assert.equal(r.wSteps[k].s, 'p'); assert.equal(r.wSteps[k].t, 12); assert.equal(r.wSteps[k + 1].s, 'n'); assert.equal(r.wSteps.at(-1).at, null);
   const W = L.workoutForStrava(r), lines = W.text.split('\n');
-  assert.equal(lines[0], '30 / 15 · 3 × 13 · target 370 W · ended early');
+  assert.equal(lines[0], '30 / 15 · 3 × 13 · ended early');
   assert.equal(lines[3], 'Set 3: 11/13 · avg 372 W · 175 bpm');
   // "ride on freely" in the 3D ride: the log stops, the free riding after it is no step
   const r2 = ride(w, { [S0[k] + 12]: 'stop', [S0[k] + 600]: 'end' });
@@ -100,8 +100,8 @@ test('+/- watts on the intervals: the target per interval is what the trainer he
   const work = r.wSteps.filter(s => s.k === 'work').map(s => s.w);
   assert.deepEqual(work, [336, 336, 341, 346, 346]);
   const W = L.workoutForStrava(r), lines = W.text.split('\n');
-  assert.equal(lines[0], 'VO2max 5 × 3 · targets 336–346 W');
-  assert.equal(lines[3], 'VO2max 3/5: 3:00 · avg 343 W (target 341 W) · 175 bpm');
+  assert.equal(lines[0], 'VO2max 5 × 3');
+  assert.equal(lines[3], 'VO2max 3/5: 3:00 · avg 343 W · 175 bpm');
 });
 
 test('a ride after the workout: free riding before and after keeps its own laps, none inside the workout', () => {
@@ -118,7 +118,7 @@ test('old rides (no log): the planned steps only when the saved intervals prove 
   const old = { ...r, wSteps: undefined, ivs };
   const st = L.stepsOfRec(old, w);
   assert.deepEqual(st.map(s => [s.at, s.t, s.k]), r.wSteps.map(s => [s.at, s.t, s.k]));
-  assert.ok(L.workoutForStrava(old, w).text.startsWith('VO2max 5 × 3 · target 336 W\nVO2max 1/5: 3:00 · avg 338 W'));
+  assert.ok(L.workoutForStrava(old, w).text.startsWith('VO2max 5 × 3\nVO2max 1/5: 3:00 · avg 338 W'));
   assert.equal(L.stepsOfRec({ ...old, ivs: ivs.map((x, j) => j === 3 ? { ...x, at: x.at - 60 } : x) }, w), null); // something was skipped before #4
   assert.equal(L.stepsOfRec({ ...old, ivs: ivs.slice(0, 4) }, w), null); // ended inside / before #5
   assert.equal(L.stepsOfRec({ ...old, workout: w.name + ' (ended early)' }, w), null);
@@ -133,12 +133,12 @@ test('old rides (no log): the planned steps only when the saved intervals prove 
 test('long workouts without sets: one line "Intervals", never more than 12 interval lines', () => {
   const steps = Array.from({ length: 20 }, (_, i) => [{ dur: 60, pct: 120, label: `On ${i + 1}/20` }, { dur: 60, pct: 50, label: 'Rest' }]).flat();
   const w = { id: 'x', name: '20 × 1 min', steps }, r = ride(w), W = L.workoutForStrava(r);
-  assert.deepEqual(W.text.split('\n').slice(0, 2), ['20 × 1 min · target 336 W', 'Intervals: 20/20 · avg 338 W · 175 bpm']);
+  assert.deepEqual(W.text.split('\n').slice(0, 2), ['20 × 1 min', 'Intervals: 20/20 · avg 338 W · 175 bpm']);
   const over = L.workoutForStrava(ride(workoutById('over_under'))).text.split('\n');
   assert.deepEqual(over.slice(1, 4).map(l => l.replace(/ · .*/, '')), ['Set 1: 6/6', 'Set 2: 6/6', 'Set 3: 6/6']);
-  assert.equal(over[0], 'Over-Unders 3 × 9 · targets 266–294 W');
+  assert.equal(over[0], 'Over-Unders 3 × 9');
   const pyr = L.workoutForStrava(ride(workoutById('pyramid'))).text.split('\n');
-  assert.equal(pyr.length, 9); assert.match(pyr[1], /^Pyramid 1: 1:00 · avg \d+ W \(target 336 W\) · 175 bpm$/);
+  assert.equal(pyr.length, 9); assert.match(pyr[1], /^Pyramid 1: 1:00 · avg \d+ W · 175 bpm$/);
 });
 
 test('TCX: a lap at every step, Resting for the recoveries, the title branded once', () => {
@@ -158,7 +158,7 @@ test('upload: "RIDEFRAME · <workout>" and the intervals first; other rides keep
   const w = workoutById('c_30_15_3x13'), r = { ...ride(w), erg: true, gain: 120 }, W = L.workoutForStrava(r);
   const u = uploadText(r, 'Passo Demo', W);
   assert.equal(u.name, 'RIDEFRAME · 30 / 15 · 3 × 13');
-  assert.ok(u.description.startsWith('30 / 15 · 3 × 13 · target 370 W\nSet 1: 13/13'));
+  assert.ok(u.description.startsWith('30 / 15 · 3 × 13\nSet 1: 13/13'));
   assert.match(u.description, /\n\n\d+\.\d km · 120 m climb\nRidden in RIDEFRAME/);
   assert.ok(!/Intervals:\n/.test(u.description) && u.description.length < 2000);
   assert.equal(uploadText({ ...r, workout: w.name + ' (ended early)' }, 'x', L.workoutForStrava({ ...r, workout: w.name + ' (ended early)' })).name, 'RIDEFRAME · 30 / 15 · 3 × 13');

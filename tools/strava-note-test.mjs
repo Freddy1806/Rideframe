@@ -55,7 +55,7 @@ function watchRide(id, start) {
   return { id: 'watch-' + id, routeId: 'ext', sportType: 'VirtualRide', sport: 'ride', start: start * 1000, date: start * 1000, duration: at, elapsed: at + 30, complete: true, avgPower: 231, np: 268, avgHr: 152,
     source: 'watch', workout: 'Virtual ride', distance: 0, gain: 0, outdoor: false, wkName: '30/15, 3 x 13', wkId: 'c_30_15_3x13', wSteps: st };
 }
-const EXPECT = `30/15, 3 x 13 · target 370 W · ended early
+const EXPECT = `30/15, 3 x 13 · ended early
 Set 1: 13/13 · avg 366 W · 173 bpm
 Set 2: 13/13 · avg 364 W · 176 bpm
 Set 3: 11/13 · avg 362 W · 179 bpm

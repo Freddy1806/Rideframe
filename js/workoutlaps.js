@@ -145,8 +145,8 @@ export const LIST_MAX = 12;
  *  title · target, then every work interval (up to 12) or one line per set, then work total and the ride */
 export function workoutText(title, S, ride = {}) {
   if (!S) return '';
-  const head = [title || 'Workout', S.target ? `target ${S.target} W` : S.hi ? `targets ${S.lo}–${S.hi} W` : '', S.endedEarly ? 'ended early' : ''].filter(Boolean).join(' · ');
-  const bpm = v => v ? ` · ${v} bpm` : '', tg = t => t && !S.target ? ` (target ${t} W)` : '';
+  const head = [title || 'Workout', S.endedEarly ? 'ended early' : ''].filter(Boolean).join(' · '); // 27.12. (owner): no targets in the text, only what was pedalled
+  const bpm = v => v ? ` · ${v} bpm` : '', tg = () => '';
   const lines = [head];
   if (S.work.length <= LIST_MAX) {
     for (const r of S.work) {
