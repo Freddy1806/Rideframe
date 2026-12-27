@@ -34,6 +34,7 @@ import { Music, Coach } from './music.js';
 import { hudPrefs, applyHud, hudControlsHTML, wireHudControls, HUD_ORDER, HUD_PRESETS } from './hudprefs.js';
 import { DRAFT_KEY, DRAFT_EVERY, draftOn, draftOf, restoreDraft } from './ridedraft.js';
 import { rememberedDevice } from './rejoin.js';
+import { trainerName } from './trainernames.js';
 
 const MIN_RATE = 0.0625, MAX_RATE = 4;
 
@@ -1317,7 +1318,7 @@ export class RideSession {
     // the app module at hand (no await before the chooser: it opens inside the tap, before a reconnect loop woken in the same
     // tap can win); a trainer that came back meanwhile is never offered "Disconnect?" by a Connect tap
     try { const m = appMod || await loadApp(); if (!this.state.trainer.connected) await m.connectTrainer(); } catch (e) { this._flash('Connection failed: ' + (e?.message || e), 4000); }
-    if (this.state.trainer.connected) { this._trainerUp(); this._flash('✓ ' + (this.state.trainer.device?.name || 'Trainer') + ' connected'); }
+    if (this.state.trainer.connected) { this._trainerUp(); this._flash('✓ ' + trainerName(this.state.trainer.device?.name) + ' connected'); }
     else if (this.state.trainer.device) this.state.trainer.rejoinNow?.()?.catch?.(() => {}); // list closed: the quiet loop goes on
     if (this.paused && !this.finished) this._repaint?.();
   }

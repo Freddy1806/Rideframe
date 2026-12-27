@@ -15,7 +15,7 @@ function radio(F, M, now) { for (let i = 0; i < 100 && F.pm.act.length; i++) for
 const ev = (F, M, now, ...evs) => { for (const e of evs) { handle(F, e, now); radio(F, M, now); } return F; };
 const stages = (o = {}) => fakeKickr({ name: 'Stages L', ftms: false, ...o });
 /** the ride's power meter step, the Stages connected by itself */
-function conn(o = {}) { const M = stages(o), F = fl(); ev(F, M, 1000, 'start'); assert.equal(F.scr, SCR.PSCAN); assert.equal(shown(F.pm), 'ready'); return [F, M]; }
+function conn(o = {}) { const M = stages(o), F = fl(); ev(F, M, 996, 'start'); ev(F, M, 1000, 'tick'); assert.equal(F.scr, SCR.PSCAN); assert.equal(shown(F.pm), 'ready'); return [F, M]; }
 
 test('1.13.5 calibrate: UP / DOWN turn the pill to CALIBRATE, START: crank down, START: 0x0C on the control point, OK with the offset, NEXT rides on', () => {
   const [F, M] = conn({ calOff: -23 });

@@ -435,7 +435,7 @@ the `(:glance)` app class so the glance does not load it. 19.11.: segments (8 ×
 kept as flat `Array<Float>` (x, y, metres along; the route also u, v), about 3 000 numbers at most; no per-second lists.
 The JSON answers (< 8 KB, < 12 KB) are dropped after they are turned into these arrays.
 
-## VERIFY items (55 + 1.14.2: Wheel.mc 3, Nav.mc 2, ZzWheelTest 1 + 1.14.4: Flow.mc 1, ZzOneArmTest 1 + 1.14.5: RideframeApp.mc 2, Flow.mc 1 + 1.15.0: Trainer.mc 1, Api.mc 1, Recorder.mc 1, Draw.mc 1)
+## VERIFY items (55 + 1.14.2: Wheel.mc 3, Nav.mc 2, ZzWheelTest 1 + 1.14.4: Flow.mc 1, ZzOneArmTest 1 + 1.14.5: RideframeApp.mc 2, Flow.mc 1 + 1.15.0: Trainer.mc 1, Api.mc 1, Recorder.mc 1, Draw.mc 1 + 1.15.1: Trainer.mc 1)
 
 `grep -rn VERIFY source manifest.xml resources`
 
@@ -576,6 +576,27 @@ becoming a second session.
    `Draw.screen`: the frame shows the time and ERR, the next frames recover.
 4. **After a real crash**: the start menu's first row (`crash? @mm:ss mem used/total k 1.13.4` or `closed @…`), and the
    simulator / `CIQ_LOG.YML` (GARMIN/APPS/LOGS on the watch) for the VM error and its line.
+
+## 1.15.1: more than one trainer in the room, the trainers' names
+
+The watch connected to the trainer used last as soon as it saw it, also when the laptop was riding on it and the watch was meant for a
+second one (a trainer takes several connections, the last target wins).
+
+**The list first.** The trainer used last connects by itself only when it is still the only device in the list `T_SEE_S` (3 s) after the
+first one was seen (`TLink.autoGo`). Otherwise the list stays, the one used last on top ("Last used"). Its rows do not move any more with the
+signal; a trainer found later goes to the end, and when a row does move the menu is a new one (`TLink.gen` in `Nav.keyOf`). BACK, a row
+chosen, or a connection that failed (`byHand`): nothing connects by itself until a trainer was ready. Lost during a ride: as before, only
+that ride's trainer, at once. The power meter step follows the same rule. Two trainers with exactly the same Bluetooth name are one row.
+
+**Names.** Given on the laptop (Pause > Devices, Settings) or the phone (Settings > Devices), kept with the account
+(`users/<id>/trainers.json`, `GET` / `PUT /api/watch/trainers`, `js/trainernames.js`). `GET /api/watch/config?v=1.15.1` carries
+`tn`: { Bluetooth name: name }, at most 8 of up to 16 characters; older watches do not get it. The list, the connected step and the summary show
+the name, the list's sub line the Bluetooth name. A ride's upload carries `tr` (the trainer's Bluetooth name, so the account knows it), only when
+the config had `tn`: an older server refuses unknown keys. **The server must be updated before the watch.**
+
+**VERIFY** (the real watch): both trainers awake: the list, no connection; one awake: connected after about 3 s.
+
+Tests: `tools/watchtrainer-test.mjs`, `tools/trainernames-test.mjs`, `tools/trainernames-api-test.mjs`, `tests/ZzTrainerNamesTest.mc`.
 
 ## 1.15.0: route ride on the trainer, e-bike
 

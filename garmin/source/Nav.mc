@@ -104,8 +104,9 @@ class Nav {
         else if (!flow.isListScr(s)) { return false; }
         return rows() > 0;
     }
+    // 1.15.1: + gen: a trainer put before rows already shown: a new menu, so NAV_GUARD_MS drops a press meant for the row before
     function keyOf() as String {
-        return flow.scr.toString() + "/" + flow.tlev.toString() + "/" + flow.tcat + "/" + flow.pgrp.toString() + "/" + (flow.pzConf ? "c" : "") + (flow.endConf ? "e" : "") + (flow.scr == S_TPICK && flow.tlev == T_RT ? flow.rtGen.toString() : ""); // 1.15.0: other routes from the phone: a new menu, on the route it was on; 1.14.3: the exercise list's step
+        return flow.scr.toString() + "/" + flow.tlev.toString() + "/" + flow.tcat + "/" + flow.pgrp.toString() + "/" + (flow.pzConf ? "c" : "") + (flow.endConf ? "e" : "") + (flow.scr == S_TPICK && flow.tlev == T_RT ? flow.rtGen.toString() : "") + (flow.scr == S_TSCAN ? flow.link.gen.toString() : (flow.scr == S_PSCAN ? flow.pm.gen.toString() : "")); // 1.15.0: other routes from the phone: a new menu, on the route it was on; 1.14.3: the exercise list's step
     }
     // getInitialView: the view and delegate for the screen the app starts on
     function initial() as Array {

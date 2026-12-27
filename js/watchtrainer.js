@@ -18,22 +18,31 @@
 export const W_MIN = 30, W_MAX = 1000, W_START = 100, W_PAUSE = 30, HOLD_W = 25, STEPS = [5, 10, 25];
 /** GATT operation timeout, connect timeout, re-pair cycle while lost, control retry while refused, data older than this = 0 */
 export const OP_S = 3, CONN_S = 12, REPAIR_S = 15, CTL_S = 5, DATA_S = 3;
+/** 1.15.1: the look around after the first trainer seen, before the one used last may connect by itself */
+export const SEE_S = 3;
 export const LST = { OFF: 'off', SCAN: 'scan', CONN: 'conn', SETUP: 'setup', READY: 'ready', REFUSED: 'refused', LOST: 'lost' };
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const le = w => [w & 255, (w >> 8) & 255];
 
-/** a fresh link; want = the trainer used last (its advertised name): connected by itself when the scan sees it. 1.12.: pm = a power
+/** a fresh link; want = the trainer used last (its advertised name): connected by itself when it is the only one around (autoGo). 1.12.: pm = a power
  *  meter for the outdoor ride (js/watchflow.js PSCAN): only Cycling Power devices, never controlled, its battery (Battery Level 0x2A19) */
 export function newLink(want = '', pm = false) {
   return { st: LST.OFF, list: [], name: '', want: want || '', pm: !!pm, batt: -1, mode: '', ever: false, q: [], op: null, opAt: 0, erg: false, tgt: W_START, sent: -1, ctl: false,
     pw: 0, cad: 0, at: -1e9, crank: null, cadAt: -1e9, icAt: -1e9, ccAt: -1e9, t0: 0, setAt: 0, lostAt: 0, ctlAt: 0, act: [], cpc: false, cal: '', calOff: null, calAt: 0, // 1.13.5: calibration
-    sim: false, gt: 0, gs: G_NONE, smp: null, smS: false }; // 1.15.0: the gradient (setGrade): wanted / sent in 0.1 %, the bike's numbers, sent (Wahoo)
+    sim: false, gt: 0, gs: G_NONE, smp: null, smS: false, byHand: false, seenAt: 0, gen: 0 }; // 1.15.0: the gradient (setGrade): wanted / sent in 0.1 %, the bike's numbers, sent (Wahoo)
 }
 function act(L, a) { L.act.push(a); }
 /** start searching: FTMS trainers, else Cycling Power devices with a name */
-export function scan(L, now) { L.st = LST.SCAN; L.list = []; L.t0 = now; act(L, { k: 'scan', on: true }); }
+export function scan(L, now) { L.st = LST.SCAN; L.list = []; L.seenAt = 0; L.t0 = now; act(L, { k: 'scan', on: true }); }
 /** connect to the trainer of the list with this name */
 export function connect(L, name, now) { act(L, { k: 'scan', on: false }); act(L, { k: 'pair', name }); L.name = name; L.st = LST.CONN; L.t0 = now; }
+/** 1.15.1: the rider's own choice (L.byHand, also after BACK and a connect that failed): if it does not connect, no other trainer does by
+ *  itself; over once a trainer was ready */
+export function choose(L, name, now) { L.byHand = true; connect(L, name, now); }
+/** 1.15.1 (the owner 27.12.: two trainers in one room, the laptop on his own; the watch was to run his dad's, but took "the one used last" as
+ *  soon as it saw it, the laptop's: a trainer takes several connections, so both sent it targets): only when SEE_S after the first one
+ *  seen it is the ONLY one around; else the rider chooses from the list */
+function autoGo(L, now) { if (L.st === LST.SCAN && !L.byHand && L.want && L.list.length === 1 && L.list[0].name === L.want && now - L.seenAt >= SEE_S) connect(L, L.want, now); }
 /** let it go (finish, discard, BACK): the laptop or the Wahoo app may take it then */
 export function stop(L) {
   if (L.st === LST.SCAN || L.st === LST.LOST) act(L, { k: 'scan', on: false });
@@ -103,7 +112,7 @@ function setup(L, e, now) {
   else L.q = L.pm ? [step('cccd', 'bat', [1, 0]), step('cccd', 'cpm', [1, 0])] : [step('cccd', 'cpm', [1, 0])]; // 1.12.: a power meter's battery first (the last step must work: then ready)
   pump(L, now);
 }
-function ready(L) { L.st = LST.READY; L.ever = true; L.want = L.name; }
+function ready(L) { L.st = LST.READY; L.ever = true; L.want = L.name; L.byHand = false; }
 /** the trainer did not take the last command: say so, ask for control again later, send the target again */
 function refused(L, now) { L.st = LST.REFUSED; L.ctl = false; L.sent = -1; L.gs = G_NONE; L.ctlAt = now + CTL_S; }
 function lost(L, now) { L.st = LST.LOST; L.lostAt = now; L.q = []; L.op = null; L.sent = -1; L.gs = G_NONE; L.ctl = false; L.pw = 0; L.cad = 0; L.crank = null; if (L.cal === 'run') L.cal = 'lost'; }
@@ -118,13 +127,17 @@ export function bleEv(L, now, e) {
   if (!e) return;
   if (e.k === 'found') {
     if (L.st !== LST.SCAN && L.st !== LST.LOST) return;
+    const open = !L.seenAt || now - L.seenAt < SEE_S, old = L.list.map(x => x.name);
     for (const d of e.list || []) {
       if (!d || !d.name || !(L.pm ? d.cps : d.ftms || d.cps)) continue;
-      const o = L.list.find(x => x.name === d.name); if (o) { o.rssi = d.rssi; o.ftms = o.ftms || !!d.ftms; } else L.list.push({ name: d.name, ftms: !!d.ftms, rssi: d.rssi | 0 });
+      const o = L.list.find(x => x.name === d.name); if (L.st === LST.LOST) { if (d.name === L.name) { connect(L, d.name, now); return; } continue; } // only the trainer of this ride, at once
+      if (o) o.ftms = o.ftms || !!d.ftms; /* the signal of the first sight stays: the rows must not swap under the finger */ else L.list.push({ name: d.name, ftms: !!d.ftms, rssi: d.rssi | 0 });
     }
-    L.list.sort((a, b) => b.ftms - a.ftms || b.rssi - a.rssi);
-    const want = L.st === LST.LOST ? L.name : L.want; // lost: only the trainer of this ride; scan: the one used last
-    if (want && L.list.some(x => x.name === want)) connect(L, want, now);
+    if (!L.list.length || L.st !== LST.SCAN) return;
+    if (!L.seenAt) L.seenAt = now;
+    if (open) L.list.sort((a, b) => (b.name === L.want) - (a.name === L.want) || b.ftms - a.ftms || b.rssi - a.rssi); // the one used last on top; later ones go to the end
+    if (old.some((x, i) => L.list[i].name !== x)) L.gen++; // rows already shown moved (Nav.mc builds a new menu)
+    autoGo(L, now);
     return;
   }
   if (e.k === 'conn') { if (L.st === LST.CONN || L.st === LST.LOST) setup(L, e, now); return; }
@@ -153,7 +166,8 @@ function done(L, now, ok) {
 /** every 200 ms: timeouts, the control retry, the reconnect cycle */
 export function linkTick(L, now) {
   if (L.op && now - L.opAt > OP_S) done(L, now, false);
-  if (L.st === LST.CONN && now - L.t0 > CONN_S) { act(L, { k: 'unpair' }); if (L.ever) lost(L, now); else { L.want = ''; scan(L, now); } } // a first connect that hangs: back to the list
+  if (L.st === LST.CONN && now - L.t0 > CONN_S) { act(L, { k: 'unpair' }); if (L.ever) lost(L, now); else { L.byHand = true; scan(L, now); } } // a first connect that hangs: back to the list
+  autoGo(L, now); // 1.15.1
   // FTMS without an indication of the control request (VERIFY on the KICKR Core 2): the writes went through, so take it as control
   if (L.st === LST.SETUP && L.mode === 'ftms' && !L.q.length && !L.op && now - L.setAt > OP_S) { L.ctl = true; ready(L); }
   if (L.st === LST.REFUSED && L.mode === 'ftms' && !L.op && !L.q.length && now >= L.ctlAt) { L.ctlAt = now + CTL_S; L.q = [step('write', 'fcp', [0x00]), step('write', 'fcp', [0x07])]; }

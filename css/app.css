@@ -1247,3 +1247,13 @@ html.rf-lite .wbar { background: rgba(11,11,11,.84); }
 .moresports { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 32px; padding-top: 20px; border-top: 1px solid var(--line); } .moresports a { text-decoration: none; }
 .avatar-modal input[type=range] { accent-color: var(--accent); } .avright .mhead h2 { font-size: 30px; }
 .moreopt:not([open]) > :not(summary) { display: none; }
+
+/* the trainers' names (js/trainernames.js): the known trainers and the inline rename, in Devices, Settings and on the phone */
+.tnh { margin: 14px 0 2px; font-size: 12px; font-weight: 700; color: var(--muted); }
+.tnrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 0; min-height: 44px; }
+.tnrow + .tnrow { border-top: 1px solid var(--line); }
+.tnrow > div { flex: 1; min-width: 0; } .tnrow b { display: block; font-size: 14px; overflow-wrap: anywhere; } .tnrow small { display: block; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.tnform { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+.tnform input { flex: 1; min-width: 0; height: 40px; background: var(--ink-3); border: 1px solid var(--line); border-radius: 8px; padding: 0 12px; color: var(--text); font: inherit; font-size: 16px; }
+.tnform .btn, .tnrow .btn { flex: none; min-height: 40px; }
+.tnform small { flex: 1 1 100%; color: var(--accent); }

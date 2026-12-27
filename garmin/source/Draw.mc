@@ -1300,8 +1300,9 @@ module Draw {
         var start = v == TL_READY || v == TL_REFUSED, py = S * 0.81, ph = S * 0.13, bt = 0.0;
         if (start) { startHint(dc, S, P); pill(dc, c, py, S * 0.42, ph, P.acc); put(dc, c, py, inPill(dc, "START", [SM, XT], S * 0.38, ph), "START", S, P.ink, false, R0); bt = py - ph / 2.0 - G; }
         else { var by = S * 0.82; put(dc, c, by, XT, "BACK: the list", S, P.lbl, false, R0); bt = by - up(dc, XT) - G; }
-        var nf = byInk(dc, [SM, XT], S * 0.1), ny = below(dc, S * 0.34, nf, S * 0.4); put(dc, c, ny, nf, L.name, (S * 0.74).toNumber(), P.fg, true, R0);
-        var a0 = first(a), af = topFont(dc, a0, [ME, SM, XT], (S * 0.8).toNumber(), S * 0.13, ny + dn(dc, nf, L.name), S * 0.52), ay = below(dc, ny + dn(dc, nf, L.name), af, S * 0.52);
+        var ln = F.nickOf(L.name); // 1.15.1
+        var nf = byInk(dc, [SM, XT], S * 0.1), ny = below(dc, S * 0.34, nf, S * 0.4); put(dc, c, ny, nf, ln, (S * 0.74).toNumber(), P.fg, true, R0);
+        var a0 = first(a), af = topFont(dc, a0, [ME, SM, XT], (S * 0.8).toNumber(), S * 0.13, ny + dn(dc, nf, ln), S * 0.52), ay = below(dc, ny + dn(dc, nf, ln), af, S * 0.52);
         put(dc, c, ay, af, a, (S * 0.8).toNumber(), col, false, R0);
         var yb = ay + dn(dc, af, a0), lines = [b, d] as Array<String>;
         for (var i = 0; i < 2; i++) {
@@ -2559,8 +2560,8 @@ module Draw {
             return km + (cl > 0 ? ", " + cl.toString() + " m up|" + km : "");
         }
         if (s == S_HIST) { var h = F.hist; return i >= 0 && i < h.size() ? F.histSub(h[i] as Array) : null; }
-        if (s == S_TSCAN) { var L = F.link; return i >= L.list.size() ? "Ride without a trainer|No trainer" : (L.list[i]["ftms"] == true ? "Smart trainer, ERG|Smart trainer" : "Power only, no ERG|Power only"); }
-        if (s == S_PSCAN) { return i >= F.pm.list.size() ? "Ride without power|No power" : "Power meter, START connects|Power meter"; }
+        if (s == S_TSCAN) { return tscanSub(F, i); }
+        if (s == S_PSCAN) { return i >= F.pm.list.size() ? "Ride without power|No power" : (F.pm.want.equals(F.pm.list[i]["name"]) ? "Last used, START connects|Last used" : "Power meter, START connects|Power meter"); }
         if (s == S_TPICK) { return F.tSub(i); }
         if (s == S_SUPP) { // 1.15.0
             var Q = F.rr;
@@ -2577,6 +2578,23 @@ module Draw {
         if (s == S_TODAY) { var e = F.todayOf(F.dsp); return e != null && i == 0 ? F.daySub(e) : null; } // 1.14.0: a name
         if (s == S_HOME) { var k = F.homeItems(); return i >= 0 && i < k.size() ? F.homeSub(k[i] as String) : null; } // 1.14.0: today's entry / Pair with phone
         return null;
+    }
+    // js: btSub(n) (1.15.1): a Bluetooth name as a sub line: a long one also as its last words, up to 16 characters (its number tells two of
+    // a kind apart)
+    function btSub(n as String) as String {
+        var m = n.length();
+        if (m <= 17) { return n; }
+        var t = n.substring(m - 16, m) as String, i = t.find(" ");
+        return n + "|" + (i != null && i < 15 ? t.substring(i + 1, 16) as String : t);
+    }
+    // js: tscanSub(F, i) (1.15.1): a trainer's row: with a name of the account's its Bluetooth name, the one used last marked, else what it can do
+    function tscanSub(F as Flow, i as Number) as String {
+        var L = F.link;
+        if (i < 0 || i >= L.list.size()) { return "Ride without a trainer|No trainer"; }
+        var x = L.list[i], n = strOf(x["name"]), u = n.equals(L.want), f = x["ftms"] == true;
+        if (!F.nickOf(n).equals(n)) { return u ? "Last used, " + n + "|" + btSub(n) : btSub(n); }
+        if (u) { return f ? "Last used, ERG|Last used" : "Last used, no ERG|Last used"; }
+        return f ? "Smart trainer, ERG|Smart trainer" : "Power only, no ERG|Power only";
     }
     // row i's sport icon (Draw.icon's keys) or null
     function iconOf(F as Flow, i as Number) as String or Null {

@@ -26,7 +26,7 @@
 import { compact, defaults, FIELDS, TOP, FUEL_DEF, LAY_VER, labelOf } from './watchfields.js';
 /** 1.12.2: the twin draws what the next watch app draws (6 fields, the map screen, swim): the config in that version's form */
 export const NEXT_VER = LAY_VER.join('.');
-import { newLink, scan as tScan, connect as tConnect, stop as tStop, setTarget, bleEv, linkTick, live, hasCad, shown, newRide, nextTarget, newBlock, rideSec, rideSum, rideBody, W_START, W_MIN, W_MAX, W_PAUSE,
+import { newLink, scan as tScan, choose as lChoose, stop as tStop, setTarget, bleEv, linkTick, live, hasCad, shown, newRide, nextTarget, newBlock, rideSec, rideSum, rideBody, W_START, W_MIN, W_MAX, W_PAUSE,
   newWk, wkAt, wkTarget, wkTune, nextBy, wkLeft, wkEasy, wkFallback, WK_FB_ID, wkRec, wkClose, rideReport, hrZones, wkSkip, wkDur, calOn, calStart, wkStSec, wkBody, wkPos, wkPlat, WK_WARM, WK_COOL, setGrade, setBike } from './watchtrainer.js';
 import { newProf, newRr, rrSec, rrMode, rrNext, rrIx, rrAt, rrName, rrSum, rrBody, RM_AUTO, RE_STAGE, RE_FINISH, RE_EMPTY } from './watchroute.js'; // 1.15.0: the route ride
 export const SCR = { HOME: 'home', START: 'start', SMODE: 'smode', PICK: 'pick', SET: 'set', REST: 'rest', MENU: 'menu', SUM: 'sum', PAIR: 'pair', GLANCE: 'glance',
@@ -85,7 +85,7 @@ export const FREE_SESS = 'Free session', AREAS = ['Push', 'Pull', 'Legs', 'Core'
 export const SMODE_SEL = 1;
 export const AREA_DONE = 'Done', AREA_SKIP = 'Skip', AREA_Q = 'What did you train?';
 /** shown in the menu title on the watch and in the preview, so the user can tell which file is on the watch; raise it with every watch file (garmin/source/Flow.mc VERSION) */
-export const VERSION = '1.15.0';
+export const VERSION = '1.15.1';
 /** BACK from the exercise list once sets are logged: nothing is lost without a second step */
 export const END_ROWS = ['Keep training', 'Finish & save', 'Discard'];
 /** 23.11.: every list in screen fractions (watchsim list / tapAt, garmin Draw.list / FlowDelegate.onTap): title, counter, rows [offset, y]
@@ -732,6 +732,8 @@ export const tRows = F => { const r = []; rides(F).forEach((w, i) => { if (catOf
 export const WK_DONE_S = 30;
 /** a new config from the phone (GET /api/watch/config); a running recording keeps its pages */
 export function setConfig(F, cfg) { F.lc = null; if (cfg && cfg.run && cfg.ride && cfg.other) F.cfg = cfg; }
+/** 1.15.1: the account's name for the trainer with the Bluetooth name n (config "tn", js/trainernames.js), else n itself */
+export const nickOf = (F, n) => { const t = F.cfg.tn; return t && Object.hasOwn(t, n) && typeof t[n] === 'string' && t[n] ? t[n] : n; };
 
 /* ---- run, ride and the other sports: data pages, route page, laps, pause, segment popup ---- */
 /** the sport's settings: { p: pages, map, seg, pause, vib } (1.13.4: an older config's "lap" is ignored) (other: pages only, no route, no segments) */
@@ -808,7 +810,7 @@ function onPScan(F, ev, now, arg) {
     if (!n) { if (ev === 'start' || ev === 'tap') pSkip(F, now); return; } // nothing found yet: the SKIP pill
     if (ev === 'scroll') { F.sel = clamp(F.sel + Math.round(+arg || 0), 0, n); return; }
     if (ev === 'up') F.sel = (F.sel + n) % (n + 1); else if (ev === 'down') F.sel = (F.sel + 1) % (n + 1);
-    else if (ev === 'start' || ev === 'tap' || ev === 'item') { const i = clamp(ev === 'item' ? arg | 0 : F.sel, 0, n); if (i >= n) pSkip(F, now); else tConnect(L, L.list[i].name, now); }
+    else if (ev === 'start' || ev === 'tap' || ev === 'item') { const i = clamp(ev === 'item' ? arg | 0 : F.sel, 0, n); if (i >= n) pSkip(F, now); else lChoose(L, L.list[i].name, now); }
     return;
   }
   if (F.pcal && !pcalShown(F, now)) F.pcal = ''; // the link went meanwhile: its own screen
@@ -816,7 +818,7 @@ function onPScan(F, ev, now, arg) {
   const cal = v === 'ready' && calOn(L);
   if ((ev === 'up' || ev === 'down') && cal) F.pcs = 1 - F.pcs; // 1.13.5: UP / DOWN: the pill NEXT <-> CALIBRATE
   else if (ev === 'start' || ev === 'tap') { if (v === 'ready' && cal && F.pcs === 1) F.pcal = 'ask'; else if (v === 'ready') tHr(F, now, 'ready'); else if (v === 'conn' || v === 'lost') pSkip(F, now); } // NEXT; connecting: SKIP
-  else if (ev === 'back') { tStop(L); L.want = ''; tScan(L, now); F.sel = 0; F.pcs = 0; } // cancel: the list, no automatic connect this time
+  else if (ev === 'back') { tStop(L); L.byHand = true; tScan(L, now); F.sel = 0; F.pcs = 0; } // cancel: the list, no automatic connect this time
 }
 /* ---- 1.13.5 (the owner: a Stages left crank): the power meter's calibration on PSCAN, connected on the app's own link (not with the
  *      watch's own meter: spwOn shows NEXT only). UP / DOWN turn the pill between NEXT and CALIBRATE (one pill where START acts, the
@@ -1090,7 +1092,10 @@ function tResume(F, now) { F.tr.st = 'run'; if (F.rr) setGrade(F.link, F.rr.fg /
 function tFinish(F, now) {
   const R = F.tr; if (!R.t) { tDiscard(F); return; }
   const W = F.wkSum; if (W) wkClose(W); // 27.11.4: the workout's numbers stay for the summary (also once it is over: wkEnd)
-  F.wk = null; F.wkSum = null; F.wkDone = 0; const sum = rideSum(R); F.tbody = rideBody(R, sum, F.newId(), now); if (W) wkBody(F.tbody, W); F.tsum = rideReport({ ...sum, name: F.link.name }, R, W);
+  F.wk = null; F.wkSum = null; F.wkDone = 0; const sum = rideSum(R); F.tbody = rideBody(R, sum, F.newId(), now); if (W) wkBody(F.tbody, W); F.tsum = rideReport({ ...sum, name: nickOf(F, F.link.name) }, R, W);
+  // 1.15.1: the trainer's Bluetooth name for the account's list, only to a server that knows the key (its config has "tn"): an older one
+  // refuses unknown keys and the ride would be lost
+  if (F.link.ever && F.cfg.tn) F.tbody.tr = F.link.name;
   if (F.rr) { const q = rrSum(F.rr, R.t); rrBody(F.tbody, q); F.tsum.rr = q; F.rr = null; } // 1.15.0: the route's numbers
   F.out.push({ k: 'saveAct', sum: { sp: 'trainer', ...sum } }, { k: 'trainer' }, { k: 'hist', w: 'tr' }); tStop(F.link); F.tr = null; F.sel = 0; F.scr = SCR.TSUM; F.cues.push('done');
 }
@@ -1108,14 +1113,14 @@ function onTScan(F, ev, now, arg) {
     if (ev === 'back') { tStop(L); F.tgo = false; tPick(F, now); return; } // 1.14.1: the choice again, the one made focused
     if (!n) { if (m === 0 && (ev === 'start' || ev === 'tap')) tSkip(F, now); return; }
     if (ev === 'up') F.sel = (F.sel + m) % (m + 1); else if (ev === 'down') F.sel = (F.sel + 1) % (m + 1);
-    else if (ev === 'start' || ev === 'tap' || ev === 'item') { const i = clamp(ev === 'item' ? arg | 0 : F.sel, 0, m); if (i >= n) tSkip(F, now); else { F.tgo = true; tConnect(L, L.list[i].name, now); } }
+    else if (ev === 'start' || ev === 'tap' || ev === 'item') { const i = clamp(ev === 'item' ? arg | 0 : F.sel, 0, m); if (i >= n) tSkip(F, now); else { F.tgo = true; lChoose(L, L.list[i].name, now); } }
     return;
   }
   // 1.14.1: connected (or refused: ride anyway, the power is recorded), START (a tap, UP / DOWN) = the heart rate step, then the ride
   // with the choice (F.tw); a ready trainer goes on by itself once (tAuto)
   const go = v === 'ready' || v === 'refused';
   if (ev === 'start' || ev === 'tap' || ev === 'up' || ev === 'down') { if (go) { F.tgo = false; tHr(F, now, 'trec'); } }
-  else if (ev === 'back') { tStop(L); L.want = ''; F.tgo = false; tScan(L, now); F.sel = 0; } // cancel: back to the list, no automatic connect this time (the choice stays)
+  else if (ev === 'back') { tStop(L); L.byHand = true; F.tgo = false; tScan(L, now); F.sel = 0; } // cancel: back to the list, no automatic connect this time (the choice stays)
 }
 /* ---- 27.11.2: the heart rate step (THR), 27.11.7: between the connected trainer and the choice (TPICK). A watch app cannot pair a strap (the watch's own Sensors menu
  *      does), so the step only waits for a heart rate: one that came in the last HR_LIVE_S seconds is shown HR_SHOW_S seconds, then
@@ -1416,7 +1421,7 @@ function listBuild(F) {
   if (s === SCR.SAVEQ) return F.saveq ? F.saveq.rows : [];
   if (s === SCR.PAUSE) return F.pz && F.pz.conf ? PAUSE_CONF : pauseRows(F);
   if (s === SCR.SUPP) return suppRows(F);
-  if (s === SCR.TSCAN) return F.link.list.length ? [...F.link.list.map(x => x.name), ...(tSkipOn(F) ? [SKIP] : [])] : []; // 1.12.: Skip last
+  if (s === SCR.TSCAN) return F.link.list.length ? [...F.link.list.map(x => nickOf(F, x.name)), ...(tSkipOn(F) ? [SKIP] : [])] : []; // 1.12.: Skip last
   if (s === SCR.PSCAN) return F.pm.list.length ? [...F.pm.list.map(x => x.name), SKIP] : [];
   if (s === SCR.HIST) return F.hist.map(histLab);
   if (s === SCR.TPICK) { const l = rides(F), e = todayOf(F, 'trainer'); return F.tlev === 0 ? [...(e ? [dayLab(F, e)] : []), FREE_RIDE, ROUTE_ROW, TRAINING] : F.tlev === T_RT ? (F.routes || []).map(r => r.name) : F.tlev === 1 ? tCats(F).map(catName) : tRows(F).map(i => l[i].n); }

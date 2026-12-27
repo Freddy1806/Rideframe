@@ -153,6 +153,7 @@ function settings() {
       : '<p class="phint">Sign in to see which friends are riding right now and to show up for them.</p>'}
       <h3 class="ksec">Devices</h3>
       <a class="hrow hlink" href="pure.html#sensors" id="tDev"><div><b>Indoor trainer: Sensors</b><small>Trainer, heart rate, Zwift Click</small></div><i>›</i></a>
+      <div id="tNames"></div>
       <details class="tinfo"><summary>Zwift Click v2 drops out?</summary><p class="phint">Open it in the Zwift app once a day, or it drops after a minute.</p></details>
       <a class="hrow hlink" href="remote.html?auto" id="tRemote"><div><b>Remote</b><small>Control RIDEFRAME on your laptop with this phone</small></div><i>›</i></a>
       <h3 class="ksec" id="tWatchSec">Watch</h3>
@@ -191,6 +192,9 @@ function settings() {
     s.querySelectorAll('[data-th]').forEach(b => b.onclick = () => { S.theme = b.dataset.th; applyTheme(S, null); save(); draw(); });
     $('#tMc', s).onchange = e => { S.oneColor = !e.target.checked; save(); draw(); render(); };
     s.querySelectorAll('[data-ac]').forEach(b => b.onclick = () => { S.accent = b.dataset.ac; applyTheme(S, null); save(); draw(); render(); });
+    // 27.12.: the known trainers (connected on this phone, or reported by the watch), each with a name of the rider's
+    import('./trainernames.js').then(m => { const show = () => { const el = $('#tNames', s); if (!el) return; const k = m.knownRows(); el.innerHTML = k ? `<div class="tnh">Known trainers</div><div class="tnlist">${k}</div>` : ''; m.wireNames(el, show); };
+      if (!draw.names) { draw.names = true; m.endRename(); m.syncTrainers().then(ch => { if (ch && !m.renaming()) show(); }); } show(); }).catch(() => {});
     import('./watchpair.js').then(m => m.watchRow($('#tWatch', s), async () => { s.remove(); watchAsk = 0; const a = await import('./account.js'); await a.accountModal({ settings: S }, async () => { await load(); render(); }); })).catch(() => {});
     import('./watchcfg.js').then(m => m.cfgRow($('#tWcfg', s))).catch(() => {}); // Watch screens & workouts (signed in only)
     import('./mcplink.js').then(m => m.mcpRow($('#tMcp', s))).catch(() => {}); // Claude connector (signed in only, tools/mcp-api.mjs)

@@ -52,6 +52,12 @@ function trainer(st, o = {}) {
   F.scr = SCR.TSCAN; F.sel = 0;
   return F;
 }
+/** 1.15.1: two trainers and a third with names of the account's (16 characters, wide letters), a long Bluetooth name (23), the first used last */
+const LONG_BT = 'Wahoo KICKR CORE 2 5A1F';
+function nicked(st) {
+  const F = trainer(st), L = F.link; F.cfg = { ...F.cfg, tn: { [LONG_BT]: 'WWWWWWWWWWWWWWWW', 'KICKR CORE 2 9C3E': "Papa's trainer" } };
+  L.list = [{ name: LONG_BT, ftms: true }, { name: 'KICKR CORE 2 9C3E', ftms: true }, { name: 'Tacx Neo 2T', ftms: true }]; L.want = L.name = LONG_BT; return F;
+}
 function ride(o = {}) {
   const F = trainer('ready', o); const R = F.tr = newRide(NOW - 5025, 1000);
   Object.assign(R, { t: 5025, tgt: o.tgt || 1000, step: 25, pg: o.pg ? o.pg + 1 : 0, st: 'run', pwSum: 1250 * 5025, pwMax: 1888, kj: 6281, np4: 1250 ** 4 * 10, npN: 10, cadSum: 120 * 5025, cadN: 5025, hrSum: 188 * 5025, hrN: 5025, hrMax: 199, bT0: 25, bSum: 1250 * 5000, bN: 5000 });
@@ -230,6 +236,9 @@ export const SCENES = [
   ['tscan-empty', 'Trainer: searching', () => ({ F: trainer('scan', { empty: true }) })],
   ['tscan-list', 'Trainer: list', () => { const F = trainer('scan'); F.sel = 1; return { F }; }],
   ['tscan-conn', 'Trainer: connecting', () => ({ F: trainer('conn') })],
+  ...[0, 1, 2, 3].map(i => ['tscan-names' + i, 'Trainer: list with the account\'s names, row ' + (i + 1), () => { const F = nicked('scan'); F.sel = i; return { F }; }]),
+  ['tscan-names-ready', 'Trainer: connected, its name (16 wide characters)', () => ({ F: nicked('ready') })],
+  ['tscan-names-conn', 'Trainer: connecting, its name', () => ({ F: nicked('conn') })],
   ['tscan-ready', 'Trainer: connected', () => ({ F: trainer('ready', { ctl: false }) })],
   ['tscan-refused', 'Trainer: refuses control', () => ({ F: trainer('refused') })],
   ['tscan-lost', 'Trainer: lost', () => ({ F: trainer('lost', { ever: true }) })],

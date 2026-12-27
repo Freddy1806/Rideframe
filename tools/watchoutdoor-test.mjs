@@ -49,7 +49,7 @@ test('1.14.0 today: the trainer\'s choice has today\'s workout as its first row;
   ev(F, K, null, 1000, 'start'); assert.equal(F.scr, SCR.TPICK, 'Indoor trainer (on top today): its choice at once'); assert.equal(shown(F.link), 'off', 'no radio while choosing');
   assert.deepEqual(listItems(F), ["Today's workout", FREE_RIDE, ROUTE_ROW, TRAINING]); assert.equal(F.sel, 0, 'selected'); assert.equal(tSub(F, 0), '58 min · 4 x 8 min Threshold'); assert.equal(tSub(F, 1), T_FREE_SUB);
   ev(F, K, null, 1005, ['item', 3]); assert.equal(F.tlev, 1, 'Training'); ev(F, K, null, 1005, 'back'); assert.equal(F.tlev, 0); assert.equal(F.sel, 3, 'back on Training');
-  ev(F, K, null, 1005, ['item', 0]); assert.ok(['conn', 'ready'].includes(shown(F.link)), 'today\'s workout chosen: the trainer, the one used last connects by itself');
+  ev(F, K, null, 1002, ['item', 0]); assert.equal(shown(F.link), 'scan', '1.15.1: looks around first'); ev(F, K, null, 1005, 'tick'); assert.ok(['conn', 'ready'].includes(shown(F.link)), 'today\'s workout chosen: the trainer, the one used last connects by itself');
   handle(F, 'tick', 1005 + OP_S + .5); radio(F, K, null, 1005 + OP_S + .5); assert.equal(shown(F.link), 'ready'); assert.equal(F.scr, SCR.THR, 'no stop on the trainer step: the heart rate');
   ev(F, K, null, 1010, 'back'); assert.equal(F.scr, SCR.TSCAN, 'BACK: the trainer, connected'); ev(F, K, null, 1010, 'back'); assert.equal(shown(F.link), 'scan', 'BACK: cancelled, the list');
   ev(F, K, null, 1010, 'back'); assert.equal(F.scr, SCR.TPICK, 'BACK: the choice'); assert.equal(F.tlev, 0); assert.equal(F.sel, 0, 'today\'s workout focused');
@@ -69,9 +69,10 @@ test('today: a ride goes to the power meter step, a run to READY, strength to it
   const D = fl(); setToday(D, { id: 'r', n: 'Easy run', sp: 'run', min: 40 }, []); ev(D, null, null, 1000, 'start', 'down', 'down'); assert.equal(D.sel, 0, 'UP / DOWN wrap over the two rows');
 });
 
-test('power meter step: the one used last connects (NEXT), the heart rate step, READY; its power and battery in the ride', () => {
+test('power meter step: two around: the one used last on top, chosen by the rider (NEXT), the heart rate step, READY; its power and battery in the ride', () => {
   const M = pmK(), F = fl({ last: 'ride', pm: 'Assioma DUO 1A2B' });
-  ev(F, null, M, 1000, 'start'); assert.equal(F.scr, SCR.PSCAN); assert.equal(shown(F.pm), 'ready', 'seen in the scan: connected');
+  ev(F, null, M, 990, 'start'); ev(F, null, M, 1000, 'tick'); assert.equal(F.scr, SCR.PSCAN); assert.equal(shown(F.pm), 'scan', '1.15.1: a second one around: nothing by itself'); assert.equal(listItems(F)[0], 'Assioma DUO 1A2B', 'the one used last on top');
+  ev(F, null, M, 1000, 'start'); assert.equal(shown(F.pm), 'ready');
   assert.deepEqual(M.sub, { bat: 1, cpm: 1 }, 'battery and Cycling Power notified, nothing written'); assert.deepEqual(M.writes, []);
   handle(F, 'pble', 1000, { k: 'ind', ch: 'bat', v: [64] }); assert.equal(F.pm.batt, 64);
   ev(F, null, M, 1001, 'start'); assert.equal(F.scr, SCR.THR); assert.equal(F.hrTo, 'ready');
@@ -103,10 +104,10 @@ test('1.12.1 power meter from the watch\'s own Sensors menu (spw): preferred, th
   ev(F, null, M, 1001, 'start', 'start'); assert.equal(F.scr, SCR.READY); ev(F, null, M, 1001, 'start'); assert.equal(F.scr, SCR.REC);
   handle(F, 'sample', 1002, { dt: 1, v: 9, hr: 150, pw: 244, cad: 88 }); assert.equal(F.rec.pw, 244, 'the sample\'s power (the watch records it natively)'); assert.equal(fieldText('pmBatt', F.rec, 1002), '--');
   // the own link connected first, then the watch's power comes: the own one is let go
-  const G = fl({ last: 'ride', pm: 'Assioma DUO 1A2B' }), M2 = pmK(); ev(G, null, M2, 1000, 'start'); assert.equal(shown(G.pm), 'ready');
+  const G = fl({ last: 'ride', pm: 'Assioma DUO 1A2B' }), M2 = fakeKickr({ name: 'Assioma DUO 1A2B', ftms: false }); ev(G, null, M2, 997, 'start'); ev(G, null, M2, 1000, 'tick'); assert.equal(shown(G.pm), 'ready');
   handle(G, 'spw', 1001, 200); radio(G, null, M2, 1001); assert.equal(shown(G.pm), 'off'); assert.ok(!M2.paired, 'unpaired');
   // the watch's power gone (null, or no value for SPW_S): the own scan
-  handle(G, 'spw', 1002, null); radio(G, null, M2, 1002); assert.ok(!spwOn(G, 1002)); assert.equal(shown(G.pm), 'ready', 'scanned again, the one used last connected');
+  handle(G, 'spw', 1002, null); radio(G, null, M2, 1002); ev(G, null, M2, 1005, 'tick'); assert.ok(!spwOn(G, 1002)); assert.equal(shown(G.pm), 'ready', 'scanned again, the one used last connected');
   const H = fl({ last: 'ride' }); handle(H, 'spw', 1000, 150); ev(H, null, null, 1000, 'start'); assert.equal(shown(H.pm), 'off');
   handle(H, 'tick', 1000 + SPW_S + 1); assert.equal(shown(H.pm), 'scan', 'stale: searching');
 });

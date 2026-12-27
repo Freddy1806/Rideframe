@@ -24,6 +24,7 @@ const T_CONN_S = 12;     // connecting without a connection
 const T_REPAIR_S = 15;   // lost: pair again from a new scan this often
 const T_CTL_S = 5;       // refused: ask for control again this often
 const T_DATA_S = 3;      // the trainer silent longer: 0 W, 0 rpm
+const T_SEE_S = 3;       // 1.15.1 (js SEE_S): the look around after the first trainer seen, before the one used last may connect by itself
 const T_SER_DT = 10;     // the upload's series: one value per 10 s, at most 240, then two become one
 const T_SER_MAX = 240;
 // 27.11.4 (js BEST_N, IV_SKIP, HRR_S, REC_NONE): the summary's numbers, kept second by second (a 4 h ride is 14400 seconds; nothing is scanned
@@ -63,9 +64,14 @@ const CAL_ASK_D = 9;     // Draw.pscanScr only: the prompt (Flow.pcal PC_ASK), d
 
 class TLink {
     var st as Number = TL_OFF;
-    var list as Array<Dictionary> = [] as Array<Dictionary>;   // [{ "name", "ftms" (Boolean), "rssi" }], FTMS first, then by signal
+    var list as Array<Dictionary> = [] as Array<Dictionary>;   // [{ "name", "ftms" (Boolean), "rssi" }], the one used last, then FTMS, then by signal
     var name as String = "";
-    var want as String = "";      // the trainer used last: connected by itself when the scan sees it
+    var want as String = "";      // the trainer used last: connected by itself when it is the only one around (autoGo)
+    // 1.15.1 (js L.byHand, L.seenAt, L.gen): the rider chooses (a row chosen, BACK, a connect that failed): nothing connects by itself until
+    // a trainer was ready; when this scan saw its first trainer (0 = none yet); + 1 when rows already shown moved (Nav builds a new menu)
+    var byHand as Boolean = false;
+    var seenAt as Number = 0;
+    var gen as Number = 0;
     var mode as Number = TM_NONE;
     var ever as Boolean = false;  // it was ready once in this session: a drop is "lost, reconnecting"
     var q as Array<Dictionary> = [] as Array<Dictionary>;      // setup steps { "k" => "cccd" | "write", "ch", "v" }
@@ -107,9 +113,17 @@ class TLink {
 
     function a(d as Dictionary) as Void { act.add(d); }
     // js: scan(L, now)
-    function scan(now as Number) as Void { st = TL_SCAN; list = [] as Array<Dictionary>; t0 = now; a({ "k" => "scan", "on" => true }); }
+    function scan(now as Number) as Void { st = TL_SCAN; list = [] as Array<Dictionary>; seenAt = 0; t0 = now; a({ "k" => "scan", "on" => true }); }
     // js: connect(L, name, now)
     function connect(n as String, now as Number) as Void { a({ "k" => "scan", "on" => false }); a({ "k" => "pair", "name" => n }); name = n; st = TL_CONN; t0 = now; }
+    // js: choose(L, name, now) (1.15.1): the rider's own choice: if it does not connect, no other trainer does by itself
+    function choose(n as String, now as Number) as Void { byHand = true; connect(n, now); }
+    /* 1.15.1 (js autoGo): two trainers in one room, a laptop on the rider's own: the watch took "the one used last" as soon as it saw it, the
+     * laptop's (a trainer takes several connections). So: only when T_SEE_S after the first one seen it is the ONLY one around */
+    function autoGo(now as Number) as Void {
+        if (st != TL_SCAN || byHand || want.length() == 0 || list.size() != 1 || now - seenAt < T_SEE_S) { return; }
+        if (want.equals(list[0]["name"])) { connect(want, now); }
+    }
     // js: stop(L): let it go (finish, discard, BACK); the laptop or the Wahoo app may take it then
     function stop() as Void {
         if (st == TL_SCAN || st == TL_LOST) { a({ "k" => "scan", "on" => false }); }
@@ -187,7 +201,7 @@ class TLink {
         else { q = [step("cccd", "cpm", [1, 0])] as Array<Dictionary>; }
         pump(now);
     }
-    function ready() as Void { st = TL_READY; ever = true; want = name; }
+    function ready() as Void { st = TL_READY; ever = true; want = name; byHand = false; }
     // js: refused(L, now): say so, ask for control again later, send the target again
     function refused(now as Number) as Void { st = TL_REFUSED; ctl = false; sent = -1; gs = G_NONE; ctlAt = now + T_CTL_S; }
     function lost(now as Number) as Void { st = TL_LOST; lostAt = now; q = [] as Array<Dictionary>; op = null; sent = -1; gs = G_NONE; ctl = false; pw = 0; cad = 0; crRevs = -1; if (cal == CAL_RUN) { cal = CAL_LOST; } }
@@ -197,7 +211,7 @@ class TLink {
         var k = strOf(e["k"]);
         if (k.equals("found")) {
             if (st != TL_SCAN && st != TL_LOST) { return; }
-            var l = arrOf(e["list"]);
+            var l = arrOf(e["list"]), open = seenAt == 0 || now - seenAt < T_SEE_S, old = list.slice(0, list.size()) as Array<Dictionary>;
             for (var i = 0; i < l.size(); i++) {
                 var d = l[i];
                 if (!(d instanceof Dictionary)) { continue; }
@@ -205,12 +219,15 @@ class TLink {
                 if (n.length() == 0 || !(isPm ? d["cps"] == true : (f || d["cps"] == true))) { continue; }
                 var o = null;
                 for (var j = 0; j < list.size(); j++) { if (n.equals(list[j]["name"])) { o = list[j]; } }
-                if (o != null) { o["rssi"] = numOf(d["rssi"]); if (f) { o["ftms"] = true; } }
+                if (st == TL_LOST) { if (n.equals(name)) { connect(n, now); return; } continue; } // only the trainer of this ride, at once
+                if (o != null) { if (f) { o["ftms"] = true; } } // the signal of the first sight stays: the rows must not swap under the finger
                 else { list.add({ "name" => n, "ftms" => f, "rssi" => numOf(d["rssi"]) }); }
             }
-            sortList();
-            var w = st == TL_LOST ? name : want; // lost: only the trainer of this ride; scan: the one used last
-            if (w.length() > 0) { for (var j = 0; j < list.size(); j++) { if (w.equals(list[j]["name"])) { connect(w, now); return; } } }
+            if (list.size() == 0 || st != TL_SCAN) { return; }
+            if (seenAt == 0) { seenAt = now; }
+            if (open) { sortList(); } // later ones go to the end
+            for (var i = 0; i < old.size(); i++) { if (!strOf(old[i]["name"]).equals(strOf(list[i]["name"]))) { gen++; break; } }
+            autoGo(now);
             return;
         }
         if (k.equals("conn")) { if (st == TL_CONN || st == TL_LOST) { setup(e, now); } return; }
@@ -267,7 +284,7 @@ class TLink {
         if (r == 0x01) { calOff = v.size() >= 5 ? s16(v, 3) : null; calEnd(CAL_OK); }
         else { calEnd(r == 0x02 ? CAL_NO : CAL_FAIL); }
     }
-    // FTMS first, then the strongest signal (a small insertion sort: a few devices)
+    // 1.15.1: the one used last, then FTMS, then the strongest signal (a small insertion sort: a few devices)
     function sortList() as Void {
         for (var i = 1; i < list.size(); i++) {
             var x = list[i], j = i - 1;
@@ -276,6 +293,8 @@ class TLink {
         }
     }
     function better(x as Dictionary, y as Dictionary) as Boolean {
+        var ux = want.equals(x["name"]), uy = want.equals(y["name"]); // want "" is no name
+        if (ux != uy) { return ux; }
         var fx = x["ftms"] == true, fy = y["ftms"] == true;
         if (fx != fy) { return fx; }
         return numOf(x["rssi"]) > numOf(y["rssi"]);
@@ -297,7 +316,8 @@ class TLink {
     // js: linkTick(L, now): every 200 ms: timeouts, the control retry, the reconnect cycle
     function tick(now as Number) as Void {
         if (op != null && now - opAt > T_OP_S) { done(now, false); }
-        if (st == TL_CONN && now - t0 > T_CONN_S) { a({ "k" => "unpair" }); if (ever) { lost(now); } else { want = ""; scan(now); } }
+        if (st == TL_CONN && now - t0 > T_CONN_S) { a({ "k" => "unpair" }); if (ever) { lost(now); } else { byHand = true; scan(now); } }
+        autoGo(now); // 1.15.1
         // FTMS without an indication of the control request (VERIFY on the KICKR Core 2): the writes went through, so take it as control
         if (st == TL_SETUP && mode == TM_FTMS && q.size() == 0 && op == null && now - setAt > T_OP_S) { ctl = true; ready(); }
         if (st == TL_REFUSED && mode == TM_FTMS && op == null && q.size() == 0 && now >= ctlAt) {

@@ -7,6 +7,7 @@
 // button; no browser dialogs. Power source (Freddy 18.11. 11:34): trainer control, or a power meter only (pedals / crank,
 // Cycling Power Service) as pure data source while another app runs the trainer: never both, no ERG, no gradient then. The pure part (choices, which mode is on) is tested in Node (tools/ridesetup-test.mjs).
 import { esc } from './util.js';
+import { trainerName } from './trainernames.js';
 import { allWorkouts, workoutDuration, workoutSVG, setFtp, fmtAdj, rideCat } from './workouts.js';
 
 if (typeof document !== 'undefined' && !document.querySelector('link[data-rs]')) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'css/ridesetup.css'; l.dataset.rs = '1'; document.head.append(l); }
@@ -102,7 +103,7 @@ const press = (on, extra = '') => `aria-pressed="${on}"${on ? ' class="rsopt on"
 /* ---------------- the pause sheets' shared parts (js/ridemenus.js uses them too; owner 27.11.: one look for every sheet) ---------------- */
 /** the one line about the devices (pause menu hint, Workout & mode): long = "Trainer: KICKR ✓ · Heart rate: not connected" */
 export function devLine(t = {}, h = {}, long = false) {
-  const tr = t.connected ? `${t.device?.name || (t.pmOnly ? 'Power meter' : 'Trainer')} ✓` : t.rejoining ? 'reconnecting …' : 'not connected';
+  const tr = t.connected ? `${trainerName(t.device?.name, t.pmOnly ? 'Power meter' : 'Trainer')} ✓` : t.rejoining ? 'reconnecting …' : 'not connected';
   const hr = h?.connected ? `${h.device?.name || 'Heart rate'} ✓` : h?.rejoining ? 'reconnecting …' : 'not connected';
   if (long) return `${t.pmOnly ? 'Power meter' : 'Trainer'}: ${tr} · Heart rate: ${hr}`;
   return `${t.connected ? tr : (t.pmOnly ? 'power meter ' : 'trainer ') + tr} · ${h?.connected ? hr : 'heart rate ' + hr}`;

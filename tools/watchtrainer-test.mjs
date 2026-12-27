@@ -5,8 +5,8 @@
 // Usage: node --test tools/watchtrainer-test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newFlow, handle, SCR, homeItems, listItems, PAUSE_ROWS, PAUSE_CONF, wkRk, RK_WORK, RK_LAST, PRE_LONG, PRE_MIN } from '../js/watchflow.js';
-import { newLink, bleEv, linkTick, setTarget, shown, live, ibd, cpm, newRide, rideSec, rideSum, rideBody, nextTarget, nextStep, W_PAUSE, W_MIN, W_MAX, SER_MAX, CTL_S, REPAIR_S, CONN_S, OP_S } from '../js/watchtrainer.js';
+import { newFlow, handle, SCR, homeItems, listItems, nickOf, PAUSE_ROWS, PAUSE_CONF, wkRk, RK_WORK, RK_LAST, PRE_LONG, PRE_MIN } from '../js/watchflow.js';
+import { newLink, scan, choose, SEE_S, bleEv, linkTick, setTarget, shown, live, ibd, cpm, newRide, rideSec, rideSum, rideBody, nextTarget, nextStep, W_PAUSE, W_MIN, W_MAX, SER_MAX, CTL_S, REPAIR_S, CONN_S, OP_S } from '../js/watchtrainer.js';
 import { fakeKickr } from '../js/watchkickr.js';
 
 let n = 0;
@@ -52,11 +52,13 @@ test('1.14.1 the choice first (no radio), then scan list -> connect -> subscribe
 test('the trainer used last connects by itself; a cancel goes back to the list without connecting again', () => {
   const K = fakeKickr(), F = fl({ trainer: 'KICKR CORE 2 5A1F', tgt: 185 });
   ev(F, K, 1000, ['item', homeItems(F).indexOf('trainer')]); assert.equal(F.scr, SCR.TPICK); assert.ok(!K.scanning, '1.14.1: no radio while choosing');
-  ev(F, K, 1000, 'start'); assert.equal(shown(F.link), 'ready', 'seen in the scan: connected at once'); assert.equal(F.scr, SCR.THR, '1.14.1: no stop on the trainer step');
+  ev(F, K, 997, 'start'); assert.equal(shown(F.link), 'scan', '1.15.1: looks around first'); assert.deepEqual(listItems(F), ['KICKR CORE 2 5A1F', 'Skip']);
+  ev(F, K, 999, 'tick'); assert.equal(shown(F.link), 'scan'); ev(F, K, 1000, 'tick'); assert.equal(shown(F.link), 'ready', 'the only one around: connected'); assert.equal(F.scr, SCR.THR, '1.14.1: no stop on the trainer step');
   ev(F, K, 1001, 'back'); assert.equal(F.scr, SCR.TSCAN, 'BACK: the trainer, connected'); assert.equal(shown(F.link), 'ready'); handle(F, 'tick', 1002); assert.equal(F.scr, SCR.TSCAN, 'it does not go on again by itself');
-  ev(F, K, 1002, 'back'); assert.equal(shown(F.link), 'scan'); assert.ok(!K.paired, 'let go'); assert.equal(F.link.want, '');
+  ev(F, K, 1002, 'back'); assert.equal(shown(F.link), 'scan'); assert.ok(!K.paired, 'let go'); ev(F, K, 1002, 'tick');
   assert.deepEqual(listItems(F), ['KICKR CORE 2 5A1F', 'Skip'], 'listed, not connected'); assert.equal(F.tw, 0, 'the choice stays');
-  ev(F, K, 1002, 'start'); assert.equal(F.scr, SCR.THR, 'chosen from the list: on by itself once ready'); ev(F, K, 1002, 'start'); assert.equal(F.tr.tgt, 185, 'the last target');
+  ev(F, K, 1006, 'tick'); assert.equal(shown(F.link), 'scan', 'BACK: the rider chooses, however long it is alone');
+  ev(F, K, 1006, 'start'); assert.equal(F.scr, SCR.THR, 'chosen from the list: on by itself once ready'); ev(F, K, 1006, 'start'); assert.equal(F.tr.tgt, 185, 'the last target');
   const G = fl(); ev(G, K, 1000, ['item', homeItems(G).indexOf('trainer')], ['item', 0]); assert.equal(G.scr, SCR.TSCAN);
   ev(G, K, 1000, 'back'); assert.equal(G.scr, SCR.TPICK, 'BACK on the list: the choice again'); assert.equal(G.sel, 0, 'Free ride focused'); assert.ok(!K.scanning, 'scan off');
   ev(G, K, 1000, 'back'); assert.equal(G.scr, SCR.HOME, 'BACK on the choice: the start list'); assert.equal(homeItems(G)[G.sel], 'trainer');
@@ -312,7 +314,7 @@ test('Monkey C: Trainer.mc TWork / Flow.mc have the JavaScript\'s constants, fun
     assert.deepEqual(mcS, js.s, `the 30 / 15 at FTP ${ftp}: Trainer.mc = js`);
   }
   assert.match(tmc, /"n" => "30\/15, 3 x 13", "c" => "v", "ri" => 3, "ro" => 2/); assert.deepEqual([wkFallback(1).n, wkFallback(1).ri, wkFallback(1).ro], ['30/15, 3 x 13', 3, 2]);
-  assert.match(fmc, new RegExp(`RF_VERSION = "${VERSION.replace(/\./g, '\\.')}"`)); assert.equal(VERSION, '1.15.0');
+  assert.match(fmc, new RegExp(`RF_VERSION = "${VERSION.replace(/\./g, '\\.')}"`)); assert.equal(VERSION, '1.15.1');
 });
 
 test('27.11.2 the heart rate step: a live heart rate goes on after 2 s (1.14.1: to the ride with the choice), none waits, START skips, BACK = the trainer; stale after 15 s', () => {
@@ -733,4 +735,51 @@ test('1.14.0 the steps\' size: labels go first above ST_JSON, then the steps (wk
   for (const f of ['js: wkStSec(', 'js: wkSteps(', 'js: stLen(', 'js: wkBody(', `const ST_JSON = ${ST_JSON};`, 'var lapN as Number = 0;']) assert.ok(mc.includes(f), 'Trainer.mc ' + f);
   for (const f of ['W.stSec(', 'W.toBody(', 'R.lapN++']) assert.ok(fm.includes(f), 'Flow.mc ' + f);
   assert.ok(rm.includes('T.lapN > laps') && rm.includes('ts.addLap()'), 'Recorder.mc: a lap in the FIT at every step boundary');
+});
+
+import { navSub as rowSub } from '../js/watchscreens.js';
+const subOf = (F, i) => rowSub(F, i, null, 260);
+/* ---- 1.15.1 (27.12.): two trainers in one room (the watch took the one the laptop rode), the account's names for them ---- */
+const MINE = 'KICKR CORE 2 5A1F', DAD = 'KICKR CORE 2 9C3E', NICKS = { v: 1, run: {}, ride: {}, tn: { [MINE]: 'Mine', [DAD]: "Papa's trainer" } };
+const two = () => fakeKickr({ name: DAD, others: [{ name: MINE, ftms: true, cps: true, rssi: -80 }] }); // dad's answers, mine (weaker) is seen only
+const seen = (L, now, ...l) => bleEv(L, now, { k: 'found', list: l.map(([name, rssi, ftms = true]) => ({ name, ftms, cps: true, rssi })) });
+const pairs = L => L.act.filter(a => a.k === 'pair').map(a => a.name);
+test('1.15.1 more than one trainer around: nothing connects by itself, the one used last is on top; alone: after SEE_S', () => {
+  const K = two(), F = fl({ trainer: MINE }); ev(F, K, 1000, ['item', homeItems(F).indexOf('trainer')], ['item', 0]);
+  for (let t = 1000; t < 1060; t++) ev(F, K, t, 'tick');
+  assert.equal(shown(F.link), 'scan', 'a minute later still the list'); assert.ok(!K.paired); assert.deepEqual(listItems(F), [MINE, DAD, 'Skip'], 'last used first, though weaker');
+  ev(F, K, 1060, 'down', 'start'); assert.equal(shown(F.link), 'ready'); assert.equal(F.link.name, DAD); assert.equal(F.link.want, DAD, 'now this one is the last used'); assert.equal(F.link.byHand, false);
+  // the second one shows up inside the look around / after it / the only one is another
+  const A = newLink(MINE); scan(A, 100); seen(A, 101, [MINE, -50]); linkTick(A, 101 + SEE_S - 1); assert.equal(A.st, 'scan'); seen(A, 103, [DAD, -40]); linkTick(A, 110); assert.equal(A.st, 'scan'); assert.deepEqual(pairs(A), []);
+  const B = newLink(MINE); scan(B, 100); linkTick(B, 120); seen(B, 121, [MINE, -50]); linkTick(B, 123); assert.equal(B.st, 'scan', 'counted from the first one seen'); linkTick(B, 124); assert.deepEqual(pairs(B), [MINE]);
+  const C = newLink(MINE); scan(C, 100); seen(C, 100, [DAD, -50]); linkTick(C, 200); assert.equal(C.st, 'scan', 'alone, but not the one used last');
+  const D = newLink(''); scan(D, 100); seen(D, 100, [DAD, -50]); linkTick(D, 200); assert.equal(D.st, 'scan', 'none used yet: never by itself');
+});
+test('1.15.1 a chosen trainer that does not connect: back to the list, the one used last is not taken instead', () => {
+  const L = newLink(MINE); scan(L, 100); seen(L, 100, [MINE, -50], [DAD, -60]); choose(L, DAD, 105); assert.deepEqual(pairs(L), [DAD]);
+  linkTick(L, 105 + CONN_S + 1); assert.equal(L.st, 'scan'); seen(L, 120, [MINE, -50]); for (let t = 120; t < 160; t++) linkTick(L, t);
+  assert.equal(L.st, 'scan', 'mine is the only one seen now: still the rider\'s choice'); assert.deepEqual(pairs(L), [DAD]);
+});
+test('1.15.1 the rows do not swap under the finger: the signal of the first sight, later ones at the end; gen + 1 when shown rows move', () => {
+  const L = newLink(''); scan(L, 100); seen(L, 100, [DAD, -60]); assert.equal(L.gen, 0); seen(L, 101, [MINE, -50]); assert.deepEqual(L.list.map(x => x.name), [MINE, DAD]); assert.equal(L.gen, 1, 'a row put before one shown');
+  seen(L, 102, [MINE, -90], [DAD, -30]); assert.deepEqual(L.list.map(x => x.name), [MINE, DAD], 'other signals: the same rows'); assert.equal(L.gen, 1);
+  seen(L, 110, ['Tacx Neo 2T', -20]); assert.deepEqual(L.list.map(x => x.name), [MINE, DAD, 'Tacx Neo 2T'], 'after the look around: at the end'); assert.equal(L.gen, 1);
+});
+test('1.15.1 lost in the ride: only this ride\'s trainer, at once, whoever else is around', () => {
+  const L = newLink(MINE); scan(L, 100); Object.assign(L, { st: 'lost', ever: true, name: DAD, lostAt: 200, act: [] });
+  seen(L, 201, [MINE, -30]); assert.equal(L.st, 'lost'); seen(L, 202, [MINE, -30], [DAD, -80]); assert.deepEqual(pairs(L), [DAD]);
+});
+test('1.15.1 the account\'s names: rows, sub lines, connected, summary; the upload says which trainer (tr) only to a server that sent "tn"', () => {
+  const K = two(), F = fl({ trainer: MINE, cfg: NICKS }); assert.ok(F.cfg.tn, 'the config is kept as it came');
+  ev(F, K, 1000, ['item', homeItems(F).indexOf('trainer')], ['item', 0]); assert.deepEqual(listItems(F), ['Mine', "Papa's trainer", 'Skip']);
+  assert.equal(subOf(F, 0), `Last used, ${MINE}|${MINE}`); assert.equal(subOf(F, 1), DAD); assert.equal(nickOf(F, 'Tacx'), 'Tacx'); assert.equal(nickOf(F, 'constructor'), 'constructor');
+  ev(F, K, 1001, 'down', 'start'); assert.equal(F.link.name, DAD, 'connected by its Bluetooth name'); ev(F, K, 1002, 'start'); assert.equal(F.scr, SCR.TREC);
+  for (let t = 1003; t < 1080; t++) ev(F, K, t, 'tick'); ev(F, K, 1080, 'start', 'down', 'start'); assert.equal(F.scr, SCR.TSUM); assert.equal(F.tsum.name, "Papa's trainer"); assert.equal(F.tbody.tr, DAD);
+  const [G, K2] = ride(); for (let t = 1006; t < 1080; t++) ev(G, K2, t, 'tick'); ev(G, K2, 1080, 'start', 'down', 'start'); assert.equal(G.scr, SCR.TSUM); assert.ok(!('tr' in G.tbody), 'an older server refuses the key');
+  assert.equal(subOf(Object.assign(fl(), { scr: SCR.TSCAN, link: Object.assign(newLink(MINE), { list: [{ name: MINE, ftms: true }] }) }), 0), 'Last used, ERG|Last used');
+  const long = 'Wahoo KICKR CORE 2 5A1F', H = Object.assign(fl({ cfg: { ...NICKS, tn: { [long]: 'Jan', ['X'.repeat(20)]: 'X' } } }), { scr: SCR.TSCAN, link: Object.assign(newLink(''), { list: [{ name: long, ftms: true }, { name: 'X'.repeat(20), ftms: true }] }) });
+  assert.equal(subOf(H, 0), long + '|CORE 2 5A1F', 'too long: its last words'); assert.equal(subOf(H, 1), 'X'.repeat(20) + '|' + 'X'.repeat(16));
+  const mc = f => readFileSync(new URL('../garmin/source/' + f, import.meta.url), 'utf8');
+  assert.ok(mc('Trainer.mc').includes(`const T_SEE_S = ${SEE_S};`)); for (const f of ['js: choose(', 'js autoGo']) assert.ok(mc('Trainer.mc').includes(f), f);
+  assert.ok(mc('Flow.mc').includes('js: nickOf(') && mc('Flow.mc').includes('["tr"] = link.name') && !mc('Flow.mc').includes('link.want = ""')); assert.ok(mc('Draw.mc').includes('js: tscanSub('));
 });

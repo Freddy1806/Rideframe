@@ -10,6 +10,7 @@ const CPS = U(0x1818), CPM = U(0x2a63), BAT = U(0x180f), BATL = U(0x2a19);
 const WAHOO_CP = 'a026e005-0a7d-4ab3-97fa-f1500f9feb8b';
 const HRS = U(0x180d), HRM = U(0x2a37);
 import { Rejoin, rememberDevice, forgetDevice } from './rejoin.js';
+import { noteTrainer } from './trainernames.js';
 const WRITE_MS = 4000; // a control point write gets this long for its answer
 const OFF_W = 30, OFF_K = 0.2, OFF_AFTER = 15000, OFF_RETRY = 10000, OFF_TAU = 20000; // ERG not followed: the 20-s averages more than 30 W and 20 % apart for 15 s
 
@@ -81,7 +82,7 @@ export class Trainer extends EventTarget {
   /** the reconnect state: 'lost' / 'try' while it is gone, 'back' when it is set up again ('ok': connected by hand) */
   _link(s, n) {
     this.rejoining = s === 'lost' || s === 'try'; this.link = s;
-    if (s === 'back' || s === 'ok') { this.lostAt = 0; rememberDevice('trainer', this.device, { pm: this.pmOnly }); } else if (s === 'lost') this.lostAt = Date.now();
+    if (s === 'back' || s === 'ok') { this.lostAt = 0; rememberDevice('trainer', this.device, { pm: this.pmOnly }); if (!this.pmOnly) noteTrainer(this.device?.name); } else if (s === 'lost') this.lostAt = Date.now();
     this.emit('link', { state: s, n });
   }
   /** Reconnect button: try now (wakes the loop, or starts one); resolves true when the trainer is back */

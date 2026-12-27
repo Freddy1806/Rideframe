@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { newFlow, handle, SCR, homeItems, listItems, tSub, setRoutes, setProfile, tPages, tPage, tsPages, histEntry, pauseRows, H_D, H_N, SUP_ITEM, LAP_SECS, T_ROUTE, T_RT, ROUTE_ROW } from '../js/watchflow.js';
-import { newLink, setGrade, setTarget, setBike, bleEv, linkTick, scan, applied, G_NONE, OP_S } from '../js/watchtrainer.js';
+import { newLink, SEE_S, setGrade, setTarget, setBike, bleEv, linkTick, scan, applied, G_NONE, OP_S } from '../js/watchtrainer.js';
 import { newProf, newRr, rrSec, rrMode, rrNext, rrName, rrNeed, rrEmpty, rrLeft, rrUpLeft, rrPct, profSeg, profGrade, RM_OFF, RM_AUTO, RE_STAGE, RE_FINISH, RE_EMPTY } from '../js/watchroute.js';
 import { fakeKickr } from '../js/watchkickr.js';
 import { parseValhalla } from './nav-providers.mjs';
@@ -32,7 +32,7 @@ function link(o = {}) {
   const L = newLink(''), K = fakeKickr(o); L.now = 1000;
   const run = () => { while (L.act.length) for (const e of K.handle(L.act.shift())) bleEv(L, L.now, e); };
   scan(L, L.now); run(); if (L.st === 'scan') { bleEv(L, L.now, { k: 'found', list: [{ name: K.name, ftms: K.ftms, cps: true, rssi: -50 }] }); }
-  if (L.st === 'scan') { L.want = K.name; bleEv(L, L.now, { k: 'found', list: [{ name: K.name, ftms: K.ftms, cps: true, rssi: -50 }] }); }
+  if (L.st === 'scan') { L.want = K.name; bleEv(L, L.now + SEE_S, { k: 'found', list: [{ name: K.name, ftms: K.ftms, cps: true, rssi: -50 }] }); }
   run(); K.writes.length = 0; return [L, K, run];
 }
 test('the gradient on FTMS: 0x11, wind 0, 0.01 % sint16, rolling 0.0001, air 0.01 kg/m; only when it changed by 0.1 %', () => {

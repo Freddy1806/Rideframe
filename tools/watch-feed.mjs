@@ -26,7 +26,7 @@ export async function linkStrava(req, uid) {
 }
 
 /* ---- POST /api/watch/activity: a run / ride / more recording, stored like a manual "+ Add activity" entry ---- */
-const ACT = { id: 1, type: 1, start: 1, duration: 1, moving: 1, dist: 1, climb: 1, hr: 1, maxHr: 1, kcal: 1, power: 0, laps: 0, maxPower: 0, np: 0, kj: 0, cad: 0, s: 0, wk: 0, wid: 0, st: 0, rt: 0, eb: 0 }; // 1 = required
+const ACT = { id: 1, type: 1, start: 1, duration: 1, moving: 1, dist: 1, climb: 1, hr: 1, maxHr: 1, kcal: 1, power: 0, laps: 0, maxPower: 0, np: 0, kj: 0, cad: 0, s: 0, wk: 0, wid: 0, st: 0, rt: 0, eb: 0, tr: 0 }; // 1 = required
 /* 08.12. (owner: a workout ridden with the watch must show on Strava like one ridden on the TV): the trainer's structured workout.
  * wk = its title (60), wid = its id, st = its steps as ridden, one per planned step in order (at most ST_MAX):
  * [at, t, d, w, k, aw, ahr, acad, label?]: at = ride second it started (the series' clock) or -1 when never ridden, t = seconds ridden,
@@ -85,8 +85,8 @@ export async function validateAct(b) {
       hr: num('hr', 0, 250), maxHr: num('maxHr', 0, 250), kcal: num('kcal', 0, 20000), power: num('power', 0, 3000), laps: num('laps', 0, 1000),
       maxPower: num('maxPower', 0, 3000), np: num('np', 0, 3000), kj: num('kj', 0, 20000), cad: num('cad', 0, 250), s: series(b.s), st: steps(b.st),
       wk: b.wk == null ? '' : typeof b.wk === 'string' ? clean(b.wk, 60) : null, wid: b.wid == null ? '' : typeof b.wid === 'string' && /^[\w-]{1,64}$/.test(b.wid) ? b.wid : null,
-      rt: b.rt == null ? '' : typeof b.rt === 'string' && /^[\w-]{1,64}$/.test(b.rt) ? b.rt : null, eb: ebike(b.eb) };
-    if (v.wk === null) return { error: 'wk: the workout title (text).' }; if (v.wid === null) return { error: 'wid: a workout id.' }; if (v.rt === null) return { error: 'rt: a route id.' };
+      rt: b.rt == null ? '' : typeof b.rt === 'string' && /^[\w-]{1,64}$/.test(b.rt) ? b.rt : null, eb: ebike(b.eb), tr: b.tr == null ? '' : typeof b.tr === 'string' ? b.tr : null }; // 27.12.: the trainer's Bluetooth name (watch 1.15.1), for the account's list of trainers (watch-api.mjs)
+    if (v.wk === null) return { error: 'wk: the workout title (text).' }; if (v.wid === null) return { error: 'wid: a workout id.' }; if (v.rt === null) return { error: 'rt: a route id.' }; if (v.tr === null) return { error: 'tr: the trainer (text).' };
     if (v.moving > v.duration + 60) return { error: 'moving: at most the duration.' };
     if (v.hr && v.hr < 25) v.hr = 0; if (v.maxHr && v.maxHr < 25) v.maxHr = 0; // a sensor that is not worn
     return v;

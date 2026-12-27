@@ -183,10 +183,12 @@ export function validate(c) {
 /** 1.12.2: the watch app version from which on it draws the 6-field screen, the map screen, swim and the new fields of run / other
  *  (GET /api/watch/config?v=<RF_VERSION>); an older one (no v, or the date versions 27.11.x) gets only what 1.12.1 knows */
 export const LAY_VER = [1, 13, 0];
-export function watchKnows(ver) {
+/** 1.15.1: from this version on the watch knows the trainers' names ("tn") and may send the trainer it used ("tr" of an activity) */
+export const TN_VER = [1, 15, 1];
+export function watchKnows(ver, min = LAY_VER) {
   const m = /^(\d{1,3})\.(\d{1,3})(?:\.(\d{1,3}))?$/.exec(String(ver ?? '').trim()); if (!m) return false;
   const v = [+m[1], +m[2], +(m[3] || 0)]; if (v[0] >= 20) return false; // 27.11.7 & co.: the date versions before 1.12
-  for (let i = 0; i < 3; i++) if (v[i] !== LAY_VER[i]) return v[i] > LAY_VER[i];
+  for (let i = 0; i < 3; i++) if (v[i] !== min[i]) return v[i] > min[i];
   return true;
 }
 /** the fields of 1.12.1 (garmin/source/Fields.mc): what an older watch draws; it drops any other id, a page of none stays blank */
@@ -203,14 +205,15 @@ function oldPages(scr, sp) {
 }
 /** the form the watch caches (GET /api/watch/config): short keys, flags as 0 / 1, pages as plain id lists, sport labels resolved.
  *  names = exercise id -> short name, for the workouts (the watch also gets them with the strength setup); ver = the watch app's
- *  version (watchKnows: the screens as they are, a map screen as ["map"]; else oldPages). "map" = there is a map screen. */
-export function compact(cfg, names = null, ver = null) {
+ *  version (watchKnows: the screens as they are, a map screen as ["map"]; else oldPages). "map" = there is a map screen. tn (1.15.1) = the
+ *  account's trainer names { Bluetooth name: name } (js/trainernames.js nickMap), only for a watch from TN_VER on. */
+export function compact(cfg, names = null, ver = null, tn = null) {
   const c = validate(cfg).cfg || defaults(), b = v => v ? 1 : 0, nw = watchKnows(ver), S = c.sports;
   const pg = sp => nw ? S[sp].scr.map(s => s.f.slice()) : oldPages(S[sp].scr, sp), mp = sp => b(S[sp].scr.some(s => s.f[0] === 'map'));
   const sp = k => { const s = S[k]; return { p: pg(k), map: mp(k), seg: b(s.segWarn), pause: b(s.autoPause), vib: b(s.vibrate) }; }; // 1.13.4: no "lap" (no auto lap)
   return { v: 1, run: sp('run'), ride: { ...sp('ride'), dr: S.ride.drink ?? FUEL_DEF.drink, ea: S.ride.eat ?? FUEL_DEF.eat }, other: { p: pg('other'), ...(nw ? { map: mp('other'), vib: b(S.other.vibrate) } : {}) },
     ...(nw ? { swim: { p: pg('swim'), vib: b(S.swim.vibrate), pool: S.swim.pool ?? POOL_DEF } } : {}),
-    more: c.more.map(t => [t, labelOf(t)]), tp: (c.trainer ? c.trainer.pages : TRAINER_DEF).slice(),
+    more: c.more.map(t => [t, labelOf(t)]), tp: (c.trainer ? c.trainer.pages : TRAINER_DEF).slice(), ...(tn && watchKnows(ver, TN_VER) ? { tn } : {}),
     w: c.workouts.filter(w => w.items.length).map(w => ({ id: w.id, n: w.name, it: w.items.map(i => names ? [i.ex, i.sets, i.reps, i.kg, i.rest, names(i.ex)] : [i.ex, i.sets, i.reps, i.kg, i.rest]) })) };
 }
 /** 1.12.2: the screens of a rectangular device (an Edge): its own, else the watch's laid out again (a 6 stays 6, the map stays a map) */

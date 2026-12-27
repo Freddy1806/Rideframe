@@ -21,6 +21,7 @@ import { nextTarget } from './watchtrainer.js';
 import { compact, defaults, fieldText, labelOf, TOP } from './watchfields.js';
 import { shown, live as tLive } from './watchtrainer.js';
 import { fakeKickr } from './watchkickr.js';
+import { localNicks } from './trainernames.js';
 import { groupOf } from './sports.js';
 import { MODES } from './theme.js';
 import { FACES, snap64 } from './watchdraw.js';
@@ -79,9 +80,9 @@ function boot() {
 /** the config: the paired watch asks with its token (GET /api/watch/config), the preview without a watch with the phone login */
 async function loadCfg() {
   try {
-    if (live()) { if (!token || !near) return; const r = await api('GET', 'config?v=' + NEXT_VER); if (r.ok) { cfg = r.j; cfgFrom = 'watch'; store.set('cfg', cfg); } }
+    if (live()) { if (!token || !near) return; const r = await api('GET', 'config?v=' + VERSION); if (r.ok) { cfg = r.j; cfgFrom = 'watch'; store.set('cfg', cfg); } }
     else { let a = null; try { a = JSON.parse(LS.getItem('rf_account') || 'null'); } catch {}
-      if (a && a.token) { const r = await fetch('/api/watch/config', { cache: 'no-store', headers: { 'X-RF-Token': a.token } }); if (r.ok) { cfg = compact((await r.json()).config, null, NEXT_VER); cfgFrom = 'account'; } } }
+      if (a && a.token) { const r = await fetch('/api/watch/config', { cache: 'no-store', headers: { 'X-RF-Token': a.token } }); if (r.ok) { cfg = compact((await r.json()).config, null, VERSION, localNicks()); cfgFrom = 'account'; } } }
   } catch {}
   if (cfg) { setConfig(F, cfg); if (!live()) setSetup(F, demoSetup()); }
   panel(); paint();
@@ -127,7 +128,7 @@ async function refresh() { // setup + summary, kept for the next start (the watc
   if (!near) return;
   try { const s = await api('GET', 'strength/setup'); if (s.status === 401) return unpair('This watch was removed on the phone.'); if (s.ok) { setSetup(F, s.j); store.set('setup', s.j); }
     const g = await api('GET', 'summary'); if (g.ok) { sum = g.j; store.set('summary', sum); }
-    const c = await api('GET', 'config?v=' + NEXT_VER); if (c.ok) { cfg = c.j; cfgFrom = 'watch'; store.set('cfg', cfg); setConfig(F, cfg); }
+    const c = await api('GET', 'config?v=' + VERSION); if (c.ok) { cfg = c.j; cfgFrom = 'watch'; store.set('cfg', cfg); setConfig(F, cfg); }
     const w = await api('GET', 'rides'); if (w.ok) { setRides(F, w.j.rides, w.j.ftp); store.set('rides', w.j); }
     const me = await api('GET', 'me'); if (me.ok && typeof me.j.name === 'string') { who = me.j.name; store.set('name', who); setAcct(F, who); } } catch {} // 1.14.0: the account's name (the menu's Connected row)
   paint();

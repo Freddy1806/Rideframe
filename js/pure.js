@@ -16,6 +16,7 @@ import { POWER_ZONES as ZONES, GROUPS, TESTS, testOutcome, testBase, heldHr, hrZ
 import { openNumbers } from './numbers-ui.js';
 import { saveNumbers, syncNumbers } from './account.js';
 import { knownDevices, rememberedDevice } from './rejoin.js';
+import { trainerName, syncTrainers } from './trainernames.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const params = new URLSearchParams(location.search), DEMO = params.has('demo'), FREE = params.has('free'); // ?free = "Ride free" on the start page: flat road, connect, go
@@ -313,7 +314,7 @@ const gradeCtl = (g, edit) => `<div class="pctl tight"><button data-d="-1">−1<
 /** Ride free before the start: the two devices, nothing else */
 const freeReady = () => FREE && R.state === 'ready' && P.mode === 'grade';
 function freeCtl() {
-  const row = (id, name, d) => `<div class="psens"><div><b>${name}</b><small>${d.connected ? `${esc(d.device?.name || name)} ✓` : d.rejoining ? 'Reconnecting …' : id === 'fHr' ? 'Optional' : 'Not connected'}</small></div>${d.connected ? '' : `<button class="btn ghost psm" id="${id}" ${Trainer.supported() ? '' : 'disabled'}>Connect</button>`}</div>`;
+  const row = (id, name, d) => `<div class="psens"><div><b>${name}</b><small>${d.connected ? `${esc(id === 'fTr' ? trainerName(d.device?.name, name) : d.device?.name || name)} ✓` : d.rejoining ? 'Reconnecting …' : id === 'fHr' ? 'Optional' : 'Not connected'}</small></div>${d.connected ? '' : `<button class="btn ghost psm" id="${id}" ${Trainer.supported() ? '' : 'disabled'}>Connect</button>`}</div>`;
   return row('fTr', 'Trainer', trainer) + row('fHr', 'Heart rate', hrStrap);
 }
 function control() {
@@ -336,7 +337,7 @@ function render() {
   el.innerHTML = `
   <header class="ptop">
     <a class="pback" href="${appHome()}" title="Back to app">‹</a><div class="pbrand"><b>RIDEFRAME </b><span>Indoor</span></div>
-    <button ${freeReady() && !DEMO ? 'hidden ' : ''}class="ppill ${trainer.connected || DEMO ? 'on' : ''}" id="pTr"><i></i><span class="pname">${DEMO ? 'Demo' : trainer.connected ? esc(trainer.device?.name || 'Trainer') : trainer.rejoining ? 'Reconnecting …' : 'Trainer'}</span></button>
+    <button ${freeReady() && !DEMO ? 'hidden ' : ''}class="ppill ${trainer.connected || DEMO ? 'on' : ''}" id="pTr"><i></i><span class="pname">${DEMO ? 'Demo' : trainer.connected ? esc(trainerName(trainer.device?.name)) : trainer.rejoining ? 'Reconnecting …' : 'Trainer'}</span></button>
     <button ${freeReady() && !DEMO ? 'hidden ' : ''}class="ppill ${sensOn() ? 'on' : ''}" id="pSens"><i></i>Sensors</button>
     <button class="pgear" id="pSetBtn" title="Settings" aria-label="Settings">${icon('gear', 'gico')}</button>
   </header>
@@ -536,7 +537,7 @@ function sensorsSheet() {
   (sensDraw = () => {
     if (!s.isConnected) return void (sensDraw = null);
     box.innerHTML = `<div class="label">Sensors</div>${ok ? '' : `<p class="phint">${BT_HELP}</p>`}
-      ${row('sTr', 'Smart trainer', trainer.connected ? `${esc(trainer.device?.name || 'Trainer')} · connected` : 'Not connected', trainer.connected)}
+      ${row('sTr', 'Smart trainer', trainer.connected ? `${esc(trainerName(trainer.device?.name))} · connected` : 'Not connected', trainer.connected)}
       ${row('sHr', 'Heart rate strap', hrStrap.connected ? `${esc(hrStrap.device?.name || 'Strap')} · connected${hrStrap.battery != null ? ` · battery ${hrStrap.battery}&nbsp;%` : ''}` : 'Not connected', hrStrap.connected)}
       ${row('sClk', 'Zwift Click', clickLine(), !!click.device)}
       ${err ? `<p class="phint perr">${esc(err)}</p>` : ''}
@@ -669,6 +670,7 @@ function padTick() {
 }
 if (navigator.getGamepads) requestAnimationFrame(padTick);
 clickResume();
+syncTrainers().then(ch => { if (ch && R.state !== 'done') render(); }); // the trainers' names of the account
 /** trainer and strap of the last ride, without the chooser (Chrome getDevices), as on the start page */
 (async () => { if (DEMO) return; const list = await knownDevices(), tr = rememberedDevice('trainer'), hr = rememberedDevice('hr');
   const td = tr && !tr.pm && !trainer.device && list.find(d => d.id === tr.id), hd = hr && !hrStrap.device && list.find(d => d.id === hr.id);

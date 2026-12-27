@@ -8,6 +8,7 @@
 // the keyboard (Tab / Enter / Esc) reach every button; a click on the dark area beside the window rides on; B / Esc go one
 // level back (r._backs, a small stack of "reopen what was before"); the entry that opened a sheet gets the focus again.
 import { esc, fmtKm, fmtTime } from './util.js';
+import { trainerName, renameBtn, renameForm, knownRows, wireNames, renaming, endRename, syncTrainers, localNicks } from './trainernames.js';
 import { devLine, sheetHead, sheetFoot, sheetBox, wireTop, padIndex, goIndex, info, infoText, modeOf } from './ridesetup.js';
 import { remoteLabel, remoteCode, remoteInfo } from './remotepad.js';
 import { click, click2, LABEL } from './zwiftclick.js';
@@ -64,10 +65,11 @@ function trCard(r) {
   const t = r.state.trainer, pm = !!t.pmOnly, what = pm ? 'power meter' : 'trainer';
   if (t.connected) {
     const kind = t.mode === 'pm' ? 'power meter only' : t.mode === 'ftms' ? 'FTMS' : t.mode === 'wahoo' ? 'Wahoo' : 'watts only';
-    return { cls: 'on', name: t.device?.name || (pm ? 'Power meter' : 'Trainer'), sub: `${kind} · <span id="dvTrW">${Math.round(r.power || 0)} W</span>`,
-      btns: `<button type="button" class="btn ghost small" id="dvTrOff">Disconnect</button>` };
+    const bt = t.device?.name || '', name = trainerName(bt, pm ? 'Power meter' : 'Trainer');
+    return { cls: 'on', name, form: pm ? '' : renameForm(bt), sub: `${name !== bt && bt ? esc(bt) + ' · ' : ''}${kind} · <span id="dvTrW">${Math.round(r.power || 0)} W</span>`,
+      btns: `${pm ? '' : renameBtn(bt)}<button type="button" class="btn ghost small" id="dvTrOff">Disconnect</button>` };
   }
-  if (t.device) return { cls: 'lost', name: t.device.name || (pm ? 'Power meter' : 'Trainer'), sub: t.rejoining ? 'Connection lost · reconnecting …' : 'Not connected',
+  if (t.device) return { cls: 'lost', name: trainerName(t.device.name, pm ? 'Power meter' : 'Trainer'), sub: t.rejoining ? 'Connection lost · reconnecting …' : 'Not connected',
     btns: `<button type="button" class="btn ghost small" id="dvTrRe">Reconnect</button><button type="button" class="btn ghost small" id="dvTr">Choose another</button>` };
   return { cls: 'off', name: 'Not connected', sub: '', btns: `<button type="button" class="btn ghost small" id="dvTr">Connect ${what}</button>` };
 }
@@ -80,7 +82,7 @@ function hrCard(r) {
   return { cls: 'off', name: 'Not connected', sub: 'Optional',
     btns: '<button type="button" class="btn ghost small" id="dvHr">Connect heart rate</button><button type="button" class="btn ghost small" id="dvHrAll" title="If the strap is missing in the normal search">All devices</button>' };
 }
-const card = (c, id) => `<div class="dvcard ${c.cls}" id="${id}"><div class="dvinfo"><i class="dvdot"></i><div><b>${esc(c.name)}</b>${c.sub ? `<small>${c.sub}</small>` : ''}</div></div><div class="dvbtns">${c.btns}</div></div>`;
+const card = (c, id) => `<div class="dvcard ${c.cls}" id="${id}"><div class="dvinfo"><i class="dvdot"></i><div><b>${esc(c.name)}</b>${c.sub ? `<small>${c.sub}</small>` : ''}</div></div><div class="dvbtns">${c.btns}</div>${c.form || ''}</div>`;
 function zcCard(c = click, second = false) {
   const s = c.status, on = s === 'on', id = second ? 'dvZc2' : 'dvZc';
   // "last button" is the proof that presses arrive; "no button yet" with a live link points at Zwift's lock
@@ -90,21 +92,24 @@ function zcCard(c = click, second = false) {
 }
 /** the Click rows: the second one only once the first half is there (a Click v1 or a Ride never needs it, the rider just leaves it) */
 const zcCards = () => card(zcCard(), 'dvZcC') + (click.device || click2.device ? card(zcCard(click2, true), 'dvZc2C') : '');
-const devKey = r => { const t = r.state.trainer, h = r.state.hr; return [t.connected, !!t.device, t.rejoining, t.pmOnly, h?.connected, !!h?.device, h?.rejoining, click.status, click.lastKey, click.locked, click2.status, click2.lastKey, click2.locked, !!activePad()].join(); };
+const devKey = r => { const t = r.state.trainer, h = r.state.hr; return [t.connected, t.device ? t.device.name || 1 : 0, t.rejoining, t.pmOnly, h?.connected, !!h?.device, h?.rejoining, click.status, click.lastKey, click.locked, click2.status, click2.lastKey, click2.locked, !!activePad(), JSON.stringify(localNicks())].join(); };
 
 export function openDevices(r, focus) {
-  const box = sheetBox(r, 'devices'); if (!box) return;
+  const fresh = r._menu !== 'devices', box = sheetBox(r, 'devices'); if (!box) return;
   const t = r.state.trainer, pad = activePad(), rm = remoteInfo();
+  if (fresh) { endRename(); syncTrainers().then(ch => { if (ch && box.isConnected && r._menu === 'devices' && !renaming()) r._repaint(); }); }
+  const known = knownRows(t.connected && !t.pmOnly ? t.device?.name : ''); // the connected one has Rename in its own row
   if (!rm.phones && !rm.code) remoteCode(); // the code is there when the rider looks (refreshes #oRemote by itself)
-  r._repaint = () => openDevices(r, padIndex(box, document.activeElement));
+  r._repaint = () => { const a = document.activeElement; openDevices(r, box.contains(a) && a.id || padIndex(box, a)); }; // by id: Rename comes and goes with the trainer
   box.innerHTML = `${sheetHead('Devices')}
     <div class="padmenu rs">
       ${sec(t.pmOnly ? 'Power meter' : 'Trainer', card(trCard(r), 'dvTrC'))}
+      ${known ? sec('Known trainers', `<div class="tnlist">${known}</div>`) : ''}
       ${sec('Heart rate', card(hrCard(r), 'dvHrC'))}
       ${sec('Controller', card({ cls: pad ? 'on' : 'off', name: pad ? String(pad.id || 'Gamepad').replace(/\s*\(.*$/, '').slice(0, 40) || 'Gamepad' : 'No gamepad', sub: pad ? 'Ready' : 'Pair it in Bluetooth, then press a button', btns: '<button type="button" class="btn ghost small" id="dvCt">Button layout</button>' }, 'dvPadC') + zcCards() + `<div class="dvcard info"><div class="dvinfo"><i class="dvdot"></i><div><b id="oRemote">${esc(remoteLabel())}</b><small>${esc(location.host)}/remote.html on the phone</small></div></div><div class="dvbtns"><button type="button" class="btn ghost small" id="dvRmCopy">Copy code</button></div></div>`)}
     </div>
     ${sheetFoot()}`;
-  wireTop(r, box);
+  wireTop(r, box); wireNames(box, () => r._repaint());
   const on = (id, fn) => { const b = box.querySelector('#' + id); if (b) b.onclick = () => fn(b); };
   // the chooser opens inside the tap (a user gesture), so each of these calls the browser right away
   on('dvTr', b => r._connTrainer(b)); on('dvTrRe', () => r._reconnect('tr'));
@@ -118,14 +123,14 @@ export function openDevices(r, focus) {
     if (box.isConnected && r._menu === 'devices') r._repaint(); });
   zc('dvZc', click); zc('dvZc2', click2);
   // the button layout and the controller test have one home: Settings → Controller; closing it comes back here
-  on('dvCt', b => { const i = padIndex(box, b); r._settings('ctrl', () => { r._pause('pDev'); r._backs = [() => r._pause('pDev')]; openDevices(r, i); }); });
+  on('dvCt', () => { r._settings('ctrl', () => { r._pause('pDev'); r._backs = [() => r._pause('pDev')]; openDevices(r, 'dvCt'); }); });
   on('dvRmCopy', b => { const c = remoteInfo().code; if (!c) return; navigator.clipboard?.writeText(c).then(() => { b.textContent = 'Copied ✓'; }, () => {}); });
-  r._padFocus(focus ?? goIndex(box));
+  r._padFocus(typeof focus === 'string' ? (box.querySelector('#' + focus) ? goIndex(box, '#' + focus) : goIndex(box)) : focus ?? goIndex(box));
   // live: watts and bpm every second; a new state (connected, lost, back) draws the sheet again
   clearInterval(r._dvT); const k0 = devKey(r);
   r._dvT = setInterval(() => {
     if (!box.isConnected || r._menu !== 'devices') return clearInterval(r._dvT);
-    if (devKey(r) !== k0 && !box.querySelector('[data-sure], button:disabled')) return r._repaint();
+    if (devKey(r) !== k0 && !renaming() && !box.querySelector('[data-sure], button:disabled')) return r._repaint();
     const w = box.querySelector('#dvTrW'), v = box.querySelector('#dvHrV'), h = r.state.hr;
     if (w) w.textContent = `${Math.round(r.power || 0)} W`; if (v && h?.hr) v.textContent = h.hr + ' bpm';
   }, 1000);

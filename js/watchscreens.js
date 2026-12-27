@@ -4,7 +4,7 @@
 // tools/watch-layout-test.mjs compares the numbers of both files function by function.
 import { G } from './watchdc.js';
 import { SCR, HOME, MENU, curEx, setNo, restLeft, clock, homeItems, homeTop, listItems, workouts, planItem, pickRows, doneOf, prefillOf, lastSet, lastTxt, recPages, routeInfo,
-  pausedTime, HOME_FIT, SET_LAB, VERSION, loading, rides, hrOn, tPages, tsPages, dragRow, tCats, catOf, catName, tRows,
+  pausedTime, HOME_FIT, SET_LAB, VERSION, nickOf, loading, rides, hrOn, tPages, tsPages, dragRow, tCats, catOf, catName, tRows,
   homeLabel, homeSub, todayOf, dayLab, daySub, SET_ROW, lapView, spwOn, tSub, pcalShown, histSub, histLab, histWhen, H_K, H_N, H_LT, H_T, H_D, H_HR, H_HX, H_PW, H_NP, H_KC, H_LAPS, H_SETS, H_UP, AREAS, AREA_Q, wheelVals, wheelAt, wheelTitle, GROUPS, PG_RECENT, RECENT_LAB, rowsOf, T_ROUTE, T_RT, tSkipOn, RC_LABS, roundCard, cardOn, markOn, RK_WORK, RK_LAST } from './watchflow.js';
 import { RM_OFF, RM_AUTO, rrName, rrLeft, rrUpLeft, rrPct, rrNeed, rrEmpty, profCols } from './watchroute.js'; // 1.15.0: the route ride
 import { FIELDS, fieldText, labelOf, isWidget } from './watchfields.js';
@@ -980,7 +980,7 @@ function drawTScan(dc, F, S, P) {
   const L = F.link, v = shown(L), c = S / 2, G = gap(S);
   if (v === 'scan' || v === 'off') {
     const n = L.list.length;
-    if (n > 0) { const sub = F.sel >= n ? 'Ride without a trainer|No trainer' : (L.list[F.sel].ftms ? 'Smart trainer, ERG|Smart trainer' : 'Power only, no ERG|Power only'); list(dc, F, S, P, listItems(F), 'INDOOR TRAINER', 'TRAINER', false, sub, 'Searching, START connects|Searching', []); return; }
+    if (n > 0) { list(dc, F, S, P, listItems(F), 'INDOOR TRAINER', 'TRAINER', false, tscanSub(F, F.sel), 'Searching, START connects|Searching', []); return; }
     const tt = alt(dc, 'INDOOR TRAINER', 'TRAINER', XT, roomC(dc, c, S * .12, XT, 'I', R0)); put(dc, c, S * .12, XT, tt, S, P.dim, false, R0);
     dc.setColor(P.acc); dc.fillCircle(c, S * .3, S * .07); icon(dc, 'trainer', c, S * .3, S * .085, P.ink);
     const f = byInk(dc, [ME, SM, XT], S * .12), y = below(dc, S * .37, f, S * .45); put(dc, c, y, f, 'Searching', S, P.fg, false, R0);
@@ -1002,8 +1002,9 @@ function drawTScan(dc, F, S, P) {
   let bt = 0;
   if (start) { startHint(dc, S, P); pill(dc, c, py, S * .42, ph, P.acc); put(dc, c, py, inPill(dc, 'START', [SM, XT], S * .38, ph), 'START', S, P.ink, false, R0); bt = py - ph / 2 - G; }
   else { const by = S * .82; put(dc, c, by, XT, 'BACK: the list', S, P.lbl, false, R0); bt = by - up(dc, XT) - G; }
-  const nf = byInk(dc, [SM, XT], S * .1), ny = below(dc, S * .34, nf, S * .4); put(dc, c, ny, nf, L.name, T(S * .74), P.fg, true, R0);
-  const a0 = a.split('|')[0], af = topFont(dc, a0, [ME, SM, XT], T(S * .8), S * .13, ny + dn(dc, nf, L.name), S * .52), ay = below(dc, ny + dn(dc, nf, L.name), af, S * .52);
+  const ln = nickOf(F, L.name); // 1.15.1
+  const nf = byInk(dc, [SM, XT], S * .1), ny = below(dc, S * .34, nf, S * .4); put(dc, c, ny, nf, ln, T(S * .74), P.fg, true, R0);
+  const a0 = a.split('|')[0], af = topFont(dc, a0, [ME, SM, XT], T(S * .8), S * .13, ny + dn(dc, nf, ln), S * .52), ay = below(dc, ny + dn(dc, nf, ln), af, S * .52);
   put(dc, c, ay, af, a, T(S * .8), col, false, R0); let yb = ay + dn(dc, af, a0);
   const lines = [b, d];
   for (let i = 0; i < 2; i++) {
@@ -2043,14 +2044,28 @@ export function navSub(F, i, dc, S) {
     const r = l[i - 1], cl = Math.round(r.climb || 0), km = kmTxt(r.dist || 0) + ' km'; return km + (cl > 0 ? ', ' + cl + ' m up|' + km : '');
   }
   if (s === SCR.HIST) return i >= 0 && i < F.hist.length ? histSub(F.hist[i]) : null;
-  if (s === SCR.TSCAN) { const L = F.link; return i >= L.list.length ? 'Ride without a trainer|No trainer' : (L.list[i].ftms ? 'Smart trainer, ERG|Smart trainer' : 'Power only, no ERG|Power only'); }
-  if (s === SCR.PSCAN) return i >= F.pm.list.length ? 'Ride without power|No power' : 'Power meter, START connects|Power meter';
+  if (s === SCR.TSCAN) return tscanSub(F, i);
+  if (s === SCR.PSCAN) return i >= F.pm.list.length ? 'Ride without power|No power' : (F.pm.want === F.pm.list[i].name ? 'Last used, START connects|Last used' : 'Power meter, START connects|Power meter');
   if (s === SCR.HOME) return homeSub(F, homeItems(F)[i]);
   if (s === SCR.TODAY) { const e = todayOf(F, F.dsp); return e && i === 0 ? daySub(e) : null; }
   if (s === SCR.TPICK) return tSub(F, i);
   if (s === SCR.SUPP) { const E = F.rr && F.rr.P.eb; return !E || i <= 0 ? null : (i > E.md.length ? 'Lasts to the finish' : E.md[i - 1][1] + ' %'); } // 1.15.0
   if (s === SCR.MENU) return F.menu[i] === MENU.CONN && F.acct ? F.acct : (F.menu[i] === MENU.CUES ? RC_LABS[F.rcm] : null); // 1.14.5: Round cues' setting
   return null;
+}
+/** 1.15.1: a Bluetooth name as a sub line: a long one also as its last words, up to 16 characters (its number tells two of a kind apart) */
+function btSub(n) {
+  if (n.length <= 17) return n;
+  const t = n.slice(n.length - 16), i = t.indexOf(' ');
+  return n + '|' + (i >= 0 && i < 15 ? t.slice(i + 1) : t);
+}
+/** 1.15.1: a trainer's row: with a name of the account's its Bluetooth name, the one used last marked, else what it can do (Draw.tscanSub) */
+function tscanSub(F, i) {
+  const L = F.link, x = L.list[i]; if (!x) return 'Ride without a trainer|No trainer';
+  const n = x.name, u = n === L.want;
+  if (nickOf(F, n) !== n) return u ? 'Last used, ' + n + '|' + btSub(n) : btSub(n);
+  if (u) return x.ftms ? 'Last used, ERG|Last used' : 'Last used, no ERG|Last used';
+  return x.ftms ? 'Smart trainer, ERG|Smart trainer' : 'Power only, no ERG|Power only';
 }
 export function navIcon(F, i) {
   const s = F.scr;

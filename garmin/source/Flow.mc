@@ -227,7 +227,7 @@ const PAUSE_ROWS = ["Resume", "Save", "Discard"];
 const PAUSE_CONF = ["Keep", "Discard"];
 const CONF_MS = 600;
 // js/watchflow.js VERSION: the menu title shows it
-const RF_VERSION = "1.15.0";
+const RF_VERSION = "1.15.1";
 // pairing states / sum states
 const P_ENTER = 0;
 const P_SENDING = 1;
@@ -1499,6 +1499,12 @@ class Flow {
         cfg = c as Dictionary;
         if (rec == null) { pages = dataPages(); }
     }
+    // js: nickOf(F, n) (1.15.1): the account's name for the trainer with the Bluetooth name n (config "tn"), else n itself
+    function nickOf(n as String) as String {
+        var t = cfg["tn"];
+        if (t instanceof Dictionary) { var k = (t as Dictionary)[n]; if (k instanceof String && (k as String).length() > 0) { return k as String; } }
+        return n;
+    }
 
     /* ---- run, ride and the other sports: data pages, route page, laps, pause, segment popup ---- */
     // js: sportCfg(F)[k] as a flag; "other" has no route, segments, laps or auto pause, and vibrates
@@ -1621,7 +1627,7 @@ class Flow {
             else if (ev == E_DOWN) { sel = (sel + 1) % (n + 1); }
             else if (ev == E_START || ev == E_TAP || ev == E_ITEM) {
                 var i = ev == E_ITEM ? numOf(arg) : sel; i = i < 0 ? 0 : (i > n ? n : i);
-                if (i >= n) { pSkip(now); } else { pm.connect(strOf(pm.list[i]["name"]), now); }
+                if (i >= n) { pSkip(now); } else { pm.choose(strOf(pm.list[i]["name"]), now); }
             }
             return;
         }
@@ -1633,7 +1639,7 @@ class Flow {
             if (v == TL_READY && cal && pcs == 1) { pcal = PC_ASK; }
             else if (v == TL_READY) { tHr(now, "ready"); } else if (v == TL_CONN || v == TL_LOST) { pSkip(now); } // NEXT; connecting: SKIP
         }
-        else if (ev == E_BACK) { pm.stop(); pm.want = ""; pm.scan(now); sel = 0; pcs = 0; } // cancel: the list, no automatic connect this time
+        else if (ev == E_BACK) { pm.stop(); pm.byHand = true; pm.scan(now); sel = 0; pcs = 0; } // cancel: the list, no automatic connect this time
     }
     // js: pcalShown(F, now) (1.13.5): a calibration step is on screen (the prompt only while connected)
     function pcalShown(now as Number) as Boolean {
@@ -2161,7 +2167,10 @@ class Flow {
         var su = R.sum();
         tbody = R.body(su, newId(now), now);
         if (W != null && tbody != null) { W.toBody(tbody as Dictionary); } // 1.14.0: wk, wid, st (Strava's title and intervals)
-        su["name"] = link.name; tReport(su, R, W); tsum = su;
+        // 1.15.1: the trainer's Bluetooth name for the account's list, only to a server that knows the key (its config has "tn"): an older one
+        // refuses unknown keys and the ride would be lost
+        if (tbody != null && link.ever && cfg["tn"] instanceof Dictionary) { (tbody as Dictionary)["tr"] = link.name; }
+        su["name"] = nickOf(link.name); tReport(su, R, W); tsum = su;
         var Q = rr;
         if (Q != null) { var q = Q.sum(R.t); if (tbody != null) { rrBody(tbody as Dictionary, q); } su["rr"] = q; rr = null; } // 1.15.0: the route's numbers
         out.add({ "k" => O_SAVEACT } as Dictionary); out.add({ "k" => O_TRAINER } as Dictionary); out.add({ "k" => O_HIST, "w" => HW_TR } as Dictionary);
@@ -2195,7 +2204,7 @@ class Flow {
             else if (ev == E_DOWN) { sel = (sel + 1) % (m + 1); }
             else if (ev == E_START || ev == E_TAP || ev == E_ITEM) {
                 var i = ev == E_ITEM ? numOf(arg) : sel; i = i < 0 ? 0 : (i > m ? m : i);
-                if (i >= n) { tSkip(now); } else { tgo = true; link.connect(strOf(link.list[i]["name"]), now); }
+                if (i >= n) { tSkip(now); } else { tgo = true; link.choose(strOf(link.list[i]["name"]), now); }
             }
             return;
         }
@@ -2205,7 +2214,7 @@ class Flow {
         if (ev == E_START || ev == E_TAP || ev == E_UP || ev == E_DOWN) {
             if (go) { tgo = false; tHr(now, "trec"); }
         }
-        else if (ev == E_BACK) { link.stop(); link.want = ""; tgo = false; link.scan(now); sel = 0; }   // cancel: the list, no automatic connect this time (the choice stays)
+        else if (ev == E_BACK) { link.stop(); link.byHand = true; tgo = false; link.scan(now); sel = 0; }   // cancel: the list, no automatic connect this time (the choice stays)
     }
     // js: tPages(F) (28.11.): the ride's pages: "target" (the overview) first, 1.14.0: "watts" (the watt page, the only place the watts
     // change by touch) always second, the config cannot remove it; then the config's ("tp": "wk", "body", "stats" in the order the phone
@@ -2603,7 +2612,7 @@ class Flow {
         else if (s == S_SAVEQ) { var q = saveq; if (q != null) { return q["rows"] as Array<String>; } }
         else if (s == S_PAUSE) { return pzOn && pzConf ? PAUSE_CONF as Array<String> : pauseRows(); }
         else if (s == S_SUPP) { return suppRows(); } // 1.15.0
-        else if (s == S_TSCAN) { for (var i = 0; i < link.list.size(); i++) { r.add(strOf(link.list[i]["name"])); } if (r.size() > 0 && tSkipOn()) { r.add(SKIP_ROW); } } // 1.12.: Skip last
+        else if (s == S_TSCAN) { for (var i = 0; i < link.list.size(); i++) { r.add(nickOf(strOf(link.list[i]["name"]))); } if (r.size() > 0 && tSkipOn()) { r.add(SKIP_ROW); } } // 1.12.: Skip last
         else if (s == S_PSCAN) { for (var i = 0; i < pm.list.size(); i++) { r.add(strOf(pm.list[i]["name"])); } if (r.size() > 0) { r.add(SKIP_ROW); } }
         else if (s == S_HIST) { for (var i = 0; i < hist.size(); i++) { r.add(histLab(hist[i] as Array)); } }
         else if (s == S_TPICK) {

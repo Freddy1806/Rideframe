@@ -31,6 +31,7 @@ import { loadPersonal } from './myworkouts-store.js';
 import { loadCoach } from './coachworkouts.js';
 import { DRAFT_KEY, draftOn, draftUsable, draftRidden } from './ridedraft.js';
 import { knownDevices, rememberedDevice } from './rejoin.js';
+import { trainerName, renameBtn, renameForm, knownRows, wireNames, renaming, endRename, syncTrainers } from './trainernames.js';
 
 const $ = s => document.querySelector(s);
 const main = $('#main');
@@ -87,7 +88,7 @@ async function boot() {
   $('#trainerPill').addEventListener('click', connectTrainer);
   $('#hrPill').addEventListener('click', connectHR);
   state.trainer.addEventListener('link', () => updateTrainerPill());
-  state.trainer.addEventListener('status', () => { updateTrainerPill(); const e = document.querySelector('#trState'), b = document.querySelector('#trBtn'); if (e) e.textContent = trState(); if (b) b.textContent = state.trainer.connected ? 'Disconnect' : 'Connect'; });
+  state.trainer.addEventListener('status', () => { updateTrainerPill(); const e = document.querySelector('#trState'), b = document.querySelector('#trBtn'); if (e) e.textContent = trState(); trNames(); if (b) b.textContent = state.trainer.connected ? 'Disconnect' : 'Connect'; });
   $('#fileInput').addEventListener('change', e => { importFiles([...e.target.files]); e.target.value = ''; });
   document.addEventListener('dragover', e => { e.preventDefault(); document.querySelector('.add-card')?.classList.add('drag'); });
   document.addEventListener('dragleave', e => { if (!e.relatedTarget) document.querySelector('.add-card')?.classList.remove('drag'); });
@@ -104,6 +105,7 @@ async function boot() {
   else if (v === 'ride') startRide(params.get('id') || 'demo', { autopilot: params.has('auto'), at: +params.get('at') || 0 });
   else go(v || 'library');
   if (hasAcc) startOnline();
+  if (hasAcc) syncTrainers().then(ch => { if (ch) { updateTrainerPill(); trNames(); } }); // the trainers' names of the account
   if (hasAcc) { $('#accPill').hidden = false; $('#accPill').addEventListener('click', () => accountModal(state, accountChanged)); updateAccPill(); }
   (async () => {
     if (draftUsable(draft)) await offerResume(draft); else if (draft) db.kvDel(DRAFT_KEY).catch(() => {});
@@ -627,7 +629,14 @@ function intervalPlan(t) {
 // ---------------- settings ----------------
 let setRoot = null; // the settings rendered somewhere else than the page: the in-ride settings sheet (openRideSettings)
 let setTab = 'general'; // General · Controller (owner 27.11. evening: the button layout in ONE place, its own tab, like in Minecraft)
-const trState = () => { const t = state.trainer; return t.connected ? `✓ ${esc(t.device?.name || 'Trainer')} connected${t.mode === 'pm' ? ' · power meter only' : ''}` : 'Not connected · Chrome or Edge'; };
+const trState = () => { const t = state.trainer; return t.connected ? `✓ ${esc(trainerName(t.device?.name))} connected${t.mode === 'pm' ? ' · power meter only' : ''}` : 'Not connected · Chrome or Edge'; };
+/** Settings outside the ride (in it: Pause → Devices): the connected trainer's Rename and the known trainers, under the trainer's row */
+function trNames() {
+  const el = $('#trNames'); if (!el) return; const t = state.trainer, bt = t.connected && !t.pmOnly ? t.device?.name || '' : '', nm = trainerName(bt);
+  const me = bt ? `<div class="tnrow"><div><b>${esc(nm)}</b>${nm !== bt ? `<small>${esc(bt)}</small>` : ''}</div>${renameBtn(bt)}${renameForm(bt)}</div>` : '', known = knownRows(bt);
+  el.innerHTML = me + (known ? `<div class="tnh">Known trainers</div><div class="tnlist">${known}</div>` : '');
+  wireNames(el, () => { trNames(); const e = $('#trState'); if (e) e.textContent = trState(); updateTrainerPill(); });
+}
 /** Freddy 20.11. ("alles, was ich im Hauptmenü machen kann, auch während ich spiele"): the whole Settings page as a sheet over
  *  the ride, the same panels and switches, in the frame of the ride's windows ("‹ Back" top left, the title once, "Ride on ▸"
  *  bottom right). onClose(how): the ride takes the changes (view, FOV, bars, display, trainer); how = 'ride' rides on at once.
@@ -708,7 +717,7 @@ function settings() {
         <div class="field"><div>Gears<div class="hint">${gearsFrom(s).map(g => g.f + '×' + g.r).join(' · ')}</div></div></div>
       </div>
       <div class="panel"><h3>Trainer</h3>
-        ${inRide ? '' : `<div class="field"><div>Smart trainer / power meter<div class="hint" id="trState">${trState()}</div></div><button class="btn ghost small" id="trBtn">${state.trainer.connected ? 'Disconnect' : 'Connect'}</button></div>`}
+        ${inRide ? '' : `<div class="field"><div>Smart trainer / power meter<div class="hint" id="trState">${trState()}</div></div><button class="btn ghost small" id="trBtn">${state.trainer.connected ? 'Disconnect' : 'Connect'}</button></div><div id="trNames"></div>`}
         <label class="field"><div>Gradient realism <b id="diffV">${s.difficulty}%</b> ${inf('diff', '100 % = the real gradient, 50 % = climbs feel half as steep.')}</div><input type="range" id="difficulty" min="0" max="100" step="5" value="${s.difficulty}"></label>
         <label class="field"><div>Descents <b id="downV">${s.downhill}%</b> ${inf('down', 'How much the trainer eases off downhill.')}</div><input type="range" id="downhill" min="0" max="100" step="5" value="${s.downhill}"></label>
         ${inRide ? '' : `<div class="field"><div>Phone remote ${inf('rm', 'Your phone as a gamepad, in the menus and in the ride: open remote.html on the phone and enter the code.')}</div><button class="btn ghost small" id="rmBtn">Connect phone</button></div>
@@ -764,7 +773,8 @@ function settings() {
       </div>
     </div>
   </section>`;
-  wireTabs();
+  wireTabs(); endRename(); trNames();
+  if (!inRide) syncTrainers().then(ch => { if (ch && !renaming()) trNames(); });
   gameVersion().then(v => { const e = $('#gameVer'); if (e) e.textContent = v; });
   const num = (id, key) => $('#' + id).addEventListener('change', e => { s[key] = +e.target.value; saveSettings(); });
   const stp = (id, key, fb) => wireStepper(root, id, v => { s[key] = v; saveSettings(); }, fb);
@@ -858,7 +868,7 @@ function updateTrainerPill() {
   const t = state.trainer, pill = $('#trainerPill');
   const on = t.connected;
   pill.classList.toggle('on', on);
-  pill.querySelector('.t').innerHTML = on ? `✓ ${esc(t.device.name || 'Trainer')} connected <span class="sub">${t.mode === 'pm' ? 'power meter only' : t.mode === 'ftms' ? 'FTMS' : t.mode === 'wahoo' ? 'Wahoo' : 'watts only'}</span>` : t.rejoining ? 'Trainer lost · reconnecting …' : t.pmOnly ? 'Power meter' : 'Trainer';
+  pill.querySelector('.t').innerHTML = on ? `✓ ${esc(trainerName(t.device.name))} connected <span class="sub">${t.mode === 'pm' ? 'power meter only' : t.mode === 'ftms' ? 'FTMS' : t.mode === 'wahoo' ? 'Wahoo' : 'watts only'}</span>` : t.rejoining ? 'Trainer lost · reconnecting …' : t.pmOnly ? 'Power meter' : 'Trainer';
   pill.title = on ? 'Connected. Click to disconnect.' : 'Connect trainer via Bluetooth';
 }
 function updateHrPill() { // heart rate strap: its own Bluetooth connection, runs alongside the KICKR
@@ -893,7 +903,7 @@ async function reopenDevices() {
     const list = await knownDevices(); if (!list.length) return;
     const t = state.trainer, tr = rememberedDevice('trainer'), hr = rememberedDevice('hr');
     const td = tr && !t.connected && !t.device && !!tr.pm === !!t.pmOnly && list.find(d => d.id === tr.id);
-    if (td) t.use(td, 6).then(ok => { updateTrainerPill(); if (ok) { t.setSim({ riderKg: state.settings.riderKg, bikeKg: state.settings.bikeKg, crr: 0.004, cw: 0.51 }).catch(() => {}); toast(`✓ ${td.name || 'Trainer'} reconnected`); } }).catch(() => {});
+    if (td) t.use(td, 6).then(ok => { updateTrainerPill(); if (ok) { t.setSim({ riderKg: state.settings.riderKg, bikeKg: state.settings.bikeKg, crr: 0.004, cw: 0.51 }).catch(() => {}); toast(`✓ ${trainerName(td.name)} reconnected`); } }).catch(() => {});
     const hd = hr && !state.hr?.connected && !state.hr?.device && list.find(d => d.id === hr.id);
     if (hd) newHr().use(hd, 6).then(ok => { updateHrPill(); if (ok) toast('✓ HR strap reconnected'); }).catch(() => {});
   } catch (e) { console.warn('reopen devices', e); }

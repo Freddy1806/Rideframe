@@ -64,6 +64,17 @@ const cfgFile = uid => join(userDir(uid), 'watch.json');
 export async function configOf(uid) { const W = await WFM(), f = await readJSON(cfgFile(uid), null), v = f && W.validate(f.cfg);
   return v && v.cfg ? { cfg: v.cfg, at: +f.at || 0, stored: true } : { cfg: W.defaults(), at: 0, stored: false }; }
 
+/* ---- 27.12.: the account's smart trainers (js/trainernames.js): their names by Bluetooth name and the ones seen, from the laptop, the phone and
+ *      the watch's rides. A file of its own: an older phone app sends the whole watch config back and would drop them there ---- */
+const TNM = () => import('../js/trainernames.js'), tnFile = uid => join(userDir(uid), 'trainers.json');
+let tnLock = Promise.resolve();
+export const trainersOf = async uid => (await TNM()).mergeTrainers(await readJSON(tnFile(uid), null), null);
+/** d = another copy ({ n, s }) merged into the account's: the newest name per trainer; returns the whole */
+export function mergeInto(uid, d) {
+  const run = tnLock.then(async () => { const T = await TNM(), old = await trainersOf(uid), v = T.mergeTrainers(old, d); if (JSON.stringify(v) !== JSON.stringify(old)) await writeJSON(tnFile(uid), v); return v; });
+  tnLock = run.catch(() => {}); return run;
+}
+
 /** what the account knows of its exercises: info = id -> { n, t, g, own } (catalogue, own ones, the top 20, whatever a session used),
  *  use = id -> { last, n, sets, best } from the history (sets of the newest session). Shared by setup() and the Claude connector (tools/mcp-api.mjs) */
 export async function exerciseData(u) {
@@ -296,6 +307,14 @@ export async function watchApi(req, res, path) {
       const at = Date.now(); await writeJSON(cfgFile(me.u.id), { cfg: v.cfg, at });
       return send(res, 200, { ok: true, config: v.cfg, at });
     }
+    if (op === 'trainers' && !req.headers.authorization) { // 27.12.: the trainers' names: PUT merges this browser's copy, both answer the account's
+      const me = await accountOf(req); if (!me) return send(res, 401, { error: 'Not signed in.' });
+      if (M === 'GET') return send(res, 200, await trainersOf(me.u.id));
+      if (M !== 'PUT') return send(res, 405, { error: 'not allowed' });
+      if (limited('wtn:' + me.key, 120, 10 * 60e3)) return send(res, 429, { error: 'Too many saves. Please wait a few minutes.' });
+      let b; try { b = await body(req, 16e3); } catch (e) { return send(res, e.message === 'too large' ? 413 : 400, { error: e.message === 'too large' ? 'Too many trainers.' : 'Body must be JSON.' }); }
+      return send(res, 200, await mergeInto(me.u.id, b));
+    }
     const rm = op.match(/^routes(?:\/([^/]{1,80}))?$/);
     if (rm && !req.headers.authorization) { // the phone: routes sent to the watch (js/outdoor.js routes sheet), a simplified copy per account
       const me = await accountOf(req); if (!me) return send(res, 401, { error: 'Not signed in.' }); await linkStrava(req, me.u.id).catch(() => {});
@@ -345,7 +364,7 @@ export async function watchApi(req, res, path) {
     if (op === 'rides' && M === 'GET') return send(res, 200, await ridesFor(w.u.id)); // 27.11.: the trainer's workouts in watts
     if (op === 'today' && M === 'GET') { const T = await import('./watch-today.mjs'); return send(res, 200, await T.todayFor(w.u.id, await ridesFor(w.u.id))); } // 1.12.1: the plan's workout of today + suggestions
     // 1.12.2: ?v=<the watch app's version> (from 1.13 on): the screens as they are; without it (1.12.1, 27.11.x) only what that watch draws
-    if (op === 'config' && M === 'GET') { const c = await configOf(w.u.id), v = new URL(req.url, 'http://x').searchParams.get('v'); return send(res, 200, { ...(await WFM()).compact(c.cfg, null, v), at: Math.round(c.at / 1000) }); }
+    if (op === 'config' && M === 'GET') { const c = await configOf(w.u.id), v = new URL(req.url, 'http://x').searchParams.get('v'); return send(res, 200, { ...(await WFM()).compact(c.cfg, null, v, (await TNM()).nickMap(await trainersOf(w.u.id))), at: Math.round(c.at / 1000) }); }
     if (op === 'strength' && M === 'POST') {
       let b; try { b = await body(req, 32e3); } catch (e) { return send(res, e.message === 'too large' ? 413 : 400, { error: e.message === 'too large' ? 'Session too large.' : 'Body must be JSON.' }); }
       const v = validate(b); if (v.error) return send(res, 400, { error: v.error });
@@ -366,7 +385,9 @@ export async function watchApi(req, res, path) {
     if (op === 'activity' && M === 'POST') { // a run / ride / more recording (19.11.): one ride record, source 'watch' (watch-feed.mjs)
       let b; try { b = await body(req, 16e3); } catch (e) { return send(res, e.message === 'too large' ? 413 : 400, { error: e.message === 'too large' ? 'Activity too large.' : 'Body must be JSON.' }); } // 23.11.: 8 KB (the trainer's series); 08.12.: 16 KB (plus the workout's steps, st)
       const v = await validateAct(b); if (v.error) return send(res, 400, { error: v.error });
-      const r = await storeActivity(w.u.id, v); if (r[0] === 200) sumCache.delete(w.u.id); return send(res, ...r);
+      const r = await storeActivity(w.u.id, v); if (r[0] === 200) sumCache.delete(w.u.id);
+      if (r[0] === 200 && v.tr) await mergeInto(w.u.id, { s: { [v.tr]: v.start } }).catch(() => {}); // the trainer it rode with joins the account's list; never costs the ride
+      return send(res, ...r);
     }
     if (op === 'health' && M === 'POST') { // 25.11.: Garmin's recovery values of the day (garmin/source/Health.mc), tools/health-api.mjs
       let b; try { b = await body(req, HEALTH_BODY); } catch (e) { return send(res, e.message === 'too large' ? 413 : 400, { error: e.message === 'too large' ? 'Snapshot too large.' : 'Body must be JSON.' }); }
