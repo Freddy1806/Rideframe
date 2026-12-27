@@ -225,7 +225,7 @@ function fakePad() { // a standard-mapping gamepad; window.__pad.press(i) holds 
         const fns = routeFns(routeById('demo').track); await stravaUpload(rec, 'Passo Demo', fns); const plain = { ...rec }; delete plain.erg; delete plain.mode;
         return toTCX(rec, 'Passo Demo', fns) === toTCX(plain, 'Passo Demo', fns); }, rec);
       const al = sent ? [...sent.tcx.matchAll(/<AltitudeMeters>([\d.]+)/g)].map(m => +m[1]) : [];
-      ok(sent && /· Workout \(ERG\)$/.test(sent.name) && /Workout \(ERG\)/.test(sent.description) && !/not ridden|flat/.test(sent.description), 'Strava title and description: "Workout (ERG)" marker only', JSON.stringify(sent && { n: sent.name, d: sent.description.slice(0, 200) }));
+      ok(sent && !/ERG|held the target/.test(sent.name + sent.description), 'Strava title and description: nothing about ERG', JSON.stringify(sent && { n: sent.name, d: sent.description.slice(0, 200) }));
       ok(same && al.length > 3 && al.at(-1) > al[0], `Strava file identical to the same ride without the marker, altitude climbing (${al[0]} → ${al.at(-1)} m)`, JSON.stringify({ same, a: al.slice(0, 5) }));
       await c.close();
     }

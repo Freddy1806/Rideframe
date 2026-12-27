@@ -193,20 +193,12 @@ export function fromWatchSteps(st) {
     return r; });
 }
 /** title and description of a watch workout ride: { name, description } or null (no workout title). With the steps (st) the same
- *  text as the trainer ride; with only the 10 s series the hard part from the ERG target; else the ride's numbers. */
+ *  text as the trainer ride; without them the ride's numbers (27.12.: nothing from the ERG target of the 10 s series). */
 export function watchText(rec) {
   const title = String(rec?.wkName || '').trim(); if (!title) return null;
   const tail = [`Ride ${mmss(rec.elapsed || rec.duration)}`, rec.avgPower ? `avg ${rec.avgPower} W` : '', rec.np ? `NP ${rec.np} W` : '', rec.avgHr ? `${rec.avgHr} bpm` : ''].filter(Boolean).join(' · ');
   const foot = 'Ridden on the trainer with the RIDEFRAME watch app.';
   const W = Array.isArray(rec.wSteps) && rec.wSteps.length ? workoutForStrava({ ...rec, duration: rec.elapsed || rec.duration }) : null;
   if (W) return { name: brand(title), description: `${W.text}\n\n${foot}` };
-  const sm = rec.samples || [], tg = Array.isArray(rec.ergTarget) && rec.ergTarget.length === sm.length ? rec.ergTarget : null, top = tg ? Math.max(0, ...tg) : 0;
-  const lines = [title + (top ? ` · target ${top} W` : '')];
-  if (top > 0 && sm.length > 1) {
-    const dt = Math.max(1, Math.round((sm[sm.length - 1][0] - sm[0][0]) / (sm.length - 1))), hard = sm.filter((s, i) => tg[i] >= 0.9 * top);
-    const hr = hard.map(s => s[5]).filter(v => v > 0);
-    if (hard.length) lines.push(`At target: ${mmss(hard.length * dt)} · avg ${Math.round(mean(hard.map(s => s[2])))} W${hr.length ? ` · ${Math.round(mean(hr))} bpm` : ''}`);
-  }
-  lines.push(tail);
-  return { name: brand(title), description: `${lines.join('\n')}\n\n${foot}` };
+  return { name: brand(title), description: `${title}\n${tail}\n\n${foot}` };
 }

@@ -5,8 +5,8 @@
 //
 // watchName(a): the name without the brand, '' = not a watch workout (its title stays as it is):
 //   · a structured workout ran (wkName: the trainer's workout, or the strength workout the watch names): its title
-//   · an indoor trainer ride without one: "ERG <n> W" when the trainer held an ERG target for at least half of the ride (n = the
-//     target held longest, a tie goes to the later one), else "Free ride"
+//   · an indoor trainer ride without one: "Indoor ride · <n> W", n = the average really pedalled ("Indoor ride" without power). 27.12.
+//     (owner): never an ERG target; the titles "RIDEFRAME · ERG <n> W" given before count as ours (isErgName) and show the new one
 //   · a strength session: "Strength", a free session with the areas ticked on the watch "Strength: Push, Legs"
 //   · an outdoor ride / run / anything else without a structured workout: '' (Strava's or the rider's name stays)
 // watchTitle(a): what the app and Strava show: "RIDEFRAME · <name>", unless the session already carries a RIDEFRAME name (kept as it
@@ -28,20 +28,16 @@ export const isDefaultName = n => { const s = String(n ?? '').trim().replace(/\s
 
 const AREA = { push: 'Push', pull: 'Pull', legs: 'Legs', core: 'Core', full: 'Full body', mobility: 'Mobility' };
 const KRAFT_AUTO = /^(morning|midday|evening) workout$/i; // tools/watch-api.mjs nameAt: what a strength session from the watch is called without a name
-const ERG_SHARE = 0.5;
 /** recorded with the watch: its own record (source 'watch') or a Strava record the watch's numbers went into (watch = its id) */
 export const fromWatch = a => !!a && (a.source === 'watch' || !!a.watch);
 /** a ride on the indoor trainer (the watch's trainer sends VirtualRide; a Strava record of it says trainer) */
 export const isIndoorRide = a => !!a && !a.kraft && (a.sportType === 'VirtualRide' || (a.outdoor === false && /Ride$/.test(String(a.sportType || ''))));
-/** the ERG target held longest (W), 0 = no ERG for at least half of the ride. ergTarget: one value per sample, 0 = none (tools/watch-feed.mjs) */
-export function ergOf(a) {
-  const t = Array.isArray(a?.ergTarget) ? a.ergTarget : []; if (!t.length) return 0;
-  const n = new Map(); let on = 0;
-  t.forEach((v, i) => { v = Math.round(+v || 0); if (v > 0) { on++; const c = n.get(v) || { k: 0, last: 0 }; c.k++; c.last = i; n.set(v, c); } });
-  if (on < ERG_SHARE * t.length) return 0;
-  let best = 0, bc = null; for (const [v, c] of n) if (!bc || c.k > bc.k || (c.k === bc.k && c.last > bc.last)) { best = v; bc = c; }
-  return best;
-}
+/** an indoor ride without a structured workout: by what was really pedalled (owner 27.12.: never the ERG target): "Indoor ride · 145 W" */
+export const indoorName = w => { w = Math.round(+w || 0); return w > 0 ? `Indoor ride · ${w} W` : 'Indoor ride'; };
+/** the title we gave such a ride from 23.12. to 27.12. (the ERG target): ours, not the rider's; exactly this and nothing else */
+export const isErgName = n => /^RIDEFRAME · ERG \d+ W$/.test(String(n ?? '').trim());
+/** what the phone's indoor mode calls a ride without a workout (js/pure.js record) */
+const pureFree = a => !!a && a.routeId === 'pure' && !a.workoutId && ['ERG', 'Grade', 'Ride free'].includes(a.workout);
 /** the session's name without the brand; '' = not a watch workout */
 export function watchName(a) {
   if (!fromWatch(a)) return '';
@@ -53,16 +49,18 @@ export function watchName(a) {
   }
   if (wk) return wk;
   if (!isIndoorRide(a)) return '';
-  const e = ergOf(a); return e ? `ERG ${e} W` : 'Free ride';
+  return indoorName(a.avgPower);
 }
 /** a name somebody gave the session (on Strava or on the phone), not one a machine made */
-const ownName = (a, n) => { n = String(n ?? '').trim(); if (!n || isDefaultName(n)) return '';
+const ownName = (a, n) => { n = String(n ?? '').trim(); if (!n || isDefaultName(n) || isErgName(n)) return '';
   if (a.kraft ? KRAFT_AUTO.test(n) || n === String(a.wkName || '').trim() : n === labelOf(a.sportType)) return '';
   return n; };
-/** the title the app shows and Strava gets: "RIDEFRAME · <name>"; '' = not a watch workout (show the usual title) */
+/** the title the app shows and Strava gets: "RIDEFRAME · <name>"; '' = not a watch workout (show the usual title). Also a ride of the
+ *  phone's indoor mode without a workout: the title its upload gets */
 export function watchTitle(a) {
-  const n = watchName(a); if (!n) return '';
-  const cur = String((a.kraft ? a.name : a.workout) ?? '').trim();
-  if (branded(cur)) return cur; // named already (by us, on Strava): as it is, never twice
+  const cur = String((a?.kraft ? a.name : a?.workout) ?? '').trim();
+  const n = watchName(a) || (pureFree(a) || (isErgName(cur) && !a.kraft) ? indoorName(a.avgPower) : ''); if (!n) return ''; // the old title also on a copy imported from Strava
+  if (pureFree(a)) return brand(n);
+  if (branded(cur) && !isErgName(cur)) return cur; // named already (by us, on Strava): as it is, never twice
   return ownName(a, cur) || brand(n);
 }

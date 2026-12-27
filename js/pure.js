@@ -17,6 +17,7 @@ import { openNumbers } from './numbers-ui.js';
 import { saveNumbers, syncNumbers } from './account.js';
 import { knownDevices, rememberedDevice } from './rejoin.js';
 import { trainerName, syncTrainers } from './trainernames.js';
+import { watchTitle } from './watchtitle.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const params = new URLSearchParams(location.search), DEMO = params.has('demo'), FREE = params.has('free'); // ?free = "Ride free" on the start page: flat road, connect, go
@@ -569,7 +570,7 @@ function endSheet() {
   const own = testOn() && testNow(), had = !!own?.w; if (had) R.test = { ...own, old: S.ftp || 0 }; // finished inside a test that is long enough: its result here
   const rec = record(), rows = [['Time', fmtTime(rec.duration)], ['Distance', fmtNum(rec.distance / 1000, 2) + ' km'], ['Avg power', rec.avgPower + ' W'], ['NP', rec.np + ' W'],
     ['Max', rec.maxPower + ' W'], ['Work', rec.kj + ' kJ'], ['TSS', M.tss.v()], ['IF', M.if.v()], ['Avg HR', avgHr() || '–'], ['Max HR', R.hrMax || '–']];
-  const s = sheet(`<div class="label">Finish ride</div><h2 class="display" style="font-size:34px;margin:8px 0 14px">${esc(rec.workout)}</h2>
+  const s = sheet(`<div class="label">Finish ride</div><h2 class="display" style="font-size:34px;margin:8px 0 14px">${esc(watchTitle(rec) || rec.workout)}</h2>
     ${R.test?.w ? `<div class="tbox">${testHTML()}</div>` : ''}<div class="psum">${rows.map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('')}</div>
     ${rec.laps ? `<div class="label" style="margin:14px 0 6px">Laps</div><div class="plaps">${rec.laps.map((l, i) => `<div><span>${i + 1}</span><span>${fmtTime(l.t)}</span><span>${fmtNum(l.d / 1000, 2)} km</span><b>${l.w} W</b></div>`).join('')}</div>` : ''}
     <div class="pfoot col"><button class="btn" id="eSave">Save</button><button class="btn ghost" id="eStrava">Save + Strava</button>
@@ -585,7 +586,7 @@ function endSheet() {
 }
 const avgHr = () => { const h = R.samples.map(x => x[5]).filter(Boolean); return h.length ? Math.round(h.reduce((a, b) => a + b, 0) / h.length) : 0; };
 async function toStrava(btn, rec) {
-  const name = rec.workout === 'ERG' || rec.workout === 'Grade' ? 'Indoor ' + rec.workout : rec.workout;
+  const name = watchTitle(rec) || rec.workout; // without a workout: "Indoor ride · <avg> W", never an ERG target
   const st = await stravaStatus();
   if (!st.configured) { stravaExport(rec, name); return; }
   try {

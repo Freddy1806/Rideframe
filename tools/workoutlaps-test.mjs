@@ -159,13 +159,14 @@ test('upload: "RIDEFRAME · <workout>" and the intervals first; other rides keep
   const u = uploadText(r, 'Passo Demo', W);
   assert.equal(u.name, 'RIDEFRAME · 30 / 15 · 3 × 13');
   assert.ok(u.description.startsWith('30 / 15 · 3 × 13 · target 370 W\nSet 1: 13/13'));
-  assert.match(u.description, /\n\n\d+\.\d km · 120 m climb\nWorkout \(ERG\) in RIDEFRAME/);
+  assert.match(u.description, /\n\n\d+\.\d km · 120 m climb\nRidden in RIDEFRAME/);
   assert.ok(!/Intervals:\n/.test(u.description) && u.description.length < 2000);
   assert.equal(uploadText({ ...r, workout: w.name + ' (ended early)' }, 'x', L.workoutForStrava({ ...r, workout: w.name + ' (ended early)' })).name, 'RIDEFRAME · 30 / 15 · 3 × 13');
   const free = { distance: 20000, gain: 300, avgPower: 190, duration: 3600 };
   assert.equal(uploadText(free, 'Reine–Å').name, 'RIDEFRAME · Reine–Å');
   assert.equal(uploadText(free, 'RIDEFRAME · Reine–Å').name, 'RIDEFRAME · Reine–Å');
   assert.equal(uploadText({ ...free, outdoor: true }, 'Morning ride').name, 'RIDEFRAME · Morning ride');
-  assert.equal(uploadText({ ...free, erg: true }, 'Pure ERG').name, 'RIDEFRAME · Pure ERG · Workout (ERG)');
+  for (const x of [uploadText({ ...free, erg: true }, 'Reine–Å'), uploadText({ ...r, erg: true }, 'x', W)]) assert.ok(!/ERG|held/.test(x.name + x.description), x.name + x.description); // 27.12. (owner): nothing about ERG
+  assert.equal(uploadText({ ...free, erg: true }, 'Reine–Å').name, 'RIDEFRAME · Reine–Å');
   assert.equal(L.brand('rideframe: Test'), 'RIDEFRAME · Test');
 });

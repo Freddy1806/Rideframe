@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { accountOf, shared } from './accounts-api.mjs';
 import { linkStrava } from './watch-feed.mjs';
 import { stravaToken, stravaCanRead, stravaCanWrite, stravaNewActs, rateBusy } from './strava-api.mjs';
-import { noteActivity } from './strava-note.mjs';
+import { noteActivity, noteAgain, NOTE_V } from './strava-note.mjs';
 import { watchName } from '../js/watchtitle.js';
 
 const { DATA, readJSON, writeJSON, userDir, full, goneOf, invalidateBoard } = shared;
@@ -30,8 +30,9 @@ export async function stravaLink(req, path) {
 }
 
 const acts = new Map(); // file -> { m, a }: what plan() needs of a stored ride / strength session, never the samples
+const noted = r => !!r.stravaNote && !noteAgain(r); // 27.12.: one named with the ERG target is named once more
 const pick = r => r && { id: r.id, stravaId: r.stravaId, strava: r.strava, start: r.start, date: r.date, elapsed: r.elapsed, duration: r.duration, sportType: r.sportType, sport: r.sport, routeId: r.routeId, outdoor: r.outdoor, source: r.source,
-  ...(watchName(r) ? { wt: true, watch: r.watch, stravaNote: !!r.stravaNote } : {}) }; // a watch workout: its Strava activity is named once (watchNotes)
+  ...(watchName(r) ? { wt: true, watch: r.watch, stravaNote: noted(r) } : {}) }; // a watch workout: its Strava activity is named once (watchNotes)
 async function stored(uid) {
   const out = [];
   for (const [sub, kraft] of [['rides', false], ['kraft', true]]) {
@@ -108,14 +109,14 @@ async function watchNotes(key, tok, dir, local, links, inc = []) {
   if (!(await stravaCanWrite(key))) { if (!noWrite.has(key)) { noWrite.add(key); console.log('Strava: a watch workout is not named on Strava: this connection may not change activities (reconnect Strava)'); } return; }
   for (const a of todo.slice(0, NOTE_MAX)) {
     if (rateBusy()) return;
-    const r = await readJSON(file(a), null), x = r && (a.kraft ? { ...r, kraft: true } : r), sid = x && sidOf(x); if (!sid || r.stravaNote || !watchName(x)) continue;
+    const r = await readJSON(file(a), null), x = r && (a.kraft ? { ...r, kraft: true } : r), sid = x && sidOf(x); if (!sid || noted(x) || !watchName(x)) continue;
     const res = await noteActivity(x, sid, tok);
-    if (res.done) { r.stravaNote = { at: Date.now(), ...(res.set ? { name: !!res.set.name, desc: !!res.set.description } : { skip: res.why }) }; delete r.stravaNoteTry;
+    if (res.done) { r.stravaNote = { at: Date.now(), v: NOTE_V, ...(res.set ? { name: !!res.set.name, desc: !!res.set.description } : { skip: res.why }) }; delete r.stravaNoteTry;
       const nn = res.set?.name || res.name; if (nn && !a.kraft) r.workout = nn; } // the feed shows the new name too; a strength session keeps its own (js/watchtitle.js shows the same title)
     else if (res.why === 'no write permission' || res.why === 'no permission') { if (!noWrite.has(key)) { noWrite.add(key); console.log('Strava: a watch workout is not named on Strava: ' + res.why + ' (reconnect Strava)'); } return; }
     else if (res.why === 'limit') return;
     else { r.stravaNoteTry = (r.stravaNoteTry || 0) + 1; console.log('Strava: naming a watch workout failed (' + res.why + ')' + (r.stravaNoteTry >= NOTE_TRIES ? ', given up' : ', next pass tries again'));
-      if (r.stravaNoteTry >= NOTE_TRIES) r.stravaNote = { at: Date.now(), skip: 'failed' }; }
+      if (r.stravaNoteTry >= NOTE_TRIES) r.stravaNote = { at: Date.now(), v: NOTE_V, skip: 'failed' }; }
     await writeJSON(file(a), r); invalidateBoard();
   }
 }

@@ -10,6 +10,7 @@ import { shared } from './accounts-api.mjs';
 import * as F from '../js/fitness.js';
 import { collapse, startOf } from '../js/actimport.js';
 import { labelOf, famOf } from '../js/sports.js';
+import { watchTitle } from '../js/watchtitle.js';
 import { changes, FIELDS as BODY_FIELDS, bmiOf } from '../js/bodylib.js';
 import { compOf, compSeries, asKg, ready as compReady, MODEL as COMP_MODEL, ageAt } from '../js/bodycomp.js';
 import { ZONES as HR_ZONES } from '../js/watchfields.js';
@@ -84,7 +85,7 @@ export function kindOf(a) {
   return { type, ...(indoor ? { env: 'indoor' } : outdoor ? { env: 'outdoor' } : {}), sport: a.sportType ? labelOf(a.sportType) : g === 'run' ? 'Run' : g === 'trainer' ? 'Indoor trainer' : g === 'world' ? 'Virtual ride (RIDEFRAME world)' : 'Ride' };
 }
 const SRCN = { strava: 'Strava import', watch: 'Garmin watch (RIDEFRAME app)', manual: 'entered by hand', file: 'file import' };
-const nameOf = a => a.kraft ? a.name || 'Workout' : a.workout || a.routeName || kindOf(a).sport;
+const nameOf = a => watchTitle(a) || (a.kraft ? a.name || 'Workout' : a.workout || a.routeName || kindOf(a).sport);
 /** one activity as a short row; L = { pts, src } */
 export function row(a, L) {
   const k = kindOf(a), o = { id: String(a.id), ...k, name: String(nameOf(a)).slice(0, 80), start: when(a.kraft ? a.date : startOf(a)) };

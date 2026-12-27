@@ -31,6 +31,7 @@ import { loadPersonal } from './myworkouts-store.js';
 import { loadCoach } from './coachworkouts.js';
 import { DRAFT_KEY, draftOn, draftUsable, draftRidden } from './ridedraft.js';
 import { knownDevices, rememberedDevice } from './rejoin.js';
+import { watchTitle } from './watchtitle.js';
 import { trainerName, renameBtn, renameForm, knownRows, wireNames, renaming, endRename, syncTrainers } from './trainernames.js';
 
 const $ = s => document.querySelector(s);
@@ -536,7 +537,7 @@ function history() {
 }
 
 const rideCtx = () => ({ name: rideName, settings: state.settings, best: x => x.routeId !== 'pure' && x.routeId !== 'outdoor' && bestRide(x.routeId)?.id === x.id });
-const rideName = x => { const r = routeName(x.routeId); return (x.routeId === 'pure' || x.routeId === 'outdoor' || !r) && x.workout ? x.workout : r ? r + (x.workout ? ' · ' + x.workout : '') : x.routeId === 'run' ? 'Run' : 'Deleted route'; };
+const rideName = x => { const r = routeName(x.routeId), wt = watchTitle(x); if (wt) return wt; return (x.routeId === 'pure' || x.routeId === 'outdoor' || !r) && x.workout ? x.workout : r ? r + (x.workout ? ' · ' + x.workout : '') : x.routeId === 'run' ? 'Run' : 'Deleted route'; };
 /** what you can do with a ride: Strava, share, image, delete (buttons with .strava / .share / .rimg / .rdel and data-id) */
 function wireRideActions(rides) {
   main.querySelectorAll('.share').forEach(b => b.onclick = () => shareRide(rides.find(r => r.id === b.dataset.id)));
@@ -551,7 +552,7 @@ function wireRideActions(rides) {
       await shareModal({ rec: x, route: r, track: r.track, photo: photo || null, pose: null, pb: x.routeId !== 'pure' && bestRide(x.routeId)?.id === x.id }); }
     catch (e) { toast('Image failed: ' + (e.message || e), 5000); }
     b.disabled = false; b.textContent = t; });
-  main.querySelectorAll('.strava').forEach(b => b.onclick = () => { const x = rides.find(r => r.id === b.dataset.id); if (x?.samples?.length) { const r = routeById(x.routeId), t = r?.track; stravaButton(b, x, routeName(x.routeId) || 'Ride', routeFns(t)); } else toast('This ride has no recorded data.'); });
+  main.querySelectorAll('.strava').forEach(b => b.onclick = () => { const x = rides.find(r => r.id === b.dataset.id); if (x?.samples?.length) { const r = routeById(x.routeId), t = r?.track; stravaButton(b, x, watchTitle(x) || routeName(x.routeId) || 'Ride', routeFns(t)); } else toast('This ride has no recorded data.'); });
 }
 /** one ride, everything about it (js/ridepage.js; opened from Rides & Records) */
 function rideview(id) {

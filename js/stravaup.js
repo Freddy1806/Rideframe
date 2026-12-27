@@ -51,13 +51,13 @@ async function workoutOf(rec) {
   } catch (e) { console.warn('workout for Strava:', e); return null; }
 }
 /** { name, description } of an upload (pure, tools/workoutlaps-test.mjs). A structured workout (owner 08.12.): "RIDEFRAME · <its title>"
- *  and its intervals, target against what was ridden, first; every other ride keeps its name, branded once. */
+ *  and its intervals, target against what was ridden, first; every other ride keeps its name, branded once.
+ *  27.12. (owner): nothing about ERG, only what was pedalled. */
 export function uploadText(rec, name, W = null) {
   const km = (rec.distance / 1000).toFixed(1);
-  if (W) return { name: brand(W.title), description: `${W.text}\n\n${km} km · ${rec.gain || 0} m climb\n` + (rec.erg ? 'Workout (ERG) in RIDEFRAME (indoor, virtual route): the trainer held the target watts.' : 'Ridden in RIDEFRAME (indoor, virtual route).') };
-  return { name: brand(`${name}${rec.erg ? ' · Workout (ERG)' : ''}`),
+  if (W) return { name: brand(W.title), description: `${W.text}\n\n${km} km · ${rec.gain || 0} m climb\n` + 'Ridden in RIDEFRAME (indoor, virtual route).' };
+  return { name: brand(name),
     description: rec.sport === 'run' ? `${km} km · ${rec.gain} m climb${rec.distance > 0 ? ` · avg ${paceTxt(rec.duration / rec.distance * 1000)} /km` : ''}\nRun with RIDEFRAME.` : rec.outdoor ? `${km} km · ${rec.gain} m climb${rec.avgPower ? ` · avg ${rec.avgPower} W` : ''}\nRecorded outdoors with RIDEFRAME.`
-      : rec.erg ? `${km} km · ${rec.gain} m climb · avg ${rec.avgPower} W\nWorkout (ERG) in RIDEFRAME (indoor, virtual route): the trainer held the target watts.` + intervalText(rec)
       : `${km} km · ${rec.gain} m climb · avg ${rec.avgPower} W\nRidden in RIDEFRAME (indoor, virtual route).` + intervalText(rec) }; /* no image link in the description (Freddy 12.11.: it exposed the Mac mini address) */
 }
 /** uploads one ride; onState(text) gets progress. Returns the Strava activity URL. */

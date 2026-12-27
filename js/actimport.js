@@ -4,7 +4,7 @@
 import { groupOf, famOf, labelOf } from './sports.js';
 import { sportOf } from './fitness.js';
 import { branded } from './workoutlaps.js';
-import { isDefaultName } from './watchtitle.js';
+import { isDefaultName, isErgName } from './watchtitle.js';
 
 /** the Strava activity id a local activity is linked to: imported ones carry it, uploaded ones keep the link (a.strava) */
 export const sidOf = a => a.stravaId ? String(a.stravaId) : (String(a.strava || '').match(/activities\/(\d+)/) || [])[1] || '';
@@ -74,7 +74,7 @@ const FILL = ['avgHr', 'maxHr', 'kcal', 'avgPower', 'np', 'maxPower', 'kj', 'dis
 export function mergeAct(keep, other) {
   const m = { ...keep };
   for (const k of FILL) if (!(+m[k] > 0) && other[k] != null && (k === 'polyline' ? !!other[k] : +other[k] > 0)) m[k] = other[k];
-  if (other.source === 'strava') { if (other.polyline) m.polyline = other.polyline; if (other.workout && !m.kraft && !(branded(m.workout) && isDefaultName(other.workout))) m.workout = other.workout; }
+  if (other.source === 'strava') { if (other.polyline) m.polyline = other.polyline; if (other.workout && !m.kraft && !(branded(m.workout) && (isDefaultName(other.workout) || isErgName(other.workout)))) m.workout = other.workout; }
   const sid = sidOf(other); if (sid && !sidOf(m)) { m.stravaId = sid; m.strava = other.strava || 'https://www.strava.com/activities/' + sid; }
   return m;
 }

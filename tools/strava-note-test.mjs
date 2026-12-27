@@ -97,12 +97,12 @@ test('noteActivity: a typed name stays (only the empty description is set), a RI
   assert.deepEqual(await N.noteActivity({ ...watchRide('w3', 1), wkName: '', sportType: 'Ride', outdoor: true }, '1', 't', { fetch: () => assert.fail('no call without a workout') }), { done: true, why: 'no workout' });
 });
 
-test('watch rides without steps: the part at the ERG target from the 10 s series', async () => {
+test('watch rides without steps: the ride\'s numbers, nothing from the ERG target', async () => {
   const { watchText } = await import('../js/workoutlaps.js');
   const sm = Array.from({ length: 300 }, (_, i) => [i * 10 + 5, 0, i % 3 ? 365 : 130, 0, 90, 165]), tg = sm.map((_, i) => i % 3 ? 370 : 125);
   const t = watchText({ wkName: 'VO2max 5 x 3', elapsed: 3010, duration: 3000, avgPower: 287, np: 310, avgHr: 160, samples: sm, ergTarget: tg });
   assert.equal(t.name, 'RIDEFRAME · VO2max 5 x 3');
-  assert.equal(t.description, 'VO2max 5 x 3 · target 370 W\nAt target: 33:20 · avg 365 W · 165 bpm\nRide 50:10 · avg 287 W · NP 310 W · 160 bpm\n\nRidden on the trainer with the RIDEFRAME watch app.');
+  assert.equal(t.description, 'VO2max 5 x 3\nRide 50:10 · avg 287 W · NP 310 W · 160 bpm\n\nRidden on the trainer with the RIDEFRAME watch app.');
   assert.equal(watchText({ wkName: '' }), null);
 });
 
@@ -175,14 +175,14 @@ test('end to end: the watch uploads a structured workout -> record -> Strava "RI
   await M.runStravaAuto();
   const r = await rd(U, 'rides', 'watch-e2eVO2max1');
   assert.equal(r.wkName, 'VO2max 5 x 3'); assert.equal(r.stravaId, '6601');
-  const put = fake.puts.filter(p => p.id === '6601'); assert.equal(put.length, 1); assert.equal(put[0].body.name, 'RIDEFRAME · VO2max 5 x 3'); assert.match(put[0].body.description, /^VO2max 5 x 3 · target 380 W\n/);
+  const put = fake.puts.filter(p => p.id === '6601'); assert.equal(put.length, 1); assert.equal(put[0].body.name, 'RIDEFRAME · VO2max 5 x 3'); assert.match(put[0].body.description, /^VO2max 5 x 3\nRide /);
   assert.equal(r.workout, 'RIDEFRAME · VO2max 5 x 3'); assert.equal(watchTitle(r), 'RIDEFRAME · VO2max 5 x 3', 'the app: the same string as Strava');
   const stale = fromStrava(sa); // a phone that read the activity before it was renamed merges Strava's old name in
   assert.equal(watchTitle(mergeAct(r, stale)), 'RIDEFRAME · VO2max 5 x 3'); assert.equal(mergeAct(r, stale).workout, 'RIDEFRAME · VO2max 5 x 3');
   assert.equal(watchTitle({ ...r, workout: 'RIDEFRAME · VO2max 5 x 3' }), 'RIDEFRAME · VO2max 5 x 3', 'never branded twice');
 });
 
-test('a trainer ride without a structured workout: "RIDEFRAME · ERG 200 W" / "Free ride"; an outdoor watch ride keeps Strava\'s name', async () => {
+test('a trainer ride without a structured workout: "RIDEFRAME · Indoor ride · 230 W", never the ERG target; an outdoor watch ride keeps Strava\'s name', async () => {
   const W = await import('./watch-feed.mjs'), U = await linkUser('a'), s1 = nowS() - 9 * 3600, s2 = nowS() - 7 * 3600, s3 = nowS() - 5 * 3600;
   await W.storeActivity(U.id, await W.validateAct(trainerBody('ergRide0001', s1, Array.from({ length: 300 }, (_, i) => i < 30 ? 0 : 200))));
   await W.storeActivity(U.id, await W.validateAct(trainerBody('freeRide001', s2, Array(300).fill(0))));
@@ -190,10 +190,10 @@ test('a trainer ride without a structured workout: "RIDEFRAME · ERG 200 W" / "F
   offer(stAct(6701, s1 + 15), stAct(6702, s2 + 10, { name: 'Afternoon Ride' }), stAct(6703, s3 + 5, { sport_type: 'Ride', type: 'Ride', elapsed_time: 5400, moving_time: 5300, distance: 45000, trainer: false }));
   const n0 = fake.puts.length; await M.runStravaAuto();
   const by = Object.fromEntries(fake.puts.slice(n0).map(p => [p.id, p.body]));
-  assert.equal(by[6701]?.name, 'RIDEFRAME · ERG 200 W'); assert.match(by[6701].description, /^ERG 200 W\nAt 200 W: 45:00 · avg 197 W · 160 bpm\nRide 50:00 · avg 230 W · NP 250 W · 150 bpm\n\nRidden on the trainer/);
-  assert.equal(by[6702]?.name, 'RIDEFRAME · Free ride');
+  assert.equal(by[6701]?.name, 'RIDEFRAME · Indoor ride · 230 W'); assert.match(by[6701].description, /^Ride 50:00 · avg 230 W · NP 250 W · 150 bpm\n\nRidden on the trainer/);
+  assert.equal(by[6702]?.name, 'RIDEFRAME · Indoor ride · 230 W');
   assert.equal(by[6703], undefined, 'an outdoor ride is no workout: nothing sent');
-  assert.equal((await rd(U, 'rides', 'watch-ergRide0001')).workout, 'RIDEFRAME · ERG 200 W');
+  assert.equal((await rd(U, 'rides', 'watch-ergRide0001')).workout, 'RIDEFRAME · Indoor ride · 230 W');
   assert.equal((await rd(U, 'rides', 'watch-outRide0001')).stravaNote, undefined);
 });
 
@@ -208,7 +208,7 @@ test('the rides of the last 7 days (linked before, never named) are named on the
   assert.equal(fake.puts.length - n0, 3, 'NOTE_MAX per pass');
   await M.runStravaAuto(); await M.runStravaAuto();
   const ids = fake.puts.slice(n0).map(p => p.id).sort(); assert.deepEqual(ids, ['6801', '6802', '6803', '6804'], 'the 8 days old one is left alone, each once');
-  assert.ok(fake.puts.slice(n0).every(p => p.body.name === 'RIDEFRAME · ERG 220 W'));
+  assert.ok(fake.puts.slice(n0).every(p => p.body.name === 'RIDEFRAME · Indoor ride · 215 W'));
   assert.equal((await rd(U, 'rides', 'watch-o5')).stravaNote, undefined);
 });
 
@@ -240,4 +240,19 @@ test('strength from the watch: linked to its Strava copy (WeightTraining / Worko
   assert.equal((await rd(V, 'kraft', 'watch-kseen00001')).stravaId, '6903'); assert.equal(fake.puts.at(-1).body.name, 'RIDEFRAME · Strength');
   assert.deepEqual((await readdir(join(V.dir, 'rides'))).filter(f => /^st/.test(f)), []);
   await M.runStravaAuto(); assert.ok(fake.afters.at(-1) > nowS() - 4 * 86400, 'once: then the usual window');
+});
+
+test('27.12. rides named with the ERG target: renamed once more (7 days, 3 per pass), our description replaced; what the rider wrote stays', async () => {
+  const U = await linkUser('a'), tg = Array(30).fill(245), T = 'RIDEFRAME · ERG 245 W', N2 = 'RIDEFRAME · Indoor ride · 128 W';
+  const D = 'ERG 245 W\nAt 245 W: 5:00 · avg 145 W · 125 bpm\nRide 5:00 · avg 128 W · NP 144 W · 121 bpm\n\nRidden on the trainer with the RIDEFRAME watch app.', D2 = 'Ride 5:00 · avg 128 W · NP 144 W · 121 bpm\n\nRidden on the trainer with the RIDEFRAME watch app.';
+  const put = async (sid, daysAgo, name, description, o = {}) => { const id = 'watch-e' + sid, start = Date.now() - daysAgo * 864e5; fake.one[sid] = { id: sid, name, description };
+    await writeFile(join(U.dir, 'rides', id + '.json'), JSON.stringify({ id, routeId: 'ext', sportType: 'VirtualRide', sport: 'ride', start, date: start, duration: 300, elapsed: 300, source: 'watch', workout: T, outdoor: false, avgPower: 128, np: 144, avgHr: 121,
+      samples: tg.map((t, i) => [i * 10 + 5, 0, 145, 0, 90, 125]), ergTarget: tg, stravaId: String(sid), stravaNote: { at: start, name: true, desc: true }, ...o })); };
+  await put(7001, 1, T, D); await put(7002, 2, 'Sunday with Tom', D); await put(7003, 3, T, D + '\nLegs were empty'); await put(7004, 4, 'My ride', 'mine'); await put(7005, 5, T, ''); await put(7006, 8, T, D);
+  await put(7007, 1.5, T, D, { stravaNote: { at: 1, v: 2, name: true, desc: true } });
+  fake.acts = []; const n0 = fake.puts.length, g0 = fake.gets; await M.runStravaAuto(); assert.equal(fake.gets - g0, 3, 'NOTE_MAX per pass');
+  for (let i = 0; i < 4; i++) await M.runStravaAuto();
+  assert.equal(fake.gets - g0, 5, 'each once'); const by = Object.fromEntries(fake.puts.slice(n0).map(p => [p.id, p.body]));
+  assert.deepEqual(by, { 7001: { name: N2, description: D2 }, 7002: { description: D2 }, 7003: { name: N2 }, 7005: { name: N2 } }, 'typed names and texts, and an emptied description, stay');
+  const w = async n => (await rd(U, 'rides', 'watch-e' + n)); assert.equal((await w(7001)).workout, N2); assert.equal((await w(7001)).stravaNote.v, 2); assert.equal((await w(7002)).workout, 'Sunday with Tom'); assert.equal((await w(7004)).workout, 'My ride');
 });
