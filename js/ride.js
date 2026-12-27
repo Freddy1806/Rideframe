@@ -1597,7 +1597,7 @@ export class RideSession {
       let stands = false; P.ready.then(() => { stands = true; }); while (!stands && !bad && !this._closed && performance.now() < until) await new Promise(r => setTimeout(r, 250));
       if (this._closed || this.finished) { P.destroy(); c.remove(); return; }
       if (bad || !stands) throw new Error(bad ? 'lost again' : 'not ready');
-      put(P); window.__world = P; P._rideOn = true; P.onLost = () => this._rescueWorld(); c2.remove();
+      const plain = this.player; put(P); plain.destroy?.(); window.__world = P; P._rideOn = true; P.onLost = () => this._rescueWorld(); c2.remove();
     } catch (e) { console.warn('3D rescue', e); try { P?.destroy(); } catch {} c?.remove(); again = !this._closed; }
     this._rescuing = false; if (again) this._rescueAgain();
   }

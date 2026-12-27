@@ -46,8 +46,6 @@ function shell() {
   </section>
   <section class="rpad" id="rPad" hidden>
     <div class="rmode rviews" id="rViews" role="group" aria-label="Screen" hidden><button class="rm" data-v="data">Display</button><button class="rm" data-v="keys">Controls</button></div>
-    <div class="rdisp" id="rDisp" hidden><time class="rbigclock num" id="rBig"></time><div class="rdwo" id="rDwo" hidden></div><div class="rdgrid" id="rGrid"></div>
-      <div class="rdkeys"><button class="rc" data-cmd="pause">${ICON.pause}<span>Pause</span></button><button class="rc" data-cmd="lap">${ICON.lap}<span>Lap</span></button></div></div>
     <div class="rstat glass" id="rStat">
       <div class="rsrc label" id="rSrc"></div>
       <div id="rCtx"></div>
@@ -73,6 +71,8 @@ function shell() {
         <button class="rc rwnext" data-cmd="wnext" id="rWNext">${ICON.next}<span>Next step</span></button>
       </div>
     </div>
+    <div class="rdisp" id="rDisp" hidden><time class="rbigclock num" id="rBig"></time><div class="rdwo" id="rDwo" hidden></div><div class="rdgrid" id="rGrid"></div>
+      <div class="rdkeys"><button class="rc" data-cmd="pause">${ICON.pause}<span>Pause</span></button><button class="rc" data-cmd="lap">${ICON.lap}<span>Lap</span></button></div></div>
     <div class="rnav" id="rNav">
       <div class="rbump"><button class="rb" data-hold="${B.L}" aria-label="L, previous tab">L</button><span class="rhint" id="rHint">D-pad · A select · B back</span><button class="rb" data-hold="${B.R}" aria-label="R, next tab">R</button></div>
       <div class="rpadrow">
