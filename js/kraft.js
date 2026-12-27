@@ -102,7 +102,7 @@ function render() {
     <nav class="pseg kseg">${[['start', 'Workout'], ['hist', 'History'], ['ex', 'Exercises']].map(([k, n]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${n}</button>`).join('')}</nav>`;
   el.innerHTML = head + `<main class="kmain">${tab === 'hist' ? histView() : tab === 'ex' ? exView() : startView()}</main>`;
   el.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); });
-  const ka = $('#kAcc'); if (ka) ka.onclick = async () => { const a = await import('./account.js'); await a.accountModal({ settings: S }, async () => { await load(); render(); }); };
+  const ka = $('#kAcc'); if (ka) ka.onclick = async () => { const a = await import('./account.js'); await a.accountModal({ settings: S }); };
   wireMain();
 }
 
@@ -468,6 +468,7 @@ function chart(pts, unit) {
     <div class="kchartcap">Last time <b>${cap(pts[pts.length - 1][1])} ${unit}</b></div>`;
 }
 
+window.addEventListener('rf-account', () => { clearTimeout(draftT); W = null; }); // stored already; the page loads again as somebody else
 window.addEventListener('beforeunload', () => { if (W) db.kvSet('kraftDraft', W).catch(() => {}); });
 await load();
 render();

@@ -11,6 +11,7 @@ import { mergeWallet, cleanWallet } from '../js/wizpoints.js';
 import { itemFor } from '../js/shop.js';
 import { keepHome } from '../js/cardlayout.js';
 import { mergeNumbers, pickNumbers } from '../js/numbers.js';
+import { foreignIds } from './foreign.mjs';
 /** a whole-settings upload never takes a newer card layout or newer rider numbers (FTP, heart rate, weight) back */
 const keepNewer = (incoming, stored) => { const s = keepHome(incoming, stored); mergeNumbers(s, stored); return s; };
 
@@ -44,6 +45,7 @@ function limited(key, max, ms) { // true = over the limit (and counts this try)
   return false;
 }
 const clientIp = req => String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0].trim().slice(0, 60);
+const FOREIGN = { error: 'This belongs to another account.', code: 'foreign' };
 const count = async d => (await readdir(d).catch(() => [])).length;
 /** room left for one more file in this folder? (number of files and their size together) */
 async function full(d) {
@@ -258,11 +260,14 @@ export async function accountsApi(req, res, path) {
       return await withAcc(async a => { delete a.users[t.key]; for (const [k, v] of Object.entries(a.tokens)) if (v.key === t.key) delete a.tokens[k];
         await writeJSON(ACC, a); await import('./strava-owner.mjs').then(m => m.stravaForget(u.id)).catch(() => {}); await rm(dir, { recursive: true, force: true }); boardCache = null; boardGen++; return send(res, 200, { ok: true }); }); }
     if (op === 'wishes' || op.startsWith('wishes/')) return await wishes(req, res, op, u);
+    if (op === 'whose' && req.method === 'POST') { /* before a browser pushes what it has: which of these ids are another account's (tools/foreign.mjs) */
+      const b = await body(req, 1e6), out = {}; for (const k of ['rides', 'kraft']) out[k] = await foreignIds(a.users, userDir, u.id, k, (Array.isArray(b[k]) ? b[k] : []).filter(x => typeof x === 'string').slice(0, 2 * MAX_FILES));
+      return send(res, 200, { foreign: out }); }
     if (op === 'kraft') { const f = await readdir(join(dir, 'kraft')).catch(() => []); return send(res, 200, { ids: f.filter(x => x.endsWith('.json')).map(x => x.slice(0, -5)) }); }
     const km = op.match(/^kraft\/([\w-]{1,64})$/); /* strength workouts (kraft.html): one file per session, same idea as rides */
     if (km) {
       const f = join(dir, 'kraft', km[1] + '.json');
-      if (req.method === 'PUT') { if (await count(join(dir, 'kraft')) >= MAX_FILES) return send(res, 507, { error: 'Storage for this account is full.' }); await writeJSON(f, await body(req, 2e6)); return send(res, 200, { ok: true }); }
+      if (req.method === 'PUT') { if ((await foreignIds(a.users, userDir, u.id, 'kraft', [km[1]])).length) return send(res, 409, FOREIGN); if (await count(join(dir, 'kraft')) >= MAX_FILES) return send(res, 507, { error: 'Storage for this account is full.' }); await writeJSON(f, await body(req, 2e6)); return send(res, 200, { ok: true }); }
       if (req.method === 'DELETE') { await noteGone(dir, [sidIn(await readJSON(f, null))]); await unlink(f).catch(() => {}); return send(res, 200, { ok: true }); }
       const r = await readJSON(f, null); return r ? send(res, 200, r) : send(res, 404, { error: 'not found' });
     }
@@ -274,7 +279,7 @@ export async function accountsApi(req, res, path) {
     const m = op.match(/^rides\/([\w-]{1,64})$/);
     if (m) {
       const f = join(dir, 'rides', m[1] + '.json');
-      if (req.method === 'PUT') { if (await full(join(dir, 'rides'))) return send(res, 507, { error: 'Storage for this account is full.' }); await writeJSON(f, await body(req)); boardCache = null; boardGen++; return send(res, 200, { ok: true }); }
+      if (req.method === 'PUT') { if ((await foreignIds(a.users, userDir, u.id, 'rides', [m[1]])).length) return send(res, 409, FOREIGN); if (await full(join(dir, 'rides'))) return send(res, 507, { error: 'Storage for this account is full.' }); await writeJSON(f, await body(req)); boardCache = null; boardGen++; return send(res, 200, { ok: true }); }
       if (req.method === 'DELETE') { await noteGone(dir, [sidIn(await readJSON(f, null))]); await unlink(f).catch(() => {}); sums.delete(f); boardCache = null; boardGen++; return send(res, 200, { ok: true }); }
       const r = await readJSON(f, null); return r ? send(res, 200, r) : send(res, 404, { error: 'not found' });
     }

@@ -1,6 +1,7 @@
 // Direct upload to Strava through the host (serve.mjs + tools/strava-api.mjs, e.g. the Mac mini link).
 // Without that host (zip on localhost without a Strava app set up) the old way stays: save the .tcx and upload by hand.
 import { toTCX, stravaExport } from './tcx.js';
+import { me } from './owner.js';
 import { workoutForStrava, brand } from './workoutlaps.js';
 
 // Whose Strava (owner 27.12.: signed in as somebody else, his ride went to his own Strava): signed in, the connection is the account's and
@@ -8,7 +9,7 @@ import { workoutForStrava, brand } from './workoutlaps.js';
 // for riding signed out. A key from before 27.12. stays in that slot; the host accepts it only when it is no account's.
 const KEY = 'rf_strava_key';
 const getKey = () => { try { return localStorage.getItem(KEY) || ''; } catch { return ''; } };
-const acc = () => { try { return JSON.parse(localStorage.getItem('rf_account') || 'null'); } catch { return null; } };
+const acc = me; // this page's account, whoever signed in in another tab
 /** the account this browser is signed in with (its name, unique on the host), '' when signed out */
 export const stravaWho = () => String(acc()?.name || '').toLowerCase();
 const hdr = () => { const t = acc()?.token; return t ? { 'X-RF-Token': t } : { 'X-Strava-Key': getKey() }; };

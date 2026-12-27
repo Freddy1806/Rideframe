@@ -60,7 +60,7 @@ function render() {
   $('#hBell').onclick = async () => { const U = await import('./updates.js'); U.openUpdates(upd, () => dot()); };
   dot();
   import('./cards.js').then(m => m.mountOverview($('#hOv'), ctx)).catch(e => console.warn('Cards:', e));
-  $('#hAcc').onclick = async () => { const a = await import('./account.js'); await a.accountModal({ settings: S }, async () => { await load(); render(); }); };
+  $('#hAcc').onclick = async () => { const a = await import('./account.js'); await a.accountModal({ settings: S }); };
   $('#hSet').onclick = settings;
   checkWatch();
   const ib = $('#hInstall'); if (ib) ib.onclick = async () => { installEvt.prompt(); await installEvt.userChoice.catch(() => {}); installEvt = null; render(); };
@@ -194,10 +194,10 @@ function settings() {
     // 27.12.: the known trainers (connected on this phone, or reported by the watch), each with a name of the rider's
     import('./trainernames.js').then(m => { const show = () => { const el = $('#tNames', s); if (!el) return; const k = m.knownRows(); el.innerHTML = k ? `<div class="tnh">Known trainers</div><div class="tnlist">${k}</div>` : ''; m.wireNames(el, show); };
       if (!draw.names) { draw.names = true; m.endRename(); m.syncTrainers().then(ch => { if (ch && !m.renaming()) show(); }); } show(); }).catch(() => {});
-    import('./watchpair.js').then(m => m.watchRow($('#tWatch', s), async () => { s.remove(); watchAsk = 0; const a = await import('./account.js'); await a.accountModal({ settings: S }, async () => { await load(); render(); }); })).catch(() => {});
+    import('./watchpair.js').then(m => m.watchRow($('#tWatch', s), async () => { s.remove(); watchAsk = 0; const a = await import('./account.js'); await a.accountModal({ settings: S }); })).catch(() => {});
     import('./watchcfg.js').then(m => m.cfgRow($('#tWcfg', s))).catch(() => {}); // Watch screens & workouts (signed in only)
     import('./mcplink.js').then(m => m.mcpRow($('#tMcp', s))).catch(() => {}); // Claude connector (signed in only, tools/mcp-api.mjs)
-    import('./scaleset.js').then(m => m.scaleSection($('#tScale', s), { signIn: async () => { s.remove(); const a = await import('./account.js'); await a.accountModal({ settings: S }, async () => { await load(); render(); }); } })).catch(() => {}); // 25.11.: the household scale (js/scaleset.js)
+    import('./scaleset.js').then(m => m.scaleSection($('#tScale', s), { signIn: async () => { s.remove(); const a = await import('./account.js'); await a.accountModal({ settings: S }); } })).catch(() => {}); // 25.11.: the household scale (js/scaleset.js)
     $('#tOk', s).onclick = () => { s.remove(); watchAsk = 0; checkWatch(); }; // a watch paired or removed in Settings shows on the start page right away
   };
   s.onclick = e => { if (e.target === s) { s.remove(); watchAsk = 0; checkWatch(); } }; draw();
@@ -216,7 +216,6 @@ pull();
 const stravaIn = async force => { const m = await import('./actimport.js'), r = force ? await m.importStrava() : await m.autoImport(S); if (r?.added) { stvMsg = r.text.replace('.', ' from Strava.'); await load(); render(); import('./account.js').then(a => a.syncPoints()).catch(() => {}); } else if (force && r?.text) { stvMsg = r.text; render(); } };
 import('./stravaup.js').then(async su => { stv = await su.stravaStatus(); if (stv.configured && (!stv.connected || !stv.canImport)) render(); else stravaIn(false); }).catch(() => {}); // new Strava activities, at most every 5 min
 document.addEventListener('click', async e => { if (e.target.closest?.('#hStravaX')) { try { localStorage.setItem('rf-strava-hint', 'off'); } catch {} return render(); } if (!e.target.closest?.('#hStrava')) return; const su = await import('./stravaup.js'), ok = await su.stravaConnect(!!stv?.connected); stv = await su.stravaStatus(); render(); if (ok && stv.canImport) stravaIn(true); });
-addEventListener('rf-account', async () => { stv = await (await import('./stravaup.js')).stravaStatus(); render(); }); // the connection belongs to the account
 const again = () => { if (document.hidden) return; pull(); if (stv?.canImport) stravaIn(false).catch(() => {}); }; // back from the Strava app or back online: look again (at most every 5 min)
 document.addEventListener('visibilitychange', again); addEventListener('online', again);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

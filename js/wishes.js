@@ -6,8 +6,8 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 const ST = { neu: 'new', geplant: 'planned', 'in Arbeit': 'in progress', umgesetzt: 'done', 'nicht geplant': 'not planned' };
 const day = t => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'numeric' });
 
-export async function wishModal(state, onAccount) {
-  if (!account()) { await accountModal(state, onAccount); if (!account()) return; }
+export async function wishModal(state) {
+  if (!account()) { await accountModal(state); if (!account()) return; }
   const m = document.createElement('div'); m.className = 'modal wishes';
   m.innerHTML = `<div class="box"><div class="label">For all riders</div><h2 class="display">Wish list</h2>
     <p>What else should RIDEFRAME be able to do? Write down your wish and give the others' wishes a +1. Then we decide together what gets built.</p>

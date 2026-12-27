@@ -1,20 +1,19 @@
 // Player accounts on the host (tools/accounts-api.mjs): name + password + email (16.11.: welcome mail, "Passwort vergessen"), keeps settings (incl. the chosen rider) and all rides.
 // Without the host (zip on localhost) this stays invisible and everything lives only in this browser as before.
 import { db } from './db.js';
+import { me, setMe, keepMe, askForeign } from './owner.js';
 import { stampNumbers, mergeNumbers, pickNumbers } from './numbers.js';
 
-const KEY = 'rf_account';
-const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { return null; } };
-const store = v => { try { v ? localStorage.setItem(KEY, JSON.stringify(v)) : localStorage.removeItem(KEY); } catch {} };
-let acc = load(), available = null, pushT = 0;
+let acc = me(), available = null, pushT = 0, pushNow = null;
+const signIn = v => { acc = v; setMe(v); }, signOut = () => { acc = null; setMe(null); };
 
 export const account = () => acc;
 let warned = ''; // the address the server asked about ("Did you mean …?"); sending it again keeps it
 async function api(path, opt = {}) {
   const r = await fetch('/api/account/' + path, { cache: 'no-store', ...opt, headers: { 'Content-Type': 'application/json', 'X-RF-Token': acc?.token || '', ...(opt.headers || {}) } });
   const j = await r.json().catch(() => ({}));
-  if (r.status === 401 && acc && path !== 'login' && !j.keep) { acc = null; store(null); }
-  if (!r.ok) throw Object.assign(new Error(j.error || 'Server is not answering'), { invite: !!j.invite, suggest: j.suggest || '' });
+  if (r.status === 401 && acc && path !== 'login' && !j.keep) signOut();
+  if (!r.ok) throw Object.assign(new Error(j.error || 'Server is not answering'), { code: j.code || '', invite: !!j.invite, suggest: j.suggest || '' });
   return j;
 }
 export async function accountsAvailable() {
@@ -26,28 +25,34 @@ export async function accountsAvailable() {
 export async function syncAccount(state, preferServer = false) {
   if (!acc) return false;
   const me = await api('me');
-  if (acc.email !== (me.email || '')) { acc.email = me.email || ''; store(acc); }
+  if (acc.email !== (me.email || '')) { acc.email = me.email || ''; keepMe(); }
   if (!me.email && !emailAsked) { emailAsked = true; setTimeout(() => emailModal(), 600); } /* accounts from before 16.11.: ask once per visit */
   const localAt = (await db.kvGet('settingsAt').catch(() => 0)) || 0;
   if (me.settings && (preferServer || me.settingsAt > localAt)) {
     if (preferServer) delete state.settings.autoStrava; // the upload choice is this account's own, never the one of who was signed in before
-    const mine = pickNumbers(state.settings); Object.assign(state.settings, me.settings); if (!preferServer) mergeNumbers(state.settings, mine); // FTP, heart rate and weight: the newest value, whichever device it is from (js/numbers.js)
+    const own = pickNumbers(state.settings); Object.assign(state.settings, me.settings); if (!preferServer) mergeNumbers(state.settings, own); // FTP, heart rate and weight: the newest value, whichever device it is from (js/numbers.js)
     await db.kvSet('settings', state.settings); await db.kvSet('settingsAt', me.settingsAt); if (!preferServer) await syncNumbers().catch(() => {});
   } else { if (mergeNumbers(state.settings, me.settings)) await db.kvSet('settings', state.settings); await pushSettings(state.settings, localAt || Date.now()); }
   const { ids, rev } = await api('rides'), have = new Set(ids), local = await db.all('rides'), mine = new Set(local.map(r => r.id));
-  for (const r of local) if (!have.has(r.id)) await pushRide(r);
-  for (const id of ids) if (!mine.has(id)) { const r = await api('rides/' + id).catch(() => null); if (r?.id) await db.put('rides', r); }
+  const up = local.filter(r => !have.has(r.id)), not = await foreign({ rides: up.map(r => r.id) }).then(f => f.rides);
+  if (not.size) await db.disown(not);
+  for (const r of up) if (!not.has(r.id)) await pushRide(r);
+  for (const id of ids) if (!mine.has(id)) await pullRide(id, rev);
   await pullFixed(rev, mine).catch(() => {});
   await syncKraft().catch(() => {});
   await syncStory(state).catch(() => {}); /* the Wizard points wallet both ways; the leaderboard shows this week's points */
   return true;
 }
+/** ids another account has; a host without the question answers with 409 at the push */
+const foreign = l => askForeign(l).catch(() => ({ rides: new Set(), kraft: new Set() }));
+/** a ride of this account that this page does not see yet: here already for somebody else, or fetched; true = there now */
+async function pullRide(id, rev) { if (!rev?.[id] && await db.ownRide(id).catch(() => false)) return true; const r = await api('rides/' + id).catch(() => null); if (!r?.id) return false; await db.put('rides', r); return true; }
 async function pushSettings(settings, at) { if (acc) await api('settings', { method: 'PUT', body: JSON.stringify({ settings, at }) }); }
 
 /** call after every local settings change */
 export function settingsChanged(settings) {
   const at = Date.now(); db.kvSet('settingsAt', at).catch(() => {});
-  if (!acc) return; clearTimeout(pushT); pushT = setTimeout(() => pushSettings(settings, at).catch(() => {}), 1500);
+  if (!acc) return; clearTimeout(pushT); pushNow = () => { clearTimeout(pushT); pushNow = null; return pushSettings(settings, at).catch(() => {}); }; pushT = setTimeout(pushNow, 1500);
 }
 /** the rider's numbers both ways (js/numbers.js): this device's go up, the newest of both come back. Only the numbers, never the rest of
  *  the settings, so a phone does not push its old settings over the laptop's. Returns the stored settings when they changed, else null. */
@@ -76,7 +81,7 @@ async function pullFixed(rev, mine) {
 /** rides on the host that this device does not have yet (the watch's activities, another phone); before the Strava import */
 export async function pullRides() {
   if (!acc) return 0; const { ids, rev } = await api('rides'), mine = new Set((await db.all('rides')).map(r => r.id)); let n = await pullFixed(rev, mine).catch(() => 0);
-  for (const id of ids) if (!mine.has(id)) { const r = await api('rides/' + id).catch(() => null); if (r?.id) { await db.put('rides', r); n++; } }
+  for (const id of ids) if (!mine.has(id) && await pullRide(id, rev)) n++;
   return n;
 }
 /** Strava ids deleted in this account on any device, merged with this device's (actimport.js forget): one list, kept on the host */
@@ -86,7 +91,7 @@ export async function syncStravaGone(ids = []) { if (!acc) return ids; return (a
 export async function pushRide(rec) {
   if (!acc) return;
   try { await api('rides/' + rec.id, { method: 'PUT', body: JSON.stringify(rec) }); await pending(rec.id, false); }
-  catch { await pending(rec.id, true); }
+  catch (e) { if (e.code === 'foreign') { await pending(rec.id, false); return db.disown([rec.id]).catch(() => {}); } await pending(rec.id, true); }
 }
 const PUSH = 'ridePush';
 async function pending(id, add) {
@@ -99,16 +104,18 @@ export async function retryPushes() {
   for (const id of (await db.kvGet(PUSH).catch(() => null)) || []) {
     const rec = await db.get('rides', id).catch(() => null);
     if (!rec) { await pending(id, false); continue; }
-    try { await api('rides/' + id, { method: 'PUT', body: JSON.stringify(rec) }); await pending(id, false); n++; } catch { break; } // still offline: next time
+    try { await api('rides/' + id, { method: 'PUT', body: JSON.stringify(rec) }); await pending(id, false); n++; }
+    catch (e) { if (e.code !== 'foreign') break; await pending(id, false); await db.disown([id]).catch(() => {}); } // break: still offline, next time
   }
   return n;
 }
 
 /** strength workouts (kraft.html) live in kv 'kraft' (newest first); both ways like the rides. Returns the merged list. */
 export async function syncKraft() {
-  const local = (await db.kvGet('kraft').catch(() => null)) || [];
+  let local = (await db.kvGet('kraft').catch(() => null)) || [];
   if (!acc) return local;
   const { ids } = await api('kraft'), have = new Set(ids), mine = new Set(local.map(w => w.id)), gone = new Set((await db.kvGet('kraftGone').catch(() => null)) || []);
+  const not = (await foreign({ kraft: local.filter(w => !have.has(w.id)).map(w => w.id) })).kraft; local = local.filter(w => !not.has(w.id)); // another account's: its own list has them
   for (const w of local) if (!have.has(w.id)) await pushKraft(w);
   for (const id of gone) if (have.has(id)) await api('kraft/' + id, { method: 'DELETE' }).catch(() => {});
   for (const id of ids) if (!mine.has(id) && !gone.has(id)) { const w = await api('kraft/' + id).catch(() => null); if (w?.id) local.push(w); }
@@ -174,10 +181,18 @@ export const wishApi = {
 let emailAsked = false;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-/** signed in, out or as somebody else: pages drop what belonged to the one before (Strava, js/handy.js) */
-const switched = onChange => { dispatchEvent(new Event('rf-account')); onChange?.(); };
-/** login / register / logout dialog; resolves when closed. onChange() after login or logout. */
-export function accountModal(state, onChange, { first = false } = {}) {
+/** signed in, out or as somebody else: the page starts again, so nothing of the one before stays in it (27.12.). Pages with a draft in
+ *  memory drop it on 'rf-account' (js/kraft.js), it is stored already */
+const switched = () => { dispatchEvent(new Event('rf-account')); location.reload(); };
+/** the browser's own data of the account that just signed in, instead of what the page showed before */
+async function enter(state, login) {
+  const { fresh } = await db.claim(), st = state.settings;
+  for (const k of Object.keys(st)) delete st[k];
+  Object.assign(st, state.defaults, await db.kvGet('settings').catch(() => null));
+  await syncAccount(state, login && fresh);
+}
+/** login / register / logout dialog; resolves when closed without a change. After signing in or out the page loads again. */
+export function accountModal(state, { first = false } = {}) {
   return new Promise(done => {
     const m = document.createElement('div'); m.className = 'modal';
     const close = () => { m.remove(); done(); };
@@ -196,10 +211,9 @@ export function accountModal(state, onChange, { first = false } = {}) {
         const box = m.querySelector('#aDelBox'); if (box.hidden) { box.hidden = false; m.querySelector('#aDel').textContent = 'Delete for good'; m.querySelector('#aDelPw').focus(); return; }
         try { await api('delete', { method: 'POST', body: JSON.stringify({ password: m.querySelector('#aDelPw').value }) }); }
         catch (e) { m.querySelector('#aErr').textContent = e.message; return; }
-        for (const r of await db.all('rides').catch(() => [])) await db.del('rides', r.id).catch(() => {});
-        await db.kvSet('story', null).catch(() => {}); await db.kvSet('kraft', []).catch(() => {}); acc = null; store(null); switched(onChange); close();
+        clearTimeout(pushT); await db.leave().catch(() => {}); await db.forget().catch(() => {}); signOut(); switched();
       };
-      m.querySelector('#aOut').onclick = async () => { await api('logout', { method: 'POST' }).catch(() => {}); acc = null; store(null); switched(onChange); close(); };
+      m.querySelector('#aOut').onclick = async () => { await pushNow?.(); await db.leave().catch(() => {}); await api('logout', { method: 'POST' }).catch(() => {}); signOut(); switched(); };
       return;
     }
     const F = (id, label, type, extra = '') => `<div class="field" data-f="${id}"><div style="min-width:110px">${label}</div><input type="${type}" id="${id}" ${extra}></div>`;
@@ -250,10 +264,10 @@ export function accountModal(state, onChange, { first = false } = {}) {
       busy(true); err(mode === 'register' ? 'Creating account …' : 'Signing in …');
       try {
         const j = await api(mode, { method: 'POST', body: JSON.stringify({ name, password, ...(mode === 'register' ? { email, password2, mailSure: warned === email.toLowerCase() ? warned : undefined } : {}), invite: $('#aInv').value.trim() || undefined }) });
-        acc = { token: j.token, name: j.name }; store(acc); emailAsked = mode === 'register';
+        clearTimeout(pushT); signIn({ token: j.token, name: j.name }); emailAsked = true; // the page asks after it has loaded again
         err('Syncing rides …');
-        await syncAccount(state, mode === 'login');
-        switched(onChange); close();
+        await enter(state, mode === 'login').catch(e => console.warn('sync:', e)); // no line: the next start goes on
+        switched();
       } catch (e) { err(e.message); busy(false); if (e.suggest) warned = email.toLowerCase(); // a mistyped provider: asked once, the same address again goes through
         if (e.invite) { $('#aInvRow').hidden = false; $('#aInv').focus(); } } // this host only takes new riders with an invitation code
     };
@@ -278,7 +292,7 @@ export function emailModal() {
   const save = async () => {
     const email = $('#eMail').value.trim(); if (!email.includes('@')) { $('#eErr').textContent = 'Please enter a valid email address.'; return; }
     $('#eSave').disabled = true;
-    try { const j = await api('email', { method: 'PUT', body: JSON.stringify({ email, password: $('#ePw').value, mailSure: warned === email.toLowerCase() ? warned : undefined }) }); acc.email = j.email; store(acc); m.remove(); }
+    try { const j = await api('email', { method: 'PUT', body: JSON.stringify({ email, password: $('#ePw').value, mailSure: warned === email.toLowerCase() ? warned : undefined }) }); acc.email = j.email; keepMe(); m.remove(); }
     catch (e) { $('#eErr').textContent = e.message; $('#eSave').disabled = false; if (e.suggest) warned = email.toLowerCase(); }
   };
   $('#eSave').onclick = save; m.querySelectorAll('input').forEach(i => i.onkeydown = e => { if (e.key === 'Enter') save(); });

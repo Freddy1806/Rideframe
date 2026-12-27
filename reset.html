@@ -47,6 +47,7 @@
       const r = await fetch('/api/account/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: tok, password: pw }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || 'Server not responding');
+      await import('./js/owner.js').catch(() => {}); // first whose the data already here is, then somebody new signs in
       try { localStorage.setItem('rf_account', JSON.stringify({ token: j.token, name: j.name })); } catch {}
       $('#rForm').hidden = true; $('#rTxt').textContent = `Done, ${j.name}! Your new password is active now.`;
       err(''); const a = document.createElement('a'); a.className = 'btn'; a.href = 'handy.html'; a.textContent = 'Go to RIDEFRAME'; $('main').append(a);

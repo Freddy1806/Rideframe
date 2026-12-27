@@ -18,6 +18,7 @@
 // localStorage 'rf-sleep' (guarded): { on: asked once, last: the last sync (ms), done: the first 30-night sync happened, empty: the store
 // had no sleep in the last 14 days, off: the hint was dismissed }.
 export const NIGHTS = 14, FIRST_NIGHTS = 30, EVERY_MS = 6 * 3600e3, NAP_MIN = 180, GAP_MS = 2 * 3600e3, MAX_NIGHTS = 31;
+import { owner, legacy } from './owner.js';
 const KEY = 'rf-sleep', DAY = 864e5, RANK = { deep: 5, rem: 4, light: 3, asleep: 2, awake: 1 };
 const pad = n => String(n).padStart(2, '0');
 export const dayKey = t => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
@@ -63,8 +64,10 @@ function tally(segs) {
 }
 
 /* ---------- the app side ---------- */
-const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch { return {}; } };
-const save = o => { try { localStorage.setItem(KEY, JSON.stringify({ ...load(), ...o })); } catch {} };
+// the health store is one person's: only the account that turned it on gets its nights (u; before 27.12.: the one signed in then)
+const stored = () => { try { return JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch { return {}; } };
+const load = () => { const o = stored(), u = o.u ?? legacy(); return u === owner() || u === '' ? o : {}; };
+const save = o => { try { localStorage.setItem(KEY, JSON.stringify({ ...load(), ...o, u: owner() })); } catch {} };
 const cap = () => { const C = typeof window !== 'undefined' && window.Capacitor; return C && C.isNativePlatform?.() && C.isPluginAvailable?.('Health') ? C : null; };
 let plug = null; const plugin = () => plug || (plug = cap()?.registerPlugin('Health'));
 const native = () => { const C = typeof window !== 'undefined' && window.Capacitor; return !!(C && C.isNativePlatform?.()); };
