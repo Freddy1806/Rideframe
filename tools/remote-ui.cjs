@@ -40,7 +40,7 @@ const median = a => { const s = [...a].sort((x, y) => x - y); return s[Math.floo
     await dshot('desktop_settings_code_1280');
 
     // ---- phone: enter the code ----
-    await P.goto(BASE + '/remote.html'); await P.waitForSelector('#rCode');
+    await P.addInitScript(() => { if (!localStorage.getItem('rf-remote-view')) localStorage.setItem('rf-remote-view', 'keys'); }); await P.goto(BASE + '/remote.html'); await P.waitForSelector('#rCode');
     ok(await P.isVisible('#rJoin') && !(await P.isVisible('#rPad')), 'phone: the code screen');
     await pshot('phone_join_390');
     await P.fill('#rCode', '000000'.slice(0, 5)); await P.click('#rGo'); ok(/6 digits/.test(await P.textContent('#rErr')), 'phone: 5 digits → "The code has 6 digits."');

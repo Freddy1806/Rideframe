@@ -138,7 +138,8 @@ export function trainingView(main, ctx) {
   <section class="view">
     <div class="view-head"><div><div class="label">Training</div><h1 class="display" style="margin-top:14px">Work&shy;outs</h1>
       <div class="meta">${catalog().length} standard workouts${MY.length ? ` + ${MY.length} of your own` : ''} on ${esc(ctx.routeById(coast)?.name || 'the road')} · target watts from your FTP (${ftp} W)</div></div>
-      <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end"><a class="btn ghost" href="pure.html?free" style="text-decoration:none" title="No route, just your numbers">Ride free ▸</a><a class="btn ghost" href="outdoor.html" style="text-decoration:none" title="Record real outdoor rides with your phone: GPS map, speed, climbing, heart rate, watts">Ride outdoors ▸</a><a class="btn ghost" href="kraft.html" style="text-decoration:none" title="Log strength workouts like in Strong: sets, weights, history, records">Strength ▸</a><button class="btn" id="helperBtn">Which workout fits today? ▸</button></div></div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end"><a class="btn ghost" href="outdoor.html" style="text-decoration:none" title="Record real outdoor rides with your phone: GPS map, speed, climbing, heart rate, watts">Ride outdoors ▸</a><a class="btn ghost" href="kraft.html" style="text-decoration:none" title="Log strength workouts like in Strong: sets, weights, history, records">Strength ▸</a><button class="btn" id="helperBtn">Which workout fits today? ▸</button></div></div>
+    <div class="wwhere" role="group" aria-label="Where to ride"><span class="label">Ride it</span><button type="button" data-nr="" class="${state.settings.noRoute ? '' : 'on'}" aria-pressed="${!state.settings.noRoute}">On ${esc(ctx.routeById(coast)?.name || 'the road')}</button><button type="button" data-nr="1" class="${state.settings.noRoute ? 'on' : ''}" aria-pressed="${!!state.settings.noRoute}">Without a route</button></div>
     <label style="display:flex;gap:8px;align-items:center;margin:0 0 18px" title="The trainer holds the target watts itself"><input type="checkbox" class="toggle" id="ergChk2" ${state.settings.erg !== false ? 'checked' : ''}> ERG (trainer holds the watts)</label>
     <div class="view-head" style="margin-top:6px"><div><h3 style="margin:0">My workouts</h3><div class="meta">Build your own blocks or adjust a standard workout (watts, length, laps)</div></div>
       <div><button class="btn ghost" id="newWBtn">+ Build your own workout</button></div></div>
@@ -151,7 +152,9 @@ export function trainingView(main, ctx) {
       <div class="label">${Math.round(workoutDuration(w) / 60)} min${tag ? ` · ${tag}` : ''}</div><h3>${esc(w.name)}</h3><p>${esc(w.what)}</p>${workoutSVG(w)}
       <div style="display:flex;gap:8px"><button class="btn small" data-go="${w.id}" style="white-space:nowrap">Start ▸</button>${m.goal === 'test' ? '' : `<button class="btn ghost small" data-adapt="${w.id}">Adjust</button>`}</div></div>`; }).join('')}</div>
   </section>`;
-  const start = id => { state.settings.workout = id; ctx.saveSettings(); ctx.startRide(coast); };
+  const start = id => ctx.startWorkout(id);
+  main.querySelectorAll('[data-nr]').forEach(b => b.onclick = () => { state.settings.noRoute = !!b.dataset.nr; ctx.saveSettings();
+    main.querySelectorAll('[data-nr]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); }); });
   main.querySelectorAll('[data-go]').forEach(b => b.onclick = () => start(b.dataset.go));
   main.querySelector('#ergChk2').onchange = e => { state.settings.erg = e.target.checked; ctx.saveSettings(); };
   const mine = () => (state.settings.myWorkouts ||= []);

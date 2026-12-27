@@ -155,7 +155,7 @@ function settings() {
       <p class="phint">For indoor rides, the smart trainer, heart rate strap and Zwift Click connect on the Indoor page (Indoor trainer → Sensors). Bluetooth does not carry over from page to page, so connect them there.</p>
       <a class="hrow hlink" href="pure.html#sensors" id="tDev"><div><b>Indoor trainer: Sensors</b><small>Trainer, heart rate, Zwift Click</small></div><i>›</i></a>
       <p class="phint">Click v2: open it in the Zwift app once a day, or it drops after a minute.</p>
-      <a class="hrow hlink" href="remote.html?auto" id="tRemote"><div><b>Remote</b><small>Control RIDEFRAME on your laptop with this phone</small></div><i>›</i></a>
+      <a class="hrow hlink" href="remote.html?auto" id="tRemote"><div><b>Display and remote</b><small>Clock and ride data here while you ride on the laptop</small></div><i>›</i></a>
       <h3 class="ksec" id="tWatchSec">Watch</h3>
       <div id="tWatch"></div><div id="tWcfg"></div><div id="tMcp"></div>
       <h3 class="ksec">Bathroom scale</h3><div id="tScale"></div>

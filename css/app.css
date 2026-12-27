@@ -1205,8 +1205,10 @@ html.rf-lite .wbar { background: rgba(11,11,11,.84); }
 /* Ride free: the first thing on the start page (25.12.) */
 .freeride { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin: 0 0 18px; padding: 20px 24px; background: var(--ink-2); border: 1px solid var(--accent); border-radius: 6px; color: var(--paper); text-decoration: none; }
 .freeride > span:first-child { display: grid; gap: 6px; min-width: 0; } .freeride b { font-size: 30px; line-height: 1; } .freeride small { color: var(--muted); font-size: 15px; }
-.freeride .btn { flex: none; } .freeride:focus-visible { outline: 2px solid var(--paper); outline-offset: 2px; }
-@media (max-width: 480px) { .freeride { padding: 16px; } .freeride .btn { padding: 0 16px; height: 48px; } .freeride b { font-size: 24px; } }
+.freeride .btn { flex: none; text-decoration: none; } .frbtns { display: flex; flex-wrap: wrap; gap: 10px; }
+@media (max-width: 860px) { .freeride { flex-direction: column; align-items: stretch; padding: 16px; } .freeride .btn { flex: 1 1 auto; padding: 0 16px; height: 48px; } .freeride b { font-size: 24px; } }
+.wwhere { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 14px; } .wwhere .label { margin-right: 6px; }
+.wwhere button { height: 40px; padding: 0 16px; border: 1px solid var(--line-2); border-radius: 99px; color: var(--muted); font-weight: 800; font-size: 14px; background: none; } .wwhere button.on { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
 /* one ride + the last ride on Rides & Records (js/ridepage.js) */
 .rplast { margin-bottom: 40px; } .rpcard { display: grid; gap: 18px; width: 100%; padding: 24px; text-align: left; color: var(--paper); background: var(--ink-2); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; } .rpcard:hover, .rprow:hover { border-color: var(--accent); }
 .rphead { display: flex; justify-content: space-between; align-items: center; gap: 16px; } .rphead h3 { font-size: 26px; font-weight: 900; margin-top: 8px; overflow-wrap: anywhere; } .rphead i, .rprow i, .rgo { font-style: normal; font-size: 26px; color: var(--accent); }

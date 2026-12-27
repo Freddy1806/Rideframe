@@ -20,7 +20,7 @@ let fails = 0; const ok = (c, m, info = '') => { console.log(`${c ? '✓' : '✗
     await D.goto(BASE + '/?desktop&noprofile&demo&laptest'); await D.waitForSelector('.card[data-id]');
     await D.waitForFunction(() => /^\d{6}$/.test(window.__remote?.session?.code || ''), null, { timeout: 15000 });
     const code = await D.evaluate(() => window.__remote.session.code);
-    await P.goto(BASE + '/remote.html'); await P.fill('#rCode', code); await P.dispatchEvent('#rCode', 'input'); await P.waitForSelector('#rPad:not([hidden])', { timeout: 5000 });
+    await P.addInitScript(() => { if (!localStorage.getItem('rf-remote-view')) localStorage.setItem('rf-remote-view', 'keys'); }); await P.goto(BASE + '/remote.html'); await P.fill('#rCode', code); await P.dispatchEvent('#rCode', 'input'); await P.waitForSelector('#rPad:not([hidden])', { timeout: 5000 });
     await D.click('.card[data-id="demo"]'); await D.waitForSelector('#rideBtn'); await D.click('#rideBtn');
     await D.waitForFunction(() => window.__ride?.running && !document.querySelector('.countdown'), null, { timeout: 40000 });
     await D.evaluate(() => { const r = window.__ride, t = r.state.trainer; t.device = { gatt: { connected: true } }; t.data = { power: 182, cadence: 88, speed: 8, hr: 0 }; t.setPower = w => { window.__setP = w; }; t.setGrade = () => {};

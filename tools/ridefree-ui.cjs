@@ -68,6 +68,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     await p.evaluate(() => { location.hash = '#training'; });
     await p.click('#freeRide').catch(async () => { await p.goto(`${BASE}/pure.html?free`); });
     await p.waitForSelector('#fTr'); await shot(p, 'connect');
+    ok('workout can be chosen, none by default', /None/.test(await p.textContent('.psens:has(#fWork)')));
+    ok('time of day in the header', /^\d\d:\d\d$/.test(await p.textContent('#pClock')));
     ok('no mode choice, no ERG', await p.evaluate(() => getComputedStyle(document.querySelector('.pseg')).display === 'none'));
     ok('Start waits for the trainer', await p.isDisabled('#pStart'));
     await p.click('#fTr'); await p.waitForFunction(() => !document.querySelector('#fTr'));

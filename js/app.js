@@ -192,11 +192,16 @@ export function toast(msg, ms = 2600) {
 window.addEventListener('rf-points', async e => { toast((await import('./wizpoints.js')).creditText(e.detail), 5000); const b = $('#shopBalLib'); if (b) b.textContent = await (await import('./shop-ui.js')).shopLabel(); }); // recorded rides just paid (js/account.js syncStory)
 
 // ---------------- router ----------------
+/** a workout's Start (Training, start page): on the workout route, or without a route on the Indoor page (settings.noRoute, the switch in Training) */
+async function startWorkout(id) {
+  state.settings.workout = id; await saveSettings();
+  if (state.settings.noRoute) location.href = 'pure.html?free&workout=' + encodeURIComponent(id); else startRide(workoutRoute());
+}
 export function go(view, arg) {
   state.view = view;
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.view === view || (view === 'detail' && t.dataset.view === 'library') || (view === 'rideview' && t.dataset.view === 'history')));
   main.scrollTop = 0;
-  ({ library, detail, history, rideview, settings, training: () => trainingView(main, { state, saveSettings, startRide, routeById, workoutRoute }) })[view](arg);
+  ({ library, detail, history, rideview, settings, training: () => trainingView(main, { state, saveSettings, startRide, startWorkout, routeById, workoutRoute }) })[view](arg);
 }
 
 // ---------------- library ----------------
@@ -212,7 +217,7 @@ function library() {
   main.innerHTML = `
   <section class="view">
     <div id="live" class="live" aria-live="polite"></div>
-    <a class="freeride" id="freeRide" href="pure.html?free"><span><b class="display">Ride free</b><small>No route, just numbers</small></span><span class="btn">Go ▸</span></a>
+    <div class="freeride"><span><b class="display">Ride without a route</b><small>Just your trainer and big numbers</small></span><span class="frbtns"><a class="btn" id="freeRide" href="pure.html?free">Ride free ▸</a><a class="btn ghost" id="freeWork" href="pure.html?free&pick">Ride a workout ▸</a></span></div>
     <div id="islandHero"></div>
     <div class="view-head">
       <div>
@@ -242,7 +247,7 @@ function library() {
   $('#shopBtnLib').onclick = () => import('./shop-ui.js').then(x => x.shopModal({ onClose: shopBal })); shopBal(); // Wizard points shop (owner 19.11.)
   accountsAvailable().then(ok => { const b = $('#wishBtnLib'); if (!ok || !b) return; b.hidden = false; b.onclick = () => import('./wishes.js').then(x => x.wishModal(state, accountChanged)); }); /* wish list: only where RIDEFRAME is hosted with accounts */
   main.querySelectorAll('.card').forEach(c => c.addEventListener('click', () => go('detail', c.dataset.id)));
-  main.querySelectorAll('[data-wgo]').forEach(b => b.onclick = () => { state.settings.workout = b.dataset.wgo; saveSettings(); startRide(workoutRoute()); });
+  main.querySelectorAll('[data-wgo]').forEach(b => b.onclick = () => startWorkout(b.dataset.wgo));
   main.querySelectorAll('[data-wtab]').forEach(b => b.onclick = () => go('training'));
   showBoard();
   showLive();

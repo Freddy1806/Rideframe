@@ -42,7 +42,11 @@ function releaseAll() { queue.length = 0; buttons.forEach(b => { b.pressed = fal
 // ---------------- commands ----------------
 const KEYS = { music: 'm', next: 'n', view: 'v', hud: 'i', wbview: 'l' }; // the ride's own keys (js/ride.js _key)
 function rideOn() { const r = document.querySelector('.ride'); return !!r && !r.querySelector('.finish'); }
+let page = null;
+/** a page without the 3D ride (js/pure.js) says itself what the phone shows and what its keys do: { snap(), cmd(name) } */
+export function remotePage(p) { page = p; }
 function command(name) {
+  if (page) return page.cmd(name);
   if (!rideOn()) return;
   if (name === 'pause') return tap(9); // Start: pause menu, again: resume
   const key = KEYS[name]; if (key) document.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
@@ -51,7 +55,7 @@ function command(name) {
 
 // ---------------- the session ----------------
 const SS = 'rf-remote-sess';
-let S = null, link = null, appState = null, tickT = 0, lastJson = '', lastPost = 0, inflight = false, opening = null, err = '', wantOpen = false;
+let S = null, link = null, appState = null, tickT = 0, lastJson = '', lastKey = '', lastPost = 0, inflight = false, opening = null, err = '', wantOpen = false;
 const kind = () => { const u = navigator.userAgent; return /Macintosh|Mac OS/.test(u) ? 'Mac' : /Windows/.test(u) ? 'PC' : /CrOS/.test(u) ? 'Chromebook' : 'computer'; };
 const labelOf = () => { const a = account(); return a?.name ? `${a.name}’s ${kind()}` : `RIDEFRAME on a ${kind()}`; };
 const fmtCode = c => c ? c.slice(0, 3) + ' ' + c.slice(3) : '··· ···';
@@ -60,13 +64,17 @@ const save = () => { try { S ? sessionStorage.setItem(SS, JSON.stringify({ id: S
 /** called once by js/app.js: keeps a session from before a reload, or opens one by itself when signed in (account discovery) */
 export async function initRemote(state) {
   appState = state; pill();
-  let old = null; try { old = JSON.parse(sessionStorage.getItem(SS) || 'null'); } catch {}
-  if (old?.id && old?.key) { S = { id: old.id, key: old.key, code: null, exp: 0 }; start(); return; }
+  if (S || restore()) return;
   if (autoOn() && await accountsAvailable().catch(() => false)) ensure().catch(() => {});
 }
 const autoOn = () => !!account() && appState?.settings?.remoteAuto !== false;
+/** this tab's session from before a reload or from another page (start page <-> Indoor): the phone stays connected */
+function restore() {
+  let old = null; try { old = JSON.parse(sessionStorage.getItem(SS) || 'null'); } catch {}
+  if (!old?.id || !old?.key) return false; S = { id: old.id, key: old.key, code: null, exp: 0 }; start(); return true;
+}
 function ensure() {
-  if (S) return Promise.resolve(S);
+  if (S || !opening && restore()) return Promise.resolve(S);
   return opening ||= post('open', { label: labelOf(), $token: account()?.token }).then(j => { S = { id: j.id, key: j.key, code: j.code, exp: j.exp }; err = ''; save(); start(); return S; })
     .catch(e => { err = e.status === 404 || e.status === 405 || !e.status ? 'The phone remote needs the RIDEFRAME server (where the app is hosted). It is not reachable from here.' : e.message; throw e; })
     .finally(() => { opening = null; ui(); });
@@ -96,6 +104,8 @@ function tick() {
   if (!S || inflight) return;
   const s = snapshot(), j = JSON.stringify(s), now = Date.now();
   if (j === lastJson && now - lastPost < 1500) return;
+  const { d, ...ctl } = s, k = JSON.stringify([ctl.scr, ctl.mode, ctl.tgt, ctl.step, ctl.sel, ctl.foc, ctl.win, ctl.tab, ctl.gear, ctl.adj, ctl.music, ctl.title]); // numbers that only run on: once a second is enough
+  if (k === lastKey && now - lastPost < 950) return; lastKey = k;
   inflight = true; lastJson = j; lastPost = now;
   post('status', { id: S.id, key: S.key, s }).then(r => { if (typeof r.phones === 'number' && r.phones !== phonesN) phones(r.phones); })
     .catch(e => { if (e.status === 404) gone(); }).finally(() => { inflight = false; });
@@ -104,6 +114,7 @@ function tick() {
 // ---------------- what the phone shows: read from the screen, nothing in the ride has to tell it ----------------
 const txt = (root, sel, n = 40) => (root?.querySelector(sel)?.textContent || '').trim().replace(/\s+/g, ' ').slice(0, n);
 function snapshot() {
+  if (page) return page.snap();
   const ride = document.querySelector('.ride');
   if (!ride || ride.querySelector('.finish')) {
     const ms = [...document.querySelectorAll('.modal')].filter(m => m.getBoundingClientRect().width > 0), win = ms[ms.length - 1];
@@ -112,7 +123,8 @@ function snapshot() {
     return { scr: ride ? 'finished' : 'menu', tab: tab ? txt(tab, '.tl') || tab.textContent.trim().slice(0, 30) : '', win: win ? txt(win, 'h2, h3', 30) : '', foc };
   }
   const po = ride.querySelector('#pauseOverlay');
-  const s = { scr: po ? 'paused' : 'ride', pow: txt(ride, '#hPow', 6), spd: txt(ride, '#hSpd', 6), music: (appState?.settings?.musicVol ?? 0.45) > 0 };
+  const s = { scr: po ? 'paused' : 'ride', pow: txt(ride, '#hPow', 6), spd: txt(ride, '#hSpd', 6), music: (appState?.settings?.musicVol ?? 0.45) > 0,
+    d: { pow: txt(ride, '#hPow', 6), hr: txt(ride, '#hBpm', 6), cad: txt(ride, '#hCad', 6), speed: txt(ride, '#hSpd', 6), dist: txt(ride, '#hDist', 8), time: txt(ride, '#hTime', 10), avg: txt(ride, '#hPowSub', 40).match(/avg (\d+)/)?.[1] || '–', grade: txt(ride, '#hGrade2', 6), climb: txt(ride, '#hGain', 40).match(/\+([\d.,  ]+) m/)?.[1] || '0' } }; // the phone's display
   { const gl = txt(ride, '#hGearL', 20), g = txt(ride, '#hGear', 10); // the gear chip tells the shifting mode (js/ride.js _setShift)
     s.mode = /^ERG/.test(gl) ? 'erg' : /^(Virtual|Auto)/.test(gl) ? 'virtual' : 'real'; if (s.mode === 'erg') s.tgt = g.replace(/\s*W$/, ''); else s.gear = g; }
   if (ride.querySelector('#hWork')) Object.assign(s, { wo: true, step: txt(ride, '#hWStep'), of: txt(ride, '#hWOf', 30), tgt: txt(ride, '#hWT', 6), left: txt(ride, '#hWLeft', 8), adj: txt(ride, '#hWAdjV', 8), next: txt(ride, '#hWNextN', 30) });

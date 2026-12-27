@@ -30,7 +30,7 @@ const ICON = {
 const arrow = r => `<svg viewBox="0 0 24 24" style="transform:rotate(${r}deg)"><path d="M12 6l7 9H5z"/></svg>`;
 function shell() {
   root.innerHTML = `
-  <header class="rtop"><a class="rback" href="handy.html" aria-label="Back to the app">‹</a><div class="rbrand">RIDE<span>FRAME</span><small>Remote</small></div>
+  <header class="rtop"><a class="rback" href="handy.html" aria-label="Back to the app">‹</a><div class="rbrand">RIDE<span>FRAME</span><small>Remote</small></div><time class="rclock" id="rClock"></time>
     <span class="rpill" id="rConn"><i></i><b>Offline</b></span><button class="rx" id="rLeave" hidden aria-label="Disconnect">✕</button></header>
   <section class="rjoin" id="rJoin">
     <h1 class="display">Phone<br><span>remote</span></h1>
@@ -45,6 +45,9 @@ function shell() {
     <p class="rhow">On the computer: <b>Settings → Trainer → Phone remote</b> shows the code and a QR code. In a ride: Pause → Devices shows it.</p>
   </section>
   <section class="rpad" id="rPad" hidden>
+    <div class="rmode rviews" id="rViews" role="group" aria-label="Screen" hidden><button class="rm" data-v="data">Display</button><button class="rm" data-v="keys">Controls</button></div>
+    <div class="rdisp" id="rDisp" hidden><time class="rbigclock num" id="rBig"></time><div class="rdwo" id="rDwo" hidden></div><div class="rdgrid" id="rGrid"></div>
+      <div class="rdkeys"><button class="rc" data-cmd="pause">${ICON.pause}<span>Pause</span></button><button class="rc" data-cmd="lap">${ICON.lap}<span>Lap</span></button></div></div>
     <div class="rstat glass" id="rStat">
       <div class="rsrc label" id="rSrc"></div>
       <div id="rCtx"></div>
@@ -88,6 +91,7 @@ function shell() {
   $('#rForm').onsubmit = e => { e.preventDefault(); joinCode($('#rCode').value); };
   $('#rCode').oninput = e => { const d = e.target.value.replace(/\D/g, '').slice(0, 6); e.target.value = d.length > 3 ? d.slice(0, 3) + ' ' + d.slice(3) : d; $('#rErr').textContent = ''; if (d.length === 6) joinCode(d); };
   $('#rLeave').onclick = () => leave(true);
+  $('#rViews').querySelectorAll('[data-v]').forEach(b => b.onclick = () => { buzz(); view = b.dataset.v; try { localStorage.setItem(VK, view); } catch {} render(); });
   wire();
 }
 
@@ -124,6 +128,18 @@ function wire() {
   root.querySelectorAll('[data-tap]').forEach(el => el.onclick = () => { buzz(14); tap(+el.dataset.tap); });
 }
 
+// ---------------- the display (owner 27.12.: "ein Display, wo man sehen kann, wie viel Uhr es ist, und so allgemeine Daten") ----------------
+const VK = 'rf-remote-view';
+let view = 'data'; try { if (localStorage.getItem(VK) === 'keys') view = 'keys'; } catch {}
+const clockNow = () => new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+function clocks() { const t = clockNow(); for (const id of ['#rClock', '#rBig']) { const e = $(id); if (e && e.textContent !== t) e.textContent = t; } }
+const FIELDS = [['pow', 'Power', 'W'], ['hr', 'Heart rate', 'bpm'], ['cad', 'Cadence', 'rpm'], ['speed', 'Speed', 'km/h'], ['dist', 'Distance', 'km'], ['time', 'Ride time', ''], ['avg', 'Avg power', 'W'], ['grade', 'Grade', '%'], ['climb', 'Climbed', 'm'], ['kj', 'Work', 'kJ']];
+function display(s) {
+  const w = $('#rDwo'); w.hidden = !s.wo && !(s.mode === 'erg' && s.tgt);
+  if (!w.hidden) w.innerHTML = s.wo ? `<b>${esc(s.step || '–')}</b><span class="num">${n0(s.tgt)} W</span><span class="num">${n0(s.left)}</span>` : `<b>ERG</b><span class="num">${n0(s.tgt)} W</span>`;
+  $('#rGrid').innerHTML = FIELDS.filter(([k]) => s.d[k] != null).slice(0, 8).map(([k, l, u]) => `<div class="rdv" data-f="${k}"><small>${l}</small><b class="num">${n0(s.d[k])}${u ? `<i>${u}</i>` : ''}</b></div>`).join('');
+}
+
 // ---------------- what the computer shows ----------------
 const n0 = v => v && v !== '–' ? esc(v) : '–';
 function render() {
@@ -131,10 +147,14 @@ function render() {
   root.dataset.scr = scr;
   $('#rSrc').textContent = label ? `Connected to ${label}` : 'Connected';
   $('#rRide').hidden = !ride; $('#rNav').hidden = ride;
-  $('#rResume').hidden = !paused;
+  $('#rResume').hidden = !paused; $('#rResume span').textContent = s.start ? 'Start' : 'Resume';
+  const old = !st || Date.now() - stAt > 9000, disp = ride && view === 'data' && !!s.d && !old; // a computer that went quiet: never frozen numbers
+  $('#rViews').hidden = !ride || !s.d; $('#rViews').querySelectorAll('[data-v]').forEach(b => { b.classList.toggle('sel', b.dataset.v === view); b.setAttribute('aria-pressed', b.dataset.v === view); });
+  $('#rDisp').hidden = !disp; $('#rStat').hidden = disp; if (disp) { $('#rRide').hidden = true; clocks(); display(s); }
+  root.dataset.pure = s.pure ? 1 : ''; // the Indoor page: no views, photos or music there
   const mode = s.wo ? 'work' : s.mode || 'real', watts = mode === 'work' || mode === 'erg'; // quick setup (owner 19.11.): the mode with one tap, the keys follow it
   $('#rMode').hidden = !!s.wo; $('#rMode').querySelectorAll('.rm').forEach(b => { const on = b.dataset.m === mode; b.classList.toggle('sel', on); b.setAttribute('aria-pressed', on); });
-  $('#rWatts').hidden = !watts; $('#rGears').hidden = mode !== 'virtual'; $('#rBike').hidden = mode !== 'real'; $('#rWb').hidden = !s.wo; $('#rWNext').hidden = !s.wo; // a workout: the lap button of a bike computer, ends the step running now
+  $('#rWatts').hidden = !watts; $('#rGears').hidden = mode !== 'virtual'; $('#rBike').hidden = mode !== 'real'; if (s.pure) $('#rMode').hidden = true; $('#rWb').hidden = !s.wo; $('#rWNext').hidden = !s.wo; // a workout: the lap button of a bike computer, ends the step running now
   const mu = $('#rMusic'); mu.classList.toggle('off', s.music === false); mu.querySelector('span').textContent = s.music === false ? 'Music off' : 'Music';
   $('#rHint').textContent = paused ? 'D-pad · A ok · B back' : 'D-pad · A select · B back';
   const c = $('#rCtx'), age = Date.now() - stAt;
@@ -216,9 +236,10 @@ async function keepAwake() { // the screen stays on while connected (where the b
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && tok) { link?.kick(); keepAwake(); mine(); } });
 addEventListener('pageshow', e => { if (e.persisted && tok) link?.kick(); });
+setInterval(clocks, 1000);
 setInterval(() => { if (tok && st && Date.now() - stAt > 9000) render(); }, 3000); // "not answering" after a while without news
 
-shell();
+shell(); clocks();
 const hash = new URLSearchParams(location.hash.slice(1)).get('c');
 if (hash && /^\d{6}$/.test(hash)) { history.replaceState(null, '', location.pathname); if (tok) await leave(true); joinCode(hash); } // the QR code: straight in
 else if (tok) connect(); else show(false);
