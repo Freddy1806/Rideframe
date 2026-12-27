@@ -195,11 +195,16 @@ export function toast(msg, ms = 2600) {
 window.addEventListener('rf-points', async e => { toast((await import('./wizpoints.js')).creditText(e.detail), 5000); const b = $('#shopBalLib'); if (b) b.textContent = await (await import('./shop-ui.js')).shopLabel(); }); // recorded rides just paid (js/account.js syncStory)
 
 // ---------------- router ----------------
+/** a workout's Start (Training, start page): on the workout route, or without a route on the Indoor page (settings.noRoute, the switch in Training) */
+async function startWorkout(id) {
+  state.settings.workout = id; await saveSettings();
+  if (state.settings.noRoute) location.href = 'pure.html?free&workout=' + encodeURIComponent(id); else startRide(workoutRoute());
+}
 export function go(view, arg) {
   state.view = view;
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.view === view || (view === 'detail' && t.dataset.view === 'library') || (view === 'rideview' && t.dataset.view === 'history')));
   main.scrollTop = 0;
-  ({ library, detail, history, rideview, settings, training: () => trainingView(main, { state, saveSettings, startRide, routeById, workoutRoute }) })[view](arg);
+  ({ library, detail, history, rideview, settings, training: () => trainingView(main, { state, saveSettings, startRide, startWorkout, routeById, workoutRoute }) })[view](arg);
 }
 
 // ---------------- library ----------------
@@ -215,8 +220,7 @@ function library() {
   main.innerHTML = `
   <section class="view">
     <div id="live" class="live" aria-live="polite"></div>
-    <a class="freeride" id="freeRide" href="pure.html?free"><span><b class="display">Ride free</b><small>No route, just numbers</small></span><span class="btn">Go ▸</span></a>
-    <button type="button" class="freeride second" id="goWork"><span><b class="display">Ride a workout</b><small>The trainer holds the watts</small></span><span class="btn ghost">Choose ▸</span></button>
+    <div class="freeride"><span><b class="display">Ride without a route</b><small>Just your trainer and big numbers</small></span><span class="frbtns"><a class="btn" id="freeRide" href="pure.html?free">Ride free ▸</a><a class="btn ghost" id="freeWork" href="pure.html?free&pick">Ride a workout ▸</a></span></div>
     <div id="islandHero"></div>
     <div class="view-head">
       <div>
@@ -237,7 +241,6 @@ function library() {
       </button>
     </div>
   </section>`;
-  $('#goWork').onclick = () => go('training');
   $('#addCard').onclick = () => $('#fileInput').click();
   miniRemote($('#rmMiniBox')); // phone remote: the QR code is simply there (js/remotepad.js)
   $('#groupBtnLib').onclick = () => groupModal({ startRide });
@@ -246,7 +249,7 @@ function library() {
   $('#shopBtnLib').onclick = () => import('./shop-ui.js').then(x => x.shopModal({ onClose: shopBal })); shopBal(); // Wizard points shop (owner 19.11.)
   accountsAvailable().then(ok => { const b = $('#wishBtnLib'); if (!ok || !b) return; b.hidden = false; b.onclick = () => import('./wishes.js').then(x => x.wishModal(state, accountChanged)); }); /* wish list: only where RIDEFRAME is hosted with accounts */
   main.querySelectorAll('.card').forEach(c => c.addEventListener('click', () => go('detail', c.dataset.id)));
-  main.querySelectorAll('[data-wgo]').forEach(b => b.onclick = () => { state.settings.workout = b.dataset.wgo; saveSettings(); startRide(workoutRoute()); });
+  main.querySelectorAll('[data-wgo]').forEach(b => b.onclick = () => startWorkout(b.dataset.wgo));
   main.querySelectorAll('[data-wtab]').forEach(b => b.onclick = () => go('training'));
   showBoard();
   showLive();
@@ -753,7 +756,7 @@ function settings() {
         <label class="field"><div>Field of view <b id="fovV">${fovOf(s)}°</b></div><input type="range" id="fov" min="${FOV_MIN}" max="${FOV_MAX}" step="1" value="${fovOf(s)}"></label>
         <label class="field"><div>Ride in Unreal (beta) ${inf('ue', 'The ride keeps running here (trainer, group, workout); the picture comes from the Unreal app, and the browser stops drawing its own 3D world.')}</div><input type="checkbox" class="toggle" id="ueBridge" ${s.ueBridge ? 'checked' : ''}></label>
         <label class="field"><div>Weather in Unreal ${inf('uew', 'Auto = the weather changes with the section of the route.')}</div>${seg('ueWeather', s.ueWeather || 'auto', UE_WEATHER_OPTS)}</label>
-        <label class="field"><div>Keep the group together ${inf('tog', 'In a group ride, whoever falls behind gets an invisible tailwind. Off = everyone on their own power only.')}</div><input type="checkbox" class="toggle" id="together" ${s.together !== false ? 'checked' : ''}></label>
+        <label class="field"><div>Keep the group together ${inf('tog', 'In a group ride, whoever falls behind gets a light tailwind (up to 20 % less air drag). Off = everyone on their own power only.')}</div><input type="checkbox" class="toggle" id="together" ${s.together !== false ? 'checked' : ''}></label>
         <label class="field"><div>Position via camera ${inf('pose', 'The camera in front of the bike sees whether you ride upright, aero or out of the saddle: aero saves drag, standing costs a little. The image stays on your computer. Calibrate once.')}<div class="hint" id="poseV"></div></div><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn ghost small" id="poseUp" type="button">Calibrate upright</button><button class="btn ghost small" id="poseAero" type="button">Calibrate aero</button><input type="checkbox" class="toggle" id="poseCam" ${s.poseCam ? 'checked' : ''}></div></label>
         <label class="field"><div>Eagle of Destiny ${inf('eag', 'Once per interval workout an eagle lands beside you in a hard interval with a few rude words (one swear word).')}</div><input type="checkbox" class="toggle" id="eagle" ${s.eagle !== false ? 'checked' : ''}></label>
         <label class="field"><div>Handlebars in view</div><input type="checkbox" class="toggle" id="cockpit" ${s.cockpit !== false ? 'checked' : ''}></label>

@@ -53,7 +53,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 
 (async () => {
   const PORT = await freePort(), BASE = `http://localhost:${PORT}`, DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'rf-free-'));
-  const srv = spawn(process.execPath, ['serve.mjs'], { cwd: ROOT, env: { ...process.env, PORT: String(PORT), DATA_DIR: DATA, RF_DATA: DATA }, stdio: 'ignore' });
+  const srv = spawn(process.execPath, ['serve.mjs'], { cwd: ROOT, env: { ...process.env, PORT: String(PORT), DATA_DIR: DATA, RF_DATA: DATA, RIDEFRAME_DATA: DATA, RIDEFRAME_INVITE: '' }, stdio: 'ignore' });
   let browser;
   try {
     for (let i = 0; i < 50; i++) { try { await fetch(`${BASE}/index.html`); break; } catch { await wait(100); } }
@@ -68,6 +68,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     await p.evaluate(() => { location.hash = '#training'; });
     await p.click('#freeRide').catch(async () => { await p.goto(`${BASE}/pure.html?free`); });
     await p.waitForSelector('#fTr'); await shot(p, 'connect');
+    ok('workout can be chosen, none by default', /None/.test(await p.textContent('.psens:has(#fWork)')));
+    ok('time of day in the header', /^\d\d:\d\d$/.test(await p.textContent('#pClock')));
     ok('no mode choice, no ERG', await p.evaluate(() => getComputedStyle(document.querySelector('.pseg')).display === 'none'));
     ok('Start waits for the trainer', await p.isDisabled('#pStart'));
     await p.click('#fTr'); await p.waitForFunction(() => !document.querySelector('#fTr'));

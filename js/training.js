@@ -137,8 +137,9 @@ export function trainingView(main, ctx) {
   main.innerHTML = `
   <section class="view">
     <div class="view-head"><div><h1 class="display">Work&shy;outs</h1>
-      <div class="meta">On ${esc(ctx.routeById(coast)?.name || 'the road')} · target watts from your FTP (${ftp} W)</div></div>
+      <div class="meta">Target watts from your FTP (${ftp} W)</div></div>
       <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end"><button class="btn" id="helperBtn">Which workout fits today? ▸</button></div></div>
+    <div class="wwhere" role="group" aria-label="Where to ride"><span class="label">Ride it</span><button type="button" data-nr="" class="${state.settings.noRoute ? '' : 'on'}" aria-pressed="${!state.settings.noRoute}">On ${esc(ctx.routeById(coast)?.name || 'the road')}</button><button type="button" data-nr="1" class="${state.settings.noRoute ? 'on' : ''}" aria-pressed="${!!state.settings.noRoute}">Without a route</button></div>
     <label style="display:flex;gap:8px;align-items:center;margin:0 0 18px" title="The trainer holds the target watts itself"><input type="checkbox" class="toggle" id="ergChk2" ${state.settings.erg !== false ? 'checked' : ''}> ERG (trainer holds the watts)</label>
     <div class="view-head" style="margin-top:6px"><div><h3 style="margin:0">My workouts</h3></div>
       <div><button class="btn ghost" id="newWBtn">+ Build your own workout</button></div></div>
@@ -151,7 +152,9 @@ export function trainingView(main, ctx) {
       <div style="display:flex;gap:8px"><button class="btn small" data-go="${w.id}" style="white-space:nowrap">Start ▸</button>${m.goal === 'test' ? '' : `<button class="btn ghost small" data-adapt="${w.id}">Adjust</button>`}</div></div>`; }).join('')}</div>
     <div class="moresports"><a class="btn ghost small" href="outdoor.html" title="Record a real ride with your phone: map, speed, climbing, heart rate, watts">Ride outdoors ▸</a><a class="btn ghost small" href="kraft.html" title="Sets, weights, history, records">Strength ▸</a></div>
   </section>`;
-  const start = id => { state.settings.workout = id; ctx.saveSettings(); ctx.startRide(coast); };
+  const start = id => ctx.startWorkout(id);
+  main.querySelectorAll('[data-nr]').forEach(b => b.onclick = () => { state.settings.noRoute = !!b.dataset.nr; ctx.saveSettings();
+    main.querySelectorAll('[data-nr]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); }); });
   main.querySelectorAll('[data-go]').forEach(b => b.onclick = () => start(b.dataset.go));
   main.querySelector('#ergChk2').onchange = e => { state.settings.erg = e.target.checked; ctx.saveSettings(); };
   const mine = () => (state.settings.myWorkouts ||= []);

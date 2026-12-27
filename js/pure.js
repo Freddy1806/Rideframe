@@ -10,6 +10,7 @@ import { applyTheme, icon } from './theme.js';
 import { gearSet, gearName, parseGear, parseRings, shiftGrade, CASSETTES, COG_TEETH } from './gears.js';
 import { click } from './zwiftclick.js';
 import { padButtons } from './controller.js';
+import { initRemote, remotePage, virtualPad } from './remotepad.js';
 import { newLog, logTick, logDone, riddenSteps } from './workoutlaps.js';
 import { POWER_ZONES as ZONES, GROUPS, TESTS, testOutcome, testBase, heldHr, hrZoneOf, easyResult, maxHrOf, EASY_STOP } from './numbers.js';
 import { openNumbers } from './numbers-ui.js';
@@ -52,7 +53,7 @@ async function loadSettings() {
   await import('./myworkouts-store.js').then(m => m.loadPersonal()).catch(() => {}); // personal workouts selectable here too (js/myworkouts-store.js)
   await import('./coachworkouts.js').then(m => m.loadCoach()).catch(() => {}); // coach workouts from coach/workouts.json on the host (js/coachworkouts.js)
   { const w = params.get('workout'); if (w != null) { P.mode = 'work'; if (workoutById(w)) P.workout = w; else if (!workoutById(P.workout)) P.workout = allWorkouts()[0]?.id || ''; } } // from the phone app's "My workouts" (handy.html): straight into this workout
-  if (FREE) { P.mode = 'grade'; P.grade = 0; }
+  if (FREE) { P.grade = 0; if (!workoutById(params.get('workout'))) P.mode = 'grade'; } // ?free&workout=<id>: this workout without a route
   applyTheme(S, 'trainer');
 }
 async function saveSettings() {
@@ -311,11 +312,28 @@ window.addEventListener('beforeunload', e => { if (R.samples.length && R.state !
 const gradeCtl = (g, edit) => `<div class="pctl tight"><button data-d="-1">−1</button><button data-d="-0.5">−½</button><button class="pval" id="pSet"${edit ? '' : ' disabled'}><b>${fmtNum(g, 1)}</b><small>%</small></button><button data-d="0.5">+½</button><button data-d="1">+1</button></div>
     <div class="pgears"><button data-sh="-1" aria-label="Easier gear">−</button><div class="pgv" id="pGear"><b>${gearName(G.gears[G.gi])}</b><small>Gear ${G.gi + 1}/${G.gears.length}</small></div><button data-sh="1" aria-label="Harder gear">+</button></div>`;
 
-/** Ride free before the start: the two devices, nothing else */
-const freeReady = () => FREE && R.state === 'ready' && P.mode === 'grade';
+/** Ride free before the start: the two devices and, if wanted, a workout (owner 27.12.: "bei diesem Pure Mode muss man auch die Workouts machen können") */
+const freeReady = () => FREE && R.state === 'ready';
 function freeCtl() {
   const row = (id, name, d) => `<div class="psens"><div><b>${name}</b><small>${d.connected ? `${esc(id === 'fTr' ? trainerName(d.device?.name, name) : d.device?.name || name)} ✓` : d.rejoining ? 'Reconnecting …' : id === 'fHr' ? 'Optional' : 'Not connected'}</small></div>${d.connected ? '' : `<button class="btn ghost psm" id="${id}" ${Trainer.supported() ? '' : 'disabled'}>Connect</button>`}</div>`;
-  return row('fTr', 'Trainer', trainer) + row('fHr', 'Heart rate', hrStrap);
+  const w = work();
+  return row('fTr', 'Trainer', trainer) + row('fHr', 'Heart rate', hrStrap)
+    + `<div class="psens"><div><b>Workout</b><small>${w ? `${esc(w.name)} · ${wMin(w)} min` : 'None, ride as you like'}</small></div><button class="btn ghost psm" id="fWork">${w ? 'Change' : 'Choose'}</button></div>`
+    + (w ? `<div class="pwsvg" id="pWsvg">${workoutSVG(w, 0, 40, 0, ftp())}</div>${isTest() ? testCtl() : ''}` : '');
+}
+const wMin = w => TESTS[w.id]?.min || Math.round(workoutDuration(w) / 60);
+/** another workout (or none) from its first step, with its own log */
+function pickWorkout(id) {
+  P.workout = id; R.wT = 0; R.run = runInit(); R.wDone = false; R.test = null; R.freeS0 = null; R.wLog = null; R.base = 0; R.stages = []; saveSettings(); render(); applyTrainer();
+}
+/** every workout with its shape: your own, the coach's, the tests, the standard ones */
+function workoutSheet() {
+  const all = allWorkouts(), my = all.filter(x => x.mine || x.personal), co = all.filter(x => x.coach && !x.mine && !x.personal), te = Object.keys(TESTS).map(workoutById).filter(Boolean), std = all.filter(x => !x.mine && !x.personal && !x.coach && !TESTS[x.id]), cur = work()?.id;
+  const grp = (t, l) => l.length ? `<div class="label">${t}</div><div class="pwlist">${l.map(w => `<button data-w="${esc(w.id)}" class="${w.id === cur ? 'on' : ''}"><b>${esc(w.name)}</b><small>${wMin(w)} min</small>${workoutSVG(w, null, 28, 0, ftp())}</button>`).join('')}</div>` : '';
+  const s = sheet(`<div class="pedhead"><div class="label">Workout</div><button class="btn ghost small" id="wsNew">+ Build new</button></div>
+    <div class="pwlist"><button data-w="" class="${cur ? '' : 'on'}"><b>No workout</b><small>Ride free</small></button></div>${grp('My workouts', my)}${grp('Coach', co)}${grp('Standard workouts', std)}${grp('Fitness test', te)}`);
+  s.querySelectorAll('[data-w]').forEach(b => b.onclick = () => { s.remove(); const id = b.dataset.w; P.mode = id ? 'work' : 'grade'; pickWorkout(id || P.workout); });
+  $('#wsNew', s).onclick = () => { s.remove(); editWorkout('new'); };
 }
 function control() {
   if (freeReady() && !DEMO) return freeCtl();
@@ -336,7 +354,7 @@ function render() {
   const bt = !trainer.connected && !DEMO, bleOk = Trainer.supported();
   el.innerHTML = `
   <header class="ptop">
-    <a class="pback" href="${appHome()}" title="Back to app">‹</a><div class="pbrand"><b>RIDEFRAME </b><span>Indoor</span></div>
+    <a class="pback" href="${appHome()}" title="Back to app">‹</a><div class="pbrand"><b>RIDEFRAME </b><span>Indoor</span></div><time class="pclock" id="pClock">${M.clock.v()}</time>
     <button ${freeReady() && !DEMO ? 'hidden ' : ''}class="ppill ${trainer.connected || DEMO ? 'on' : ''}" id="pTr"><i></i><span class="pname">${DEMO ? 'Demo' : trainer.connected ? esc(trainerName(trainer.device?.name)) : trainer.rejoining ? 'Reconnecting …' : 'Trainer'}</span></button>
     <button ${freeReady() && !DEMO ? 'hidden ' : ''}class="ppill ${sensOn() ? 'on' : ''}" id="pSens"><i></i>Sensors</button>
     <button class="pgear" id="pSetBtn" title="Settings" aria-label="Settings">${icon('gear', 'gico')}</button>
@@ -377,7 +395,7 @@ function wire() {
   const on = (id, f) => { const x = $(id); if (x) x.onclick = f; };
   // the message comes AFTER render(): render rebuilds the page and would wipe it (Freddy 16.11.: "der Button reagiert gar nicht" on the iPhone)
   $('#pTr').onclick = async () => { if (DEMO) return; const err = await connectTrainer(); render(); if (err) flash(err, 9000); };
-  $('#pSens').onclick = sensorsSheet; on('#fTr', () => $('#pTr').onclick());
+  $('#pSens').onclick = sensorsSheet; on('#fTr', () => $('#pTr').onclick()); on('#fWork', workoutSheet);
   on('#fHr', async () => { let err = ''; try { hrStrap.closing = false; await hrStrap.connect(); } catch (e) { if (e.name !== 'NotFoundError') err = e.message || String(e); } render(); if (err) flash(err, 9000); });
   el.querySelectorAll('[data-sh]').forEach(b => b.onclick = () => shift(+b.dataset.sh));
   $('#pSetBtn').onclick = settingsSheet;
@@ -391,18 +409,8 @@ function wire() {
   on('#tMax', () => openNumbers({ onSaved: takeNumbers })); el.querySelectorAll('[data-tb]').forEach(b => b.onclick = () => { R.base = Math.max(60, Math.min(600, base() + +b.dataset.tb)); render(); }); guessBase();
   el.querySelectorAll('[data-wa]').forEach(b => b.onclick = () => tune(+b.dataset.wa));
   const set = $('#pSet'); if (set) set.onclick = () => numberSheet();
-  const wed = async from => { const cur = work();
-    if (!from && cur?.mine) { // a Training-tab workout (Pro mode, settings.myWorkouts) keeps its own editor
-      const t = await import('./training.js'), own = (S.myWorkouts || []).find(d => d.id === cur.id); const res = own ? await t.editorModal(own, ftp()) : null;
-      if (!res) return; const list = (S.myWorkouts || []).filter(d => d.id !== (res.del || res.id)); if (!res.del) list.unshift(res);
-      S.myWorkouts = list; setMyWorkouts(list); P.workout = res.del ? allWorkouts()[0]?.id || '' : res.id; R.wT = 0; R.run = runInit(); R.wDone = false; R.test = null; R.freeS0 = null; R.wLog = null; R.base = 0; R.stages = []; await saveSettings(); render(); applyTrainer(); return; }
-    // everything else in the workout builder (js/myworkouts-ui.js): your own to edit, a standard one as the start of a new one, or a new one
-    const [ui, mw, store] = await Promise.all([import('./myworkouts-ui.js'), import('./myworkouts.js'), import('./myworkouts-store.js')]);
-    const mine = !from && cur?.personal ? store.personalById(cur.id) : null;
-    const res = await ui.openEditor({ draft: mine || (from !== 'new' && cur ? mw.fromBuiltin2(cur) : mw.newWorkout2()), saved: !!mine, ftp: ftp(), hrMax: S.hrMax || 0 });
-    if (!res) return; P.workout = res.saved ? res.saved.id : allWorkouts()[0]?.id || ''; R.wT = 0; R.run = runInit(); R.wDone = false; R.test = null; R.freeS0 = null; R.wLog = null; R.base = 0; R.stages = []; await saveSettings(); render(); applyTrainer(); };
-  const wa = $('#pWAdapt'); if (wa) wa.onclick = () => wed(); const wn = $('#pWNew'); if (wn) wn.onclick = () => wed('new');
-  const ws = $('#pWork'); if (ws) ws.onchange = () => { P.workout = ws.value; R.wT = 0; R.run = runInit(); R.wDone = false; R.test = null; R.freeS0 = null; R.wLog = null; R.base = 0; R.stages = []; saveSettings(); render(); applyTrainer(); };
+  const wa = $('#pWAdapt'); if (wa) wa.onclick = () => editWorkout(); const wn = $('#pWNew'); if (wn) wn.onclick = () => editWorkout('new');
+  const ws = $('#pWork'); if (ws) ws.onchange = () => pickWorkout(ws.value);
   el.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { if (Date.now() - swiped > 400) tileSheet(+b.dataset.t); });
   el.querySelectorAll('[data-pg]').forEach(b => b.onclick = () => goPage(+b.dataset.pg - P.page));
   el.querySelectorAll('[data-z]').forEach(b => b.onclick = () => zoom(+b.dataset.z)); { const e = $('#pEdit'); if (e) e.onclick = () => bigSheet(); }
@@ -413,6 +421,18 @@ function wire() {
   on('#pStart', start); on('#pPause', pause); on('#pLap', lap); on('#pNext', wNext); on('#pEnd', endSheet); on('#pTestEnd', askEndTest);
 }
 
+/** the workout editor: adjust the chosen one, or from = 'new' */
+async function editWorkout(from) { const cur = work();
+  if (!from && cur?.mine) { // a Training-tab workout (Pro mode, settings.myWorkouts) keeps its own editor
+    const t = await import('./training.js'), own = (S.myWorkouts || []).find(d => d.id === cur.id); const res = own ? await t.editorModal(own, ftp()) : null;
+    if (!res) return; const list = (S.myWorkouts || []).filter(d => d.id !== (res.del || res.id)); if (!res.del) list.unshift(res);
+    S.myWorkouts = list; setMyWorkouts(list); P.workout = res.del ? allWorkouts()[0]?.id || '' : res.id; R.wT = 0; R.run = runInit(); R.wDone = false; R.test = null; R.freeS0 = null; R.wLog = null; R.base = 0; R.stages = []; await saveSettings(); render(); applyTrainer(); return; }
+  // everything else in the workout builder (js/myworkouts-ui.js): your own to edit, a standard one as the start of a new one, or a new one
+  const [ui, mw, store] = await Promise.all([import('./myworkouts-ui.js'), import('./myworkouts.js'), import('./myworkouts-store.js')]);
+  const mine = !from && cur?.personal ? store.personalById(cur.id) : null;
+  const res = await ui.openEditor({ draft: mine || (from !== 'new' && cur ? mw.fromBuiltin2(cur) : mw.newWorkout2()), saved: !!mine, ftp: ftp(), hrMax: S.hrMax || 0 });
+  if (!res) return; P.mode = 'work'; P.workout = res.saved ? res.saved.id : allWorkouts()[0]?.id || ''; R.wT = 0; R.run = runInit(); R.wDone = false; R.test = null; R.freeS0 = null; R.wLog = null; R.base = 0; R.stages = []; await saveSettings(); render(); applyTrainer(); }
+
 let swiped = 0;
 function paint() {
   if (R.state === 'done' || !$('#pPow')) return;
@@ -420,6 +440,7 @@ function paint() {
   const bigK = pg().big, bigV = bigK === 'pow' ? (noData() ? '–' : Math.round(w)) : M[bigK]?.v() ?? '–';
   if ($('#pPow').textContent !== String(bigV)) $('#pPow').textContent = bigV; $('#pPow').classList.toggle('nd', bigV === '–');
   $('#pTarget').textContent = (bigK === 'pow' || noData() ? '' : `${Math.round(w)} W · `) + (t != null ? `Target ${t} W` : P.mode === 'grade' || freeNow() ? `Grade ${fmtNum(gradeNow(), 1)} %` : ''); // power stays in sight on every screen
+  { const c = $('#pClock'), t = M.clock.v(); if (c && c.textContent !== t) c.textContent = t; }
   $('#pZone').textContent = noData() ? '' : `${z[1]} · ${Math.round(w / ftp() * 100)} % FTP`;
   $('#pZbar').style.cssText = `width:${Math.min(100, w / ftp() / 1.5 * 100)}%;background:${z[2]}`;
   $('#pBig').style.setProperty('--z', z[2]);
@@ -645,7 +666,7 @@ if (draft?.samples?.length && Date.now() - draft.savedAt < 12 * 3600e3) {
 let padWas = [], padSeen = false;
 function padTick() {
   requestAnimationFrame(padTick);
-  const pad = navigator.getGamepads?.().find(Boolean); if (!pad) { padWas = []; return; }
+  const pad = [...(navigator.getGamepads?.() || [])].find(Boolean) || virtualPad(); if (!pad) { padWas = []; return; }
   const now = padButtons(pad).map(Boolean), was = padWas, hit = i => now[i] && !was[i]; padWas = now;
   if (!was.length || $('.psheet') || !now.some((v, i) => v && !was[i])) return;
   if (!padSeen) { padSeen = true; flash('Controller ready', 1500); }
@@ -658,7 +679,23 @@ function padTick() {
   else if (P.mode === 'erg') { if (up || dn) d(up ? 5 : -5); else if (big) d(big * 25); }
   else if (P.mode === 'grade') { if (hit(4) || hit(5)) shift(hit(5) ? 1 : -1); else if (up || dn) d(up ? 0.5 : -0.5); else if (big) d(big); }
 }
-if (navigator.getGamepads) requestAnimationFrame(padTick);
+requestAnimationFrame(padTick);
+if (params.has('pick') && !DEMO && R.state === 'ready' && !$('.psheet')) workoutSheet(); // "Ride a workout" on the start page
+// ---------------- the phone next to the laptop (js/remote.js): its display and keys work here like in the 3D ride ----------------
+remotePage({
+  snap() {
+    if (R.state === 'done') return { scr: 'finished' };
+    const a = wAt(), wo = P.mode === 'work' && !R.wDone && !!a && !a.done, t = targetW();
+    const d = Object.fromEntries(['pow', 'hr', 'cad', 'speed', 'dist', 'time', 'avg', 'kj'].map(k => [k, String(k === 'pow' ? M.pow.v() : M[k].v())])); if (P.mode === 'grade' || freeNow()) d.grade = fmtNum(gradeNow(), 1);
+    const s = { scr: R.state === 'run' ? 'ride' : 'paused', pure: true, pow: d.pow, spd: d.speed, mode: P.mode === 'erg' ? 'erg' : 'pure', d };
+    if (R.state !== 'run') Object.assign(s, { title: R.state === 'ready' ? 'Ready' : 'Paused', menu: [], start: R.state === 'ready' });
+    if (t != null) s.tgt = String(t);
+    if (wo) { const ei = endInfo(a.step, R.run, wSample()); Object.assign(s, { wo: true, step: a.step.label || 'Block', of: '', tgt: t != null ? String(t) : '–', left: ei ? ei.text : fmtTime(a.left), next: a.next ? a.next.label || (a.next.free ? 'Your own pace' : `${tunedTarget(a.next, Math.round(a.nextTarget * R.intensity / 100), R.wAdj)} W`) : 'Finish', adj: fmtAdj(R.wAdj) }); }
+    return s;
+  },
+  cmd(n) { if (n === 'pause') { if (R.state === 'run') pause(); else if (R.state !== 'done') start(); } else if (n === 'lap') lap(); else if (n === 'wnext') wNext(); },
+});
+if (matchMedia('(pointer: fine)').matches && !globalThis.Capacitor) initRemote({ settings: S }); // the laptop only: a phone here is no computer to control
 clickResume();
 syncTrainers().then(ch => { if (ch && R.state !== 'done') render(); }); // the trainers' names of the account
 /** trainer and strap of the last ride, without the chooser (Chrome getDevices), as on the start page */

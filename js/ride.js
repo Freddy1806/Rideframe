@@ -88,6 +88,8 @@ function findClimbs(track) {
   return out;
 }
 
+/** group ride, Keep the group together: the most air drag the rider behind is spared (shown in the group chip) */
+const TAILWIND_MAX = 0.2;
 /** Simulate a steady ride (used to seed demo history). */
 export function simulateRide(track, power, settings) {
   const p = defaultParams(settings); let v = 0, d = 0, t = 0; const samples = [];
@@ -1129,7 +1131,7 @@ export class RideSession {
         // stay together (Freddy: "zu zweit sich immer sehen", setting on by default): whoever drops back gets an
         // invisible tailwind that grows with the gap, so friends of different strength stay within sight
         const lead = os.filter(r => r.riding && !r.done).reduce((m, r) => Math.max(m, r.d - this.d), 0);
-        this._togetherTo = this.state.settings.together === false ? 0 : Math.min(0.6, Math.max(0, (lead - 30) / 300));
+        this._togetherTo = this.state.settings.together === false ? 0 : Math.min(TAILWIND_MAX, Math.max(0, (lead - 30) / 600)); // 25.12.: was up to 60 %, 47 km/h uphill with fewer watts than the friend at 37
         if (k > 0.15 && !this._drafting && (this.elapsed - (this._draftMsgT ?? -99)) > 90) { this._draftMsgT = this.elapsed; this._flash?.(`Drafting ${who || 'your buddy'} · the closer, the easier`); }
         // the others' challenge results (group): a short note when a friend beat or lost to a challenger
         for (const r of os) (r.cr || []).forEach((c, i) => { const key = r.id + ':' + i + ':' + c[0]; if ((this._crSeen ||= new Set()).has(key)) return; this._crSeen.add(key);
@@ -1139,7 +1141,7 @@ export class RideSession {
       if (gl) gl.innerHTML = os.length ? os.sort((a, b) => b.d - a.d).slice(0, 5).map(r => {
         const gap = r.d - this.d, txt = r.done ? 'finished' : (gap >= 0 ? '+' : '−') + (Math.abs(gap) >= 1000 ? fmtKm(Math.abs(gap)) + ' km' : Math.round(Math.abs(gap)) + ' m');
         return `<div class="grow ${gap >= 0 ? 'behind' : 'ahead'}" data-rid="${esc(r.id)}" title="Click: jump to ${esc(r.name)} (does not count as distance)"><span>${esc(r.name)}</span><b class="num">${txt}</b><i class="num">${r.w} W${r.wk?.i >= 0 && r.wk.id === this._gw?.id ? ` · ${r.wk.p} %` : ''} · <span class="ghr">${r.hr > 0 ? r.hr : '–'}</span> bpm</i></div>`; // heart rate next to the watts, – without a strap
-      }).join('') : '<div class="grow"><span>Nobody here yet</span></div>';
+      }).join('') + (this._togK > 0.03 ? `<div class="grow" title="You are behind: less air drag until you are back (Settings, Keep the group together)"><span>Tailwind</span><b class="num">${Math.round(this._togK * 100)} %</b></div>` : '') : '<div class="grow"><span>Nobody here yet</span></div>';
     }
     if (list.length || this._hadRiders) { this.player?.setRiders?.(list); this._hadRiders = list.length > 0; }
     this._mapRiders = list.filter(r => !r.self);
@@ -1613,7 +1615,7 @@ export class RideSession {
       let stands = false; P.ready.then(() => { stands = true; }); while (!stands && !bad && !this._closed && performance.now() < until) await new Promise(r => setTimeout(r, 250));
       if (this._closed || this.finished) { P.destroy(); c.remove(); return; }
       if (bad || !stands) throw new Error(bad ? 'lost again' : 'not ready');
-      put(P); window.__world = P; P._rideOn = true; P.onLost = () => this._rescueWorld(); c2.remove();
+      const plain = this.player; put(P); plain.destroy?.(); window.__world = P; P._rideOn = true; P.onLost = () => this._rescueWorld(); c2.remove();
     } catch (e) { console.warn('3D rescue', e); try { P?.destroy(); } catch {} c?.remove(); again = !this._closed; }
     this._rescuing = false; if (again) this._rescueAgain();
   }

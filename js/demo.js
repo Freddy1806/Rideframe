@@ -78,6 +78,7 @@ export class DemoScene {
   draw() {
     const { c, ctx, track } = this;
     const W = this.fixed ? c.width : c.clientWidth * devicePixelRatio, H = this.fixed ? c.height : c.clientHeight * devicePixelRatio;
+    if (!(W > 0 && H > 0)) return; // taken out of the page or hidden: the mountain loop below steps by W / 24 and would never end
     if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
     const d = distAtTime(track, this.currentTime);
     const base = Math.floor(d / STEP), frac = d / STEP - base;

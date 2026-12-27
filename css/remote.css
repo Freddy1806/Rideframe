@@ -133,3 +133,26 @@ body.remote { --or: #ff5a1f; --glow: 0 0 22px rgba(255, 90, 31, .45); min-height
 #rm[data-scr="ride"] .rbike { min-height: clamp(72px, 15vh, 132px); }
 #rm .rcmds { grid-template-columns: repeat(4, 1fr); } #rm .rcmds .rc span { font-size: 10px; letter-spacing: .03em; } /* eight commands: two rows of four */
 .rc.rwnext { border-color: var(--accent, #ff5a1f); color: var(--accent, #ff5a1f); } /* a workout: Next step (ends the running step, like a bike computer's lap key) */
+
+/* the display (27.12.): clock and ride numbers, readable from the handlebar; portrait and landscape */
+.rclock { flex: none; font-weight: 900; font-stretch: 112%; font-size: 17px; font-variant-numeric: tabular-nums; }
+.rviews { grid-template-columns: 1fr 1fr; flex: none; } .rviews .rm { min-height: 48px; }
+.rdisp { flex: 1; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.rbigclock { display: block; text-align: center; font-weight: 900; font-stretch: 112%; font-size: clamp(64px, 24vw, 120px); line-height: .95; letter-spacing: -.03em; color: var(--paper); font-variant-numeric: tabular-nums; }
+.rdwo { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 10px 14px; border-radius: 12px; background: var(--or); color: var(--ink); font-weight: 900; font-size: 22px; }
+.rdwo b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; } .rdwo span { flex: none; font-variant-numeric: tabular-nums; }
+.rdgrid { flex: 1; display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: minmax(64px, 1fr); gap: 8px; }
+.rdv { display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 8px 14px; border-radius: 12px; background: var(--ink-3); border: 1px solid var(--line-2); min-width: 0; }
+.rdv small { font-size: 12px; font-weight: 800; color: var(--muted); }
+.rdv b { font-size: clamp(28px, 9.4vw, 48px); line-height: 1; font-weight: 900; font-stretch: 108%; white-space: nowrap; font-variant-numeric: tabular-nums; } .rdv b i { font-style: normal; font-size: 13px; color: var(--muted); margin-left: 5px; }
+.rdv[data-f="pow"] { border-color: var(--or); } .rdv[data-f="pow"] b { color: var(--or); }
+.rdkeys { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; flex: none; } .rdkeys .rc { min-height: 56px; flex-direction: row; }
+#rm[data-pure="1"] .rcmds .rc:not([data-cmd="pause"]):not([data-cmd="lap"]):not([data-cmd="wnext"]) { display: none; }
+@media (max-width: 400px) { #rm.connected .rbrand small { display: none; } } @media (max-width: 359px) { #rm.connected .rbrand { visibility: hidden; } }
+@media (orientation: landscape) and (max-height: 520px) {
+  #rm[data-scr="ride"]:has(.rdisp:not([hidden])) { max-width: none; } .rdisp { display: grid; grid-template-columns: minmax(170px, 27vw) 1fr; grid-template-rows: 1fr auto auto; }
+  .rbigclock { font-size: 8.4vw; align-self: center; grid-column: 1; grid-row: 1; } .rdwo { grid-column: 1; grid-row: 2; flex-wrap: wrap; font-size: 18px; } .rdkeys { grid-column: 1; grid-row: 3; }
+  .rdgrid { grid-column: 2; grid-row: 1 / -1; grid-template-columns: repeat(4, 1fr); grid-auto-rows: minmax(60px, 1fr); } .rdv { padding: 6px 10px; } .rdv b { font-size: clamp(20px, 3.7vw, 40px); }
+}
+#rm[data-pure="1"] .rturn, #rm[data-pure="1"] .rpadrow, #rm[data-pure="1"] .rbump { display: none; } /* the Indoor page has no junctions and no menu to move in */
+@media (max-width: 400px) { .rbrand small { display: none; } } @media (max-width: 359px) { .rbrand { font-size: 12px; } .rtop { gap: 4px; } }

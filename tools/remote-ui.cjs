@@ -40,7 +40,7 @@ const median = a => { const s = [...a].sort((x, y) => x - y); return s[Math.floo
     await dshot('desktop_settings_code_1280');
 
     // ---- phone: enter the code ----
-    await P.goto(BASE + '/remote.html'); await P.waitForSelector('#rCode');
+    await P.addInitScript(() => { if (!localStorage.getItem('rf-remote-view')) localStorage.setItem('rf-remote-view', 'keys'); }); await P.goto(BASE + '/remote.html'); await P.waitForSelector('#rCode');
     ok(await P.isVisible('#rJoin') && !(await P.isVisible('#rPad')), 'phone: the code screen');
     await pshot('phone_join_390');
     await P.fill('#rCode', '000000'.slice(0, 5)); await P.click('#rGo'); ok(/6 digits/.test(await P.textContent('#rErr')), 'phone: 5 digits → "The code has 6 digits."');
@@ -132,7 +132,7 @@ const median = a => { const s = [...a].sort((x, y) => x - y); return s[Math.floo
     const pm = await P.evaluate(() => ({ items: [...document.querySelectorAll('.rmi')].map(b => b.textContent), resume: !document.querySelector('#rResume').hidden, nav: !document.querySelector('#rNav').hidden }));
     ok(pm.items.includes('Resume') && pm.items.includes('Devices') && pm.resume && pm.nav, `phone paused: the pause menu (${pm.items.join(' · ')}), D-pad and Resume`, JSON.stringify(pm));
     await pshot('phone_paused_390');
-    await press('.rd.down'); await press('.rd.down'); ok(await D.evaluate(() => document.activeElement?.id) === 'pDev', 'phone D-pad ↓ ↓ in the pause menu (from Resume at the bottom): Devices highlighted');
+    await press('.rd.down'); await press('.rd.down'); if (pm.items.includes('Stop workout')) await press('.rd.down'); ok(await D.evaluate(() => document.activeElement?.id) === 'pDev', 'phone D-pad ↓ in the pause menu (from Resume at the bottom): Devices highlighted');
     await press('.rbtn.a'); await D.waitForTimeout(250);
     ok(await D.locator('#pauseOverlay #dvTrC').count() === 1, 'phone A: Devices open');
     const remoteOpt = await D.textContent('#oRemote').catch(() => ''); ok(/Phone remote · connected/.test(remoteOpt), `pause → Devices: "${remoteOpt}"`);
