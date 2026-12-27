@@ -62,6 +62,7 @@ function getDemoRoute() { return getBuiltin('demo'); }
 // ---------------- boot ----------------
 async function boot() {
   const saved = await db.kvGet('settings').catch(() => null);
+  state.defaults = structuredClone(state.settings); // what an account without settings starts with (js/account.js enter)
   if (saved) Object.assign(state.settings, saved);
   setFtp(state.settings.ftp);
   state.trainer.pmOnly = state.settings.powerSource === 'pm'; // power meter only (js/ridesetup.js): RIDEFRAME never controls the trainer
@@ -107,11 +108,11 @@ async function boot() {
   else go(v || 'library');
   if (hasAcc) startOnline();
   if (hasAcc) syncTrainers().then(ch => { if (ch) { updateTrainerPill(); trNames(); } }); // the trainers' names of the account
-  if (hasAcc) { $('#accPill').hidden = false; $('#accPill').addEventListener('click', () => accountModal(state, accountChanged)); updateAccPill(); }
+  if (hasAcc) { $('#accPill').hidden = false; $('#accPill').addEventListener('click', () => accountModal(state)); updateAccPill(); }
   (async () => {
     if (draftUsable(draft)) await offerResume(draft); else if (draft) db.kvDel(DRAFT_KEY).catch(() => {});
     if (hasAcc && !account() && !state.settings.accountAsked && !params.has('noprofile') && v !== 'ride') {
-      state.settings.accountAsked = true; saveSettings(); await accountModal(state, accountChanged, { first: true });
+      state.settings.accountAsked = true; saveSettings(); await accountModal(state, { first: true });
     }
     if (!state.settings.profileDone && !params.has('noprofile') && v !== 'ride') profileModal();
     else if (params.get('join')) groupModal({ code: params.get('join'), startRide });
@@ -172,7 +173,6 @@ let numSeen = null; const seeNumbers = () => { numSeen = structuredClone(Object.
 async function freshNumbers() { if (!account() || document.querySelector('.ride')) return; const st = await syncNumbers().catch(() => null); if (st && mergeNumbers(state.settings, st)) { seeNumbers(); setFtp(state.settings.ftp); if (state.view === 'settings' || state.view === 'training') go(state.view); } }
 export async function saveSettings() { if (numSeen) stampNumbers(state.settings, numSeen); mergeNumbers(state.settings, await db.kvGet('settings').catch(() => null)); seeNumbers(); await db.kvSet('settings', state.settings); settingsChanged(state.settings); }
 function updateAccPill() { const a = account(), p = $('#accPill'); p.classList.toggle('on', !!a); p.querySelector('.t').textContent = a ? a.name : 'Sign in'; }
-async function accountChanged() { seeNumbers(); updateAccPill(); applyAccent(); await reload(); await loadPersonal(); go(state.view); startOnline(); }
 /** green dot for my friends while RIDEFRAME is open here (js/live.js); an invite in the answer redraws the friends strip at once */
 function startOnline() { if (!account()) return; import('./live.js').then(l => l.startOnline({ show: () => state.settings.liveShow !== false, onBeat: j => { if (j.invites?.length && $('#live')?.isConnected) liveDraw?.(); } })).catch(() => {}); }
 function applyAccent() {
@@ -244,7 +244,7 @@ function library() {
   $('#lookBtnLib').onclick = () => import('./avatar-ui.js').then(x => x.avatarModal());
   const shopBal = () => import('./shop-ui.js').then(x => x.shopLabel()).then(t => { const e = $('#shopBalLib'); if (e) e.textContent = t; }).catch(() => {});
   $('#shopBtnLib').onclick = () => import('./shop-ui.js').then(x => x.shopModal({ onClose: shopBal })); shopBal(); // Wizard points shop (owner 19.11.)
-  accountsAvailable().then(ok => { const b = $('#wishBtnLib'); if (!ok || !b) return; b.hidden = false; b.onclick = () => import('./wishes.js').then(x => x.wishModal(state, accountChanged)); }); /* wish list: only where RIDEFRAME is hosted with accounts */
+  accountsAvailable().then(ok => { const b = $('#wishBtnLib'); if (!ok || !b) return; b.hidden = false; b.onclick = () => import('./wishes.js').then(x => x.wishModal(state)); }); /* wish list: only where RIDEFRAME is hosted with accounts */
   main.querySelectorAll('.card').forEach(c => c.addEventListener('click', () => go('detail', c.dataset.id)));
   main.querySelectorAll('[data-wgo]').forEach(b => b.onclick = () => { state.settings.workout = b.dataset.wgo; saveSettings(); startRide(workoutRoute()); });
   main.querySelectorAll('[data-wtab]').forEach(b => b.onclick = () => go('training'));
@@ -843,9 +843,9 @@ function settings() {
   $('#improveEle').onchange = e => { s.improveEle = e.target.checked; saveSettings(); };
   root.querySelectorAll('.swatch').forEach(b => b.onclick = () => { s.accent = b.dataset.acc; applyAccent(); saveSettings(); settings(); });
   if (setRoot) { // in the ride: what the top bar and the library side offer
-    $('#rsAcc').onclick = () => accountModal(state, async () => { await accountChanged(); if (setRoot) settings(); });
+    $('#rsAcc').onclick = () => accountModal(state);
     $('#rsShop').onclick = () => import('./shop-ui.js').then(x => x.shopModal({}));
-    accountsAvailable().then(ok => { const r = $('#rsWishRow'); if (!ok || !r) return; r.hidden = false; $('#rsWish').onclick = () => import('./wishes.js').then(x => x.wishModal(state, accountChanged)); });
+    accountsAvailable().then(ok => { const r = $('#rsWishRow'); if (!ok || !r) return; r.hidden = false; $('#rsWish').onclick = () => import('./wishes.js').then(x => x.wishModal(state)); });
   }
   if (!inRide) {
     $('#trBtn').onclick = async () => { await connectTrainer(); if (document.querySelector('#trBtn')) settings(); };

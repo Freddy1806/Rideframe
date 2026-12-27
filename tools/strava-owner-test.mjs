@@ -13,7 +13,7 @@ import { join } from 'node:path';
 const free = () => new Promise(r => { const s = createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
 const nowS = () => Math.floor(Date.now() / 1000), SCOPE = 'read,activity:write,activity:read_all';
 const fake = { login: 'freddy', uploads: [], acts: {} }; // login = who is logged in at strava.com in this browser
-let F, srv, base, DATA, DATA2, U, log = '', store = new Map(), alerts = [];
+let F, srv, base, DATA, DATA2, U, log = '', store = new Map(), alerts = [], setMe;
 const realFetch = globalThis.fetch;
 
 async function serve(dir) {
@@ -50,11 +50,11 @@ before(async () => {
       const st = new URL((await realFetch(base + url, { redirect: 'manual' })).headers.get('location')).searchParams.get('state');
       w.html = await (await realFetch(`${base}/api/strava/callback?state=${st}&code=${fake.login}&scope=${SCOPE}`)).text(); w.closed = true; })(); globalThis.popup = w; return w; } },
   });
-  U = await import('../js/stravaup.js');
+  U = await import('../js/stravaup.js'); ({ setMe } = await import('../js/owner.js'));
 });
 after(async () => { srv?.kill(); F?.close(); for (const d of [DATA, DATA2]) if (d) await rm(d, { recursive: true, force: true }); });
 
-const signIn = (name, token) => localStorage.setItem('rf_account', JSON.stringify({ name, token })), signOut = () => localStorage.removeItem('rf_account');
+const signIn = (name, token) => setMe({ name, token }), signOut = () => setMe(null);
 const ride = { id: 'r1', date: Date.now(), duration: 600, distance: 5000, gain: 10, avgPower: 160, samples: [[0, 0, 160, 30, 90, 120], [1, 8, 160, 30, 90, 120]] };
 let A, B;
 

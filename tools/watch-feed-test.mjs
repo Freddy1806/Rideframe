@@ -201,7 +201,7 @@ test('dedupe, phone and watch: a run recorded on both is one entry in either ord
 });
 test('dedupe, phone and watch on the server: the week summary counts the run once, whichever arrives first', async () => {
   for (const watchFirst of [false, true]) {
-    const A = await register(watchFirst ? 'Twin Watch First' : 'Twin Phone First'), t = await pairWith(A), start = nowS() - 6000, p = PHONE(start * 1000 - 40e3);
+    const A = await register(watchFirst ? 'Twin Watch First' : 'Twin Phone First'), t = await pairWith(A), start = nowS() - 6000, p = { ...PHONE(start * 1000 - 40e3), id: 'phone' + (watchFirst ? 'w' : 'p') }; // an id of its own: the same one in two accounts is a copy (tools/foreign.mjs)
     const s0 = (await call('GET', '/api/watch/summary', { bearer: t })).j;
     const phone = () => call('PUT', '/api/account/rides/' + p.id, { token: A, body: p }), watch = () => call('POST', '/api/watch/activity', { bearer: t, body: ACT({ id: 'twinph' + (watchFirst ? 'w1' : 'p1') + 'xx', start, duration: 3690, moving: 3540 }) });
     if (watchFirst) { assert.equal((await watch()).status, 200); assert.equal((await phone()).status, 200); } else { assert.equal((await phone()).status, 200); assert.equal((await watch()).status, 200); }

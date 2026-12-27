@@ -4,12 +4,13 @@
 // menus and the pause menu, in a ride big target-watt keys, pause, music, next song, view, display, interval display.
 // The computer's status (menu / ride / paused, step, target, watts) comes back on its own stream (tools/remote-api.mjs).
 // Keeps the screen on while connected, reconnects by itself after the phone was locked, haptic ticks where the phone can.
+import { me } from './owner.js';
 import { listen, post } from './remotelink.js';
 
 const $ = s => document.querySelector(s), root = $('#rm');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const TK = 'rf-remote-tok';
-const acc = (() => { try { return JSON.parse(localStorage.getItem('rf_account') || 'null'); } catch { return null; } })();
+const acc = me();
 let tok = null, label = '', link = null, st = null, stAt = 0, wake = null;
 try { const v = JSON.parse(localStorage.getItem(TK) || 'null'); if (v?.tok) { tok = v.tok; label = v.label || ''; } } catch {}
 const buzz = (ms = 10) => { try { navigator.vibrate?.(ms); } catch {} };
