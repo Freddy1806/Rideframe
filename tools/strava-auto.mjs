@@ -2,8 +2,7 @@
 // after the start) the host reads the newest page of activities of every Strava connection that may read them and belongs to an
 // account, and stores the new ones in that account (users/<id>/rides/st<id>.json), exactly as the browser import would
 // (js/actimport.js fromStrava + plan: one shared mapping and dedupe). Every signed-in device gets them with its next sync.
-// The link key -> account comes from the browser (watch-feed.mjs linkStrava): a signed-in page that calls /api/strava/status or
-// /activities sends both its login and its Strava key. A key used by several accounts belongs to the one that used it last.
+// Whose connection it is: tools/strava-owner.mjs (one Strava athlete = one account, since 27.12.).
 // Read only, with one exception (08.12.): a workout ridden with the watch (its record carries wkName) gets its RIDEFRAME title and
 // description on its Strava activity once, after the link (tools/strava-note.mjs). 23.12.: every workout recorded with the watch app
 // (js/watchtitle.js watchName: also a trainer ride without a structured workout and a strength session). Nothing is ever uploaded or
@@ -12,8 +11,8 @@
 // Off: per account with the setting stravaImport === false (synced settings), for the host with RIDEFRAME_STRAVA_AUTO=0.
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { accountOf, shared } from './accounts-api.mjs';
-import { linkStrava } from './watch-feed.mjs';
+import { shared } from './accounts-api.mjs';
+import { stravaKeyOf } from './strava-owner.mjs';
 import { stravaToken, stravaCanRead, stravaCanWrite, stravaNewActs, rateBusy } from './strava-api.mjs';
 import { noteActivity, noteAgain, NOTE_V } from './strava-note.mjs';
 import { watchName } from '../js/watchtitle.js';
@@ -22,12 +21,6 @@ const { DATA, readJSON, writeJSON, userDir, full, goneOf, invalidateBoard } = sh
 const AI = () => import('../js/actimport.js');
 const GONE_SINCE = Date.UTC(2026, 10, 23); // deletions since then reach the host (accounts-api noteGone)
 const OVERLAP = 3 * 864e5, FIRST_BACK = 7 * 864e5, SEEN = 3000, SEEK_PAD = 10 * 60e3, SOUGHT = 500; // re-read 3 days (late uploads from a watch); a first run looks at most one week back
-
-/** /api/strava/status and /activities from a signed-in browser: remember which account this Strava key belongs to */
-export async function stravaLink(req, path) {
-  if (!/^\/api\/strava\/(status|activities)$/.test(path) || !req.headers['x-strava-key'] || !req.headers['x-rf-token']) return;
-  const me = await accountOf(req); if (me) await linkStrava(req, me.u.id);
-}
 
 const acts = new Map(); // file -> { m, a }: what plan() needs of a stored ride / strength session, never the samples
 const noted = r => !!r.stravaNote && !noteAgain(r); // 27.12.: one named with the ERG target is named once more
@@ -122,17 +115,14 @@ async function watchNotes(key, tok, dir, local, links, inc = []) {
 }
 
 let running = null;
-/** one pass over every linked account. Returns { accounts, added, skipped, stopped, errors }; never throws. Tests call it directly. */
+/** one pass over every linked account. Returns { accounts, added, stopped, errors }; never throws. Tests call it directly. */
 export function runStravaAuto() { return running ||= pass().catch(e => { console.log('Strava auto import:', e?.message || e); return { error: true }; }).finally(() => { running = null; }); }
 async function pass() {
-  const out = { accounts: 0, added: 0, skipped: 0, stopped: null, errors: 0, notes: [] };
+  const out = { accounts: 0, added: 0, stopped: null, errors: 0, notes: [] };
   const cfg = await readJSON(join(DATA, 'strava.json'), {}); if (!cfg.client_id || !cfg.client_secret) return said(out, 'Strava is not set up');
   const a = await readJSON(join(DATA, 'accounts.json'), { users: {} }), links = [];
-  for (const u of Object.values(a.users || {})) { const l = await readJSON(join(userDir(u.id), 'strava-link.json'), null); if (l?.key) links.push({ u, key: String(l.key), at: +l.at || 0 }); }
-  links.sort((x, y) => y.at - x.at); // most recently used first; a key used by two accounts belongs to the newer one
-  const owner = new Map(); for (const l of links) if (!owner.has(l.key)) owner.set(l.key, l.u.id);
+  for (const u of Object.values(a.users || {})) { const key = await stravaKeyOf(u.id); if (key) links.push({ u, key }); }
   for (const l of links) {
-    if (owner.get(l.key) !== l.u.id) { out.skipped++; continue; }
     if (rateBusy()) { out.stopped = 'limit'; break; } // the riders' own clicks and uploads come first
     try { const [n, note] = await one(l.u, l.key); out.accounts++; out.added += n; if (note) out.notes.push(note); if (note === 'limit') { out.stopped = 'limit'; break; } }
     catch (e) { out.errors++; console.log('Strava auto import failed for one account:', String(e?.message || e).slice(0, 200)); } // never the token
@@ -143,7 +133,7 @@ let lastSaid = '';
 /** one line in the host's log whenever the picture changes or something was added (27.11.: a pass that imported nothing said nothing,
  *  so nobody saw that it never ran). Counts and reasons only: never a name, a key or a token. */
 function said(out, why = '') {
-  const t = `${out.accounts} account(s), ${out.added} added` + (out.skipped ? `, ${out.skipped} skipped` : '') + (out.errors ? `, ${out.errors} failed` : '') + (out.stopped ? `, stopped: ${out.stopped}` : '') + (out.notes.length ? ` (${[...new Set(out.notes)].join(', ')})` : '') + (why ? ` · ${why}` : '');
+  const t = `${out.accounts} account(s), ${out.added} added` + (out.errors ? `, ${out.errors} failed` : '') + (out.stopped ? `, stopped: ${out.stopped}` : '') + (out.notes.length ? ` (${[...new Set(out.notes)].join(', ')})` : '') + (why ? ` · ${why}` : '');
   if (t !== lastSaid || out.added) { lastSaid = t; console.log('Strava auto import:', t); }
   return out;
 }

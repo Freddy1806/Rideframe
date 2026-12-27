@@ -358,8 +358,7 @@ function bigSheet() {
 let onWatch = null;
 async function watchRoutes(method, path = '', body) {
   const a = (await import('./account.js')).account(); if (!a) { onWatch = null; return null; }
-  let k = ''; try { k = localStorage.getItem('rf_strava_key') || ''; } catch {} // the account's Strava for the watch's segments
-  const r = await fetch('/api/watch/routes' + path, { method, cache: 'no-store', headers: { 'Content-Type': 'application/json', 'X-RF-Token': a.token || '', ...(k ? { 'X-Strava-Key': k } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const r = await fetch('/api/watch/routes' + path, { method, cache: 'no-store', headers: { 'Content-Type': 'application/json', 'X-RF-Token': a.token || '' }, body: body ? JSON.stringify(body) : undefined });
   const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Server is not answering.'); return j;
 }
 /** routes (17.11., 20.12. a full page with Plan / Komoot / file, js/routespage.js): stored on this phone; "Send to watch" puts a copy on the host for the Garmin watch */
@@ -415,14 +414,18 @@ function endSheet() {
     <div class="psum"><div><span>${W.time}</span><b>${fmtTime(rec.duration)}</b></div><div><span>Distance</span><b>${fmtNum(rec.distance / 1000, 2)} km</b></div>
       <div><span>${RUN ? 'Avg pace' : 'Avg speed'}</span><b>${RUN ? pace(rec.duration ? rec.distance / rec.duration : 0) + ' min/km' : fmtNum(rec.duration ? rec.distance / rec.duration * 3.6 : 0, 1) + ' km/h'}</b></div><div><span>Climb</span><b>${rec.gain} m</b></div>
       ${rec.avgPower ? `<div><span>Avg power</span><b>${rec.avgPower} W</b></div><div><span>NP</span><b>${rec.np} W</b></div>` : ''}</div>
-    <div class="pfoot col"><button class="btn" id="eSave">Save</button><button class="btn ghost" id="eStrava">Save + Strava</button><button class="btn ghost" id="eBack">${W.go}</button><button class="btn danger" id="eDrop">Discard</button></div>`);
+    <div id="eStv"></div><div class="pfoot col"><button class="btn" id="eSave">Save</button><button class="btn ghost" id="eBack">${W.go}</button><button class="btn danger" id="eDrop">Discard</button></div>`);
   const save = async () => { rec.workout = $('#eName', s).value.trim() || rec.workout; R.state = 'done'; await db.put('rides', rec).catch(() => {}); db.kvDel(DRAFT).catch(() => {});
     import('./account.js').then(a => a.pushRide?.(rec)).catch(() => {}); try { wake?.release(); } catch {} };
   $('#eBack', s).onclick = () => s.remove();
   $('#eDrop', s).onclick = () => { if (!confirm(`Really discard this ${W.act.toLowerCase()}?`)) return; R = fresh(); db.kvDel(DRAFT).catch(() => {}); s.remove(); render(); };
-  if (S.autoStrava) { $('#eSave', s).textContent = 'Save + Strava'; $('#eStrava', s).hidden = true; }
-  $('#eSave', s).onclick = async () => { if (S.autoStrava) return $('#eStrava', s).click(); await save(); s.remove(); R = fresh(); view = 'list'; render(); detail(rec); };
-  $('#eStrava', s).onclick = async e => { e.target.disabled = true; await save(); s.remove(); R = fresh(); view = 'list'; render(); detail(rec); toStrava(rec); };
+  let up = () => false; import('./stravaup.js').then(m => { up = m.stravaChoice($('#eStv', s), S); }).catch(() => {});
+  $('#eSave', s).onclick = async e => { e.target.disabled = true; const go = up(); await save(); s.remove(); R = fresh(); view = 'list'; render(); detail(rec, go); };
+}
+/** uploads the ride just saved with the switch on: the open ride's own button shows it and becomes the link */
+async function upSaved(rec, b) {
+  b.disabled = true; const url = await (await import('./stravaup.js')).uploadSaved(rec, rec.workout, null, t => { if (b.isConnected) b.textContent = t; else flash(t); });
+  if (url) b.outerHTML = `<a class="btn" href="${esc(url)}" target="_blank" rel="noopener">View on Strava</a>`; else { flash(b.textContent); b.disabled = false; b.textContent = 'Upload to Strava'; }
 }
 async function toStrava(rec, btn) {
   const { stravaStatus, stravaConnect, stravaUpload } = await import('./stravaup.js'), { stravaExport } = await import('./tcx.js');
@@ -458,7 +461,7 @@ function shape(r, w = 64, h = 64, p = (r.samples || []).filter(s => s[6] != null
   const ox = (w - sx * sc) / 2, oy = (h - sy * sc) / 2, step = Math.max(1, Math.floor(p.length / 300));
   return `<svg class="oshape" viewBox="0 0 ${w} ${h}"><path d="${p.filter((_, i) => i % step === 0).map((q, i) => `${i ? 'L' : 'M'}${(ox + (q[1] - x0) * k * sc).toFixed(1)},${(oy + (y1 - q[0]) * sc).toFixed(1)}`).join('')}"/></svg>`;
 }
-function detail(r) {
+function detail(r, up = false) {
   if (!r) return;
   const pts = (r.samples || []).filter(s => s[6] != null), hrs = r.samples.map(s => s[5]).filter(Boolean);
   const s = sheet(`<div class="label">${new Date(r.date).toLocaleString('en-GB', { dateStyle: 'full', timeStyle: 'short' })}</div><h2 class="display" style="font-size:28px;margin:6px 0 10px">${esc(r.workout || W.dflt)}</h2>
@@ -471,7 +474,7 @@ function detail(r) {
     ${r.kmSplits?.length ? `<div class="label" style="margin-top:10px">Splits</div><div class="kdet">${r.kmSplits.map((t, i) => `<div><span>${i + 1}</span><span>${'▮'.repeat(Math.max(1, Math.round(10 * Math.min(...r.kmSplits) / t)))}</span><span>${fmtTime(t)}</span></div>`).join('')}</div>` : ''}
     ${r.stravaSegs?.length ? `<div class="label" style="margin-top:10px">Strava segments (timed live)</div><div class="kdet">${r.stravaSegs.map(x => `<div><span>◆</span><span>${esc(x.name)}</span><span>${fmtTime(x.t)}</span></div>`).join('')}</div>` : ''}
     <div class="label" style="margin-top:10px">Altitude &amp; speed</div>${profile(r)}
-    <div class="pfoot col"><button class="btn" id="dStrava">Upload to Strava</button>${pts.length > 1 ? '<button class="btn ghost" id="dRoute">Use as route</button>' : ''}<button class="btn ghost" id="dGpx">Download GPX</button><button class="btn danger" id="dDel">Delete</button></div>`);
+    <div class="pfoot col">${r.strava ? `<a class="btn" href="${esc(r.strava)}" target="_blank" rel="noopener">View on Strava</a>` : '<button class="btn" id="dStrava">Upload to Strava</button>'}${pts.length > 1 ? '<button class="btn ghost" id="dRoute">Use as route</button>' : ''}<button class="btn ghost" id="dGpx">Download GPX</button><button class="btn danger" id="dDel">Delete</button></div>`);
   if (window.L && pts.length > 1) setTimeout(() => {
     const m = L.map($('#dMap', s), { zoomControl: false }); L.tileLayer(TILES(), { attribution: ATTR, maxZoom: 19, maxNativeZoom: NATIVE_MAX }).addTo(m);
     const ln = L.polyline(pts.map(p => [p[6], p[7]]), { color: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(), weight: 4 }).addTo(m);
@@ -479,7 +482,7 @@ function detail(r) {
     L.circleMarker([pts[pts.length - 1][6], pts[pts.length - 1][7]], { radius: 6, color: '#fff', fillColor: '#ff4f3c', fillOpacity: 1, weight: 2 }).addTo(m);
     m.fitBounds(ln.getBounds(), { padding: [16, 16] });
   }, 30); else $('#dMap', s).remove();
-  $('#dStrava', s).onclick = e => toStrava(r, e.target);
+  const sb = $('#dStrava', s); if (sb) sb.onclick = e => toStrava(r, e.target); if (sb && up) upSaved(r, sb);
   $('#dGpx', s).onclick = () => gpx(r);
   const ur = $('#dRoute', s); if (ur) ur.onclick = async () => { let rt = routes.find(x => x.from === r.id);
     if (!rt) { rt = makeRoute(r.workout || W.dflt, pts.map(p => [p[6], p[7], p[8]]), { from: r.id, src: 'ride' }); routes.unshift(rt); await saveRoutes(); }

@@ -8,7 +8,7 @@ import { drawHudProfile } from './profile.js';
 import { planWatts, secondsLeft, fmtLeft } from './eta.js';
 import { fmtTime, fmtKm, fmtNum, esc, bestAvg } from './util.js';
 import { bestClimb, distAtTime } from './climbghost.js';
-import { stravaButton } from './stravaup.js';
+import { stravaChoice, uploadSaved } from './stravaup.js';
 import { padButtons, activePad } from './controller.js';
 import { pickInDir } from './padnav.js';
 import { pauseHTML, openDevices, openDisplay, openEnd, wireGroupRow } from './ridemenus.js';
@@ -1677,14 +1677,18 @@ export class RideSession {
       ${rec.challenges ? `<div class="chsum">⚔ ${rec.challenges.offered} challenges · ${rec.challenges.accepted} accepted · ${rec.challenges.won} won</div>` : ''}
       ${storyHTML(this._storyEnd())}
       ${rec.wizard ? `<div class="chsum">🧙 ${rec.wizard === 'fly' ? 'Passed the Wizard’s test · flew over the island' : 'Failed the Wizard’s test · rode through hell'}</div>` : ''}
-      <div class="row-actions"><button class="btn ghost" id="fShare">Image to share</button><button class="btn ghost" id="fStrava">Upload to Strava</button><button class="btn" id="fDone">Done</button></div></div>`;
+      <div class="row-actions"><button class="btn ghost" id="fShare">Image to share</button><div id="fStv"></div><button class="btn" id="fDone">Done</button></div></div>`;
     this.el.append(o);
     if (!rec.unsaved) import('./ridegain.js').then(m => m.mountGain(o.querySelector('#fGain'), rec, this.state.settings)).catch(e => console.warn('gain', e)); // best watts, week, fitness
     if (rec.ivs?.length) import('./ivview.js').then(async m => { const box = o.querySelector('#fIvs'); if (!box) return; // the ridden intervals, then "Last time …" per set
       box.innerHTML = m.ivSummaryHTML(rec); const rides = await db.all('rides').catch(() => []);
       box.innerHTML = m.ivSummaryHTML(rec, m.ivCompare(rec, rides, this.state.settings.riderKg)); }).catch(() => {});
     if (rec.hrp) import('./hrpview.js').then(async m => m.mountHrpRide(o.querySelector('#fHrp'), rec, await db.all('rides').catch(() => []))).catch(() => {}); // heart rate vs power, recovery index, "last time"
-    o.querySelector('#fDone').onclick = () => this._close(true);
+    const up = rec.unsaved ? () => false : stravaChoice(o.querySelector('#fStv'), this.state.settings, 'stvup'); // unsaved: the watts were typed, not ridden
+    o.querySelector('#fDone').onclick = () => {
+      const go = up(); this._close(true); if (!go) return;
+      import('./app.js').then(m => uploadSaved(rec, this.route.name, routeFns(this.track) || (d => eleAt(this.track, d)), t => { if (!/processing/.test(t)) m.toast(t, 5000); }).then(u => { if (u) m.ridesChanged(); }));
+    };
     wireStory(o, this._storySum); // Wizard points: "?", the shop, the strength set for extra points (Freddy 13.11.)
     o.querySelector('#fFtp')?.addEventListener('click', async e => { // fitness test: take the new FTP, the ride remembers it as a test
       const b = e.currentTarget, w = +b.dataset.w; b.disabled = true;
@@ -1701,12 +1705,6 @@ export class RideSession {
       catch (err) { import('./app.js').then(m => m.toast('Image failed: ' + (err.message || err), 5000)); }
       b.disabled = false; b.textContent = t;
     };
-    if (rec.unsaved) o.querySelector('#fStrava')?.remove(); /* nothing to upload: the watts were typed, not ridden */
-    else o.querySelector('#fStrava').onclick = e => stravaButton(e.currentTarget, rec, this.route.name, routeFns(this.track) || (d => eleAt(this.track, d)), async () => {
-      const [{ makeShareImage }, { account }] = await Promise.all([import('./shareimg.js'), import('./account.js')]);
-      return makeShareImage({ ...(await shareOpts()), who: account()?.name || '' });
-    });
-    if (!rec.unsaved && this.state.settings?.autoStrava) setTimeout(() => o.querySelector('#fStrava')?.click(), 400); // settings: upload on its own, as in the phone modes
   }
 
   async _end(save) {

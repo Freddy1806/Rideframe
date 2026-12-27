@@ -10,8 +10,8 @@ const $ = (s, r) => r.querySelector(s);
 const p2 = n => String(n).padStart(2, '0');
 const localDT = t => { const d = new Date(t); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}`; };
 
-/** opens the sheet; edit = an existing manual entry; onSaved(rec, text) after saving */
-export function addSheet({ edit = null, onSaved = () => {}, acts = [], file: pickFile = false } = {}) {
+/** opens the sheet; edit = an existing manual entry; onSaved(rec, text) after saving, onSent() once it is on Strava */
+export function addSheet({ edit = null, onSaved = () => {}, onSent = () => {}, acts = [], file: pickFile = false } = {}) {
   const e = edit || {}, s = document.createElement('div'); s.className = 'psheet'; document.body.append(s);
   let file = null; // what the chosen file gave: { name, samples, … }
   const dur = e.duration || 3600, start = e.start || (e.date ? e.date - (e.elapsed || e.duration || 0) * 1000 : Date.now() - 3600e3);
@@ -28,10 +28,11 @@ export function addSheet({ edit = null, onSaved = () => {}, acts = [], file: pic
     <label class="prow">Climb<input type="number" id="aGain" min="0" inputmode="numeric" value="${e.gain || ''}"><span>m</span></label>
     <label class="prow">Avg heart rate<input type="number" id="aHr" min="0" max="250" inputmode="numeric" value="${e.avgHr || ''}"><span>bpm</span></label>
     <label class="olbl" for="aNote">Note</label><textarea class="ksearch fnote" id="aNote" maxlength="2000" rows="3">${esc(e.note || '')}</textarea>
-    <p class="ferr" id="aErr" role="alert"></p>
+    ${edit ? '' : '<div id="aStv"></div>'}<p class="ferr" id="aErr" role="alert"></p>
     <div class="pfoot"><button class="btn ghost" id="aCancel">Cancel</button><button class="btn" id="aSave">Save</button></div></div>`;
   s.onclick = ev => { if (ev.target === s) s.remove(); };
   const err = t => { $('#aErr', s).textContent = t; };
+  let up = () => false; if (!edit) Promise.all([import('./stravaup.js'), db.kvGet('settings')]).then(([m, S]) => { up = m.stravaChoice($('#aStv', s), S || {}); }).catch(() => {});
   $('#aCancel', s).onclick = () => s.remove();
   $('#aSport', s).onchange = ev => { $('#aName', s).placeholder = labelOf(ev.target.value); };
   const fb = $('#aFile', s), fi = $('#aFileIn', s);
@@ -41,7 +42,7 @@ export function addSheet({ edit = null, onSaved = () => {}, acts = [], file: pic
     const f = fi.files?.[0]; if (!f) return; err('');
     try {
       const { parseActivity } = await import('./actfile.js'), r = parseActivity(f.name, await f.arrayBuffer());
-      file = { ...r, file: f.name };
+      file = { ...r, file: f.name }; $('#aStv', s).hidden = true; // another watch's file: that watch sends it to Strava
       if (r.sportType) $('#aSport', s).value = r.sportType;
       $('#aName', s).value = r.name || ''; $('#aName', s).placeholder = labelOf($('#aSport', s).value);
       $('#aStart', s).value = localDT(r.start); $('#aH', s).value = Math.floor(r.duration / 3600); $('#aM', s).value = Math.round(r.duration % 3600 / 60);
@@ -66,10 +67,12 @@ export function addSheet({ edit = null, onSaved = () => {}, acts = [], file: pic
     $('#aSave', s).disabled = true;
     await db.put('rides', rec).catch(() => {});
     import('./account.js').then(m => m.pushRide?.(rec)).catch(() => {});
-    s.remove(); onSaved(rec, edit ? 'Saved.' : file ? 'Imported.' : 'Added.');
+    const go = !edit && !file && up(); s.remove(); onSaved(rec, edit ? 'Saved.' : file ? 'Imported.' : 'Added.');
+    if (go) manualToStrava(rec, toastIn, true).then(u => u && onSent());
   };
 }
 
+const toastIn = async t => (await import('./feed.js')).flash(t);
 /** a manual entry to Strava as a manual activity (like strength workouts); returns the URL or null */
 export async function manualToStrava(a, flash = () => {}, quiet = false) {
   const su = await import('./stravaup.js'), st = await su.stravaStatus();

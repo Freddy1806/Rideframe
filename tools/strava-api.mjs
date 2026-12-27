@@ -1,14 +1,17 @@
 // Direct Strava upload, served by serve.mjs under /api/strava/* (only where RIDEFRAME is hosted, e.g. the Mac mini).
 // The Strava app secret never reaches the browser: it lives in <data>/strava.json on the host:
 //   { "client_id": "12345", "client_secret": "…", "public_url": "https://mac-mini-….ts.net" }
-// Each browser that connects gets a random key (kept in its localStorage); the host keeps that rider's Strava tokens.
+// Every connection has a random key; the host keeps that rider's Strava tokens. Signed in, the connection belongs to the account and the
+// browser holds nothing; signed out, the browser keeps the key (tools/strava-owner.mjs: whose Strava it is).
 import { readFile, writeFile, mkdir, readdir } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { accountOf } from './accounts-api.mjs';
+import { readTokens, editTokens, attach, stravaFor, stravaForget } from './strava-owner.mjs';
 
 const DATA = process.env.RIDEFRAME_DATA || join(homedir(), 'RIDEFRAME_data');
-const CFG = join(DATA, 'strava.json'), TOK = join(DATA, 'strava_tokens.json');
+const CFG = join(DATA, 'strava.json');
 const BASE = (process.env.STRAVA_BASE || 'https://www.strava.com').replace(/\/$/, ''), API = BASE + '/api/v3', OAUTH = BASE + '/oauth'; // STRAVA_BASE: a fake Strava for the tests (tools/import-test.mjs)
 const READ = /\bactivity:read(_all)?\b/; // the permission the import needs; connections from before 17.11. only have activity:write,read
 const ROUTES = /(^|,)read(_all)?(,|$)/; // routes: "read" gives the public ones, "read_all" the private ones too
@@ -24,7 +27,6 @@ const pending = new Map(); // oauth state -> time
 const claims = new Map(), stateClaim = new Map(); // installed phone app (iOS): the login runs in a separate browser with its own storage, so the app fetches its key by a one-time claim code
 
 const readJSON = async (f, d) => { try { return JSON.parse(await readFile(f, 'utf8')); } catch { return d; } };
-async function saveTokens(t) { await mkdir(DATA, { recursive: true, mode: 0o700 }); await writeFile(TOK, JSON.stringify(t, null, 1), { mode: 0o600 }); } // Strava logins of the riders: readable by the host user only
 const send = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); };
 const html = (res, body) => { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><body style="font:18px system-ui;background:#0b0b0b;color:#f4f4ef;display:grid;place-items:center;height:90vh;text-align:center">${body}`); };
 async function body(req, max = 20e6) {
@@ -40,21 +42,21 @@ function baseUrl(req, cfg) {
 
 /** a valid access token for this key (refreshed when it runs out) */
 async function access(key, cfg) {
-  const all = await readJSON(TOK, {}), t = all[key];
+  const t = (await readTokens())[key];
   if (!t) return null;
   if (t.expires_at - 120 > Date.now() / 1000) return t.access_token;
   const r = await fetch(OAUTH + '/token', { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ client_id: cfg.client_id, client_secret: cfg.client_secret, grant_type: 'refresh_token', refresh_token: t.refresh_token }) });
   if (!r.ok) return null;
-  const j = await r.json(); Object.assign(t, { access_token: j.access_token, refresh_token: j.refresh_token, expires_at: j.expires_at });
-  all[key] = t; await saveTokens(all); return t.access_token;
+  const j = await r.json();
+  await editTokens(all => all[key] ? !!Object.assign(all[key], { access_token: j.access_token, refresh_token: j.refresh_token, expires_at: j.expires_at }) : false); return j.access_token;
 }
 
 /** returns true when the request was an /api/strava call (answered here) */
 export async function stravaApi(req, res, path) {
   if (!path.startsWith('/api/strava/')) return false;
   const cfg = await readJSON(CFG, {}), configured = !!(cfg.client_id && cfg.client_secret);
-  const key = req.headers['x-strava-key'] || '', op = path.slice(12);
+  const op = path.slice(12);
   try {
     const im = op.match(/^image\/([a-f0-9]{24})\.jpg$/); // share images, public (linked from the Strava description)
     if (im && req.method === 'GET') {
@@ -63,11 +65,14 @@ export async function stravaApi(req, res, path) {
       return true;
     }
     if (op === 'status') {
-      const t = key && (await readJSON(TOK, {}))[key];
+      const { t } = await stravaFor(req);
       return send(res, 200, { configured, connected: !!t, athlete: t?.athlete || null, canImport: !!t && READ.test(t.scope || '') }), true;
     }
     const cm = op.match(/^claim\/([a-f0-9]{32,64})$/); // one-time, 5 minutes: only the app that started this login knows the code
-    if (cm) { const v = claims.get(cm[1]); if (v) claims.delete(cm[1]); return send(res, 200, { key: v && Date.now() - v.t < 5 * 60e3 ? v.key : null }), true; }
+    if (cm) { const v = claims.get(cm[1]); if (v) claims.delete(cm[1]); if (!v || Date.now() - v.t > 5 * 60e3) return send(res, 200, { key: null }), true;
+      const me = await accountOf(req); if (!me) return send(res, 200, { key: v.key }), true; // signed out: this browser's own
+      if (await attach(v.key, me.u.id) === 'ok') return send(res, 200, { key: null, ok: true }), true; // signed in: the account's, the browser needs no key
+      await stravaForget(null, v.key); return send(res, 200, { key: null, error: 'This Strava already belongs to another RIDEFRAME account. Log out at strava.com first, then connect your own.' }), true; }
     if (!configured) return send(res, 503, { error: 'Strava is not set up on this server yet.' }), true;
     if (op === 'connect') {
       const state = randomBytes(12).toString('hex'); pending.set(state, Date.now());
@@ -90,14 +95,14 @@ export async function stravaApi(req, res, path) {
       const j = await r.json();
       if (!r.ok) return html(res, 'Strava refused the connection: ' + String(j.message || r.status).replace(/[<>&"']/g, '')
         + (r.status === 403 ? '<br><small>New Strava apps only allow the app owner at first.</small>' : '')), true;
-      const k = randomBytes(24).toString('hex'), all = await readJSON(TOK, {});
-      all[k] = { access_token: j.access_token, refresh_token: j.refresh_token, expires_at: j.expires_at, athlete: { id: sid(j.athlete), name: [j.athlete?.firstname, j.athlete?.lastname].filter(Boolean).join(' ') }, at: Date.now(), scope: String(q.get('scope') || '').slice(0, 200) }; // the granted permissions: the import needs activity:read
-      await saveTokens(all); if (claim) claims.set(claim, { t: Date.now(), key: k });
-      return html(res, `<div>Connected to Strava ✓<br><small>This window closes in a moment; otherwise just close it.</small></div><script>try{localStorage.setItem('rf_strava_key',${JSON.stringify(k)})}catch(e){}setTimeout(()=>window.close(),900);if(!window.opener)setTimeout(()=>location.href='/',1500)</script>`), true;
+      const k = randomBytes(24).toString('hex'), t = { v: 2, access_token: j.access_token, refresh_token: j.refresh_token, expires_at: j.expires_at, athlete: { id: sid(j.athlete), name: [j.athlete?.firstname, j.athlete?.lastname].filter(Boolean).join(' ') }, at: Date.now(), scope: String(q.get('scope') || '').slice(0, 200) }; // the granted permissions: the import needs activity:read
+      await editTokens(all => { all[k] = t; }); if (claim) claims.set(claim, { t: Date.now(), key: k });
+      return html(res, `<div>Connected to Strava ✓<br><small>This window closes in a moment; otherwise just close it.</small></div><script>${claim ? '' : `try{localStorage.setItem('rf_strava_key',${JSON.stringify(k)})}catch(e){}`}setTimeout(()=>window.close(),900);if(!window.opener)setTimeout(()=>location.href='/',1500)</script>`), true;
     }
-    if (op === 'disconnect' && req.method === 'POST') { const all = await readJSON(TOK, {}); delete all[key]; await saveTokens(all); return send(res, 200, { ok: true }), true; }
+    const { key, uid } = await stravaFor(req);
+    if (op === 'disconnect' && req.method === 'POST') { await stravaForget(uid, key); return send(res, 200, { ok: true }), true; }
     const tok = key && await access(key, cfg);
-    if (!tok) return send(res, 401, { error: 'Not connected to Strava.' }), true;
+    if (!tok) return send(res, 401, { error: 'Connect Strava first.', connect: true }), true;
     if (op === 'activities' && req.method === 'GET') return send(res, ...await activities(key, tok, new URL(req.url, 'http://x').searchParams)), true;
     if (op === 'image' && req.method === 'POST') { // the share image, so the Strava description can link to it
       const b = await body(req, 8e6), m = String(b.jpg || '').match(/^data:image\/jpeg;base64,(.+)$/);
@@ -143,7 +148,7 @@ export async function stravaApi(req, res, path) {
     if (op === 'routes' && req.method === 'GET') return send(res, ...await routes(key, tok, new URL(req.url, 'http://x').searchParams)), true;
     const rg = op.match(/^routes\/(\d{1,20})\.gpx$/); // one Strava route as GPX, parsed in the browser like any route file
     if (rg && req.method === 'GET') {
-      if (!ROUTES.test((await readJSON(TOK, {}))[key]?.scope || '')) return send(res, 403, { error: 'Reconnect Strava to import your routes.', reconnect: true }), true;
+      if (!ROUTES.test((await readTokens())[key]?.scope || '')) return send(res, 403, { error: 'Reconnect Strava to import your routes.', reconnect: true }), true;
       if (nearLimit()) return send(res, 429, { error: 'Strava limit reached. Try again in 15 minutes.', rateLimited: true }), true;
       const r = await fetch(`${API}/routes/${rg[1]}/export_gpx`, { headers: { Authorization: 'Bearer ' + tok } }); noteRate(r);
       if (!r.ok) return send(res, r.status === 429 ? 429 : r.status === 404 ? 404 : 502, { error: r.status === 404 ? 'Route not found on Strava.' : 'Strava answered ' + r.status }), true;
@@ -178,7 +183,7 @@ export async function stravaApi(req, res, path) {
 const KEEP = ['id', 'name', 'sport_type', 'type', 'start_date', 'elapsed_time', 'moving_time', 'distance', 'total_elevation_gain', 'average_heartrate', 'max_heartrate', 'average_watts',
   'weighted_average_watts', 'device_watts', 'max_watts', 'kilojoules', 'calories', 'trainer', 'external_id'];
 async function activities(key, tok, q, maxPages = 10) {
-  const t = (await readJSON(TOK, {}))[key];
+  const t = (await readTokens())[key];
   if (!READ.test(t?.scope || '')) return [403, { error: 'Reconnect Strava to import your activities.', reconnect: true }];
   const after = Math.max(0, Math.floor(+q.get('after') || 0)) || Math.floor(Date.now() / 1000) - 365 * 86400, out = [];
   let done = false, rateLimited = false, asc = true, pages = 0, error = null;
@@ -214,7 +219,7 @@ async function segDetail(key, tok, id) {
 }
 /* ---- for the Garmin watch (tools/watch-api.mjs, 19.11.): segments near the watch through the account's linked Strava key ---- */
 /** is this a Strava key the host knows (a connected browser)? */
-export async function stravaKnown(key) { return /^[a-f0-9]{32,64}$/.test(String(key || '')) && Object.hasOwn(await readJSON(TOK, {}), key); }
+export async function stravaKnown(key) { return /^[a-f0-9]{32,64}$/.test(String(key || '')) && Object.hasOwn(await readTokens(), key); }
 /** a valid access token for a key, or null (Strava not set up here, key unknown or its refresh failed) */
 export async function stravaToken(key) {
   const cfg = await readJSON(CFG, {}); if (!cfg.client_id || !cfg.client_secret || !(await stravaKnown(key))) return null;
@@ -232,7 +237,7 @@ export const segCached = (key, id) => { const c = segDet.get(key + '|' + id); re
 export { segDetail, nearLimit };
 /* ---- the background import (tools/strava-auto.mjs, 23.11.): one page of new activities per connection, read only ---- */
 /** may this key read activities? (the scope it was granted; no call to Strava) */
-export async function stravaCanRead(key) { return READ.test((await readJSON(TOK, {}))[key]?.scope || ''); }
+export async function stravaCanRead(key) { return READ.test((await readTokens())[key]?.scope || ''); }
 /** the background leaves most of Strava's app-wide budget to the riders: it stops at 70 % of either limit (or near it) */
 export const rateBusy = () => nearLimit() || (Date.now() - rate.at < 15 * 60e3 && (rate.u15 >= rate.l15 * 0.7 || rate.uDay >= rate.lDay * 0.7));
 /** one page (100, oldest first) of activities started after `after` (Unix s): [status, { activities, done, rateLimited, next, error }] */
@@ -242,7 +247,7 @@ export const stravaNewActs = (key, tok, after) => activities(key, tok, new URLSe
  *      activity its RIDEFRAME title and description once (tools/strava-note.mjs). PUT /activities/{id} needs activity:write, which the
  *      connect flow asks for (and the callback insists on); reading one activity needs activity:read(_all). ---- */
 /** may this key change activities? (the scope it was granted; no call to Strava) */
-export async function stravaCanWrite(key) { return /(^|,)activity:write(,|$)/.test((await readJSON(TOK, {}))[key]?.scope || ''); }
+export async function stravaCanWrite(key) { return /(^|,)activity:write(,|$)/.test((await readTokens())[key]?.scope || ''); }
 /** GET (body null) or PUT one activity: [status, json | null]. f = fetch (the tests pass their own). Never throws on Strava's answer. */
 export async function stravaActivity(tok, id, body = null, f = fetch) {
   if (!/^\d{1,20}$/.test(String(id || ''))) return [400, null];
@@ -253,7 +258,7 @@ export async function stravaActivity(tok, id, body = null, f = fetch) {
 
 /** the rider's own Strava routes (Routes sheet on the outdoor page): GET /athletes/{id}/routes, 50 a page, small fields only */
 async function routes(key, tok, q) {
-  const t = (await readJSON(TOK, {}))[key];
+  const t = (await readTokens())[key];
   if (!ROUTES.test(t?.scope || '') || !t?.athlete?.id) return [403, { error: 'Reconnect Strava to import your routes.', reconnect: true }];
   if (nearLimit()) return [429, { error: 'Strava limit reached. Try again in 15 minutes.', rateLimited: true }];
   const page = Math.max(1, Math.min(50, Math.floor(+q.get('page') || 1)));

@@ -78,6 +78,7 @@ html:has(.psheet), body:has(.psheet) { overflow: hidden !important; }
 .prow { display: grid; grid-template-columns: 1fr 120px 28px; align-items: center; gap: 8px; font-weight: 700; font-size: 15px; }
 .prow input[type=number], .prow select { height: 44px !important; font-size: 17px !important; }
 .prow .toggle { justify-self: end; grid-column: 2 / 4; }
+.prow.stvrow { grid-template-columns: minmax(0, 1fr) auto; } #eStv, #fStv, #qStv, #aStv { margin-top: 12px; } #eStv:empty, #fStv:empty, #qStv:empty, #aStv:empty { display: none; }
 .psum { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .psum div { background: var(--ink-3); border-radius: 8px; padding: 8px 12px; display: flex; flex-direction: column; }
 .psum span { font-size: 11px; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: .1em; }

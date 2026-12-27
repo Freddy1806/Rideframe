@@ -5,7 +5,8 @@
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { shared } from './accounts-api.mjs';
-import { stravaKnown, stravaToken, exploreSegs, segDetail, segCached, nearLimit } from './strava-api.mjs';
+import { stravaToken, exploreSegs, segDetail, segCached, nearLimit } from './strava-api.mjs';
+import { stravaKeyOf } from './strava-owner.mjs';
 
 const { readJSON, writeJSON, userDir, count, MAX_FILES } = shared;
 const EL = () => import('../js/elevation.js'), EB = () => import('../js/ebike.js');
@@ -13,17 +14,8 @@ const SP = () => import('../js/sports.js'), AI = () => import('../js/actimport.j
 const clean = (s, n) => String(s ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().replace(/\s+/g, ' ').slice(0, n);
 const r5 = v => Math.round(v * 1e5) / 1e5;
 const cut = (s, n) => s.length <= n ? s : s.slice(0, n - 1).trim() + '.';
-let lock = Promise.resolve(); // one writer at a time for the per-account files here (routes, Strava link, merges)
+let lock = Promise.resolve(); // one writer at a time for the per-account files here (routes, merges)
 const serial = fn => { const run = lock.then(fn); lock = run.catch(() => {}); return run; };
-
-/* ---- the account's Strava connection: Strava keys belong to a browser, so the phone tells the host which one is the account's ---- */
-const linkFile = uid => join(userDir(uid), 'strava-link.json');
-/** phone calls to /api/watch/* (and since 23.11. a signed-in browser's /api/strava/status|activities) carry X-Strava-Key when connected to Strava: remembered for the account (never sent back) */
-export async function linkStrava(req, uid) {
-  const k = String(req.headers['x-strava-key'] || ''); if (!k || !(await stravaKnown(k))) return;
-  const f = linkFile(uid), old = await readJSON(f, null); if (old?.key === k && Date.now() - (old.at || 0) < 36e5) return; // hourly: the newest account using a key gets its background import (strava-auto.mjs)
-  await serial(() => writeJSON(f, { key: k, at: Date.now() }));
-}
 
 /* ---- POST /api/watch/activity: a run / ride / more recording, stored like a manual "+ Add activity" entry ---- */
 const ACT = { id: 1, type: 1, start: 1, duration: 1, moving: 1, dist: 1, climb: 1, hr: 1, maxHr: 1, kcal: 1, power: 0, laps: 0, maxPower: 0, np: 0, kj: 0, cad: 0, s: 0, wk: 0, wid: 0, st: 0, rt: 0, eb: 0, tr: 0 }; // 1 = required
@@ -156,7 +148,7 @@ export function segQuery(q) {
 export async function segmentsFor(w, { lat, lon, type }) {
   const ck = `${w.h}|${type}|${lat.toFixed(2)},${lon.toFixed(2)}`, c = segCache.get(ck); // ~1 km: a watch asking again (retry, every 3 km) costs no Strava call
   if (c && Date.now() - c.at < SEG_MS) return c.v;
-  const link = await readJSON(linkFile(w.u.id), null), tok = link?.key ? await stravaToken(link.key) : null;
+  const key = await stravaKeyOf(w.u.id), tok = key ? await stravaToken(key) : null;
   if (!tok) return { segs: [], strava: false };
   const d = .06, ex = await exploreSegs(tok, [lat - d, lon - d * 2, lat + d, lon + d * 2], type === 'run' ? 'running' : 'riding'); // the phone's box (outdoor.js loadSegs)
   if (!ex) return { segs: [], strava: true, limited: nearLimit() }; // not cached: the next call may get through
@@ -165,8 +157,8 @@ export async function segmentsFor(w, { lat, lon, type }) {
     .map(x => ({ ...x, d: dist(me, x.pts[0]) })).sort((a, b) => a.d - b.d).slice(0, SEG_MAX);
   let asked = 0; const segs = [];
   for (const { e, pts } of list) {
-    const id = String(e.id_str ?? e.id); let det = segCached(link.key, id);
-    if (!det && asked < NEW_DETAILS && !nearLimit()) { asked++; const [code, v] = await segDetail(link.key, tok, id); if (code === 200) det = v; } // PR and KOM: a few new ones per call, 24 h cached
+    const id = String(e.id_str ?? e.id); let det = segCached(key, id);
+    if (!det && asked < NEW_DETAILS && !nearLimit()) { asked++; const [code, v] = await segDetail(key, tok, id); if (code === 200) det = v; } // PR and KOM: a few new ones per call, 24 h cached
     segs.push({ id, n: cut(clean(e.name, 80) || 'Segment', 24), len: Math.round(+e.distance || 0), pr: Math.round(+det?.pr || 0), kom: Math.round(+det?.komS || 0), p: simplify(pts, SEG_PTS).map(q => [r5(q[0]), r5(q[1])]) });
   }
   const v = { segs, strava: true }; while (segs.length && JSON.stringify(v).length >= SEG_BYTES) segs.pop();

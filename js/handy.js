@@ -127,7 +127,7 @@ function friendsSheet(live, F, copy) {
   s.querySelectorAll('.frcopy').forEach(b => b.onclick = () => { const f = F.friends.find(x => x.ride?.id === b.dataset.sid); if (f) copy(b, live.joinLink(live.asRider(f))); });
   $('#frOk', s).onclick = () => s.remove(); s.onclick = e => { if (e.target === s) s.remove(); };
 }
-async function save() { const st = (await db.kvGet('settings').catch(() => null)) || {}; Object.assign(st, { theme: S.theme, oneColor: S.oneColor, accent: S.accent, autoStrava: S.autoStrava, stravaImport: S.stravaImport, kraftRest: S.kraftRest, liveShow: S.liveShow, liveAuto: S.liveAuto }); await db.kvSet('settings', st).catch(() => {});
+async function save() { const st = (await db.kvGet('settings').catch(() => null)) || {}; Object.assign(st, { theme: S.theme, oneColor: S.oneColor, accent: S.accent, stravaImport: S.stravaImport, kraftRest: S.kraftRest, liveShow: S.liveShow, liveAuto: S.liveAuto }); await db.kvSet('settings', st).catch(() => {});
   import('./account.js').then(a => a.settingsChanged?.(st)).catch(() => {}); } // to the account too: the watch reads the rest time from there
 function settings() {
   const s = document.createElement('div'); s.className = 'psheet'; document.body.append(s);
@@ -141,8 +141,7 @@ function settings() {
       <div class="tacts"><button type="button" class="hrow hlink" id="tAdd">${icon('plus', 'rico')}<div><b>Add activity</b><small>Any sport, entered by hand</small></div><i>›</i></button>
       <button type="button" class="hrow hlink" id="tImpS">${icon('list', 'rico')}<div><b>Import from Strava</b><small id="tImpMsg">Your rides, runs and workouts from Strava</small></div><i>›</i></button>
       <button type="button" class="hrow hlink" id="tFile">${icon('other', 'rico')}<div><b>Import file</b><small>.gpx, .tcx or .fit from any watch</small></div><i>›</i></button></div>
-      <label class="prow">Upload automatically after saving<input id="tSt" type="checkbox" class="toggle" ${S.autoStrava ? 'checked' : ''}></label>
-      <div class="prow" id="tStrava"><span>Strava account</span><button class="btn ghost ksmall" id="tConn">Connect</button></div>
+      <div class="prow" id="tStrava"><span id="tStvT">Strava account</span><button class="btn ghost ksmall" id="tConn">Connect</button></div>
       <label class="prow" id="tImpRow" hidden>Import my Strava activities automatically<input id="tImp" type="checkbox" class="toggle" ${S.stravaImport !== false ? 'checked' : ''}></label>
       <p class="hint" id="tImpHint" hidden>Reconnect Strava to import your activities.</p>
       <h3 class="ksec">Strength: rest between sets</h3><div class="pseg" id="tRest">${[60, 90, 120, 180].map(n => `<button data-rest="${n}" class="${(+S.kraftRest || 90) === n ? 'on' : ''}">${n < 120 ? n + ' s' : n / 60 + ' min'}</button>`).join('')}</div>
@@ -164,7 +163,6 @@ function settings() {
       <a class="hrow hlink" href="body.html"><div><b>Body &amp; weight</b><small>Weigh-ins, trend, goal</small></div><i>›</i></a>
       <a class="hrow hlink" href="datenschutz.html"><div><b>Privacy</b></div><i>›</i></a>
       <div class="pfoot"><button class="btn" id="tOk">Done</button></div></div>`;
-    $('#tSt', s).onchange = e => { S.autoStrava = e.target.checked; save(); };
     // 27.11.: adding and importing activities lives here (and behind the "+" of the Activities page), not on top of the feed
     let AA = null; import('./addact.js').then(m => { AA = m; }).catch(() => {}); // loaded up front: "Import file" opens the file picker inside the tap
     const added = async (rec, t) => { stvMsg = t; await load(); render(); };
@@ -179,8 +177,9 @@ function settings() {
     // connected before 17.11. = no permission to read activities: "Reconnect" asks Strava again
     import('./stravaup.js').then(async m => { const b = $('#tConn', s); if (!b) return; let st = {};
       const show = x => { st = x; if (!x.configured) { $('#tStrava', s).hidden = true; return; } $('#tImpRow', s).hidden = !x.connected; $('#tImpHint', s).hidden = !x.connected || x.canImport;
-        if (x.connected && x.canImport) { b.textContent = 'Connected ✓'; b.disabled = true; } else if (x.connected) b.textContent = 'Reconnect'; };
-      b.onclick = async () => { const re = !!st.connected; b.textContent = 'Waiting …'; const ok = await m.stravaConnect(re); b.textContent = re ? 'Reconnect' : 'Connect'; if (ok) show(await m.stravaStatus()); };
+        $('#tStvT', s).textContent = x.connected ? 'Strava connected ✓' : 'Strava account'; b.textContent = !x.connected ? 'Connect' : x.canImport ? 'Disconnect' : 'Reconnect'; };
+      b.onclick = async () => { if (st.connected && st.canImport) { if (confirm('Disconnect Strava?')) { await m.stravaDisconnect(); show(await m.stravaStatus()); } return; }
+        const re = !!st.connected; b.textContent = 'Waiting …'; const ok = await m.stravaConnect(re); b.textContent = re ? 'Reconnect' : 'Connect'; if (ok) show(await m.stravaStatus()); };
       show(await m.stravaStatus()); });
     const liveSet = async (k, v) => { S[k === 'show' ? 'liveShow' : 'liveAuto'] = v; // only here and on the server (the account's settings file), never the whole phone settings over the laptop's
       db.kvGet('settings').then(st => db.kvSet('settings', { ...(st || {}), liveShow: S.liveShow, liveAuto: S.liveAuto })).catch(() => {});
@@ -217,6 +216,7 @@ pull();
 const stravaIn = async force => { const m = await import('./actimport.js'), r = force ? await m.importStrava() : await m.autoImport(S); if (r?.added) { stvMsg = r.text.replace('.', ' from Strava.'); await load(); render(); import('./account.js').then(a => a.syncPoints()).catch(() => {}); } else if (force && r?.text) { stvMsg = r.text; render(); } };
 import('./stravaup.js').then(async su => { stv = await su.stravaStatus(); if (stv.configured && (!stv.connected || !stv.canImport)) render(); else stravaIn(false); }).catch(() => {}); // new Strava activities, at most every 5 min
 document.addEventListener('click', async e => { if (e.target.closest?.('#hStravaX')) { try { localStorage.setItem('rf-strava-hint', 'off'); } catch {} return render(); } if (!e.target.closest?.('#hStrava')) return; const su = await import('./stravaup.js'), ok = await su.stravaConnect(!!stv?.connected); stv = await su.stravaStatus(); render(); if (ok && stv.canImport) stravaIn(true); });
+addEventListener('rf-account', async () => { stv = await (await import('./stravaup.js')).stravaStatus(); render(); }); // the connection belongs to the account
 const again = () => { if (document.hidden) return; pull(); if (stv?.canImport) stravaIn(false).catch(() => {}); }; // back from the Strava app or back online: look again (at most every 5 min)
 document.addEventListener('visibilitychange', again); addEventListener('online', again);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

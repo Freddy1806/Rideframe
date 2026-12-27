@@ -307,7 +307,7 @@ a Strava `WeightTraining` within 2 min links to the `kraft/watch-<id>` session (
 GET /api/watch/segments?lat=47.37000&lon=8.54000&type=run|ride
 → { "segs": [{ "id", "n" (name, ≤ 24), "len" (m), "pr" (s, 0 = none), "kom" (s, 0 = none),
                "p": [[lat, lon], …] (≤ 40 points, 5 decimals) }], "strava": true }      at most 8, nearest first, < 8 KB
-→ { "segs": [], "strava": false }    the account has no Strava link (the phone sends its Strava key with the watch calls)
+→ { "segs": [], "strava": false }    the account has no Strava link (tools/strava-owner.mjs)
 ```
 
 Cached per watch by rounded position (2 decimals) and type for 5 min. Timed on the watch by `Feed.mc` `SegFeed` (rules
@@ -519,7 +519,7 @@ Build for `fr265` and again for `fenix7xpro`, run, pair (or put a `token` into F
     (None, the route with km and climb); pick it: "Route: <name>", START: the route page is the last page. Play a GPX of
     that route (Simulation → playback): the dot moves along, the distance left shrinks, the next turn counts down. Play a
     GPX that leaves the route: after 8 s "OFF ROUTE" with the metres; back on it, the turn again.
-12. **Segments**: an account linked to Strava (the phone sent its key once with a watch call). Play a GPX along a known
+12. **Segments**: an account linked to Strava (connected in the app while signed in). Play a GPX along a known
     segment: about 300 m before the start "SEGMENT IN" with the countdown (only when heading to it), at the start the
     live delta against the PR (or KOM) with the needed pace / speed, at the end the result for 5 s; leave the segment for
     more than 10 s: the popup goes. Without a Strava link nothing shows (the answer is `strava: false`).

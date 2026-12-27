@@ -6,8 +6,6 @@
 // a local copy (kv 'watchCfg') keeps edits made offline, sent the next time this opens. The watch loads the config at its next start.
 import { db } from './db.js';
 import { account } from './account.js';
-// the account's Strava connection for the watch's segments (tools/watch-feed.mjs linkStrava): this phone's Strava key, when it has one
-const stravaHdr = () => { try { const k = localStorage.getItem('rf_strava_key'); return k ? { 'X-Strava-Key': k } : {}; } catch { return {}; } };
 import { CATALOG } from './kraftlib.js';
 import { STRAVA } from './sports.js';
 import { MODES, icon } from './theme.js';
@@ -36,7 +34,7 @@ const I_BACK = SVG('<path d="M15 5l-7 7 7 7"/>'), I_BIN = SVG('<path d="M4 7h16M
 let C = null, st = { at: 0, dirty: false }, msg = '', bad = false, saveT = 0, scrT = 0, exList = [], nav = [], cur = 0;
 
 async function api(method, body) { // own fetch: a 401 here must not sign the phone out (account.js does that)
-  const r = await fetch('/api/watch/config', { method, cache: 'no-store', headers: { 'Content-Type': 'application/json', 'X-RF-Token': account()?.token || '', ...stravaHdr() }, body: body ? JSON.stringify(body) : undefined });
+  const r = await fetch('/api/watch/config', { method, cache: 'no-store', headers: { 'Content-Type': 'application/json', 'X-RF-Token': account()?.token || '' }, body: body ? JSON.stringify(body) : undefined });
   const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.error || 'Server is not answering.'), { status: r.status }); return j;
 }
 const keep = () => db.kvSet('watchCfg', { cfg: C, at: st.at, dirty: st.dirty }).catch(() => {});

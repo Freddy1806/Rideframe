@@ -30,6 +30,7 @@ export async function syncAccount(state, preferServer = false) {
   if (!me.email && !emailAsked) { emailAsked = true; setTimeout(() => emailModal(), 600); } /* accounts from before 16.11.: ask once per visit */
   const localAt = (await db.kvGet('settingsAt').catch(() => 0)) || 0;
   if (me.settings && (preferServer || me.settingsAt > localAt)) {
+    if (preferServer) delete state.settings.autoStrava; // the upload choice is this account's own, never the one of who was signed in before
     const mine = pickNumbers(state.settings); Object.assign(state.settings, me.settings); if (!preferServer) mergeNumbers(state.settings, mine); // FTP, heart rate and weight: the newest value, whichever device it is from (js/numbers.js)
     await db.kvSet('settings', state.settings); await db.kvSet('settingsAt', me.settingsAt); if (!preferServer) await syncNumbers().catch(() => {});
   } else { if (mergeNumbers(state.settings, me.settings)) await db.kvSet('settings', state.settings); await pushSettings(state.settings, localAt || Date.now()); }
@@ -173,6 +174,8 @@ export const wishApi = {
 let emailAsked = false;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
+/** signed in, out or as somebody else: pages drop what belonged to the one before (Strava, js/handy.js) */
+const switched = onChange => { dispatchEvent(new Event('rf-account')); onChange?.(); };
 /** login / register / logout dialog; resolves when closed. onChange() after login or logout. */
 export function accountModal(state, onChange, { first = false } = {}) {
   return new Promise(done => {
@@ -194,9 +197,9 @@ export function accountModal(state, onChange, { first = false } = {}) {
         try { await api('delete', { method: 'POST', body: JSON.stringify({ password: m.querySelector('#aDelPw').value }) }); }
         catch (e) { m.querySelector('#aErr').textContent = e.message; return; }
         for (const r of await db.all('rides').catch(() => [])) await db.del('rides', r.id).catch(() => {});
-        await db.kvSet('story', null).catch(() => {}); await db.kvSet('kraft', []).catch(() => {}); acc = null; store(null); onChange?.(); close();
+        await db.kvSet('story', null).catch(() => {}); await db.kvSet('kraft', []).catch(() => {}); acc = null; store(null); switched(onChange); close();
       };
-      m.querySelector('#aOut').onclick = async () => { await api('logout', { method: 'POST' }).catch(() => {}); acc = null; store(null); onChange?.(); close(); };
+      m.querySelector('#aOut').onclick = async () => { await api('logout', { method: 'POST' }).catch(() => {}); acc = null; store(null); switched(onChange); close(); };
       return;
     }
     const F = (id, label, type, extra = '') => `<div class="field" data-f="${id}"><div style="min-width:110px">${label}</div><input type="${type}" id="${id}" ${extra}></div>`;
@@ -250,7 +253,7 @@ export function accountModal(state, onChange, { first = false } = {}) {
         acc = { token: j.token, name: j.name }; store(acc); emailAsked = mode === 'register';
         err('Syncing rides …');
         await syncAccount(state, mode === 'login');
-        onChange?.(); close();
+        switched(onChange); close();
       } catch (e) { err(e.message); busy(false); if (e.suggest) warned = email.toLowerCase(); // a mistyped provider: asked once, the same address again goes through
         if (e.invite) { $('#aInvRow').hidden = false; $('#aInv').focus(); } } // this host only takes new riders with an invitation code
     };

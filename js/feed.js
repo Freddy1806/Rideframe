@@ -195,10 +195,7 @@ async function page(root) {
     }
     doImport();
   };
-  let AA = null; const addTap = async (file = false) => (AA ||= await import('./addact.js')).addSheet({ acts: D.acts, file, onSaved: async (rec, t) => {
-    flash(t); await reload();
-    if (D.S.autoStrava && rec.source === 'manual') (await import('./addact.js')).manualToStrava(rec, flash, true).then(u => u && reload()); // like every save: upload on its own when switched on
-  } });
+  let AA = null; const addTap = async (file = false) => (AA ||= await import('./addact.js')).addSheet({ acts: D.acts, file, onSaved: async (rec, t) => { flash(t); await reload(); }, onSent: reload });
   const draw = () => {
     const have = ORDER.filter(m => D.acts.some(a => sportOf(a) === m)); if (f !== 'all' && !have.includes(f)) f = 'all';
     const groups = new Map(); for (const a of D.acts) if (f === 'all' || sportOf(a) === f) { const w = weekStart(a.date); (groups.get(w) || groups.set(w, []).get(w)).push(a); }

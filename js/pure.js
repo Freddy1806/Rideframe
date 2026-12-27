@@ -5,8 +5,7 @@ import { db, uid } from './db.js';
 import { fmtTime, fmtNum, esc, bestAvg, appHome } from './util.js';
 import { allWorkouts, workoutById, workoutAt, workoutDuration, workoutSVG, setMyWorkouts, isHard, tunedTarget, tuneAdj, fmtAdj, setFtp, runInit, runTick, runNext, runView, endInfo, tgtInfo } from './workouts.js';
 import { defaultParams, step } from './physics.js';
-import { stravaStatus, stravaConnect, stravaUpload } from './stravaup.js';
-import { stravaExport } from './tcx.js';
+import { stravaChoice, uploadSaved } from './stravaup.js';
 import { applyTheme, icon } from './theme.js';
 import { gearSet, gearName, parseGear, parseRings, shiftGrade, CASSETTES, COG_TEETH } from './gears.js';
 import { click } from './zwiftclick.js';
@@ -573,32 +572,22 @@ function endSheet() {
   const s = sheet(`<div class="label">Finish ride</div><h2 class="display" style="font-size:34px;margin:8px 0 14px">${esc(watchTitle(rec) || rec.workout)}</h2>
     ${R.test?.w ? `<div class="tbox">${testHTML()}</div>` : ''}<div class="psum">${rows.map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('')}</div>
     ${rec.laps ? `<div class="label" style="margin:14px 0 6px">Laps</div><div class="plaps">${rec.laps.map((l, i) => `<div><span>${i + 1}</span><span>${fmtTime(l.t)}</span><span>${fmtNum(l.d / 1000, 2)} km</span><b>${l.w} W</b></div>`).join('')}</div>` : ''}
-    <div class="pfoot col"><button class="btn" id="eSave">Save</button><button class="btn ghost" id="eStrava">Save + Strava</button>
+    <div id="eStv"></div><div class="pfoot col"><button class="btn" id="eSave">Save</button>
       <button class="btn ghost" id="eBack">Resume</button><button class="btn danger" id="eDrop">Discard</button></div>`);
   const save = async () => { R.state = 'done'; trainer.setPower(null); dropDraft(); await db.put('rides', rec).catch(() => {}); import('./account.js').then(a => a.pushRide?.(rec)).catch(() => {}); };
   if (R.test?.w) wireTest(s, { onDone: () => { Object.assign(rec, testRec()); $('.tbox', s).innerHTML = testHTML(); } });
   const resume = () => { s.remove(); if (had && !R.test?.applied) { R.test = null; render(); } }; s.onclick = e => { if (e.target === s) resume(); };
   $('#eBack', s).onclick = resume;
   $('#eDrop', s).onclick = async () => { if (!confirm('Really discard this ride?')) return; R.state = 'done'; trainer.setPower(null); await dropDraft(); location.href = './pure.html' + location.search; };
-  $('#eSave', s).onclick = async () => { await save(); s.remove(); doneScreen(rec); };
-  if (S.autoStrava) { $('#eSave', s).onclick = () => $('#eStrava', s).click(); $('#eSave', s).textContent = 'Save + Strava'; $('#eStrava', s).hidden = true; } // settings: upload on its own
-  $('#eStrava', s).onclick = async e => { await save(); await toStrava(e.target, rec); s.remove(); doneScreen(rec); };
+  const up = stravaChoice($('#eStv', s), S);
+  $('#eSave', s).onclick = async e => { e.target.disabled = true; const go = up(); await save(); s.remove(); doneScreen(rec);
+    if (go) uploadSaved(rec, watchTitle(rec) || rec.workout, null, t => { const l = $('#pStv', el); if (l) l.textContent = t; }); }; // without a workout: "Indoor ride · <avg> W", never an ERG target
 }
 const avgHr = () => { const h = R.samples.map(x => x[5]).filter(Boolean); return h.length ? Math.round(h.reduce((a, b) => a + b, 0) / h.length) : 0; };
-async function toStrava(btn, rec) {
-  const name = watchTitle(rec) || rec.workout; // without a workout: "Indoor ride · <avg> W", never an ERG target
-  const st = await stravaStatus();
-  if (!st.configured) { stravaExport(rec, name); return; }
-  try {
-    if (!st.connected && !(await stravaConnect())) throw new Error('Not connected to Strava.');
-    const url = await stravaUpload(rec, name, null, t => { btn.textContent = t; });
-    window.open(url, '_blank');
-  } catch (e) { alert(e.message || String(e)); }
-}
 function doneScreen(rec) {
   el.innerHTML = `<header class="ptop"><a class="pback" href="${appHome()}">‹</a><div class="pbrand">RIDEFRAME <span>Indoor</span></div></header>
     <section class="pdone"><div class="label">Saved</div><h1 class="display">${fmtTime(rec.duration)}</h1>
-    ${R.test?.w ? `<div class="tbox">${testHTML()}</div>` : ''}<p>${fmtNum(rec.distance / 1000, 1)} km · avg ${rec.avgPower} W · NP ${rec.np} W · ${rec.kj} kJ</p><div id="pGain"></div>
+    ${R.test?.w ? `<div class="tbox">${testHTML()}</div>` : ''}<p>${fmtNum(rec.distance / 1000, 1)} km · avg ${rec.avgPower} W · NP ${rec.np} W · ${rec.kj} kJ</p><p class="phint" id="pStv" role="status"></p><div id="pGain"></div>
     <div class="pfoot col"><a class="btn" href="./pure.html${location.search}">New ride</a><a class="btn ghost" href="${appHome()}">Back to app</a></div></section>`;
   if (R.test?.w) wireTest(el, { rec });
   import('./ridegain.js').then(m => m.mountGain($('#pGain', el), rec, S)).catch(() => {}); // best watts, week, fitness

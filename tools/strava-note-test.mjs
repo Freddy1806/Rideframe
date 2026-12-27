@@ -32,13 +32,16 @@ before(async () => {
   await writeFile(join(DATA, 'strava_tokens.json'), JSON.stringify({ ['a'.repeat(48)]: tok('tok-a', 'read,activity:write,activity:read_all'), ['b'.repeat(48)]: tok('tok-b', 'read,activity:read_all') }));
   M = await import('./strava-auto.mjs'); A = await import('./accounts-api.mjs'); N = await import('./strava-note.mjs');
   const { stravaApi } = await import('./strava-api.mjs');
-  S = createServer(async (req, res) => { const p = new URL(req.url, 'http://x').pathname; await M.stravaLink(req, p).catch(() => {}); if (!(await A.accountsApi(req, res, p) || await stravaApi(req, res, p))) { res.writeHead(404); res.end(); } }).listen(0, '127.0.0.1');
+  S = createServer(async (req, res) => { const p = new URL(req.url, 'http://x').pathname; if (!(await A.accountsApi(req, res, p) || await stravaApi(req, res, p))) { res.writeHead(404); res.end(); } }).listen(0, '127.0.0.1');
   await new Promise(r => S.once('listening', r)); base = `http://127.0.0.1:${S.address().port}`;
 });
 after(async () => { S?.close(); F?.close(); if (DATA) await rm(DATA, { recursive: true, force: true }); });
 
 const call = async (method, path, { token, key, body, ip } = {}) => { const r = await fetch(base + path, { method, headers: { 'Content-Type': 'application/json', ...(ip ? { 'X-Forwarded-For': ip } : {}), ...(token ? { 'X-RF-Token': token } : {}), ...(key ? { 'X-Strava-Key': key } : {}) }, body: body ? JSON.stringify(body) : undefined });
   return { status: r.status, j: await r.json().catch(() => null) }; };
+/** key becomes U's: as a page that has just connected Strava while signed in (each key its own athlete; whoever had it before no longer does) */
+const connect = async (U, key) => { const f = join(DATA, 'strava_tokens.json'), t = JSON.parse(await readFile(f, 'utf8')); t[key] = { ...t[key], v: 2, athlete: { id: 'of-' + key[0], name: 'T' } }; delete t[key].acc; await writeFile(f, JSON.stringify(t));
+  const r = await call('GET', '/api/strava/status', { token: U.token, key }); assert.equal(r.j.connected, true); return r; };
 let nUser = 0;
 const register = async () => { const name = 'Note Rider ' + ++nUser, r = await call('POST', '/api/account/register', { body: { name, email: `n${nUser}@example.test`, password: 'secret123' }, ip: '10.1.0.' + nUser }); assert.equal(r.status, 200, JSON.stringify(r.j));
   const acc = JSON.parse(await readFile(join(DATA, 'accounts.json'), 'utf8')), u = acc.users[name.toLowerCase()]; return { token: r.j.token, id: u.id, dir: join(DATA, 'users', u.id) }; };
@@ -109,7 +112,7 @@ test('watch rides without steps: the ride\'s numbers, nothing from the ERG targe
 test('background pass: the import links the watch workout to its Strava activity and names it once; never again; nothing without write permission', async () => {
   const U = await register(), start = nowS() - 4 * 3600;
   assert.equal((await call('PUT', '/api/account/stravagone', { token: U.token, body: { ids: [] } })).status, 200);
-  await call('GET', '/api/strava/status', { token: U.token, key: 'a'.repeat(48) }); // the account's Strava key (signed-in browser)
+  await connect(U, 'a'.repeat(48)); // the account's Strava key (signed-in browser)
   await mkdir(join(U.dir, 'rides'), { recursive: true });
   await writeFile(join(U.dir, 'rides', 'watch-w9.json'), JSON.stringify(watchRide('w9', start)));
   const sa = { id: 5551, name: 'Fahrt am Nachmittag', sport_type: 'VirtualRide', type: 'VirtualRide', start_date: new Date((start + 15) * 1000).toISOString(), elapsed_time: 2500, moving_time: 2480, distance: 0, trainer: true };
@@ -124,7 +127,7 @@ test('background pass: the import links the watch workout to its Strava activity
   // a connection without activity:write: nothing is sent, the ride stays open for a reconnect
   const V = await register(), s2 = nowS() - 3 * 3600;
   await call('PUT', '/api/account/stravagone', { token: V.token, body: { ids: [] } });
-  await call('GET', '/api/strava/status', { token: V.token, key: 'b'.repeat(48) });
+  await connect(V, 'b'.repeat(48));
   await mkdir(join(V.dir, 'rides'), { recursive: true });
   await writeFile(join(V.dir, 'rides', 'watch-w8.json'), JSON.stringify(watchRide('w8', s2)));
   const sb = { ...sa, id: 5552, start_date: new Date((s2 + 10) * 1000).toISOString() }; fake.acts = [sb]; fake.one[5552] = { ...sb };
@@ -139,7 +142,7 @@ test('background pass: the import links the watch workout to its Strava activity
 test('background pass: a Strava activity the rider already renamed keeps its name; a failing PUT is tried 3 times, then given up', async () => {
   const U = await register(), start = nowS() - 6 * 3600;
   await call('PUT', '/api/account/stravagone', { token: U.token, body: { ids: [] } });
-  await call('GET', '/api/strava/status', { token: U.token, key: 'a'.repeat(48) });
+  await connect(U, 'a'.repeat(48));
   await mkdir(join(U.dir, 'rides'), { recursive: true });
   const linked = { ...watchRide('w7', start), stravaId: '5553', strava: 'https://www.strava.com/activities/5553' }; // the phone's import linked it already
   await writeFile(join(U.dir, 'rides', 'watch-w7.json'), JSON.stringify(linked));
@@ -157,7 +160,7 @@ test('background pass: a Strava activity the rider already renamed keeps its nam
 });
 
 /* ---- 23.12. (owner: "RIDEFRAME and then the name of the workout, on Strava and also in the app"): every workout from the watch app ---- */
-const linkUser = async key => { const U = await register(); await call('PUT', '/api/account/stravagone', { token: U.token, body: { ids: [] } }); await call('GET', '/api/strava/status', { token: U.token, key: key.repeat(48) });
+const linkUser = async key => { const U = await register(); await call('PUT', '/api/account/stravagone', { token: U.token, body: { ids: [] } }); await connect(U, key.repeat(48));
   await mkdir(join(U.dir, 'rides'), { recursive: true }); await mkdir(join(U.dir, 'kraft'), { recursive: true }); return U; };
 const rd = (U, sub, id) => readFile(join(U.dir, sub, id + '.json'), 'utf8').then(JSON.parse);
 const stAct = (id, start, o = {}) => ({ id, name: 'Fahrt am Nachmittag', sport_type: 'VirtualRide', type: 'VirtualRide', start_date: new Date(start * 1000).toISOString(), elapsed_time: 3000, moving_time: 2990, distance: 0, trainer: true, ...o });
@@ -236,7 +239,7 @@ test('strength from the watch: linked to its Strava copy (WeightTraining / Worko
   await writeFile(join(V.dir, 'strava-auto.json'), JSON.stringify({ cursor: Date.now() - 3600e3, seen: ['6903'] }));
   offer(stAct(6903, s3 + 40, { name: 'Abendliches Krafttraining', sport_type: 'WeightTraining', type: 'WeightTraining', elapsed_time: 2010, moving_time: 2010, trainer: false }));
   const a0 = fake.afters.length; await M.runStravaAuto();
-  assert.ok(fake.afters[a0] <= s3 - 600, 'the one page reaches back to the session'); 
+  assert.ok(fake.afters.slice(a0).some(x => x <= s3 - 600), 'the one page reaches back to the session'); 
   assert.equal((await rd(V, 'kraft', 'watch-kseen00001')).stravaId, '6903'); assert.equal(fake.puts.at(-1).body.name, 'RIDEFRAME · Strength');
   assert.deepEqual((await readdir(join(V.dir, 'rides'))).filter(f => /^st/.test(f)), []);
   await M.runStravaAuto(); assert.ok(fake.afters.at(-1) > nowS() - 4 * 86400, 'once: then the usual window');

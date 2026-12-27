@@ -50,7 +50,7 @@ before(async () => {
   const port = await free(); base = `http://127.0.0.1:${port}`;
   await writeFile(join(DATA, 'strava.json'), JSON.stringify({ client_id: 'test-client', client_secret: 'test-only-not-a-secret', public_url: base }));
   const tok = a => ({ access_token: a, refresh_token: 'r-' + a, expires_at: nowS() + 3600, athlete: { id: 7, name: 'T' }, at: Date.now(), scope: 'read,activity:write,activity:read_all' });
-  await writeFile(join(DATA, 'strava_tokens.json'), JSON.stringify({ [KEY]: tok('tok-watch'), [KEY2]: tok('tok-other') }));
+  await writeFile(join(DATA, 'strava_tokens.json'), JSON.stringify({ [KEY]: { ...tok('tok-watch'), v: 2, athlete: { id: 'a1' } }, [KEY2]: { ...tok('tok-other'), v: 2, athlete: { id: 'a2' } } }));
   srv = spawn(process.execPath, ['serve.mjs'], { cwd: new URL('..', import.meta.url).pathname, env: { ...process.env, PORT: String(port), UE_PORT: String(await free()), RIDEFRAME_DATA: DATA, RIDEFRAME_INVITE: '', STRAVA_BASE: `http://127.0.0.1:${FK.address().port}` }, stdio: 'ignore' });
   for (let i = 0; i < 50; i++) { try { await fetch(base + '/api/account/ping'); break; } catch { await new Promise(r => setTimeout(r, 100)); } }
 });
@@ -219,7 +219,7 @@ test('segments: without the account\'s Strava { segs: [], strava: false }; valid
 });
 test('segments: the phone links its Strava; nearest first, max 8, short names, 40 points with 5 decimals, PR / KOM, under 8 KB, cached', async () => {
   const A = await register('Seg Rider'), t = await pairWith(A);
-  assert.equal((await call('GET', '/api/watch/devices', { token: A, strava: KEY })).status, 200);
+  assert.equal((await call('GET', '/api/strava/status', { token: A, strava: KEY })).j.connected, true);
   fake.log = [];
   const r = await call('GET', `/api/watch/segments?lat=${C0[0]}&lon=${C0[1]}&type=ride`, { bearer: t }); assert.equal(r.status, 200, JSON.stringify(r.j));
   assert.equal(r.j.strava, true); assert.ok(r.size < 8192, `answer is ${r.size} bytes`); console.log(`  segments: ${r.j.segs.length} in ${r.size} bytes`);
@@ -237,7 +237,7 @@ test('segments: the phone links its Strava; nearest first, max 8, short names, 4
   assert.equal(run.j.segs.filter(s => s.pr > 0).length, 6, 'details of earlier calls come from the 24 h cache, 3 new');
 });
 test('segments: near Strava\'s limit nothing is asked; a fat answer is cut to 8 KB', async () => {
-  const A = await register('Seg Limit'), t = await pairWith(A); await call('POST', '/api/watch/code', { token: A, strava: KEY2 });
+  const A = await register('Seg Limit'), t = await pairWith(A); await call('GET', '/api/strava/status', { token: A, strava: KEY2 });
   fake.explore = [...Array(10)].map((_, i) => ({ ...SEGS[i], id: 8000 + i, ...(i === 9 ? { id_str: '9223372036854775807' } : {}), points: enc([...Array(40)].map((_, k) => [C0[0] + i * .01 + (k % 2) * .003, C0[1] + k * .002])) }));
   const big = await call('GET', `/api/watch/segments?lat=${C0[0] + 2}&lon=${C0[1]}&type=run`, { bearer: t }); assert.ok(big.size < 8192 && big.j.segs.length <= 8, `${big.size} bytes, ${big.j.segs.length} segments`);
   assert.ok(big.j.segs.some(s => s.id === '9223372036854775807'), '64-bit segment ids: id_str is used'); assert.ok(big.j.segs.every(s => typeof s.id === 'string'));

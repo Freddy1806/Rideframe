@@ -183,13 +183,13 @@ async function quickSheet() {
     <p class="hint">Say or type what you did. You will then see what was understood and confirm it.</p>
     <div class="kqin"><textarea class="ksearch kqt" id="qT" rows="3" placeholder="100 push-ups, 50 pull-ups, trained 45 minutes"></textarea>
       ${SR ? '<button class="kqmic" id="qMic" title="Speak" aria-label="Speak"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>' : ''}</div>
-    <div id="qRes"></div>
+    <div id="qRes"></div><div id="qStv" hidden></div>
     <div class="pfoot col"><button class="btn" id="qGo">Read it</button><button class="btn ghost" id="qAi"></button><button class="btn ghost" id="qX">Cancel</button></div>`);
-  const T = $('#qT', s), res = $('#qRes', s), go = $('#qGo', s), ai = $('#qAi', s); let R = null, rec = null;
+  const T = $('#qT', s), res = $('#qRes', s), go = $('#qGo', s), ai = $('#qAi', s); let R = null, rec = null; const up = choice($('#qStv', s));
   const aiLabel = () => ai.textContent = Q.aiKey() ? 'Own AI: on' : 'Add your own AI (optional)'; aiLabel();
   $('#qX', s).onclick = () => { try { rec?.stop(); } catch {} s.remove(); };
   ai.onclick = () => aiSheet(Q, aiLabel);
-  T.oninput = () => { if (R) { R = null; res.innerHTML = ''; go.textContent = 'Read it'; } };
+  T.oninput = () => { if (R) { R = null; res.innerHTML = ''; go.textContent = 'Read it'; $('#qStv', s).hidden = true; } };
   if (SR) $('#qMic', s).onclick = e => { const b = e.currentTarget;
     if (rec) { rec.stop(); return; }
     rec = new SR(); rec.lang = navigator.language || 'en-GB'; rec.interimResults = true; rec.continuous = true; const base = T.value.trim();
@@ -206,14 +206,14 @@ async function quickSheet() {
       ${R.ex.some(x => x.total) ? '<p class="hint">A total counts as one set. Use − and + to split it into several sets.</p>' : ''}
       <label class="prow"><span>Duration</span><input id="qDur" type="number" inputmode="numeric" min="0" max="600" value="${R.dur ? Math.round(R.dur / 60) : ''}" placeholder="–"><span>min</span></label>
       ${R.miss.length ? `<p class="hint kqmiss">Not understood:  ${esc(R.miss.join(', '))}</p>` : ''}`;
-    go.textContent = R.ex.length ? 'Save' : 'Read it';
+    go.textContent = R.ex.length ? 'Save' : 'Read it'; $('#qStv', s).hidden = !R.ex.length;
     res.querySelectorAll('[data-qdel]').forEach(b => b.onclick = () => { R.ex.splice(+b.dataset.qdel, 1); paint(); });
     res.querySelectorAll('[data-qs]').forEach(b => b.onclick = () => { const x = R.ex[+b.dataset.qs], n = Math.min(20, Math.max(1, x.sets.length + +b.dataset.d)), kg = x.sets[0].kg;
       x.sets = [...Array(n)].map((_, j) => ({ kg, r: Math.floor(x.total / n) + (j < x.total % n ? 1 : 0), s: '', done: true })); paint(); });
     const d = $('#qDur', s); if (d) d.oninput = () => R.dur = Math.max(0, +d.value || 0) * 60;
   };
   go.onclick = async () => {
-    if (R?.ex.length) { s.remove(); return quickSave(R, T.value.trim()); }
+    if (R?.ex.length) { const send = up(); s.remove(); return quickSave(R, T.value.trim(), send); }
     const txt = T.value.trim(); if (!txt) return T.focus();
     try { rec?.stop(); } catch {}
     if (Q.aiKey()) { go.disabled = true; go.textContent = 'AI reading …';
@@ -224,14 +224,14 @@ async function quickSheet() {
   };
   setTimeout(() => T.focus(), 60);
 }
-async function quickSave(R, said) {
+async function quickSave(R, said, send) {
   const dur = R.dur || 0, now = Date.now(); let made = false;
   for (const x of R.ex) { if (x.neu) { const e = { k: 'my_' + uid().slice(0, 8), n: x.n, t: x.t, g: 'Custom' }; mine.push(e); x.k = e.k; made = true; } delete x.neu; delete x.total; }
   if (made) await saveMine();
   const w = { id: uid(), name: defaultName(), start: now - dur * 1000, date: now, dur, quick: true, note: said.slice(0, 300), ex: R.ex };
   markPrs(w);
   list.unshift(w); await saveList(); import('./account.js').then(a => a.pushKraft?.(w)).catch(() => {});
-  tab = 'hist'; render(); sessionSheet(w); flash('Logged.'); if (S.autoStrava) toStrava(w);
+  tab = 'hist'; render(); if (send) return toStrava(w, false); sessionSheet(w); flash('Logged.');
 }
 function aiSheet(Q, done) {
   const has = !!Q.aiKey();
@@ -373,8 +373,8 @@ function finishSheet() {
   const s = sheet(`<div class="label">Finish workout</div><h2 class="display" style="font-size:30px;margin:8px 0 12px">${esc(W.name)}</h2>
     <div class="psum"><div><span>Time</span><b>${fmtTime(elapsed())}</b></div><div><span>Sets</span><b>${sets}</b></div><div><span>Volume</span><b>${kgTxt(sessVol(W))}</b></div></div>
     ${open ? `<p class="hint" style="margin-top:10px">${open} ${open === 1 ? 'set is' : 'sets are'} not ticked and will not be saved.</p>` : ''}
-    <label class="prow" style="margin-top:10px">Save as template<input id="fTpl" type="checkbox" class="toggle" ${tpls.some(t => t.name === W.name) ? '' : ''}></label>
-    <div class="pfoot col"><button class="btn" id="fSave">Save</button><button class="btn ghost" id="fStrava">Save + Strava</button><button class="btn ghost" id="fBack">Resume</button></div>`);
+    <label class="prow" style="margin-top:10px">Save as template<input id="fTpl" type="checkbox" class="toggle" ${tpls.some(t => t.name === W.name) ? '' : ''}></label><div id="fStv"></div>
+    <div class="pfoot col"><button class="btn" id="fSave">Save</button><button class="btn ghost" id="fBack">Resume</button></div>`);
   $('#fBack', s).onclick = () => s.remove();
   const save = async () => {
     const { paused: _p, pauseMs: _m, ...W0 } = W;
@@ -385,21 +385,23 @@ function finishSheet() {
     W = null; rest = null; db.kvDel('kraftDraft').catch(() => {}); try { wake?.release(); } catch {}
     return w;
   };
-  if (S.autoStrava) { $('#fSave', s).textContent = 'Save + Strava'; $('#fStrava', s).hidden = true; }
-  $('#fSave', s).onclick = async () => { if (S.autoStrava) return $('#fStrava', s).click(); const w = await save(); s.remove(); tab = 'hist'; render(); sessionSheet(w); };
-  $('#fStrava', s).onclick = async e => { e.target.disabled = true; const w = await save(); s.remove(); tab = 'hist'; render(); await toStrava(w); };
+  const up = choice($('#fStv', s));
+  $('#fSave', s).onclick = async e => { e.target.disabled = true; const go = up(), w = await save(); s.remove(); tab = 'hist'; render(); if (go) toStrava(w, false); else sessionSheet(w); };
 }
 
-async function toStrava(w) {
+/** the switch "Upload to Strava" of a finish sheet (js/stravaup.js) */
+function choice(box) { let on = () => false; import('./stravaup.js').then(m => { on = m.stravaChoice(box, S); }).catch(() => {}); return () => on(); }
+/** tapped = "Upload to Strava" on a saved workout: may open Strava's login and the finished activity; right after saving it never does */
+async function toStrava(w, tapped = true) {
   const { stravaStatus, stravaConnect, stravaStrength } = await import('./stravaup.js');
   const st = await stravaStatus();
   if (!st.configured) { try { await navigator.clipboard.writeText(stravaText(w)); } catch {} flash('Strava is not set up on this server. Text copied.'); return; }
   try {
-    if (!st.connected && !(await stravaConnect())) throw new Error('Not connected to Strava.');
+    if (!st.connected && !(tapped && await stravaConnect())) throw new Error('Not connected to Strava.');
     flash('Sending to Strava …');
     const url = await stravaStrength({ id: w.id, name: w.name, start: w.start, dur: w.dur, description: stravaText(w) });
     w.strava = url; await saveList(); import('./account.js').then(a => a.pushKraft?.(w)).catch(() => {});
-    flash('On Strava ✓'); render(); window.open(url, '_blank');
+    flash('On Strava ✓'); render(); if (tapped) window.open(url, '_blank');
   } catch (e) { flash(e.message || String(e)); }
 }
 

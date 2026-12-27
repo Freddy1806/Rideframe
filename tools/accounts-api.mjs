@@ -256,7 +256,7 @@ export async function accountsApi(req, res, path) {
       const b = await body(req, 1e4);
       if (!timingSafeEqual(Buffer.from(hash(String(b.password || ''), u.salt), 'hex'), Buffer.from(u.hash, 'hex'))) return send(res, 401, { error: 'Wrong password.', keep: true });
       return await withAcc(async a => { delete a.users[t.key]; for (const [k, v] of Object.entries(a.tokens)) if (v.key === t.key) delete a.tokens[k];
-        await writeJSON(ACC, a); await rm(dir, { recursive: true, force: true }); boardCache = null; boardGen++; return send(res, 200, { ok: true }); }); }
+        await writeJSON(ACC, a); await import('./strava-owner.mjs').then(m => m.stravaForget(u.id)).catch(() => {}); await rm(dir, { recursive: true, force: true }); boardCache = null; boardGen++; return send(res, 200, { ok: true }); }); }
     if (op === 'wishes' || op.startsWith('wishes/')) return await wishes(req, res, op, u);
     if (op === 'kraft') { const f = await readdir(join(dir, 'kraft')).catch(() => []); return send(res, 200, { ids: f.filter(x => x.endsWith('.json')).map(x => x.slice(0, -5)) }); }
     const km = op.match(/^kraft\/([\w-]{1,64})$/); /* strength workouts (kraft.html): one file per session, same idea as rides */

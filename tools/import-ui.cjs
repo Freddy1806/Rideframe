@@ -32,7 +32,7 @@ const list = () => SPORTS.map(([t, n, d, el, dist], i) => ({ id: 777000 + i, nam
   const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'rf-import-ui-')), port = await free(), BASE = `http://127.0.0.1:${port}`;
   fs.writeFileSync(path.join(DATA, 'strava.json'), JSON.stringify({ client_id: 'test-client', client_secret: 'test-only-not-a-secret', public_url: BASE }));
   const tok = scope => ({ access_token: 'ui-tok', refresh_token: 'ui-r', expires_at: now() + 3600, athlete: { id: 1, name: 'T' }, at: Date.now(), ...(scope ? { scope } : {}) });
-  fs.writeFileSync(path.join(DATA, 'strava_tokens.json'), JSON.stringify({ kUI: tok('read,activity:write,activity:read_all'), kOld: tok(null), ['a'.repeat(48)]: { ...tok('read,activity:write,activity:read_all'), access_token: 'auto-tok', athlete: { id: 2, name: 'Auto' } } }));
+  fs.writeFileSync(path.join(DATA, 'strava_tokens.json'), JSON.stringify({ kUI: tok('read,activity:write,activity:read_all'), kOld: tok(null), ['a'.repeat(48)]: { ...tok('read,activity:write,activity:read_all'), v: 2, access_token: 'auto-tok', athlete: { id: 2, name: 'Auto' } } }));
   // part 2 needs the server's background import (tools/strava-auto.mjs): asked for here, every 1.5 s; part 1 has no account, so it finds nothing to do
   const srv = spawn(process.execPath, ['serve.mjs'], { cwd: ROOT, env: { ...process.env, PORT: String(port), UE_PORT: String(await free()), RIDEFRAME_DATA: DATA, RIDEFRAME_INVITE: '', RIDEFRAME_STRAVA_AUTO: '1', RIDEFRAME_STRAVA_AUTO_MS: '1500', STRAVA_BASE: `http://127.0.0.1:${F.address().port}` }, stdio: 'ignore' });
   for (let i = 0; i < 50; i++) { try { await fetch(BASE + '/api/strava/status'); break; } catch { await new Promise(r => setTimeout(r, 100)); } }
@@ -121,7 +121,8 @@ const list = () => SPORTS.map(([t, n, d, el, dist], i) => ({ id: 777000 + i, nam
   const sa = (id, name, hAgo, t = 'Ride') => ({ id, name, sport_type: t, start_date: new Date((now() - Math.round(hAgo * H)) * 1000).toISOString(), elapsed_time: 5400, moving_time: 5200, distance: 42000, total_elevation_gain: 380, average_heartrate: 141, map: { summary_polyline: 'u{~vFvyys@fS]a@lXeSxB' } });
   fake.auto.list = [sa(880001, 'Gravel loop with Garmin', 20)];
   const lap = await b.newContext({ viewport: { width: 1280, height: 800 } }), L = await lap.newPage(); L.on('pageerror', e => errs.push('laptop: ' + e.message)); L.setDefaultTimeout(10000);
-  await L.goto(BASE + '/reset.html').catch(() => {}); await L.evaluate(({ t }) => { localStorage.setItem('rf_account', JSON.stringify({ token: t, name: 'Auto Rider' })); localStorage.setItem('rf_strava_key', 'a'.repeat(48)); }, { t: reg.token });
+  await L.goto(BASE + '/reset.html').catch(() => {}); await L.evaluate(({ t }) => { localStorage.setItem('rf_account', JSON.stringify({ token: t, name: 'Auto Rider' })); }, { t: reg.token });
+  await L.evaluate(t => fetch('/api/strava/status', { headers: { 'X-RF-Token': t, 'X-Strava-Key': 'a'.repeat(48) } }), reg.token); // the connection just made in this account
   await L.goto(BASE + '/?noprofile'); // no click from here on
   const nLap = id => L.evaluate(async id => { const { db } = await import('/js/db.js'); return (await db.all('rides')).filter(r => r.stravaId === id).length; }, id);
   for (let i = 0; i < 60 && !(await nLap('880001')); i++) await L.waitForTimeout(250);
@@ -133,7 +134,7 @@ const list = () => SPORTS.map(([t, n, d, el, dist], i) => ({ id: 777000 + i, nam
   const line = await L.textContent('#stvNew'); ok(/1 new activity from Strava: Gravel loop with Garmin/.test(line) && !!(await L.$('#stvNew a[href="aktivitaeten.html"]')), `laptop Rides & records: "${line.trim()}"`);
   await jpg(L, 'desktop_auto_import');
   ok(fs.existsSync(path.join(udir, 'rides', 'st880001.json')), 'laptop pushed it to the account');
-  ok(fs.existsSync(path.join(udir, 'strava-link.json')), 'the signed-in laptop linked its Strava key to the account');
+  ok(fs.existsSync(path.join(udir, 'strava-link.json')), 'the Strava connection is the account\'s');
   // a new activity reaches Strava while nothing of RIDEFRAME looks: the server's background import stores it in the account
   fake.auto.list.push(sa(880002, 'Wahoo evening ride', 2));
   let srvHas = false; for (let i = 0; i < 60 && !srvHas; i++) { srvHas = fs.existsSync(path.join(udir, 'rides', 'st880002.json')); if (!srvHas) await new Promise(r => setTimeout(r, 250)); }

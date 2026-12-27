@@ -36,13 +36,16 @@ before(async () => {
   await writeFile(join(DATA, 'strava_tokens.json'), JSON.stringify({ [k('a')]: tok('tok-a'), [k('b')]: tok('tok-b', 'activity:write,read'), [k('c')]: tok('tok-c'), [k('d')]: tok('tok-d', undefined, nowS() - 10), [k('e')]: tok('tok-e'), [k('f')]: tok('tok-f') }));
   M = await import('./strava-auto.mjs'); A = await import('./accounts-api.mjs');
   const { stravaApi } = await import('./strava-api.mjs');
-  S = createServer(async (req, res) => { const p = new URL(req.url, 'http://x').pathname; await M.stravaLink(req, p).catch(() => {}); if (!(await A.accountsApi(req, res, p) || await stravaApi(req, res, p))) { res.writeHead(404); res.end(); } }).listen(0, '127.0.0.1');
+  S = createServer(async (req, res) => { const p = new URL(req.url, 'http://x').pathname; if (!(await A.accountsApi(req, res, p) || await stravaApi(req, res, p))) { res.writeHead(404); res.end(); } }).listen(0, '127.0.0.1');
   await new Promise(r => S.once('listening', r)); base = `http://127.0.0.1:${S.address().port}`;
 });
 after(async () => { S?.close(); F?.close(); if (DATA) await rm(DATA, { recursive: true, force: true }); });
 
 const call = async (method, path, { token, key, body, ip } = {}) => { const r = await fetch(base + path, { method, headers: { 'Content-Type': 'application/json', ...(ip ? { 'X-Forwarded-For': ip } : {}), ...(token ? { 'X-RF-Token': token } : {}), ...(key ? { 'X-Strava-Key': key } : {}) }, body: body ? JSON.stringify(body) : undefined });
   return { status: r.status, j: await r.json().catch(() => null) }; };
+/** key becomes U's: as a page that has just connected Strava while signed in (each key its own athlete; whoever had it before no longer does) */
+const connect = async (U, key) => { const f = join(DATA, 'strava_tokens.json'), t = JSON.parse(await readFile(f, 'utf8')); t[key] = { ...t[key], v: 2, athlete: { id: 'of-' + key[0], name: 'T' } }; delete t[key].acc; await writeFile(f, JSON.stringify(t));
+  const r = await call('GET', '/api/strava/status', { token: U.token, key }); assert.equal(r.j.connected, true); return r; };
 let nUser = 0;
 const register = async () => { const name = 'Rider ' + ++nUser, r = await call('POST', '/api/account/register', { body: { name, email: `r${nUser}@example.test`, password: 'secret123' }, ip: '10.0.0.' + nUser }); assert.equal(r.status, 200, JSON.stringify(r.j));
   const acc = JSON.parse(await readFile(join(DATA, 'accounts.json'), 'utf8')), u = acc.users[name.toLowerCase()]; return { token: r.j.token, id: u.id, dir: join(DATA, 'users', u.id) }; };
@@ -57,8 +60,8 @@ test('a signed-in browser links its Strava key to the account; the background th
   await assert.rejects(readFile(join(U.dir, 'strava-link.json')));
   await call('GET', '/api/strava/status', { token: U.token, key: 'f'.repeat(10) }); // unknown key: no link
   await assert.rejects(readFile(join(U.dir, 'strava-link.json')));
-  assert.equal((await call('GET', '/api/strava/status', { token: U.token, key: KEY('a') })).j.canImport, true);
-  assert.equal(JSON.parse(await readFile(join(U.dir, 'strava-link.json'), 'utf8')).key, KEY('a'), 'status with login + key = link');
+  assert.equal((await connect(U, KEY('a'))).j.canImport, true);
+  assert.equal(JSON.parse(await readFile(join(U.dir, 'strava-link.json'), 'utf8')).key, KEY('a'), 'a fresh connection used by a signed-in page = the account\'s');
   fake.acts = [act(1001, 5, { name: 'Morning Run' })];
   const old = { id: 999, name: 'Old', sport_type: 'Run', type: 'Run', start_date: '2026-11-22T08:00:00Z', elapsed_time: 3000, moving_time: 2900, distance: 8000, total_elevation_gain: 40 };
   if (Date.now() - Date.parse(old.start_date) < 9 * 86400e3) fake.acts.push(old); // inside the first run's window only for a few days after the rollout
@@ -78,7 +81,7 @@ test('a signed-in browser links its Strava key to the account; the background th
 });
 
 test('no duplicates: an activity the browser already imported, a ride uploaded from RIDEFRAME, the same session from the watch', async () => {
-  const U = await register(); await call('GET', '/api/strava/status', { token: U.token, key: KEY('c') }); await ready(U);
+  const U = await register(); await connect(U, KEY('c')); await ready(U);
   const t0 = Date.now() - 30 * H * 1e3;
   // the phone imported 2001 and pushed it; RIDEFRAME recorded r-777 and uploaded it (external_id); the watch sent the 2003 session
   await call('PUT', '/api/account/rides/st2001', { token: U.token, body: { id: 'st2001', source: 'strava', stravaId: '2001', strava: 'https://www.strava.com/activities/2001', sportType: 'Run', start: t0, date: t0, duration: 2900, elapsed: 3000, routeId: 'ext', distance: 8000, gain: 0, avgPower: 0, complete: true } });
@@ -92,8 +95,8 @@ test('no duplicates: an activity the browser already imported, a ride uploaded f
 });
 
 test('the same Strava id from phone, laptop and the server stays ONE activity', async () => {
-  const U = U3 = await register(); await call('GET', '/api/strava/activities', { token: U.token, key: KEY('e') }); await ready(U);
-  assert.equal(JSON.parse(await readFile(join(U.dir, 'strava-link.json'), 'utf8')).key, KEY('e'), 'activities with login + key = link too');
+  const U = U3 = await register(); await connect(U, KEY('e')); await ready(U);
+  assert.equal(JSON.parse(await readFile(join(U.dir, 'strava-link.json'), 'utf8')).key, KEY('e'), 'linked');
   fake.acts = [act(3001, 3)];
   const { fromStrava, plan } = await import('../js/actimport.js'), rec = plan([], [fromStrava(fake.acts[0])]).add[0];
   await call('PUT', '/api/account/rides/' + rec.id, { token: U.token, body: rec }); // phone
@@ -105,10 +108,10 @@ test('the same Strava id from phone, laptop and the server stays ONE activity', 
 });
 
 test('a deleted ("forgotten") Strava activity stays away: deleted through the account, or only remembered on a device', async () => {
-  const U = await register(); await call('GET', '/api/strava/status', { token: U.token, key: KEY('e') }); await ready(U); // the key moves to this newer account
+  const U = await register(); await connect(U, KEY('e')); await ready(U); // U3 is without a connection from here on
   fake.acts = [act(4001, 4), act(4002, 3), act(4003, 2)];
   await M.runStravaAuto(); assert.deepEqual(await ids(U.dir), ['st4001', 'st4002', 'st4003']);
-  assert.deepEqual(await ids(U3.dir), ['st3001'], 'key e was used by two accounts: it belongs to the newer one only');
+  assert.deepEqual(await ids(U3.dir), ['st3001'], 'the account that lost the connection gets nothing more');
   assert.equal((await call('DELETE', '/api/account/rides/st4002', { token: U.token })).status, 200);
   assert.deepEqual((await call('GET', '/api/account/stravagone', { token: U.token })).j.ids, ['4002'], 'deleting on any device records the Strava id');
   await rm(join(U.dir, 'strava-auto.json')); // even a fresh start (no cursor, no seen list) must not bring it back
@@ -121,13 +124,13 @@ test('a deleted ("forgotten") Strava activity stays away: deleted through the ac
 
 test('nothing without read permission, without a link, with the setting off', async () => {
   const before = fake.gets.length;
-  const B = await register(); await call('GET', '/api/strava/status', { token: B.token, key: KEY('b') }); await ready(B); // upload-only connection
+  const B = await register(); await connect(B, KEY('b')); await ready(B); // upload-only connection
   const N = await register(); // never linked
   fake.acts = [act(5001, 2)];
   await M.runStravaAuto();
   assert.deepEqual(await ids(B.dir), [], 'no activity:read'); assert.deepEqual(await ids(N.dir), [], 'no link');
   assert.ok(fake.gets.every(g => g.auth !== 'Bearer tok-b'), 'no call with the upload-only key');
-  const O = await register(); await call('GET', '/api/strava/status', { token: O.token, key: KEY('f') }); await ready(O);
+  const O = await register(); await connect(O, KEY('f')); await ready(O);
   await call('PUT', '/api/account/settings', { token: O.token, body: { settings: { stravaImport: false }, at: Date.now() } });
   await M.runStravaAuto(); assert.deepEqual(await ids(O.dir), [], 'stravaImport === false (synced setting) = off');
   assert.ok(fake.gets.slice(before).every(g => g.auth !== 'Bearer tok-f'));
@@ -135,7 +138,7 @@ test('nothing without read permission, without a link, with the setting off', as
 });
 
 test('an expired token is refreshed; Strava errors and a dead connection never throw and keep the cursor', async () => {
-  const U = await register(); await call('GET', '/api/strava/status', { token: U.token, key: KEY('d') }); await ready(U);
+  const U = await register(); await connect(U, KEY('d')); await ready(U);
   fake.acts = [act(6001, 1)]; const r0 = fake.refresh;
   await M.runStravaAuto(); assert.ok(fake.refresh > r0, 'refreshed like the browser path'); assert.deepEqual(await ids(U.dir), ['st6001']);
   const cur = JSON.parse(await readFile(join(U.dir, 'strava-auto.json'), 'utf8')).cursor;

@@ -727,7 +727,6 @@ function settings() {
       </div>
       <div class="panel" id="stravaPanel" hidden><h3>Strava</h3>
         <div class="field"><div>Strava account<div class="hint" id="stvHint">…</div></div><button class="btn ghost small" id="stvConn">Connect</button></div>
-        <label class="field"><div>Upload every ride automatically</div><input type="checkbox" class="toggle" id="stvAuto" ${s.autoStrava ? 'checked' : ''}></label>
         <div class="field"><div>Bring my Strava activities into RIDEFRAME<div class="hint" id="stvImpHint">They show up under Activities in the phone app.</div></div><div style="display:flex;gap:8px"><a class="btn ghost small" href="aktivitaeten.html" style="text-decoration:none">Activities</a><button class="btn ghost small" id="stvImp">Import now</button></div></div>
         <label class="field"><div>Import new activities automatically ${inf('stvi', 'Also on the server every 15 minutes while you are signed in. The same switch as in the phone app.')}</div><input type="checkbox" class="toggle" id="stvImpAuto" ${s.stravaImport !== false ? 'checked' : ''}></label>
       </div>
@@ -795,14 +794,14 @@ function settings() {
   });
   $('#cockpit').onchange = e => { s.cockpit = e.target.checked; saveSettings(); };
   $('#eagle').onchange = e => { s.eagle = e.target.checked; saveSettings(); };
-  import('./stravaup.js').then(async su => { // Strava on the laptop (owner 20.11.): connect, upload on its own, import
+  import('./stravaup.js').then(async su => { // Strava on the laptop (owner 20.11.): connect, import (uploading is chosen at the end of a ride, js/stravaup.js stravaChoice)
     const P = $('#stravaPanel'); if (!P) return; let st = await su.stravaStatus(); if (!st.configured) return; P.hidden = false;
     const paint = () => { const c = $('#stvConn'), h = $('#stvHint'); if (!c) return;
-      c.textContent = !st.connected ? 'Connect' : st.canImport ? 'Connected ✓' : 'Reconnect'; c.disabled = !!(st.connected && st.canImport);
-      h.textContent = !st.connected ? 'Not connected on this computer.' : st.canImport ? 'Connected. Rides can be uploaded and your Strava activities can be imported.' : 'Connected for uploads only. Reconnect and leave reading activities allowed, then the import works too.'; };
+      c.textContent = !st.connected ? 'Connect' : st.canImport ? 'Disconnect' : 'Reconnect';
+      h.textContent = !st.connected ? 'Not connected.' : st.canImport ? 'Connected ✓ Rides can be uploaded and your Strava activities can be imported.' : 'Connected for uploads only. Reconnect and leave reading activities allowed, then the import works too.'; };
     paint();
-    $('#stvConn').onclick = async () => { $('#stvHint').textContent = 'Waiting for Strava …'; await su.stravaConnect(!!st.connected); st = await su.stravaStatus(); paint(); };
-    $('#stvAuto').onchange = e => { s.autoStrava = e.target.checked; saveSettings(); };
+    $('#stvConn').onclick = async () => { if (st.connected && st.canImport) { if (confirm('Disconnect Strava?')) { await su.stravaDisconnect(); st = await su.stravaStatus(); paint(); } return; }
+      $('#stvHint').textContent = 'Waiting for Strava …'; await su.stravaConnect(!!st.connected); st = await su.stravaStatus(); paint(); };
     $('#stvImpAuto').onchange = e => { s.stravaImport = e.target.checked; saveSettings(); }; // synced to the account: the server's background import reads it too
     $('#stvImp').onclick = async () => { const b = $('#stvImp'), h = $('#stvImpHint'); b.disabled = true; h.textContent = 'Reading Strava …';
       const r = await (await import('./actimport.js')).importStrava({ onState: t => { h.textContent = t; } }); b.disabled = false;

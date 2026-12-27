@@ -11,7 +11,7 @@ import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { accountOf, userByKey, shared } from './accounts-api.mjs';
 import { validateHealth, storeHealth, MAX_BODY as HEALTH_BODY } from './health-api.mjs';
-import { linkStrava, validateAct, storeActivity, linkStrength, segQuery, segmentsFor, validateRoute, routeList, putRoute, deleteRoute, routeForWatch, profileForWatch } from './watch-feed.mjs';
+import { validateAct, storeActivity, linkStrength, segQuery, segmentsFor, validateRoute, routeList, putRoute, deleteRoute, routeForWatch, profileForWatch } from './watch-feed.mjs';
 
 const { DATA, readJSON, writeJSON, send, body, limited, clientIp, userDir, sha, count, MAX_FILES } = shared;
 const WF = join(DATA, 'watches.json');
@@ -276,7 +276,7 @@ export async function watchApi(req, res, path) {
   try {
     /* -- phone side (signed in with the normal login token) -- */
     if (op === 'code' && M === 'POST') {
-      const me = await accountOf(req); if (!me) return send(res, 401, { error: 'Not signed in.' }); await linkStrava(req, me.u.id).catch(() => {});
+      const me = await accountOf(req); if (!me) return send(res, 401, { error: 'Not signed in.' });
       if (limited('wcode:' + me.key, 10, 36e5)) return send(res, 429, { error: 'Too many codes. Please try again in an hour.' });
       return await withW(async W => {
         const now = Date.now(); for (const [k, c] of Object.entries(W.codes)) if (!(c.exp > now) || c.key === me.key) delete W.codes[k]; // one live code per account
@@ -287,7 +287,7 @@ export async function watchApi(req, res, path) {
       });
     }
     if (op === 'devices' && M === 'GET') {
-      const me = await accountOf(req); if (!me) return send(res, 401, { error: 'Not signed in.' }); await linkStrava(req, me.u.id).catch(() => {}); // the watch's segments use the phone's Strava (watch-feed.mjs)
+      const me = await accountOf(req); if (!me) return send(res, 401, { error: 'Not signed in.' });
       const W = await readJSON(WF, { codes: {}, devs: {} });
       return send(res, 200, { watches: Object.values(W.devs).filter(d => d.key === me.key && d.uid === me.u.id).sort((a, b) => b.created - a.created).map(watchView) });
     }
@@ -298,7 +298,7 @@ export async function watchApi(req, res, path) {
         delete W.devs[e[0]]; await writeJSON(WF, W); return send(res, 200, { ok: true }); });
     }
     if (op === 'config' && !req.headers.authorization) { // the phone: read / replace the account's watch config (js/watchcfg.js)
-      const me = await accountOf(req); if (!me) return send(res, 401, { error: 'Not signed in.' }); await linkStrava(req, me.u.id).catch(() => {});
+      const me = await accountOf(req); if (!me) return send(res, 401, { error: 'Not signed in.' });
       if (M === 'GET') { const c = await configOf(me.u.id); return send(res, 200, { config: c.cfg, at: c.at, stored: c.stored }); }
       if (M !== 'PUT') return send(res, 405, { error: 'not allowed' });
       if (limited('wcfg:' + me.key, 120, 10 * 60e3)) return send(res, 429, { error: 'Too many saves. Please wait a few minutes.' });
@@ -317,7 +317,7 @@ export async function watchApi(req, res, path) {
     }
     const rm = op.match(/^routes(?:\/([^/]{1,80}))?$/);
     if (rm && !req.headers.authorization) { // the phone: routes sent to the watch (js/outdoor.js routes sheet), a simplified copy per account
-      const me = await accountOf(req); if (!me) return send(res, 401, { error: 'Not signed in.' }); await linkStrava(req, me.u.id).catch(() => {});
+      const me = await accountOf(req); if (!me) return send(res, 401, { error: 'Not signed in.' });
       if (!rm[1]) return M === 'GET' ? send(res, 200, { routes: await routeList(me.u.id) }) : send(res, 405, { error: 'not allowed' });
       const id = rm[1];
       if (M === 'DELETE') { if (!/^[\w-]{1,64}$/.test(id)) return send(res, 400, { error: 'id: 1–64 letters, digits, _ or -.' }); return send(res, ...await deleteRoute(me.u.id, id)); }

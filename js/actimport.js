@@ -104,6 +104,7 @@ export function collapse(acts) {
 // ---------------- browser: the import itself ----------------
 const KV = 'stravaImport', GONE = 'stravaGone';
 let running = null;
+const memOf = (m, who) => !m || (m.who ?? who) !== who ? {} : m; // how far the import has read, of this account's Strava only
 /** fetches new Strava activities and saves them. Returns { added, linked, text, reconnect?, error? }; never throws. */
 export function importStrava(o = {}) { return running ||= run(o).finally(() => { running = null; }); }
 async function run({ onState = () => {} } = {}) {
@@ -112,9 +113,9 @@ async function run({ onState = () => {} } = {}) {
   if (!st.configured) return { added: 0, error: true, text: 'Strava is not set up on this server.' };
   if (!st.connected) return { added: 0, error: true, connect: true, text: 'Connect Strava first.' };
   if (!st.canImport) return { added: 0, error: true, reconnect: true, text: 'Reconnect Strava to import your activities.' };
-  const mem = (await db.kvGet(KV).catch(() => null)) || {}, acc = await import('./account.js').catch(() => null);
+  const who = su.stravaWho(), mem = memOf(await db.kvGet(KV).catch(() => null), who), acc = await import('./account.js').catch(() => null);
   let gone = (await db.kvGet(GONE).catch(() => null)) || [];
-  await db.kvSet(KV, { ...mem, at: Date.now() }).catch(() => {});
+  await db.kvSet(KV, { ...mem, who, at: Date.now() }).catch(() => {});
   if (acc?.account?.()) { const g = await acc.syncStravaGone?.(gone).catch(() => null); if (g?.length > gone.length) { gone = g.slice(-5000); await db.kvSet(GONE, gone).catch(() => {}); } } // deleted on another device: stays away here too (and the host's background import knows this device's)
   // after = the newest start already read, minus 3 days (late syncs from a watch); nothing yet = the server's default, the last 12 months
   let after = mem.cursor ? Math.floor(mem.cursor / 1000) - 3 * 86400 : 0, all = [], done = false, limited = false, ok = false, err = '';
@@ -126,6 +127,7 @@ async function run({ onState = () => {} } = {}) {
     all.push(...(j.activities || [])); done = !!j.done; limited = !!j.rateLimited; ok = done || !!j.next; // read without a gap up to here
     if (!j.next) break; after = j.next;
   }
+  if (su.stravaWho() !== who) return { added: 0, error: true, text: '' }; // another account signed in meanwhile: nothing of the old one's into it
   const inc = all.map(fromStrava).filter(r => r.start > 0);
   const cursor = ok ? Math.max(mem.cursor || 0, ...inc.map(r => r.start)) : mem.cursor || 0;
   if (acc?.account?.()) { await acc.pullRides?.().catch(() => {}); await acc.syncKraft?.().catch(() => {}); } // what the watch sent meanwhile is here first, so it is linked, not doubled
@@ -140,7 +142,7 @@ async function run({ onState = () => {} } = {}) {
     Object.assign(r, { stravaId: sid, strava: r.strava || url }); await db.put('rides', r).catch(() => {}); acc?.pushRide?.(r);
   }
   if (kraftList) await db.kvSet('kraft', kraftList).catch(() => {});
-  await db.kvSet(KV, { cursor, at: Date.now() }).catch(() => {});
+  await db.kvSet(KV, { cursor, who, at: Date.now() }).catch(() => {});
   const n = P.add.length, tail = limited ? ' Strava limit reached, the rest follows later.' : err ? ' ' + err : '';
   return { added: n, linked: P.link.length, names: P.add.slice().sort((a, b) => b.start - a.start).map(r => r.workout), error: !n && !!err, text: (n ? `${n} new ${n === 1 ? 'activity' : 'activities'}.` : 'Nothing new.') + tail };
 }
@@ -149,9 +151,9 @@ async function run({ onState = () => {} } = {}) {
 export async function autoImport(S = {}) {
   if (S.stravaImport === false) return null;
   try {
-    const { db } = await import('./db.js'), mem = (await db.kvGet(KV).catch(() => null)) || {};
+    const { db } = await import('./db.js'), su = await import('./stravaup.js'), mem = memOf(await db.kvGet(KV).catch(() => null), su.stravaWho());
     if (Date.now() - (mem.at || 0) < 5 * 60e3) return null;
-    const st = await (await import('./stravaup.js')).stravaStatus(); if (!st.connected || !st.canImport) return null;
+    const st = await su.stravaStatus(); if (!st.connected || !st.canImport) return null;
     return await importStrava();
   } catch { return null; }
 }

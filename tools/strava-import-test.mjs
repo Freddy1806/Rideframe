@@ -115,7 +115,7 @@ test('Strava refuses (permission taken back in Strava): reconnect, not a silent 
 });
 
 test('connect asks for activity:read_all (and again with force), the callback keeps the granted scope', async () => {
-  const loc = async q => (await get('/api/strava/connect?claim=' + 'a'.repeat(32) + q, '')).headers.get('location');
+  const loc = async q => (await get('/api/strava/connect?x=1' + q, '')).headers.get('location');
   const u = new URL(await loc('')); assert.equal(u.searchParams.get('scope'), 'activity:write,activity:read_all,read_all'); assert.equal(u.searchParams.get('approval_prompt'), 'auto'); assert.match(u.pathname, /\/oauth\/authorize$/);
   assert.equal(new URL(await loc('&force=1')).searchParams.get('approval_prompt'), 'force');
   const keyAfter = async scope => { const st = new URL(await loc('')).searchParams.get('state'), h = await (await get(`/api/strava/callback?state=${st}&code=c${scope.length}&scope=${encodeURIComponent(scope)}`, '')).text();
@@ -137,7 +137,7 @@ test('64-bit Strava ids: id_str is used for activities, the athlete, the upload 
   const s2 = await (await get('/api/strava/upload/2', 'kRead')).json(); assert.equal(s2.activity_id, '4242', 'no activity_id_str (today): the number as a string');
   const a = await (await fetch(base + '/api/strava/activity', { method: 'POST', headers: { 'X-Strava-Key': 'kRead', 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'x', elapsed_time: 600, start_date_local: '2027-06-02T10:00:00' }) })).json();
   assert.equal(a.id, BIG);
-  const st = new URL((await get('/api/strava/connect?claim=' + 'b'.repeat(32), '')).headers.get('location')).searchParams.get('state');
+  const st = new URL((await get('/api/strava/connect', '')).headers.get('location')).searchParams.get('state');
   const h = await (await get(`/api/strava/callback?state=${st}&code=cbig&scope=read,activity:write,activity:read_all`, '')).text(), k = (h.match(/rf_strava_key',"([a-f0-9]+)"/) || [])[1];
   assert.ok(k); assert.equal((await (await get('/api/strava/status', k)).json()).athlete.id, BIG, 'the athlete id is kept exactly');
 });
