@@ -17,7 +17,7 @@
 // once the trainer is ready) -> S_THR -> S_TREC with the choice (tw); BACK: S_THR -> S_TSCAN -> S_TPICK (the choice focused) -> HOME.
 // 23.11.7: a swipe without drag events moves a list SWIPE_ROWS rows (1.14.0: the wheel and lists that followed the finger are gone; the
 // lists are the firmware's, Nav.mc), the six standard workouts (stdWorkouts) after the saved ones.
-// 28.11. (27.11.3): the ride's pages (tPages: target, workout, body, stats; the phone's config "tp"), UP / DOWN page, held = +/- a step, the
+// 28.11. (27.11.3): the ride's pages (tPages: target, workout, body, stats, 1.15.2 dist; the phone's config "tp"), UP / DOWN page, held = +/- a step, the
 // menu says "Back to ride" (it never paused). 27.11.: trainer workouts (js/watchflow.js tPick ... wkStep): S_TSCAN START -> S_TPICK (Free ride or a workout of rideList: the server's,
 // GET /api/watch/rides, else the built-in 30 / 15) -> S_TREC steps through it (Trainer.mc TWork) by the ride's clock; + / - = the offsets.
 // 1.12. (js 1.12 / 1.12.1): HOME's first row "Today" (today, the plan's workout, or sug, up to two suggestions; setToday, GET /api/watch/today)
@@ -227,7 +227,7 @@ const PAUSE_ROWS = ["Resume", "Save", "Discard"];
 const PAUSE_CONF = ["Keep", "Discard"];
 const CONF_MS = 600;
 // js/watchflow.js VERSION: the menu title shows it
-const RF_VERSION = "1.15.1";
+const RF_VERSION = "1.15.2";
 // pairing states / sum states
 const P_ENTER = 0;
 const P_SENDING = 1;
@@ -2155,7 +2155,7 @@ class Flow {
         if (R.st == RS_RUN) { link.setTarget(w, now); }
     }
     // pause: the clock stops, the trainer goes down to TW_PAUSE; resume: the target again
-    function tPause(now as Number) as Void { var R = tr; if (R == null) { return; } R.st = RS_PAUSE; if (rr != null) { link.setGrade(0.0, now); } else { link.setTarget(TW_PAUSE, now); } cues.add(C_STOP); }
+    function tPause(now as Number) as Void { var R = tr; if (R == null) { return; } R.st = RS_PAUSE; R.spd = 0.0; if (rr != null) { link.setGrade(0.0, now); } else { link.setTarget(TW_PAUSE, now); } cues.add(C_STOP); }
     function tResume(now as Number) as Void { var R = tr; if (R == null) { return; } R.st = RS_RUN; var Q = rr; if (Q != null) { link.setGrade(Q.fg / 10.0, now); } else { link.setTarget(R.tgt, now); } cues.add(C_START); }
     function tFinish(now as Number) as Void {
         var R = tr;
@@ -2187,7 +2187,7 @@ class Flow {
             if (R.st == RS_RUN) {
                 var p = link.livePw(now), W = wkSum;
                 R.sec(p, link.liveCad(now), hr);
-                if (rr != null) { rSec(now, p, link.liveCad(now)); } // 1.15.0
+                if (rr != null) { rSec(now, p, link.liveCad(now)); } else { R.roll(p); } // 1.15.0; 1.15.2: no route: on the flat
                 if (W != null) { W.rec(R.t, p, hr, R.tgt); W.stSec(p, link.hasCad(now) ? link.liveCad(now) : -1, hr, R.tgt); } // 1.14.0: the step's row
                 wkSec(now);
             }
@@ -2217,15 +2217,15 @@ class Flow {
         else if (ev == E_BACK) { link.stop(); link.byHand = true; tgo = false; link.scan(now); sel = 0; }   // cancel: the list, no automatic connect this time (the choice stays)
     }
     // js: tPages(F) (28.11.): the ride's pages: "target" (the overview) first, 1.14.0: "watts" (the watt page, the only place the watts
-    // change by touch) always second, the config cannot remove it; then the config's ("tp": "wk", "body", "stats" in the order the phone
-    // set; none there: all three), "wk" only while a workout runs
+    // change by touch) always second, the config cannot remove it; then the config's ("tp": "wk", "body", "stats", "dist" in the order the phone
+    // set; none there: all of them), "wk" only while a workout runs; 1.15.2: "dist" not without a trainer (no watts to work it out from)
     function tPages() as Array<String> {
         if (rr != null) { return rPages(); } // 1.15.0
-        var r = ["target", "watts"] as Array<String>, all = ["wk", "body", "stats"] as Array<String>, c = cfg["tp"];
+        var r = ["target", "watts"] as Array<String>, all = ["wk", "body", "stats", "dist"] as Array<String>, c = cfg["tp"];
         var l = c instanceof Array ? c as Array : all;
         for (var k = 0; k < l.size(); k++) {
             var x = l[k];
-            if (x instanceof String && all.indexOf(x) >= 0 && r.indexOf(x) < 0 && (!"wk".equals(x) || wk != null)) { r.add(x as String); }
+            if (x instanceof String && all.indexOf(x) >= 0 && r.indexOf(x) < 0 && (!"wk".equals(x) || wk != null) && (!"dist".equals(x) || !tnone)) { r.add(x as String); }
         }
         if (wk != null) { // 1.13.1: the SKIP page while a workout runs, after the workout page (none: after the watt page)
             var j = r.indexOf("wk") + 1, o = [] as Array<String>;
@@ -2684,7 +2684,7 @@ class Flow {
         if (w == HW_TR) {
             var u = tsum;
             if (u == null) { return null; }
-            var hn = strOf(u["wn"]), hd = 0, q = u["rr"]; // 1.15.0: a route ride: the route's name, its distance
+            var hn = strOf(u["wn"]), hd = numOf(u["d"]), q = u["rr"]; // 1.15.0: a route ride: the route's name, its distance
             if (q instanceof Dictionary) { if (hn.length() == 0) { hn = strOf((q as Dictionary)["rn"]); } hd = numOf((q as Dictionary)["d"]); }
             return ["trainer", hn, numOf(u["start"]), lt, numOf(u["t"]), hd, numOf(u["hr"]), numOf(u["maxHr"]), numOf(u["avgPw"]), numOf(u["np"]), numOf(u["kj"]), 0, 0, 0, id] as Array;
         }

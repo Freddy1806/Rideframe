@@ -373,6 +373,19 @@ class TLink {
     function s16(v, o as Number) as Number { var x = u16(v, o); return x >= 32768 ? x - 65536 : x; }
 }
 
+// 1.15.2 (the owner 28.12.: "somewhere the kilometres, for flat terrain, roughly"; js flatStep): a ride without a route: the speed a road bike
+// would have on the flat with these watts, no wind. The physics and the numbers of the phone's indoor page and of the route ride
+// (RouteRide.mc rideStep: RR_G, RR_RHO, RR_DRIVE): rider 75 kg + bike 9 kg, rolling 0.004, drag area 0.32. The bike's mass smooths it: a
+// short gap in the watts does not stop it. v = the speed (m/s) -> the speed a second later
+const TV_KG = 84.0;
+const TV_CRR = 0.004;
+const TV_CDA = 0.32;
+function flatStep(v as Float, w as Number) as Float {
+    var fr = TV_KG * RR_G * TV_CRR, fa = 0.5 * RR_RHO * TV_CDA * v * v, fp = w * RR_DRIVE / (v > 1.0 ? v : 1.0);
+    var nv = v + (fp - fr - fa) / (TV_KG * 1.04);
+    if (nv < 0.0 || (w < 1 && nv < 0.4)) { return 0.0; }
+    return nv > 30.0 ? 30.0 : nv;
+}
 // js: newRide(now, tgt) and the functions on it: target steps, one second of riding, the stats page, the summary, the upload
 class TRide {
     var st as Number = RS_RUN;
@@ -399,6 +412,8 @@ class TRide {
     var p30Sum as Number = 0;
     var np4 as Float = 0.0;
     var npN as Number = 0;
+    var spd as Float = 0.0;          // 1.15.2: a ride without a route: the speed on the flat (m/s) and the metres (roll)
+    var dst as Float = 0.0;
     var bT0 as Number = 0;         // the block since the last target change
     var bSum as Number = 0;
     var bN as Number = 0;
@@ -457,6 +472,8 @@ class TRide {
             if (sPw.size() > T_SER_MAX) { sPw = halve(sPw); sCad = halve(sCad); sHr = halve(sHr); sTgt = halve(sTgt); dt *= 2; }
         }
     }
+    // js: rideRoll(R, pw) (1.15.2): one second on the flat at pw watts: the speed and the metres (a route ride has its own: RouteRide.mc)
+    function roll(pw as Number) as Void { spd = flatStep(spd, pw); dst += spd; }
     // js: halve(R): neighbours averaged (an odd last value stays)
     function halve(x as Array<Number>) as Array<Number> {
         var y = [] as Array<Number>;
@@ -465,16 +482,17 @@ class TRide {
     }
     function avgPw() as Number { return t > 0 ? rnd(pwSum.toFloat() / t) : 0; }
     function np() as Number { return npN > 0 ? rnd(Math.pow(np4 / npN, 0.25).toFloat()) : 0; } // VERIFY: Math.pow result type (as in Fields.mc)
-    // js: rideSum(R): { "t", "avgPw", "maxPw", "np", "cad", "hr", "maxHr", "kj", "start" }
+    // js: rideSum(R): { "t", "avgPw", "maxPw", "np", "cad", "hr", "maxHr", "kj", "d", "start" }; 1.15.2: "d" = the metres on the flat (roll; a
+    // route ride: 0, its own are in "rr")
     function sum() as Dictionary {
         return { "t" => t, "avgPw" => avgPw(), "maxPw" => pwMax, "np" => np(), "cad" => cadN > 0 ? rnd(cadSum.toFloat() / cadN) : 0,
-                 "hr" => hrN > 0 ? rnd(hrSum.toFloat() / hrN) : 0, "maxHr" => hrMax, "kj" => rnd(kj), "start" => start,
+                 "hr" => hrN > 0 ? rnd(hrSum.toFloat() / hrN) : 0, "maxHr" => hrMax, "kj" => rnd(kj), "d" => rnd(dst), "start" => start,
                  "b30" => t >= 30 ? rnd(best30 / 30.0) : 0, "b60" => t >= 60 ? rnd(best60 / 60.0) : 0, "b300" => t >= 300 ? rnd(best300 / 300.0) : 0 };
     }
     // js: rideBody(R, sum, id, now): POST /api/watch/activity, a VirtualRide with power, cadence and the series
     function body(s as Dictionary, id as String, now as Number) as Dictionary {
         var d = now - start; if (d < 1) { d = 1; }
-        return { "id" => id, "type" => "VirtualRide", "start" => start, "duration" => d, "moving" => s["t"], "dist" => 0, "climb" => 0, "hr" => s["hr"], "maxHr" => s["maxHr"],
+        return { "id" => id, "type" => "VirtualRide", "start" => start, "duration" => d, "moving" => s["t"], "dist" => s["d"], "climb" => 0, "hr" => s["hr"], "maxHr" => s["maxHr"],
                  "kcal" => s["kj"], "power" => s["avgPw"], "maxPower" => s["maxPw"], "np" => s["np"], "kj" => s["kj"], "cad" => s["cad"],
                  "s" => { "dt" => dt, "pw" => sPw, "cad" => sCad, "hr" => sHr, "tgt" => sTgt } };
     }

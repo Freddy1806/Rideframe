@@ -158,7 +158,7 @@ test('1.14.5 Flow.mc fires the cues where js does; Draw.mc draws the card and th
   assert.ok(!mc.includes('cues.add(C_REST)') && !/if \(W\.hard\[i0\] && !W\.hard\[W\.i\]\) \{ cues\.add\(C_STOP\); \}/.test(mc), 'the old rest / step cues are gone');
   for (const s of ['if (F.cardOn(now)) { trCard(dc, F, S, P); return; }', 'function trCard(', 'function markTxt(', 'if (mk) { markTxt(dc, c, sy, XT, no, S, P, false); }']) assert.ok(dmc.includes(s), 'Draw.mc ' + s);
   for (const s of ['function cueDecide(', 'function cuePre(', 'function cueCard(', 'function cueStrength(', 'function cueTable(']) assert.ok(zt.includes(s), 'ZzCueTest.mc ' + s);
-  assert.equal(VERSION, '1.15.1'); assert.ok(mc.includes('const RF_VERSION = "1.15.1";')); // 1.15.0 carries 1.14.5
+  assert.equal(VERSION, '1.15.2'); assert.ok(mc.includes('const RF_VERSION = "1.15.2";')); // 1.15.0 carries 1.14.5
 });
 test('1.14.5 the strength upload carries the workout\'s name (the server titles the session); a session without a workout none; the same in Flow.mc', async () => {
   const { SESS_NAME } = await import('../js/watchflow.js');

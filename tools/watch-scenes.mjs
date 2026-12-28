@@ -2,7 +2,7 @@
 // workout name, heart rate 188, 1:23:45, 4-digit power, pace 12:34 ...), as js/watchflow.js states for js/watchscreens.js.
 // Used by tools/watch-layout.mjs (the layout check on all five watches) and tools/watch-sheets.cjs (the contact sheets).
 import { newFlow, handle, SCR, homeItems, setHist, setRoutes, setRoute, startPlan, newRec, saveOffer, END_ROWS, tsPages as tsPagesOf, setToday, recPages, lapPage, lap, FUEL_S, tPages } from '../js/watchflow.js';
-import { newLink, newRide, newWk, wkAt, wkFallback, rideSec, rideSum, wkRec, wkClose, wkTarget, rideReport, hrZones, REC_NONE } from '../js/watchtrainer.js';
+import { newLink, newRide, newWk, wkAt, wkFallback, rideSec, rideRoll, rideSum, wkRec, wkClose, wkTarget, rideReport, hrZones, REC_NONE } from '../js/watchtrainer.js';
 
 import { newProf, newRr, rrSec, rrMode, rrSum, RM_OFF } from '../js/watchroute.js';
 import { DEMO_PROFILES, DEMO_PROF_ROUTES } from '../js/watchroutedemo.js';
@@ -60,7 +60,7 @@ function nicked(st) {
 }
 function ride(o = {}) {
   const F = trainer('ready', o); const R = F.tr = newRide(NOW - 5025, 1000);
-  Object.assign(R, { t: 5025, tgt: o.tgt || 1000, step: 25, pg: o.pg ? o.pg + 1 : 0, st: 'run', pwSum: 1250 * 5025, pwMax: 1888, kj: 6281, np4: 1250 ** 4 * 10, npN: 10, cadSum: 120 * 5025, cadN: 5025, hrSum: 188 * 5025, hrN: 5025, hrMax: 199, bT0: 25, bSum: 1250 * 5000, bN: 5000 });
+  Object.assign(R, { t: 5025, tgt: o.tgt || 1000, step: 25, pg: o.pg ? o.pg + 1 : 0, st: 'run', pwSum: 1250 * 5025, pwMax: 1888, kj: 6281, np4: 1250 ** 4 * 10, npN: 10, cadSum: 120 * 5025, cadN: 5025, hrSum: 188 * 5025, hrN: 5025, hrMax: 199, bT0: 25, bSum: 1250 * 5000, bN: 5000, spd: 22.3, dst: 99990 });
   F.scr = SCR.TREC; return F;
 }
 /** 1.15.0: the route ride (js/watchroute.js), really ridden up to metre x at 185 W: id = a demo route, md = the support, pg = the page's id */
@@ -136,7 +136,7 @@ const FREE_PW = k => k % 1200 < 600 ? 1250 : 350; // a free ride: 10 min hard, 1
 function tsRide({ def = null, t = 5025, pw = def ? (k, g) => g : FREE_PW, hr = hrOf(), zones = [100, 130, 150, 165, 180, 199], name = LONG_RIDE, cad = 120 } = {}) {
   const W = def ? newWk(def) : null, R = newRide(0, W ? wkTarget(W, 0) : 1000); R.zb = hrZones(zones);
   for (let k = 1; k <= t; k++) {
-    const p = Math.max(0, Math.round(pw(k, R.tgt))), h = Math.round(hr(k, p)); rideSec(R, p, cad, h);
+    const p = Math.max(0, Math.round(pw(k, R.tgt))), h = Math.round(hr(k, p)); rideSec(R, p, cad, h); rideRoll(R, p);
     if (W) { wkRec(W, R.t, p, h, R.tgt); wkAt(W, R.t); if (W.i < W.dur.length) R.tgt = Math.max(30, Math.min(1000, wkTarget(W, R.t))); }
   }
   if (W) { W.n = name; wkClose(W); }
@@ -250,8 +250,12 @@ export const SCENES = [
   ['trec-watts-wk', 'Watt dial in a workout: 268 W, TARGET 270 W, +10 W', () => { const F = wkRide({ tgt: 270, ha: 10 }); F.tr.pg = 1; F.link.pw = 268; return { F }; }],
   ['trec-watts-max', 'Watt dial, overflow check: 1250 W ridden, TARGET 1275 W, +25 W', () => { const F = wkRide(); F.tr.pg = 1; return { F }; }],
   ['trec-watts-wk-neg', 'Watt page in a workout: offset -150 W, 3-digit', () => { const F = wkRide({ at: 3000 + 600 + 1, ea: -150, tgt: 975 }); F.tr.pg = 1; F.link.pw = 968; return { F }; }],
-  ['trec-body', 'Trainer ride: body page (free ride: page 3 of 4)', () => ({ F: ride({ pg: 1 }) })],
-  ['trec-stats', 'Trainer ride: stats page (the last)', () => ({ F: ride({ pg: 2 }) })],
+  ['trec-body', 'Trainer ride: body page (free ride: page 3 of 5)', () => ({ F: ride({ pg: 1 }) })],
+  ['trec-stats', 'Trainer ride: stats page (page 4 of 5)', () => ({ F: ride({ pg: 2 }) })],
+  ['trec-dist', 'Trainer ride: distance page, 99.99 km, 80.3 km/h, 1:23:45 (page 5 of 5)', () => ({ F: ride({ pg: 3 }) })],
+  ['trec-dist-long', 'Distance page: over 100 km', () => { const F = ride({ pg: 3 }); F.tr.dst = 288880; return { F }; }],
+  ['trec-dist-start', 'Distance page: the first second (0.00 km)', () => { const F = ride({ pg: 3 }); Object.assign(F.tr, { t: 1, spd: 0, dst: 0, pwSum: 0 }); return { F }; }],
+  ['trec-wk-dist', 'Workout: distance page (page 7 of 7)', () => ({ F: wkRide({ pg: 5 }) })],
   ['trec-nocad', 'Trainer ride: no cadence from the trainer (--)', () => ({ F: ride({ noCad: true }) })],
   ['trec-body-nocad', 'Body page: no cadence, no heart rate', () => { const F = ride({ pg: 1, noCad: true }); F.hr = 0; F.tr.hrN = 0; F.tr.hrMax = 0; return { F }; }],
   ['trec-only', 'Trainer ride: only the target page (phone config), a workout', () => { const F = wkRide(); F.cfg = { ...F.cfg, tp: [] }; return { F }; }],
@@ -282,7 +286,7 @@ export const SCENES = [
   ['trec-wk-page-easy', 'Workout page: recovery, 1:23:45 left', () => { const F = wkRide({ pg: 1, at: 3000 + 600 + 1, ea: -150, tgt: 975 }); F.wk.tot = 5025 + 3601; return { F }; }],
   ['trec-wk-page-last', 'Workout page: the last step (cool-down ramp)', () => ({ F: wkRide({ pg: 1, last: true, tgt: 1000 }) })],
   ['trec-wk-body', 'Workout: body page', () => ({ F: wkRide({ pg: 3 }) })],
-  ['trec-wk-stats', 'Workout: stats page (page 5 of 5)', () => ({ F: wkRide({ pg: 4 }) })],
+  ['trec-wk-stats', 'Workout: stats page (page 6 of 7)', () => ({ F: wkRide({ pg: 4 }) })],
   // 1.13.1: the SKIP page (pg 2 after the workout page): the step now and its time left, the SKIP pill, the next step with its watts
   ['trec-wk-skip', 'SKIP page: 30/15, 9:59 left, next Recovery spin 1125 W', () => ({ F: wkRide({ pg: 2 }) })],
   ['trec-wk-skip-long', 'SKIP page: long labels, a 1:23:45 step, 4-digit watts', () => { const F = wkRide({ pg: 2, at: 1 }); const W = F.wk; W.dur[0] = 5026; W.lab[0] = 'Very long warm-up step label'; W.lab[1] = 'Long over-under block name'; return { F }; }],

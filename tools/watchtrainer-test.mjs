@@ -137,7 +137,7 @@ test('finish: summary (time, avg / max power, NP, cadence, heart rate, kJ) and t
   assert.deepEqual([s.t, s.avgPw, s.maxPw, s.cad, s.hr, s.maxHr, s.kj], [120, 225, 250, 90, 140, 150, 27]);
   assert.ok(s.np >= 225 && s.np <= 250, `NP ${s.np}`); assert.equal(s.name, 'KICKR CORE 2 5A1F');
   const o = F.out.find(x => x.k === 'saveAct'); assert.equal(o.sum.sp, 'trainer'); assert.ok(!K.paired, 'let go after the ride');
-  const b = F.tbody; assert.equal(b.type, 'VirtualRide'); assert.deepEqual([b.moving, b.power, b.maxPower, b.kj, b.cad, b.dist, b.hr, b.maxHr], [120, 225, 250, 27, 90, 0, 140, 150]);
+  const b = F.tbody; assert.equal(b.type, 'VirtualRide'); assert.deepEqual([b.moving, b.power, b.maxPower, b.kj, b.cad, b.dist, b.hr, b.maxHr], [120, 225, 250, 27, 90, s.d, 140, 150]);
   assert.equal(b.s.dt, 10); assert.equal(b.s.pw.length, 12); assert.deepEqual(b.s.pw.slice(5, 7), [200, 250]); assert.deepEqual(new Set(b.s.tgt), new Set([100])); assert.deepEqual(b.s.cad[0], 90);
   assert.ok(JSON.stringify(b).length < 1000);
   ev(F, K, 1130, 'start'); assert.equal(F.scr, SCR.HOME); assert.equal(homeItems(F)[0], 'trainer');
@@ -314,7 +314,7 @@ test('Monkey C: Trainer.mc TWork / Flow.mc have the JavaScript\'s constants, fun
     assert.deepEqual(mcS, js.s, `the 30 / 15 at FTP ${ftp}: Trainer.mc = js`);
   }
   assert.match(tmc, /"n" => "30\/15, 3 x 13", "c" => "v", "ri" => 3, "ro" => 2/); assert.deepEqual([wkFallback(1).n, wkFallback(1).ri, wkFallback(1).ro], ['30/15, 3 x 13', 3, 2]);
-  assert.match(fmc, new RegExp(`RF_VERSION = "${VERSION.replace(/\./g, '\\.')}"`)); assert.equal(VERSION, '1.15.1');
+  assert.match(fmc, new RegExp(`RF_VERSION = "${VERSION.replace(/\./g, '\\.')}"`)); assert.equal(VERSION, '1.15.2');
 });
 
 test('27.11.2 the heart rate step: a live heart rate goes on after 2 s (1.14.1: to the ride with the choice), none waits, START skips, BACK = the trainer; stale after 15 s', () => {
@@ -335,12 +335,12 @@ import { hasCad, wkRamp, DATA_S } from '../js/watchtrainer.js';
 import { validate, compact, defaults, TRAINER_DEF, TRAINER_PAGES } from '../js/watchfields.js';
 
 test('pages: target first, 1.14.0: the watt page always second, then the config\'s (workout only while a workout runs); UP / DOWN and swipes page and wrap; a tap elsewhere = nothing (1.13.6)', () => {
-  const [F, K] = ride(); assert.deepEqual(tPages(F), ['target', 'watts', 'body', 'stats'], 'a free ride: no workout page'); assert.equal(tPage(F), 'target');
-  ev(F, K, 1010, 'down'); assert.equal(tPage(F), 'watts'); ev(F, K, 1010, 'down'); assert.equal(tPage(F), 'body'); ev(F, K, 1010, 'down'); assert.equal(tPage(F), 'stats'); ev(F, K, 1010, 'down'); assert.equal(tPage(F), 'target', 'wraps');
-  ev(F, K, 1010, 'up'); assert.equal(tPage(F), 'stats', 'UP wraps back'); ev(F, K, 1010, 'swipeDown'); assert.equal(tPage(F), 'body'); ev(F, K, 1010, 'swipeUp'); assert.equal(tPage(F), 'stats');
-  assert.equal(F.tr.tgt, 100, 'paging never changes the target'); ev(F, K, 1010, 'tap'); assert.equal(tPage(F), 'stats', '1.13.6: a tap on another page does nothing'); ev(F, K, 1010, 'swipeLeft'); assert.equal(tPage(F), 'target', 'a swipe left: the next page');
+  const [F, K] = ride(); assert.deepEqual(tPages(F), ['target', 'watts', 'body', 'stats', 'dist'], 'a free ride: no workout page'); assert.equal(tPage(F), 'target');
+  ev(F, K, 1010, 'down'); assert.equal(tPage(F), 'watts'); ev(F, K, 1010, 'down'); assert.equal(tPage(F), 'body'); ev(F, K, 1010, 'down'); assert.equal(tPage(F), 'stats'); ev(F, K, 1010, 'down'); assert.equal(tPage(F), 'dist', '1.15.2'); ev(F, K, 1010, 'down'); assert.equal(tPage(F), 'target', 'wraps');
+  ev(F, K, 1010, 'up'); assert.equal(tPage(F), 'dist', 'UP wraps back: the distance is one press away'); ev(F, K, 1010, 'up'); assert.equal(tPage(F), 'stats'); ev(F, K, 1010, 'swipeDown'); assert.equal(tPage(F), 'body'); ev(F, K, 1010, 'swipeUp'); assert.equal(tPage(F), 'stats');
+  assert.equal(F.tr.tgt, 100, 'paging never changes the target'); ev(F, K, 1010, 'tap'); assert.equal(tPage(F), 'stats', '1.13.6: a tap on another page does nothing'); ev(F, K, 1010, 'swipeLeft'); assert.equal(tPage(F), 'dist'); ev(F, K, 1010, 'swipeLeft'); assert.equal(tPage(F), 'target', 'a swipe left: the next page');
   ev(F, K, 1010, 'down', 'down', 'upHold'); assert.equal(F.tr.tgt, 105, 'held UP: + on any page'); assert.equal(tPage(F), 'body');
-  const [G, K2] = wkRide(); assert.deepEqual(tPages(G), ['target', 'watts', 'wk', 'skip', 'body', 'stats'], '1.13.1: the skip page after the workout page while a workout runs'); ev(G, K2, 1005, 'down'); assert.equal(tPage(G), 'watts');
+  const [G, K2] = wkRide(); assert.deepEqual(tPages(G), ['target', 'watts', 'wk', 'skip', 'body', 'stats', 'dist'], '1.13.1: the skip page after the workout page while a workout runs'); ev(G, K2, 1005, 'down'); assert.equal(tPage(G), 'watts');
   G.cfg = { ...G.cfg, tp: ['stats', 'wk'] }; assert.deepEqual(tPages(G), ['target', 'watts', 'stats', 'wk', 'skip'], 'the config\'s order, skip after the workout page');
   G.cfg = { ...G.cfg, tp: ['body', 'nope', 'body', 'watts', 'target'] }; assert.deepEqual(tPages(G), ['target', 'watts', 'skip', 'body'], 'unknown and doubles left out; no workout page: skip right after the watt page');
   G.cfg = { ...G.cfg, tp: [] }; assert.deepEqual(tPages(G), ['target', 'watts', 'skip'], 'a workout always has its skip page; the config cannot remove the watt page'); G.tr.pg = 0; ev(G, K2, 1005, 'down', 'down'); assert.equal(tPage(G), 'skip');
@@ -383,11 +383,11 @@ test('the workout page\'s data: kinds for the colours, ramps as [from, to], the 
   assert.equal(W.cnt[4], '1/2, SET 1/2'); assert.equal(W.cnt[10], '2/2, SET 2/2');
 });
 test('phone config: trainer pages (Target always first, not stored); validated, compact "tp"; a config without them = all', () => {
-  assert.deepEqual(Object.keys(TRAINER_PAGES), TRAINER_DEF); assert.deepEqual(defaults().trainer, { pages: ['wk', 'body', 'stats'] });
+  assert.deepEqual(Object.keys(TRAINER_PAGES), TRAINER_DEF); assert.deepEqual(defaults().trainer, { pages: ['wk', 'body', 'stats', 'dist'], v: 2 });
   const old = defaults(); delete old.trainer; const v = validate(old); assert.ok(v.cfg, v.error); assert.equal(v.cfg.trainer, undefined, 'an older phone\'s config stays as it was');
   assert.deepEqual(compact(old).tp, ['wk', 'body', 'stats']);
   for (const pages of [['stats'], [], ['body', 'wk']]) { const c = { ...defaults(), trainer: { pages } }; assert.deepEqual(validate(c).cfg.trainer.pages, pages); assert.deepEqual(compact(c).tp, pages); }
-  for (const [t, re] of [[{ pages: ['target'] }, /not a trainer page/], [{ pages: ['wk', 'wk'] }, /twice/], [{ pages: 'wk' }, /up to 3/], [{ pages: ['wk'], x: 1 }, /unknown key/], [[], /object/], [{ pages: [1] }, /not a trainer page/]])
+  for (const [t, re] of [[{ pages: ['target'] }, /not a trainer page/], [{ pages: ['wk', 'wk'] }, /twice/], [{ pages: 'wk' }, /up to 4/], [{ pages: ['wk'], v: 1 }, /trainer\.v/], [{ pages: ['wk'], x: 1 }, /unknown key/], [[], /object/], [{ pages: [1] }, /not a trainer page/]])
     assert.match(validate({ ...defaults(), trainer: t }).error || '', re, JSON.stringify(t));
 });
 test('Monkey C mirrors: the pages, the buttons, the menu rows, the cadence merge, the drawing', () => {
@@ -782,4 +782,47 @@ test('1.15.1 the account\'s names: rows, sub lines, connected, summary; the uplo
   const mc = f => readFileSync(new URL('../garmin/source/' + f, import.meta.url), 'utf8');
   assert.ok(mc('Trainer.mc').includes(`const T_SEE_S = ${SEE_S};`)); for (const f of ['js: choose(', 'js autoGo']) assert.ok(mc('Trainer.mc').includes(f), f);
   assert.ok(mc('Flow.mc').includes('js: nickOf(') && mc('Flow.mc').includes('["tr"] = link.name') && !mc('Flow.mc').includes('link.want = ""')); assert.ok(mc('Draw.mc').includes('js: tscanSub('));
+});
+
+/* ---- 1.15.2 (28.12., the owner: "somewhere the kilometres, for flat terrain, roughly"): the distance of a ride without a route. The same
+ *      numbers in garmin/tests/ZzDistanceTest.mc ---- */
+import { flatStep, rideRoll } from '../js/watchtrainer.js';
+import { step as physStep, defaultParams } from '../js/physics.js';
+import { H_D } from '../js/watchflow.js';
+const roll = (w, s, R = newRide(0, 100)) => { for (let i = 0; i < s; i++) rideRoll(R, w); return R; };
+test('1.15.2 distance: an hour at 100 / 150 / 200 / 250 W on the flat, 0 W none, the speed settles where the phone\'s physics does; a gap rolls on, then stops', () => {
+  for (const [w, kmh, m] of [[100, 26.15, 26058], [150, 30.63, 30535], [200, 34.14, 34048], [250, 37.08, 36990]]) {
+    const R = roll(w, 3600); assert.ok(Math.abs(R.spd * 3.6 - kmh) < .02, `${w} W: ${R.spd * 3.6}`); assert.ok(Math.abs(R.dst - m) < 3, `${w} W: ${R.dst} m`);
+    const p = defaultParams({ riderKg: 75, bikeKg: 9 }); let v = 0, d = 0; for (let i = 0; i < 3600; i++) { v = physStep(v, w, 0, 1, p); d += v; }
+    assert.ok(Math.abs(d - R.dst) < 1, 'the phone\'s indoor page rides the same way: ' + d);
+  }
+  const Z = roll(0, 3600); assert.deepEqual([Z.spd, Z.dst], [0, 0]);
+  const G = roll(200, 600), v0 = G.spd, d0 = G.dst; roll(0, 3, G); assert.ok(G.spd > v0 * .9, 'three seconds without data: a little slower'); roll(0, 177, G); assert.equal(G.spd, 0, '0 W for a while: it stands'); assert.ok(G.dst - d0 > 300 && G.dst - d0 < 500, `${G.dst - d0} m rolled out`);
+  assert.equal(flatStep(29.9, 100000), 30, 'never faster than 30 m/s');
+});
+test('1.15.2 distance in the flow: counts with the ride, a pause adds none, the summary, the upload and the history carry it; not without a trainer', async () => {
+  const { validateAct, toActivity } = await import('./watch-feed.mjs'), { histEntry, histSub } = await import('../js/watchflow.js');
+  const [F, K] = ride(); let t = 1005; const go = (n, w) => { for (let i = 0; i < n; i++) { t++; handle(F, 'ble', t - .5, K.data(w, 90)); handle(F, 'tick', t); } };
+  go(600, 200); const want = roll(200, 600).dst, d = F.tr.dst; assert.ok(Math.abs(d - want) < 1, `${d} / ${want}`); assert.ok(d > 5000 && d < 5700);
+  ev(F, K, t, 'start'); assert.equal(F.scr, SCR.PAUSE); assert.equal(F.tr.spd, 0); go(60, 200); assert.equal(F.tr.dst, d, 'paused: no metre'); assert.equal(F.tr.spd, 0);
+  ev(F, K, t, ['item', 0]); go(60, 200); assert.ok(F.tr.dst > d + 300, 'on again'); const all = Math.round(F.tr.dst);
+  ev(F, K, t, 'start', ['item', 1]); assert.equal(F.tsum.d, all); assert.equal(F.tbody.dist, all); assert.equal(F.tbody.climb, 0);
+  const h = histEntry(F, 'tr', F.tbody.id, 12281000); assert.equal(h[H_D], all); assert.match(histSub(h), /, 6\.\d km\|/);
+  const now = Math.round(Date.now() / 1000), v = await validateAct({ ...F.tbody, id: 'dist123456', start: now - F.tbody.duration - 60 }); assert.equal(v.error, undefined); const r = await toActivity(v); assert.equal(r.distance, all); assert.equal(r.outdoor, false);
+  const [S] = ride(); S.tnone = true; assert.ok(!tPages(S).includes('dist'), 'no trainer, no watts: no distance page');
+});
+test('1.15.2 trainer pages: Distance comes on for a config never changed, a chosen one stays; removed again it stays away; older watches do not get it', () => {
+  const D = defaults(), tr = t => validate({ ...D, trainer: t }).cfg.trainer;
+  assert.deepEqual(tr({ pages: ['wk', 'body', 'stats'] }), { pages: ['wk', 'body', 'stats', 'dist'], v: 2 }, 'the old default');
+  assert.deepEqual(tr({ pages: ['body', 'wk', 'stats'] }), { pages: ['body', 'wk', 'stats'], v: 2 }, 'another order: the rider\'s own');
+  assert.deepEqual(tr({ pages: ['wk', 'body', 'stats'], v: 2 }), { pages: ['wk', 'body', 'stats'], v: 2 }, 'taken off since then');
+  assert.deepEqual(tr(tr({ pages: ['stats'] })), { pages: ['stats'], v: 2 });
+  assert.deepEqual(compact(D, null, '1.15.2').tp, ['wk', 'body', 'stats', 'dist']); assert.deepEqual(compact(D, null, '1.15.1').tp, ['wk', 'body', 'stats']); assert.deepEqual(compact(D).tp, ['wk', 'body', 'stats']);
+});
+test('1.15.2 Monkey C mirrors: the model, its numbers, the page, the summary, the upload', () => {
+  const rd = f => readFileSync(new URL('../garmin/source/' + f, import.meta.url), 'utf8'), tmc = rd('Trainer.mc'), fmc = rd('Flow.mc'), dmc = rd('Draw.mc');
+  for (const s of ['function flatStep(v as Float, w as Number) as Float', 'const TV_KG = 84.0;', 'const TV_CRR = 0.004;', 'const TV_CDA = 0.32;', 'function roll(pw as Number) as Void', '"dist" => s["d"]', '"d" => rnd(dst)']) assert.ok(tmc.includes(s), 'Trainer.mc ' + s);
+  assert.ok(rd('RouteRide.mc').includes('const RR_RHO = 1.2;') && rd('RouteRide.mc').includes('const RR_DRIVE = 0.975;'));
+  for (const s of ['["wk", "body", "stats", "dist"]', 'else { R.roll(p); }', 'R.spd = 0.0;', 'hd = numOf(u["d"])']) assert.ok(fmc.includes(s), 'Flow.mc ' + s);
+  for (const s of ['function trDist(', 'id.equals("dist")', 'm > 0 ? "KM" : ""']) assert.ok(dmc.includes(s), 'Draw.mc ' + s);
 });

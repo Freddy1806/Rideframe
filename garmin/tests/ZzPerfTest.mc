@@ -157,6 +157,7 @@ function perfRide(logger as Logger) as Boolean {
     PerfKit.frames(PerfKit.trec("skip", false), dc, P, "trec-skip");
     PerfKit.frames(PerfKit.trec("body", false), dc, P, "trec-body");
     PerfKit.frames(PerfKit.trec("stats", false), dc, P, "trec-stats");
+    PerfKit.frames(PerfKit.trec("dist", false), dc, P, "trec-dist");
     // an outdoor ride's data page (the ride's first page after a few samples)
     var D = PerfKit.flow(); D.handle(E_ITEM, now, D.homeItems().indexOf("ride"));
     for (var k = 0; k < 5 && D.scr != S_REC; k++) { D.handle(E_START, now, null); }

@@ -88,9 +88,9 @@ let fails = 0; const ok = (c, m) => { console.log(`${c ? '✓' : '✗'} ${m}`); 
     // 4. swim
     await back(); await P.click('[data-act="swim"]'); ok((await cards())[0] === 'time,swDist,pace100,lengths', 'swim: lengths, distance, pace /100 m'); await P.click('#wcOpts'); await P.click('[data-pool="50"]'); await back(); await back();
     // 5. the trainer: Target first and fixed, the others delete and move
-    await P.click('[data-act="trainer"]'); ok((await cards()).join() === 'target,wk,body,stats', 'trainer: Target, Workout, Body, Stats');
-    ok(await P.isDisabled('#wcDel'), 'Target cannot be deleted'); await toCard(3); await P.click('#wcDel'); await toCard(2); await P.click('[data-mv="-1"]'); ok((await cards()).join() === 'target,body,wk', 'stats deleted, body moved up');
-    await saved(); ok(JSON.stringify((await api('GET', '/api/watch/config', null, token)).config.trainer) === '{"pages":["body","wk"]}', 'trainer: the server has the pages in order'); await noSide('trainer');
+    await P.click('[data-act="trainer"]'); ok((await cards()).join() === 'target,wk,body,stats,dist', 'trainer: Target, Workout, Body, Stats, Distance');
+    ok(await P.isDisabled('#wcDel'), 'Target cannot be deleted'); await toCard(4); await P.click('#wcDel'); await toCard(3); await P.click('#wcDel'); await toCard(2); await P.click('[data-mv="-1"]'); ok((await cards()).join() === 'target,body,wk', 'distance and stats deleted, body moved up');
+    await saved(); ok(JSON.stringify((await api('GET', '/api/watch/config', null, token)).config.trainer) === '{"pages":["body","wk"],"v":2}', 'trainer: the server has the pages in order'); await noSide('trainer');
     await toCard(3); await P.click('#wcAdd'); await P.click('#wcPick [data-f="stats"]'); ok((await cards()).join() === 'target,body,wk,stats', '+ adds a removed one back'); await back();
     // 6. strength: a workout with a custom exercise
     await P.click('[data-act="kraft"]'); await P.click('#wcNewW'); await P.waitForSelector('#wcWork'); await P.fill('#wcWName', 'Push day heavy');

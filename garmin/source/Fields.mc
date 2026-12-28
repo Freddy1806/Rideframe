@@ -96,7 +96,7 @@ module Fields {
             "swim" => { "p" => [["time", "swDist", "pace100", "lengths"], ["restT", "hr", "strokeRate", "clock"]], "vib" => 1, "pool" => POOL_DEF },
             "more" => [["Walk", "Walk"], ["Hike", "Hike"], ["Yoga", "Yoga"], ["Workout", "Workout"]],
             "w" => [],
-            "tp" => ["wk", "body", "stats"]  // 28.11.: the trainer's pages after the target page (js TRAINER_DEF)
+            "tp" => ["wk", "body", "stats", "dist"]  // 28.11.: the trainer's pages after the target page (js TRAINER_DEF); 1.15.2: "dist"
         } as Dictionary;
     }
 

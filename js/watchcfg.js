@@ -9,7 +9,7 @@ import { account } from './account.js';
 import { CATALOG } from './kraftlib.js';
 import { STRAVA } from './sports.js';
 import { MODES, icon } from './theme.js';
-import { FIELDS, MORE, TOP, LIM, LAYS, MAX_PAGES, MAX_WORKOUTS, MAX_ITEMS, TRAINER_PAGES, TRAINER_DEF, GROUPS, OPTS, NUMS, FUEL_DEF, POOL_DEF, isWidget, defaults, validate, labelOf, rectOf } from './watchfields.js';
+import { FIELDS, MORE, TOP, LIM, LAYS, MAX_PAGES, MAX_WORKOUTS, MAX_ITEMS, TRAINER_PAGES, TRAINER_DEF, TRAINER_V, GROUPS, OPTS, NUMS, FUEL_DEF, POOL_DEF, isWidget, defaults, validate, labelOf, rectOf } from './watchfields.js';
 import { Dc, EDGE } from './watchdc.js';
 import { dataPage, palette, recRing, pageDots, bigRows, screen } from './watchscreens.js';
 import { edgePage, edgePalette, rectRows } from './edgescreens.js';
@@ -173,8 +173,8 @@ function scrView(body, d, a, hx) {
     const r = cv.getBoundingClientRect(), k = cellAt(kind, L[i].f, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height); if (k >= 0) valueSheet(d, a, i, k); });
   const add = $('#wcAdd', body); if (add) add.onclick = () => tr ? trAdd() : addScreen(d, a);
   body.querySelectorAll('[data-lay]').forEach(b => b.onclick = () => { relay(d, a, own(d, a)[cur], +b.dataset.lay); changed(); draw(); });
-  body.querySelectorAll('[data-mv]').forEach(b => b.onclick = () => { const l = tr ? trOn() : own(d, a), j = tr ? cur - 1 : cur, k = j + +b.dataset.mv; [l[j], l[k]] = [l[k], l[j]]; if (tr) C.trainer = { pages: l }; cur += +b.dataset.mv; changed(); draw(); });
-  const del = $('#wcDel', body); if (del) del.onclick = () => { if (tr) C.trainer = { pages: trOn().filter((x, i) => i !== cur - 1) }; else own(d, a).splice(cur, 1); cur = Math.max(0, cur - 1); changed(); draw(); };
+  body.querySelectorAll('[data-mv]').forEach(b => b.onclick = () => { const l = tr ? trOn() : own(d, a), j = tr ? cur - 1 : cur, k = j + +b.dataset.mv; [l[j], l[k]] = [l[k], l[j]]; if (tr) C.trainer = { pages: l, v: TRAINER_V }; cur += +b.dataset.mv; changed(); draw(); });
+  const del = $('#wcDel', body); if (del) del.onclick = () => { if (tr) C.trainer = { pages: trOn().filter((x, i) => i !== cur - 1), v: TRAINER_V }; else own(d, a).splice(cur, 1); cur = Math.max(0, cur - 1); changed(); draw(); };
   const op = $('#wcOpts', body); if (op) op.onclick = () => go({ v: 'opts', d, a });
   const spb = $('#wcSports', body); if (spb) spb.onclick = () => go({ v: 'more' });
 }
@@ -185,7 +185,7 @@ function addScreen(d, a) {
   l.push(sc); relay(d, a, sc, last ? Math.min(last.lay, 4) : 4); cur = l.length - 1; changed(); draw();
 }
 function trAdd() { const off = TRAINER_DEF.filter(k => !trOn().includes(k)); if (!off.length) return;
-  pickSheet('Add a screen', off.map(k => [k, TRAINER_PAGES[k][0], '']), null, k => { C.trainer = { pages: [...trOn(), k] }; cur = trOn().length; changed(); draw(); }); }
+  pickSheet('Add a screen', off.map(k => [k, TRAINER_PAGES[k][0], '']), null, k => { C.trainer = { pages: [...trOn(), k], v: TRAINER_V }; cur = trOn().length; changed(); draw(); }); }
 /** draws screen sc (i of n) of activity a into canvas cv the way device d does */
 function paint(cv, d, a, sc, i, n) {
   const D = DEVS[d], E = EDGE[D.dev], W = E ? E.W : 260, H = E ? E.H : 260, dpr = Math.min(3, window.devicePixelRatio || 1);

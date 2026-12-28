@@ -237,7 +237,7 @@ export function cpm(L, v, now) {
 export const SER_DT = 10, SER_MAX = 240;
 export function newRide(now, tgt) {
   return { st: 'run', start: Math.round(now), ts: Math.floor(now), t: 0, tgt: clamp(tgt || W_START, W_MIN, W_MAX), step: STEPS[0], pg: 0, wq: -1, wqT: 0, lapN: 0,
-    pwSum: 0, pwMax: 0, cadSum: 0, cadN: 0, hrSum: 0, hrN: 0, hrMax: 0, kj: 0, p30: [], np4: 0, npN: 0, bT0: 0, bSum: 0, bN: 0,
+    pwSum: 0, pwMax: 0, cadSum: 0, cadN: 0, hrSum: 0, hrN: 0, hrMax: 0, kj: 0, p30: [], np4: 0, npN: 0, bT0: 0, bSum: 0, bN: 0, spd: 0, dst: 0,
     dt: SER_DT, s: { pw: [], cad: [], hr: [], tgt: [] }, a: { pw: 0, cad: 0, hr: 0, tgt: 0, n: 0 },
     bw: new Array(BEST_N).fill(0), bwI: 0, b30: 0, b60: 0, b300: 0, best30: 0, best60: 0, best300: 0, zb: null, zs: [0, 0, 0, 0, 0] };
 }
@@ -277,20 +277,33 @@ export function rideSec(R, pw, cad, hr) {
   const a = R.a; a.pw += pw; a.cad += cad; a.hr += hr; a.tgt += R.tgt; a.n++;
   if (a.n >= R.dt) { for (const k of ['pw', 'cad', 'hr', 'tgt']) { R.s[k].push(Math.round(a[k] / a.n)); a[k] = 0; } a.n = 0; if (R.s.pw.length > SER_MAX) halve(R); }
 }
+/** 1.15.2 (the owner 28.12.: "somewhere the kilometres, for flat terrain, roughly"): a ride without a route: the speed a road bike would have on
+ *  the flat with these watts, no wind. The physics and the numbers of the phone's indoor page (js/physics.js step, defaultParams) and of the
+ *  route ride (js/ebike.js rideStep): rider 75 kg + bike 9 kg, rolling 0.004, drag area 0.32, air 1.2, drivetrain 0.975. The bike's mass
+ *  smooths it: a short gap in the watts does not stop it. v = the speed (m/s) -> the speed a second later */
+export const TV_KG = 84, TV_CRR = .004, TV_CDA = .32, TV_G = 9.81, TV_RHO = 1.2, TV_DRIVE = .975;
+export function flatStep(v, w) {
+  const fr = TV_KG * TV_G * TV_CRR, fa = .5 * TV_RHO * TV_CDA * v * v, fp = w * TV_DRIVE / (v > 1 ? v : 1);
+  const nv = v + (fp - fr - fa) / (TV_KG * 1.04);
+  if (nv < 0 || (w < 1 && nv < .4)) return 0;
+  return nv > 30 ? 30 : nv;
+}
+/** one second on the flat at pw watts: the speed R.spd (m/s) and the metres R.dst (a route ride has its own: js/watchroute.js) */
+export function rideRoll(R, pw) { R.spd = flatStep(R.spd, pw); R.dst += R.spd; }
 /** the series is full: neighbours averaged (an odd last value stays), dt doubles */
 function halve(R) {
   for (const k of ['pw', 'cad', 'hr', 'tgt']) { const x = R.s[k], y = []; for (let i = 0; i < x.length; i += 2) y.push(i + 1 < x.length ? Math.round((x[i] + x[i + 1]) / 2) : x[i]); R.s[k] = y; }
   R.dt *= 2;
 }
-/** the summary: time, avg / max power, NP, avg cadence, avg / max heart rate, kJ */
+/** the summary: time, avg / max power, NP, avg cadence, avg / max heart rate, kJ, 1.15.2: d = the metres on the flat (rideRoll; a route ride: 0, its own are in rr) */
 export function rideSum(R) {
   return { t: R.t, avgPw: R.t ? Math.round(R.pwSum / R.t) : 0, maxPw: R.pwMax, np: R.npN ? Math.round(Math.pow(R.np4 / R.npN, .25)) : 0, cad: R.cadN ? Math.round(R.cadSum / R.cadN) : 0,
-    hr: R.hrN ? Math.round(R.hrSum / R.hrN) : 0, maxHr: R.hrMax, kj: Math.round(R.kj), start: R.start,
+    hr: R.hrN ? Math.round(R.hrSum / R.hrN) : 0, maxHr: R.hrMax, kj: Math.round(R.kj), d: Math.round(R.dst), start: R.start,
     b30: R.t >= 30 ? Math.round(R.best30 / 30) : 0, b60: R.t >= 60 ? Math.round(R.best60 / 60) : 0, b300: R.t >= 300 ? Math.round(R.best300 / 300) : 0 };
 }
 /** POST /api/watch/activity for the ride (tools/watch-feed.mjs validateAct): a VirtualRide with power, cadence and the series */
 export function rideBody(R, sum, id, now) {
-  return { id, type: 'VirtualRide', start: R.start, duration: Math.max(1, Math.round(now - R.start)), moving: sum.t, dist: 0, climb: 0, hr: sum.hr, maxHr: sum.maxHr, kcal: sum.kj,
+  return { id, type: 'VirtualRide', start: R.start, duration: Math.max(1, Math.round(now - R.start)), moving: sum.t, dist: sum.d, climb: 0, hr: sum.hr, maxHr: sum.maxHr, kcal: sum.kj,
     power: sum.avgPw, maxPower: sum.maxPw, np: sum.np, kj: sum.kj, cad: sum.cad, s: { dt: R.dt, pw: R.s.pw.slice(), cad: R.s.cad.slice(), hr: R.s.hr.slice(), tgt: R.s.tgt.slice() } };
 }
 

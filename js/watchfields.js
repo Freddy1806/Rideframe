@@ -65,11 +65,15 @@ export const TOP = [['bench', 'Bench press', 'w'], ['incline', 'Incline bench pr
 
 /** 28.11.: the indoor trainer's pages after the target page (always first, the overview: time left in the step, target and actual watts,
  *  cadence, heart rate): id -> [name, the rider's question it answers]. The config keeps the ones switched on, in their order
- *  ({ trainer: { pages: [...] } }, the watch's compact form "tp"); a config without it (an older phone or server) = all three. */
+ *  ({ trainer: { pages: [...] } }, the watch's compact form "tp"); a config without it (an older phone or server) = all of them.
+ *  1.15.2: 'dist'. v: 2 = saved since then. Without it the pages are from before: exactly the old three = never changed, so Distance comes
+ *  on at the end; any other choice stays as it is (Distance can be added in the editor). */
 export const TRAINER_PAGES = { wk: ['Workout', 'Where am I in the workout, what comes next, how long is left? (only while a workout runs)'],
   body: ['Body', 'How is my body doing: heart rate big, its average and max, cadence, average power, kJ, ride time'],
-  stats: ['Stats', 'How did this block and the whole ride go: time and average at this target, ride averages, max, NP'] };
-export const TRAINER_DEF = ['wk', 'body', 'stats'];
+  stats: ['Stats', 'How did this block and the whole ride go: time and average at this target, ride averages, max, NP'],
+  dist: ['Distance', 'How far have I ridden: kilometres big, speed, average power, ride time (on the flat, worked out from the power)'] };
+export const TRAINER_DEF = ['wk', 'body', 'stats', 'dist'], TRAINER_V = 2;
+const TRAINER_OLD = 'wk,body,stats';
 const scr = l => l.map(f => ({ lay: f.length, f: f.slice() }));
 const MAP = ['map'];
 /** 1.12. (the owner: big numbers, at most 4-5 values a page): the outdoor ride's pages. 1 main: ride time in the header, 3 s power big,
@@ -87,7 +91,7 @@ export function defaults() {
     ride: { scr: scr([...RIDE_PAGES, MAP]), ...o, autoPause: true, ...FUEL_DEF },
     swim: { scr: scr([['time', 'swDist', 'pace100', 'lengths'], ['restT', 'hr', 'strokeRate', 'clock']]), vibrate: true, pool: POOL_DEF },
     other: { scr: scr([['hr', 'time', 'clock', 'kcal']]), vibrate: true } },
-    more: ['Walk', 'Hike', 'Yoga', 'Workout'], workouts: [], trainer: { pages: TRAINER_DEF.slice() } };
+    more: ['Walk', 'Hike', 'Yoga', 'Workout'], workouts: [], trainer: { pages: TRAINER_DEF.slice(), v: TRAINER_V } };
 }
 
 /* ---- the strict check: everything the phone may PUT, nothing else ---- */
@@ -168,11 +172,12 @@ export function validate(c) {
           return { ex: it.ex, sets: int(it.sets, LIM.sets, v + '.sets'), reps: int(it.reps, LIM.reps, v + '.reps'), kg: int(it.kg, LIM.kg, v + '.kg', .25), rest: int(it.rest, LIM.rest, v + '.rest', 5) }; }) }; });
     }
     if (c.trainer !== undefined) { // 28.11.: the trainer's pages, on and in order (none = only the target page)
-      if (!isObj(c.trainer)) throw new Error('trainer: an object.'); keysOk(c.trainer, ['pages'], 'trainer');
+      if (!isObj(c.trainer)) throw new Error('trainer: an object.'); keysOk(c.trainer, ['pages', 'v'], 'trainer');
+      const tv = c.trainer.v; if (tv !== undefined && tv !== TRAINER_V) throw new Error(`trainer.v: ${TRAINER_V}.`);
       const p = c.trainer.pages; if (!Array.isArray(p) || p.length > TRAINER_DEF.length) throw new Error(`trainer.pages: up to ${TRAINER_DEF.length} pages.`);
       for (const x of p) if (typeof x !== 'string' || !TRAINER_DEF.includes(x)) throw new Error(`trainer.pages: "${String(x).slice(0, 20)}" is not a trainer page.`);
       if (new Set(p).size !== p.length) throw new Error('trainer.pages: a page twice.');
-      out.trainer = { pages: p.slice() };
+      out.trainer = { pages: tv === undefined && p.join() === TRAINER_OLD ? TRAINER_DEF.slice() : p.slice(), v: TRAINER_V }; // 1.15.2: never changed: with Distance
     }
     if (JSON.stringify(out).length > MAX_BYTES) throw new Error('Config too large.');
     return { cfg: out };
@@ -185,6 +190,8 @@ export function validate(c) {
 export const LAY_VER = [1, 13, 0];
 /** 1.15.1: from this version on the watch knows the trainers' names ("tn") and may send the trainer it used ("tr" of an activity) */
 export const TN_VER = [1, 15, 1];
+/** 1.15.2: from this version on the watch has the trainer's Distance page ("dist" in "tp") */
+export const KM_VER = [1, 15, 2];
 export function watchKnows(ver, min = LAY_VER) {
   const m = /^(\d{1,3})\.(\d{1,3})(?:\.(\d{1,3}))?$/.exec(String(ver ?? '').trim()); if (!m) return false;
   const v = [+m[1], +m[2], +(m[3] || 0)]; if (v[0] >= 20) return false; // 27.11.7 & co.: the date versions before 1.12
@@ -213,7 +220,7 @@ export function compact(cfg, names = null, ver = null, tn = null) {
   const sp = k => { const s = S[k]; return { p: pg(k), map: mp(k), seg: b(s.segWarn), pause: b(s.autoPause), vib: b(s.vibrate) }; }; // 1.13.4: no "lap" (no auto lap)
   return { v: 1, run: sp('run'), ride: { ...sp('ride'), dr: S.ride.drink ?? FUEL_DEF.drink, ea: S.ride.eat ?? FUEL_DEF.eat }, other: { p: pg('other'), ...(nw ? { map: mp('other'), vib: b(S.other.vibrate) } : {}) },
     ...(nw ? { swim: { p: pg('swim'), vib: b(S.swim.vibrate), pool: S.swim.pool ?? POOL_DEF } } : {}),
-    more: c.more.map(t => [t, labelOf(t)]), tp: (c.trainer ? c.trainer.pages : TRAINER_DEF).slice(), ...(tn && watchKnows(ver, TN_VER) ? { tn } : {}),
+    more: c.more.map(t => [t, labelOf(t)]), tp: (c.trainer ? c.trainer.pages : TRAINER_DEF).filter(x => x !== 'dist' || watchKnows(ver, KM_VER)), ...(tn && watchKnows(ver, TN_VER) ? { tn } : {}),
     w: c.workouts.filter(w => w.items.length).map(w => ({ id: w.id, n: w.name, it: w.items.map(i => names ? [i.ex, i.sets, i.reps, i.kg, i.rest, names(i.ex)] : [i.ex, i.sets, i.reps, i.kg, i.rest]) })) };
 }
 /** 1.12.2: the screens of a rectangular device (an Edge): its own, else the watch's laid out again (a 6 stays 6, the map stays a map) */
@@ -223,7 +230,7 @@ export const rectOf = s => s.rect || s.scr.map(x => ({ lay: x.lay, f: x.f.slice(
 const two = n => String(n).padStart(2, '0');
 export const hms = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return (h ? h + ':' + two(m) : m) + ':' + two(s % 60); };
 const pace = (sec, m) => !(m > 5) || !(sec > 0) || sec / m * 1000 > 3600 ? '--:--' : (x => Math.floor(x / 60) + ':' + two(x % 60))(Math.round(sec / m * 1000));
-const km = m => (m / 1000).toFixed(m < 100000 ? 2 : 1);
+export const km = m => (m / 1000).toFixed(m < 100000 ? 2 : 1);
 export const ZONES = [.6, .7, .8, .9]; // of the max heart rate: below 60 % zone 1 … above 90 % zone 5
 export const zoneOf = (hr, max = 190) => hr > 0 ? 1 + ZONES.filter(z => hr >= z * max).length : 0;
 /** 1.12.: the next fuel reminder, "Drink in 6 min" / "Eat in 21 min" (the sooner one; both at once: eat), "--" when both are off.

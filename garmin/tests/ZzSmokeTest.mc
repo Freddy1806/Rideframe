@@ -182,7 +182,7 @@ function smokeWalkWorkout(logger as Logger) as Boolean { // 2b. trainer workout 
     SmokeKit.smokeTrainer(U, dc, P, seen, un);
     Test.assertMessage(U.scr == S_THR && U.tw == tw0, "the trainer ready: the heart rate step, the choice kept through the scan");
     SmokeKit.smokeEv(U, dc, P, seen, E_START, un, null);                        // no heart rate: SKIP, the ride
-    Test.assertMessage(U.scr == S_TREC && U.wk != null && U.tPages().size() == 6, "a workout ride with six pages (1.13.1: SKIP after the workout page; 1.14.0: the watt page second)");
+    Test.assertMessage(U.scr == S_TREC && U.wk != null && U.tPages().size() == 7, "a workout ride with seven pages (1.13.1: SKIP after the workout page; 1.14.0: the watt page second; 1.15.2: distance last)");
     // 1.14.0: the counters of the built-in 3 x 13 x 30/15 (js tools/watchtrainer-test.mjs "1.14.0 counters")
     var CW = U.wk as TWork;
     Test.assertMessage(CW.count().equals("STEP 1/11") && CW.topN == 11, "the warm-up: STEP 1/11 (" + CW.count() + ")");

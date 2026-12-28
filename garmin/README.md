@@ -577,6 +577,22 @@ becoming a second session.
 4. **After a real crash**: the start menu's first row (`crash? @mm:ss mem used/total k 1.13.4` or `closed @…`), and the
    simulator / `CIQ_LOG.YML` (GARMIN/APPS/LOGS on the watch) for the VM error and its line.
 
+## 1.15.2: the kilometres of an indoor ride
+
+A trainer ride without a route (free ride, workout) now has a distance: `flatStep` / `TRide.roll` (`Trainer.mc`, = `js/watchtrainer.js`),
+once a second while the ride runs, the speed a road bike would have on the flat with these watts, no wind. It is an estimate: rider 75 kg (the
+watch does not know the account's weight; on the flat it hardly matters) + bike 9 kg, rolling 0.004, drag area 0.32, air 1.2, drivetrain
+0.975: the physics of the phone's indoor page (`js/physics.js`) and of the route ride. An hour at 100 / 150 / 200 / 250 W: 26.1 / 30.5 / 34.0 /
+37.0 km. With 0 W the bike rolls out (about 2 minutes, 400 m from 34 km/h); a pause stops it at once. A route ride keeps its own distance.
+
+**Shown:** the page `dist` (`trDist`): ride time, the kilometres big, km/h and average watts; the last page, so one UP from the target page.
+Not without a trainer (Skip). The summary's first page has KM between AVG W and KJ, the history the kilometres. Upload: `dist` (metres).
+
+**Phone's editor:** `dist` in the trainer's pages (`TRAINER_PAGES`). A stored config from before (no `trainer.v`) with exactly the old three
+pages gets it at the end; one the rider changed stays as it is. The config sends it from `v=1.15.2` on (`KM_VER`). The FIT file is unchanged.
+
+Tests: `tools/watchtrainer-test.mjs` ("1.15.2"), `tests/ZzDistanceTest.mc`.
+
 ## 1.15.1: more than one trainer in the room, the trainers' names
 
 The watch connected to the trainer used last as soon as it saw it, also when the laptop was riding on it and the watch was meant for a

@@ -7,7 +7,7 @@ import { SCR, HOME, MENU, curEx, setNo, restLeft, clock, homeItems, homeTop, lis
   pausedTime, HOME_FIT, SET_LAB, VERSION, nickOf, loading, rides, hrOn, tPages, tsPages, dragRow, tCats, catOf, catName, tRows,
   homeLabel, homeSub, todayOf, dayLab, daySub, SET_ROW, lapView, spwOn, tSub, pcalShown, histSub, histLab, histWhen, H_K, H_N, H_LT, H_T, H_D, H_HR, H_HX, H_PW, H_NP, H_KC, H_LAPS, H_SETS, H_UP, AREAS, AREA_Q, wheelVals, wheelAt, wheelTitle, GROUPS, PG_RECENT, RECENT_LAB, rowsOf, T_ROUTE, T_RT, tSkipOn, RC_LABS, roundCard, cardOn, markOn, RK_WORK, RK_LAST } from './watchflow.js';
 import { RM_OFF, RM_AUTO, rrName, rrLeft, rrUpLeft, rrPct, rrNeed, rrEmpty, profCols } from './watchroute.js'; // 1.15.0: the route ride
-import { FIELDS, fieldText, labelOf, isWidget } from './watchfields.js';
+import { FIELDS, fieldText, km as kmField, labelOf, isWidget } from './watchfields.js';
 import { shown, live as tLive, hasCad, wkLeft, wkTotLeft, wkShown, wkNextW, wkAdj, wkRamp, wkPlat, newWk, REC_NONE, calOn, wkPos, wkCount, wkLastRep, WK_COOL } from './watchtrainer.js';
 import { groupOf } from './sports.js';
 
@@ -968,7 +968,7 @@ function drawHdet(dc, F, S, P) {
   const v = [hr, '', ''], l = ['AVG HR', '', ''];
   if (k === 'run') { v[0] = kmTxt(e[H_D]); l[0] = 'KM'; v[1] = pace(e[H_T], e[H_D]); l[1] = '/KM'; v[2] = hr; l[2] = 'AVG HR'; }
   else if (k === 'ride') { v[0] = kmTxt(e[H_D]); l[0] = 'KM'; v[1] = String(e[H_PW]); l[1] = 'AVG W'; v[2] = hr; l[2] = 'AVG HR'; }
-  else if (k === 'trainer' && e[H_D] > 0) { v[0] = kmTxt(e[H_D]); l[0] = 'KM'; v[1] = String(e[H_PW]); l[1] = 'AVG W'; v[2] = hr; l[2] = 'AVG HR'; } // 1.15.0: a route ride
+  else if (k === 'trainer' && e[H_D] > 0) { v[0] = kmTxt(e[H_D]); l[0] = 'KM'; v[1] = String(e[H_PW]); l[1] = 'AVG W'; v[2] = hr; l[2] = 'AVG HR'; } // 1.15.0: a route ride; 1.15.2: every ride with power
   else if (k === 'trainer') { v[0] = String(e[H_PW]); l[0] = 'AVG W'; v[1] = e[H_NP] > 0 ? String(e[H_NP]) : '--'; l[1] = 'NP'; v[2] = hr; l[2] = 'AVG HR'; }
   else if (k === 'kraft') { v[0] = String(e[H_SETS]); l[0] = 'SETS'; v[1] = String(e[H_LAPS]); l[1] = 'EXERCISES'; v[2] = hr; l[2] = 'AVG HR'; }
   else { v[1] = e[H_HX] > 0 ? String(e[H_HX]) : '--'; l[1] = 'MAX HR'; v[2] = String(e[H_KC]); l[2] = 'KCAL'; }
@@ -1048,6 +1048,7 @@ function drawTRec(dc, F, S, P, now, ui) {
   else if (id === 'skip' && F.wk) trSkip(dc, F, S, P);
   else if (id === 'body') trBody(dc, F, S, P, now);
   else if (id === 'stats') trStats(dc, S, P, R, F.rr);
+  else if (id === 'dist') trDist(dc, S, P, R); // 1.15.2
   else if (id === 'route') trRoute(dc, F, S, P, now); // 1.15.0
   else if (id === 'prof') trProf(dc, F, S, P);
   else if (id === 'supp') trSupp(dc, F, S, P);
@@ -1345,6 +1346,30 @@ function trBody(dc, F, S, P, now) {
   txt(dc, hx, hy, hf, h, P.fg);
   heart(dc, hx - dc.getTextWidthInPixels(h, hf) / 2 - G - hs * .7, hy, hs, F.hr > 0 ? P.hr : P.dim);
 }
+// 1.15.2 (the owner 28.12.: "somewhere the kilometres"): the distance page: the ride's time, the kilometres big (on the flat, from the power:
+// js/watchtrainer.js rideRoll), the speed and the average power below
+function trDist(dc, S, P, R) {
+  const c = S / 2, G = gap(S);
+  const ct = clock(R.t), tf = fontIn(dc, ct, [NMI, ME, SM, XT], T(S * .44), S * .1), ty = S * .15 > up(dc, tf) + S * .085 ? S * .15 : up(dc, tf) + S * .085;
+  put(dc, c, ty, tf, ct, S, P.fg, false, R0);
+  const ly = below(dc, ty + dn(dc, tf, '0'), XT, 0); put(dc, c, ly, XT, 'RIDE TIME|TIME', S, P.lbl, false, R0);
+  // the row at the bottom: the largest font whose numbers and labels fit the circle
+  const v = [(R.spd * 3.6).toFixed(1), '', String(avgPw(R))], fs = [ME, SM, XT]; let l = ['KM/H', '', 'AVG W'], vf = XT, vy = 0, vl = 0, dx = -1;
+  for (let pass = 0; pass < 2 && dx < 0; pass++) {
+    if (pass === 1) l = ['KM/H', '', 'W'];
+    for (let i = 0; i < fs.length && dx < 0; i++) {
+      vf = fs[i]; vy = S * .7; vl = below(dc, vy + dn(dc, vf, '0'), XT, 0);
+      if (vl + dn(dc, XT, 'G') > S * .9) { vy = vy - (vl + dn(dc, XT, 'G') - S * .9); vl = below(dc, vy + dn(dc, vf, '0'), XT, 0); }
+      dx = colDx(dc, S, v, l, vf, vy, vl, S * .03);
+    }
+  }
+  if (dx < 0) dx = S * .2;
+  for (let j = 0; j < 3; j += 2) { txt(dc, c + (j - 1) * dx, vy, vf, v[j], P.fg); txt(dc, c + (j - 1) * dx, vl, XT, l[j], P.lbl); }
+  // KM above the row, the kilometres big between
+  const uy = above(dc, vy - up(dc, vf) - G, XT, 'K', S); put(dc, c, uy, XT, 'KM', S, P.lbl, false, R0);
+  const top = ly + dn(dc, XT, 'T') + G, bt = uy - up(dc, XT) - G, h = kmField(R.dst), hf = numIn(dc, [h], [NTH, NHO, NME, NMI], [T(S * .8)], [c], top, bt, R0);
+  txt(dc, c, numY(dc, hf, top, bt), hf, h, P.fg);
+}
 /* ---- 1.15.0: the route ride's pages (js/watchroute.js, F.rr) ---- */
 const rkTxt = m => (m / 1000).toFixed(1);
 /** a number with its sign and unit beside it (the number fonts have no + and no %): the sign left, the unit right, the number centred on c */
@@ -1511,14 +1536,15 @@ function tsRoute(dc, S, P, s, last) {
   if (eb.length > 0 && y2 + dn(dc, XT, 'G') <= bot) put(dc, c, y2, XT, eb, S, P.fg, false, R0);
 }
 /** 1. what did I do: SAVED, the workout's name (or Free ride), the ride's time big, how much of the workout was done (all: green), average
- *  power and kJ. Where it does not fit: the numbers' font shrinks, then the time's, then the name goes */
+ *  power, 1.15.2: the kilometres (a route ride has them on its own page) and kJ. Where it does not fit: the numbers' font shrinks, then the
+ *  time's, then the name goes */
 function tsOver(dc, S, P, s, last) {
   const c = S / 2, bot = last ? tsDone(dc, S, P) : S * .9, ct = clock(s.t), wk = s.wt > 0, nm = wk ? s.wn : (s.rr ? s.rr.rn : 'Free ride');
   const sf = byInk(dc, [SM, XT], S * .1), sy = S * .15 > up(dc, sf) + S * .1 ? S * .15 : up(dc, sf) + S * .1; put(dc, c, sy, sf, s.rr ? 'RIDE' : 'SAVED', S, P.acc, false, R0); // 1.15.0: a route ride's first page says SAVED
   let ln = '', lc = P.good;
   if (wk && s.ivN > 0) { const a = s.ivD + '/' + s.ivN; ln = (s.uS ? a + ' INTERVALS, ' + s.uD + '/' + s.uN + ' SETS|' : '') + a + ' INTERVALS|' + a; lc = s.ivD >= s.ivN ? P.good : P.acc; }
   else if (wk) { const p = Math.round(100 * s.wd / s.wt); ln = p + '% OF THE WORKOUT|' + p + '%'; lc = p >= 100 ? P.good : P.acc; }
-  const v = [String(s.avgPw), '', String(s.kj)], l = ['AVG W', '', 'KJ'], FS3 = [[NME, ME, SM, XT], [ME, SM, XT], [SM, XT]];
+  const m = s.rr ? 0 : s.d, v = [String(s.avgPw), m > 0 ? kmTxt(m) : '', String(s.kj)], l = ['AVG W', m > 0 ? 'KM' : '', 'KJ'], FS3 = [[NME, ME, SM, XT], [ME, SM, XT], [SM, XT]];
   for (let q = 0; q < 9; q++) {
     const lvl = T(q / 3), fs = FS3[q % 3], nmOn = lvl < 2, nf = byInk(dc, [SM, XT], S * .1), ny = below(dc, sy + dn(dc, sf, 'S'), nf, 0);
     const nb = nmOn ? ny + dn(dc, nf, nm) : sy + dn(dc, sf, 'S'), tf = topFont(dc, ct, lvl < 1 ? [NME, NMI, ME] : [NMI, ME, SM], T(S * .8), lvl < 1 ? S * .2 : S * .13, nb, S * .4);

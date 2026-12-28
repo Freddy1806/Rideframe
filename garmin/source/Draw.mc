@@ -1346,6 +1346,7 @@ module Draw {
         else if (id.equals("skip") && F.wk != null) { trSkip(dc, F, S, P); }
         else if (id.equals("body")) { trBody(dc, F, S, P, now); }
         else if (id.equals("stats")) { trStats(dc, S, P, R, F.rr); }
+        else if (id.equals("dist")) { trDist(dc, S, P, R); } // 1.15.2
         else if (id.equals("route")) { trRoute(dc, F, S, P, now); } // 1.15.0
         else if (id.equals("prof")) { trProf(dc, F, S, P); }
         else if (id.equals("supp")) { trSupp(dc, F, S, P); }
@@ -1668,6 +1669,30 @@ module Draw {
         txt(dc, hx, hy, hf, h, P.fg);
         heart(dc, hx - dc.getTextWidthInPixels(h, hf) / 2.0 - G - hs * 0.7, hy, hs, F.hr > 0 ? P.hr : P.dim);
     }
+    // 1.15.2 (the owner 28.12.: "somewhere the kilometres"; js trDist): the distance page: the ride's time, the kilometres big (on the flat, from
+    // the power: Trainer.mc TRide.roll), the speed and the average power below
+    function trDist(dc as Dc, S as Number, P as Palette, R as TRide) as Void {
+        var c = S / 2, G = gap(S);
+        var ct = clock(R.t), tf = fontIn(dc, ct, [NMI, ME, SM, XT], (S * 0.44).toNumber(), S * 0.1), ty = S * 0.15 > up(dc, tf) + S * 0.085 ? S * 0.15 : up(dc, tf) + S * 0.085;
+        put(dc, c, ty, tf, ct, S, P.fg, false, R0);
+        var ly = below(dc, ty + dn(dc, tf, "0"), XT, 0); put(dc, c, ly, XT, "RIDE TIME|TIME", S, P.lbl, false, R0);
+        // the row at the bottom: the largest font whose numbers and labels fit the circle
+        var v = [(R.spd * 3.6).format("%.1f"), "", R.avgPw().toString()] as Array<String>, l = ["KM/H", "", "AVG W"] as Array<String>, fs = [ME, SM, XT], vf = XT, vy = 0.0, vl = 0.0, dx = -1.0;
+        for (var pass = 0; pass < 2 && dx < 0; pass++) {
+            if (pass == 1) { l = ["KM/H", "", "W"] as Array<String>; }
+            for (var i = 0; i < fs.size() && dx < 0; i++) {
+                vf = fs[i]; vy = S * 0.7; vl = below(dc, vy + dn(dc, vf, "0"), XT, 0);
+                if (vl + dn(dc, XT, "G") > S * 0.9) { vy = vy - (vl + dn(dc, XT, "G") - S * 0.9); vl = below(dc, vy + dn(dc, vf, "0"), XT, 0); }
+                dx = colDx(dc, S, v, l, vf, vy, vl, S * 0.03);
+            }
+        }
+        if (dx < 0) { dx = S * 0.2; }
+        for (var j = 0; j < 3; j += 2) { txt(dc, c + (j - 1) * dx, vy, vf, v[j], P.fg); txt(dc, c + (j - 1) * dx, vl, XT, l[j], P.lbl); }
+        // KM above the row, the kilometres big between
+        var uy = above(dc, vy - up(dc, vf) - G, XT, "K", S); put(dc, c, uy, XT, "KM", S, P.lbl, false, R0);
+        var top = ly + dn(dc, XT, "T") + G, bt = uy - up(dc, XT) - G, h = Fields.km(R.dst), hf = numIn(dc, [h], [NTH, NHO, NME, NMI], [(S * 0.8).toNumber()], [c], top, bt, R0);
+        txt(dc, c, numY(dc, hf, top, bt), hf, h, P.fg);
+    }
     /* ---- 1.15.0: the route ride's pages (RouteRide.mc, F.rr) ---- */
     function rkTxt(m as Float) as String { return (m / 1000.0).format("%.1f"); }
     // a number with its sign and unit beside it (the number fonts have no + and no %): the sign left, the unit right, the number centred on c
@@ -1889,7 +1914,8 @@ module Draw {
         if (eb.length() > 0 && y2 + dn(dc, XT, "G") <= bot) { put(dc, c, y2, XT, eb, S, P.fg, false, R0); }
     }
     // 1. what did I do: SAVED, the workout's name (or Free ride), the ride's time big, how much of the workout was done (all: green),
-    // average power and kJ. Where it does not fit: the numbers' font shrinks, then the time's, then the name goes
+    // average power, 1.15.2: the kilometres (a route ride has them on its own page) and kJ. Where it does not fit: the numbers' font
+    // shrinks, then the time's, then the name goes
     function tsOver(dc as Dc, S as Number, P as Palette, s as Dictionary, last as Boolean) as Void {
         var c = S / 2, bot = last ? tsDone(dc, S, P) : S * 0.9, ct = clock(numOf(s["t"])), wt = numOf(s["wt"]), wk = wt > 0, rt = s["rr"], nm = wk ? strOf(s["wn"]) : (rt instanceof Dictionary ? strOf((rt as Dictionary)["rn"]) : "Free ride");
         var sf = byInk(dc, [SM, XT], S * 0.1), sy = S * 0.15 > up(dc, sf) + S * 0.1 ? S * 0.15 : up(dc, sf) + S * 0.1; put(dc, c, sy, sf, rt != null ? "RIDE" : "SAVED", S, P.acc, false, R0);
@@ -1902,7 +1928,7 @@ module Draw {
             var p = tsDiv(100 * numOf(s["wd"]), wt);
             ln = p.toString() + "% OF THE WORKOUT|" + p.toString() + "%"; lc = p >= 100 ? P.good : P.acc;
         }
-        var v = [numOf(s["avgPw"]).toString(), "", numOf(s["kj"]).toString()] as Array<String>, l = ["AVG W", "", "KJ"] as Array<String>;
+        var m = rt != null ? 0 : numOf(s["d"]), v = [numOf(s["avgPw"]).toString(), m > 0 ? kmTxt(m.toFloat()) : "", numOf(s["kj"]).toString()] as Array<String>, l = ["AVG W", m > 0 ? "KM" : "", "KJ"] as Array<String>;
         var FS3 = [[NME, ME, SM, XT], [ME, SM, XT], [SM, XT]] as Array<Array>;
         for (var q = 0; q < 9; q++) {
             var lvl = q / 3, fs = FS3[q % 3], nmOn = lvl < 2, nf = byInk(dc, [SM, XT], S * 0.1), ny = below(dc, sy + dn(dc, sf, "S"), nf, 0);
