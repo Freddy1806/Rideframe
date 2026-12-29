@@ -59,7 +59,7 @@ const clearActs = p => p.evaluate(async () => { const { db } = await import('/js
 
     const errs = []; let P;
     const page = async (ctx, url = '/handy.html') => { const p = await ctx.newPage(); p.on('pageerror', e => errs.push(e.message)); await p.goto(BASE + url); return p; };
-    const as = async (p, a) => { await p.evaluate(a => a ? localStorage.setItem('rf_account', JSON.stringify({ token: a.token, name: a.name })) : localStorage.removeItem('rf_account'), a); await p.reload(); await p.waitForSelector('#hSet'); };
+    const as = async (p, a) => { await p.evaluate(a => a ? localStorage.setItem('rf_account', JSON.stringify({ token: a.token, name: a.name })) : localStorage.removeItem('rf_account'), a); await p.reload(); await p.waitForSelector('#hBell'); };
     const settle = async p => { await p.waitForFunction(() => document.querySelector('#ovGrid') && ![...document.querySelectorAll('.cd')].some(c => c.dataset.state === 'loading') && !document.querySelector('.tdload'), null, { timeout: 15000 }); await wait(250); };
     /** no sideways scroll, nothing sticking out of the page, no two cards overlapping */
     const layout = p => p.evaluate(() => { const W = innerWidth, bad = [], over = [];
@@ -71,9 +71,9 @@ const clearActs = p => p.evaluate(async () => { const { db } = await import('/js
     const phone = await b.newContext({ viewport: { width: 360, height: 740 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
 
     /* ---- signed out, nothing on this phone ---- */
-    P = await page(phone); await P.waitForSelector('#hSet'); await clearActs(P); await as(P, null); await P.waitForSelector('.ovwel');
+    P = await page(phone); await P.waitForSelector('#hBell'); await clearActs(P); await as(P, null); await P.waitForSelector('.ovwel');
     ok(/All your training in one place/.test(await P.textContent('.ovwel')) && await P.isVisible('#ovIn'), 'signed out: a short explanation with Sign in');
-    ok(await P.locator('.hstart a.hmode').count() === 5 && await P.isVisible('.hstart'), 'signed out: the five start actions');
+    await P.click('#navStart'); await P.waitForSelector('.nvr'); ok(await P.locator('#navSheet a.nvr').count() === 5 && !(await P.$('.hstart')), 'signed out: Start in the bar opens the five ways to start, no start row on Today'); await P.click('#nvX');
     ok(!(await P.locator('.cd:visible').count()), 'signed out, no data: no wall of empty cards');
     ok(/Not enough data yet/.test(await P.textContent('.tdhero')) && /Sleep/.test(await P.textContent('.tdchips')), 'signed out: the hero says not enough data, no number');
     ok(await P.textContent('.tdnum') === '–', 'no faked readiness number');
@@ -107,7 +107,7 @@ const clearActs = p => p.evaluate(async () => { const { db } = await import('/js
     await shot(P, 'updates_sheet_360', false); await P.click('#upOk');
     ok(await P.getAttribute('#hDot', 'hidden') !== null, 'opened: the dot is gone');
     await P.reload(); await settle(P); await wait(600); ok(await P.getAttribute('#hDot', 'hidden') !== null, 'after a reload: still nothing new');
-    const order = await P.evaluate(() => ['#hHero', '#hPlan', '.hstart', '#ovGrid', '#ovEnd'].map(s => document.querySelector(s).getBoundingClientRect().top));
+    const order = await P.evaluate(() => ['#hHero', '#hPlan', '#ovGrid', '#ovEnd'].map(s => document.querySelector(s).getBoundingClientRect().top));
     ok(order.every((v, i) => !i || v > order[i - 1]), 'order: readiness, today\'s training, record, the overview, this week');
     ok(await P.$eval('#ovEnd', e => e.querySelector('[data-card="today"]') && /This week/.test(e.textContent)), '"This week" at the end');
     const cards = await P.$$eval('#ovGrid > .cd', l => l.map(c => c.dataset.card));
@@ -122,7 +122,7 @@ const clearActs = p => p.evaluate(async () => { const { db } = await import('/js
     // every link of the page goes somewhere that exists
     const links = await P.$$eval('#handy a[href]', l => [...new Set(l.map(a => a.getAttribute('href')).filter(h => h && !h.startsWith('#')))]);
     let dead = []; for (const h of links) { const u = new URL(h, BASE + '/handy.html'); if (u.origin !== BASE) continue; const r = await fetch(u.origin + u.pathname); if (r.status !== 200) dead.push(h); }
-    ok(!dead.length && links.length > 10, `every link of the page exists (${links.length})` + (dead.length ? ': ' + dead.join(' ') : ''));
+    ok(!dead.length && links.length > 5, `every link of the page exists (${links.length})` + (dead.length ? ': ' + dead.join(' ') : ''));
     for (const wdt of [360, 320]) { await P.setViewportSize({ width: wdt, height: 740 }); await wait(200); L = await layout(P); ok(!L.side && !L.bad.length && !L.over.length, `demo: no sideways scroll, nothing sticking out, no overlapping cards at ${wdt} px ` + JSON.stringify(L)); }
     await P.setViewportSize({ width: 360, height: 740 }); await wait(150);
     const halves = await P.evaluate(() => { const a = document.querySelector('[data-card="fitness"]').getBoundingClientRect(), b2 = document.querySelector('[data-card="strength"]').getBoundingClientRect(); return Math.abs(a.top - b2.top) < 2 && a.right <= b2.left; });
@@ -177,7 +177,7 @@ const clearActs = p => p.evaluate(async () => { const { db } = await import('/js
     await P.reload(); await settle(P);
     ok((await P.$$eval('#ovGrid > .cd', l => l.map(c => c.dataset.card + ':' + c.className.match(/cd-(half|full)/)[1]))).join() === shown.join(), 'kept after a reload');
     // another device (a fresh browser) gets the account's arrangement
-    const other = await b.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true }), Q = await page(other); await Q.waitForSelector('#hSet'); await as(Q, A); await seedActs(Q); await Q.reload(); await settle(Q); await wait(500);
+    const other = await b.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true }), Q = await page(other); await Q.waitForSelector('#hBell'); await as(Q, A); await seedActs(Q); await Q.reload(); await settle(Q); await wait(500);
     ok((await Q.$$eval('#ovGrid > .cd', l => l.map(c => c.dataset.card))).join() === shown.map(x => x.split(':')[0]).join() && !(await Q.locator('[data-card="records"]').count()), 'another device: the same arrangement from the account'); await other.close();
     // reset
     P.once('dialog', d => d.accept()); await P.click('#ovEdit'); await P.click('#ovReset'); await P.click('#ovDone'); await settle(P);
@@ -225,12 +225,12 @@ const clearActs = p => p.evaluate(async () => { const { db } = await import('/js
     ok(true, 'week planner: a run planned for tomorrow');
     const lst = (await api('GET', `/api/account/plan?from=${tomorrow}&to=${tomorrow}`, null, T)).j.entries.filter(e => e.title === 'Intervals 6 × 800 m'); ok(lst.length === 1 && lst[0].kind === 'run' && lst[0].minutes === 55, 'stored in the account'); // by title: the seeded week may already have something on that day
     await TR.click('#wpOk'); await TR.close();
-    const WK = await page(phone, '/workouts.html'); await WK.waitForSelector('#wk-strength');
-    ok(await WK.locator('.wkt').count() === 3 && await WK.locator('#wk-ride .wkr').count() > 0, 'Workouts: three sport tiles, cycling workouts listed');
+    const WK = await page(phone, '/workouts.html'); await WK.waitForSelector('#wk-ride');
+    ok(await WK.locator('.wksw button').count() === 3 && await WK.locator('#wk-ride .wkr').count() > 0, 'Workouts: three sport tiles, cycling workouts listed');
     L = await layout(WK); ok(!L.side && !L.bad.length, 'Workouts: nothing sticks out at 360 px ' + JSON.stringify(L));
     await WK.evaluate(() => scrollTo(0, 0)); await shot(WK, 'workouts_360');
     const bn = await WK.$$eval('.bnav a', l => l.map(a => a.textContent.trim() + '>' + a.getAttribute('href')));
-    ok(bn.join() === 'Today>handy.html,Workouts>workouts.html,Activities>aktivitaeten.html,Body>body.html,Profile>profil.html', 'bottom bar: Today, Workouts, Activities, Body, Profile');
+    ok(bn.join() === 'Today>handy.html,Workouts>workouts.html,Activities>aktivitaeten.html,Body>body.html' && await WK.isVisible('.bnav #navStart') && (await WK.getAttribute('#hMe', 'href')) === 'profil.html', 'bottom bar: Today, Workouts, START, Activities, Body; the Profile on the picture top right');
     await WK.close();
     void P0;
 
@@ -246,7 +246,7 @@ const clearActs = p => p.evaluate(async () => { const { db } = await import('/js
     await kc.close();
 
     /* ---- desktop ---- */
-    const desk = await b.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 }), DP = await page(desk); await DP.waitForSelector('#hSet'); await as(DP, A); await seedActs(DP); await DP.reload(); await settle(DP);
+    const desk = await b.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 }), DP = await page(desk); await DP.waitForSelector('#hBell'); await as(DP, A); await seedActs(DP); await DP.reload(); await settle(DP);
     L = await layout(DP); ok(!L.side && !L.bad.length && !L.over.length, 'desktop 1280: no sideways scroll, no overlapping cards ' + JSON.stringify(L));
     ok(await DP.evaluate(() => { const a = document.querySelector('#hHero').getBoundingClientRect(), p = document.querySelector('#hPlan').getBoundingClientRect(); return Math.abs(a.top - p.top) < 2 && a.right < p.left; }), 'desktop: readiness and today side by side');
     ok(await DP.evaluate(() => new Set([...document.querySelectorAll('#ovGrid > .cd')].map(c => Math.round(c.getBoundingClientRect().top))).size < document.querySelectorAll('#ovGrid > .cd').length - 3), 'desktop: the cards in several columns');

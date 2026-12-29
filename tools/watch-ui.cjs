@@ -35,7 +35,7 @@ let fails = 0; const ok = (c, m) => { console.log(`${c ? '✓' : '✗'} ${m}`); 
     const phone = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
     const P = await phone.newPage(); const perr = []; P.on('pageerror', e => perr.push(e.message));
     await P.goto(BASE + '/handy.html'); await P.evaluate(([token, name]) => localStorage.setItem('rf_account', JSON.stringify({ token, name })), [token, name]); await P.reload(); await P.waitForTimeout(600);
-    await P.click('#hSet'); await P.waitForSelector('#tWatch .wrow'); await P.click('#wPair'); await P.waitForSelector('.wcode');
+    await P.evaluate(() => { location.hash = '#settings'; }); await P.waitForSelector('#tWatch .wrow'); await P.click('#wPair'); await P.waitForSelector('.wcode');
     const code = (await P.textContent('.wcode')).replace(/\D/g, ''); ok(/^\d{6}$/.test(code), `phone shows a 6-digit code (${code.length} digits)`);
     await P.locator('#tWatch').scrollIntoViewIfNeeded(); if (SHOTS) await P.screenshot({ path: `${SHOTS}/phone_settings_pair_code.png` });
 

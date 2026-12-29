@@ -84,7 +84,7 @@ const seedActs = p => p.evaluate(async () => {
     /* ---- the demo account ---- */
     await as(A); await P.goto(BASE + '/handy.html'); await wait(500); await seedActs(P);
     await shootAll('');
-    if (!QUICK) for (const [nm, u] of [['outdoor', '/outdoor.html'], ['indoor', '/pure.html'], ['strength', '/kraft.html']]) { await go(u, 1500); await shot(nm + '_top'); }
+    if (!QUICK) for (const [nm, u] of [['outdoor', '/outdoor.html'], ['indoor', '/pure.html?ride'], ['strength', '/kraft.html']]) { await go(u, 1500); await shot(nm + '_top'); }
     // the sheets
     await go('/handy.html', 2500);
     await sheet('sheet_updates', '#hBell', () => P.click('#hBell'));
@@ -95,10 +95,14 @@ const seedActs = p => p.evaluate(async () => {
     await P.evaluate(() => document.querySelector('[data-card="weight"]')?.scrollIntoView({ block: 'center' })); await wait(300); await shot('today_weight_vo2');
     await go('/aktivitaeten.html');
     await sheet('sheet_filter', '#fFilter', () => P.click('#fFilter'));
-    await sheet('sheet_plus_menu', '#fPlus', () => P.click('#fPlus'));
+    await sheet('sheet_start', '#navStart', () => P.click('#navStart'));
+    await go(workoutsUrl, 2000);
+    for (const k of ['run', 'strength']) if (await P.$(`[data-sport="${k}"]`)) { await P.click(`[data-sport="${k}"]`); await wait(400); await shot('workouts_' + k, true); }
+    await go(workoutsUrl, 2000);
+    await sheet('sheet_workout', '.wkr', () => P.click('.wkr'));
     await go(workoutsUrl, 2000);
     await sheet('sheet_new_ride_workout', '[data-new="ride"]', () => P.click('[data-new="ride"]'));
-    await go(workoutsUrl, 2000);
+    await go(workoutsUrl, 2000); if (await P.$('[data-sport="run"]')) { await P.click('[data-sport="run"]'); await wait(300); }
     await sheet('sheet_new_run_workout', '[data-new="run"]', () => P.click('[data-new="run"]'));
     await go('/profil.html');
     for (const k of ['personal', 'records', 'totals']) await sheet('sheet_profile_' + k, `[data-open="${k}"]`, () => P.click(`[data-open="${k}"]`));

@@ -5,7 +5,7 @@ import { db } from './db.js';
 import { fmtNum, esc } from './util.js';
 import { icon, applyTheme } from './theme.js';
 import { profileOf, loadOf, vo2, streak } from './fitness.js';
-import { nav } from './nav.js';
+import { nav, signIn } from './nav.js';
 import { collapse } from './actimport.js';
 import { openNumbers } from './numbers-ui.js';
 import { saveNumbers, syncNumbers } from './account.js';
@@ -33,8 +33,9 @@ function render() {
   const key = (v, u, l, sub = '', num = true) => `<${num ? 'button type="button" data-open="personal"' : 'div'} class="fkey"><b>${v}${u && v !== '–' ? `<small>${u}</small>` : ''}</b><span>${l}</span>${sub ? `<em>${sub}</em>` : ''}</${num ? 'button' : 'div'}>`;
   const link = (k, ic, b, sm, id = '') => `<button type="button" class="hrow hlink frow2" data-open="${k}"${id ? ` id="${id}"` : ''}>${icon(ic, 'rico')}<div><b>${b}</b><small>${sm}</small></div><i>›</i></button>`;
   const src = estSrc(est);
-  el.innerHTML = `<header class="ptop"><div class="pbrand"><b>RIDEFRAME </b><span>Profile</span></div>
-      <a class="pgear" href="handy.html#settings" title="Settings" aria-label="Settings">${icon('gear', 'gico')}</a></header>
+  // 29.12.: the Profile hangs on the rider's picture (top right of every tab page), so it has a way back, top left; its rows are the
+  // one home of My numbers, Settings and the account. Stats has its one home in Activities.
+  el.innerHTML = `<header class="ptop"><a class="pback" href="handy.html" id="fBack" title="Back" aria-label="Back">‹</a><div class="pbrand"><b>RIDEFRAME </b><span>Profile</span></div></header>
     <section class="fhead"><button class="favatar" id="fPic" title="Change profile picture" aria-label="Change profile picture">${pic ? `<img src="${pic}" alt="">` : `<span>${esc((acc?.name || S.name || '?').slice(0, 1).toUpperCase())}</span>`}</button>
       <div><h1>${esc(acc?.name || S.name || 'Your profile')}</h1><p>${lv.name} · ${fmtNum(pts)} points${st ? ` · ${st} ${st === 1 ? 'week' : 'weeks'} active` : ''}</p>
       ${lv.next ? `<div class="fbar" role="img" aria-label="${fmtNum(lv.next - pts)} points to the next level"><i style="width:${Math.min(100, (pts - lv.from) / (lv.next - lv.from) * 100)}%"></i></div>` : ''}</div></section>
@@ -43,9 +44,11 @@ function render() {
     ${est && est.w !== ftp ? `<div class="fsug"><span><b>Estimated FTP ${est.w} W</b>${src.length ? `<small>based on ${src.map(esc).join(', ')}</small>` : ''}</span><button class="btn ghost ksmall" id="fFtp">Apply</button></div>` : !est && P.ftpEv?.floor > ftp ? `<div class="fsug"><span><b>FTP at least ${P.ftpEv.floor} W</b><small>your rides held that; a hard effort of 5 to 20 minutes gives an estimate</small></span></div>` : ''}
     <nav class="flinks" aria-label="Profile">
       ${link('personal', 'user', 'My numbers', 'FTP, max heart rate, weight, zones, tests', 'fSet')}
-      <a class="hrow hlink frow2" href="statistik.html" id="fStat">${icon('chart', 'rico')}<div><b>Stats &amp; records</b><small>Fitness, bests, totals per sport</small></div><i>›</i></a>
-      <a class="hrow hlink frow2" href="handy.html#settings">${icon('gear', 'rico')}<div><b>Settings</b><small>Appearance, Strava, watch, scale, coach</small></div><i>›</i></a>
+      <a class="hrow hlink frow2" href="handy.html#settings" id="fSettings">${icon('gear', 'rico')}<div><b>Settings</b><small>Appearance, Strava, watch, scale, coach</small></div><i>›</i></a>
+      <button type="button" class="hrow hlink frow2" id="fAcc">${icon('user', 'rico')}<div><b>Account</b><small>${acc ? esc(acc.name) : 'Sign in'}</small></div><i>›</i></button>
       <button type="button" class="hrow hlink frow2" id="fExport">${icon('other', 'rico')}<div><b>Export</b><small>All your data as one file</small></div><i>›</i></button></nav>`;
+  $('#fAcc').onclick = signIn;
+  $('#fBack').onclick = e => { if (history.length > 1 && document.referrer && new URL(document.referrer).origin === location.origin && !/profil\.html/.test(document.referrer)) { e.preventDefault(); history.back(); } };
   $('#fPic').onclick = () => $('#fFile').click();
   $('#fFile').onchange = async e => { const f = e.target.files[0]; if (!f) return; pic = await shrink(f).catch(() => null); if (pic) { await db.kvSet('profilePic', pic).catch(() => {}); render(); } };
   el.querySelectorAll('[data-open]').forEach(b => b.onclick = dataSheet);
@@ -62,6 +65,7 @@ async function exportAll() {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(out)], { type: 'application/json' })); a.download = `RIDEFRAME_Daten_${new Date().toISOString().slice(0, 10)}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 await load(); render(); nav('profile');
+if (location.hash === '#account') { history.replaceState(null, '', location.pathname + location.search); signIn(); }
 if (location.hash === '#numbers') { history.replaceState(null, '', location.pathname + location.search); dataSheet(); } // from Settings → My numbers
 syncNumbers().then(st => { if (st) { S = st; render(); } }).catch(() => {}); // the newest values, also those from the laptop
 if (acc) { // the watch's VO2max and the newest weigh-in for the key numbers

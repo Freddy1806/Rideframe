@@ -30,9 +30,9 @@ const pad = n => String(n).padStart(2, '0'), dk = t => { const d = new Date(t); 
     const ctx = await b.newContext({ viewport: { width: 360, height: 800 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
     await ctx.addInitScript(() => { try { localStorage.setItem('rfStartCards', '1'); } catch {} }); // off by default until the new start page
     const P = await ctx.newPage(); const perr = []; P.on('pageerror', e => perr.push(e.message));
-    await P.goto(BASE + '/handy.html'); await P.waitForSelector('#hSet'); await wait(500);
+    await P.goto(BASE + '/handy.html'); await P.waitForSelector('#hBell'); await wait(500);
     ok(!(await P.locator('.hcard').count()), 'signed out: no recovery card');
-    const as = async a => { await P.evaluate(([token, name]) => localStorage.setItem('rf_account', JSON.stringify({ token, name })), [a.token, a.name]); await P.reload(); await P.waitForSelector('#hSet'); };
+    const as = async a => { await P.evaluate(([token, name]) => localStorage.setItem('rf_account', JSON.stringify({ token, name })), [a.token, a.name]); await P.reload(); await P.waitForSelector('#hBell'); };
     const overflow = () => P.evaluate(() => { const c = document.querySelector('#hHealth'), r = c.getBoundingClientRect(), bad = [];
       for (const e of c.querySelectorAll('*')) { const q = e.getBoundingClientRect(); if (q.width && (q.left < r.left - .5 || q.right > r.right + .5)) bad.push(e.className || e.tagName); if (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflow === 'visible' && e.clientWidth) bad.push('scroll:' + (e.className || e.tagName)); }
       return { side: document.documentElement.scrollWidth > innerWidth + 1, bad }; });
@@ -48,7 +48,7 @@ const pad = n => String(n).padStart(2, '0'), dk = t => { const d = new Date(t); 
     const e1 = await P.evaluate(() => ({ side: document.documentElement.scrollWidth > innerWidth + 1 }));
     ok(!e1.side, 'empty state: no sideways scroll at 360 px');
     if (SHOTS) await P.screenshot({ path: `${SHOTS}/health_empty_body.png` });
-    await P.goto(BASE + '/handy.html'); await P.waitForSelector('#hSet');
+    await P.goto(BASE + '/handy.html'); await P.waitForSelector('#hBell');
 
     await as(A); await P.waitForSelector('.hcard .hct'); await P.waitForSelector('#hBody .bcard');
     const txt = await P.textContent('.hcard');

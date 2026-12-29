@@ -53,6 +53,7 @@ async function loadSettings() {
   await import('./myworkouts-store.js').then(m => m.loadPersonal()).catch(() => {}); // personal workouts selectable here too (js/myworkouts-store.js)
   await import('./coachworkouts.js').then(m => m.loadCoach()).catch(() => {}); // coach workouts from coach/workouts.json on the host (js/coachworkouts.js)
   { const w = params.get('workout'); if (w != null) { P.mode = 'work'; if (workoutById(w)) P.workout = w; else if (!workoutById(P.workout)) P.workout = allWorkouts()[0]?.id || ''; } } // from the phone app's "My workouts" (handy.html): straight into this workout
+  if (params.has('ride') && P.mode === 'work') P.mode = 'erg'; // from the app's Start window (js/nav.js): just ride at a wattage, not the workout of last time
   if (FREE) { P.grade = 0; if (!workoutById(params.get('workout'))) P.mode = 'grade'; } // ?free&workout=<id>: this workout without a route
   applyTheme(S, 'trainer');
 }

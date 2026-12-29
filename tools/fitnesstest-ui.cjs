@@ -116,7 +116,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     await d.evaluate(() => { const i = document.querySelector('#hrMax input'); i.value = '183'; i.onchange(); }); await wait(2500);
     await b.goto(`${BASE}/profil.html`); await b.waitForFunction(() => /183/.test(document.querySelector('.fkeys')?.textContent), null, { timeout: 8000 }).catch(() => {});
     ok('changed on the laptop: the phone has it', /183/.test(await b.textContent('.fkeys')) && /245/.test(await b.textContent('.fkeys')), (await b.textContent('.fkeys')).replace(/\s+/g, ' '));
-    await b.goto(`${BASE}/workouts.html`); await b.waitForSelector('#wk-ride .wkr'); ok('Workouts: the three tests in sight', (await b.textContent('#wk-ride')).match(/Fitness test/g)?.length === 3); await shot(b, '8_workouts');
+    await b.goto(`${BASE}/workouts.html`); await b.waitForSelector('#wk-ride .wkr'); ok('Workouts: the three tests in sight', await b.locator('#wk-ride .wkr:has-text("test (FTP)")').count() === 3); await shot(b, '8_workouts');
     await b.setViewportSize({ width: 320, height: 640 }); await b.goto(`${BASE}/profil.html#numbers`); await b.waitForSelector('#fDataSheet'); ok('320 px: nothing sideways', await b.evaluate(() => { const x = document.querySelector('.psheetin'); return x.scrollWidth <= x.clientWidth; }));
     };
     const guard = (n, f) => f().catch(e => { fail++; console.log(`FAIL ${n}:`, e.message.slice(0, 500)); });

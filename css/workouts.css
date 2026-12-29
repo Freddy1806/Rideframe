@@ -43,3 +43,12 @@ body.hasnav #workouts { padding-bottom: calc(env(safe-area-inset-bottom) + 92px)
 #rwSheet .pfoot .btn { flex: 1 1 auto; }
 .wknew { display: inline-flex; align-items: center; gap: 6px; padding: 0 14px 0 10px; } .wkplus { width: 18px; height: 18px; }
 .wkd .pfoot { flex-wrap: wrap; } .wkd .pfoot .btn { flex: 1 1 28%; min-width: 0; height: 48px; }
+
+/* 29.12.: one sport at a time behind a switch; group names above the rows */
+.wksw { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 4px; border-radius: 16px; background: var(--ink-2); border: 1px solid var(--line); }
+.wksw button { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 46px; border-radius: 12px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 14px; font-weight: 800; cursor: pointer; min-width: 0; }
+.wksw button.on { background: var(--wc); color: #0b0b0b; } :root[data-theme="light"] .wksw button.on { color: #fff; }
+.wkswi { width: 20px; height: 20px; flex: none; }
+.wkth > small { flex: 1; }
+.wkg { margin: 6px 2px -2px; font-size: 11.5px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+#wkSheet .wkstart { flex: 2 1 100%; order: 9; }
