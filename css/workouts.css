@@ -52,3 +52,4 @@ body.hasnav #workouts { padding-bottom: calc(env(safe-area-inset-bottom) + 92px)
 .wkth > small { flex: 1; }
 .wkg { margin: 6px 2px -2px; font-size: 11.5px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
 #wkSheet .wkstart { flex: 2 1 100%; order: 9; }
+@media (max-width: 370px) { .wkswi { display: none; } .wksw button { font-size: 13.5px; } }

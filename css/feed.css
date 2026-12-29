@@ -117,3 +117,6 @@ button.hrow { width: 100%; text-align: left; font: inherit; color: inherit; }
 .nvpast { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .nvpast button { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; border-radius: 12px; border: 1px solid var(--line-2); background: none; color: var(--paper); font: inherit; font-size: 14px; font-weight: 800; cursor: pointer; }
 .nvsi { width: 18px; height: 18px; color: var(--muted); }
+@media (max-width: 380px) { .nvpast button { font-size: 13px; gap: 6px; padding: 0 6px; } #feed .fhbtn { padding: 0 10px; } }
+@media (max-width: 360px) { #feed #fFilter:not(.on) span { display: none; } #feed #fFilter:not(.on) { width: 44px; padding: 0; justify-content: center; } } /* the smallest phones: the title stays whole, Filter is its icon until a filter is set */
+@media (max-width: 360px) { #feed .ptop { gap: 6px; } #feed .fstats { padding: 0 9px; gap: 4px; font-size: 12.5px; } #feed .pme { width: 34px; height: 34px; } }

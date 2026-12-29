@@ -166,7 +166,7 @@ const SCREENS = [
   ['handy-updates', '/handy.html', p => p.click('#hBell')],
   ['handy-woche', '/handy.html', async p => { await p.click('#tdWeek'); await p.waitForTimeout(500); }],
   ['workouts', '/workouts.html', null],
-  ['workouts-lauf-neu', '/workouts.html', async p => { await p.click('[data-new="run"]'); await p.waitForSelector('#rwSheet'); }],
+  ['workouts-lauf-neu', '/workouts.html', async p => { await p.click('[data-sport="run"]'); await p.click('[data-new="run"]'); await p.waitForSelector('#rwSheet'); }],
   // personal workouts (js/myworkouts-ui.js): on the Workouts page (27.11.) with a long name, its detail, its editor on the phone
   ['workouts-eigene', '/workouts.html', async p => { await p.evaluate(() => localStorage.setItem('rf_myworkouts', JSON.stringify([{ id: 'pw_layout1', name: 'Schwelle lang über den Pass mit Freddy x', base: 'thr2x20', routeId: 'fluss', routeName: 'River Valley mit sehr langem Namen', updated: 1,
     steps: [{ min: 10, pct: 55, label: 'Einfahren lang benannt' }, ...Array.from({ length: 6 }, (_, i) => ({ min: 7.5, pct: i % 2 ? 55 : 104, label: i % 2 ? 'Pause' : 'Schwelle ' + (i / 2 + 1) })), { min: 0.25, pct: 200, label: 'Sprint', free: true }] }]))); await p.reload(); await p.waitForSelector('#wk-ride .wkr'); await p.click('#wk-ride .wkr'); await p.waitForSelector('#wkSheet'); }],
