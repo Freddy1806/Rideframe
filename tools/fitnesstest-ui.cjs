@@ -41,7 +41,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     ok('ramp: expected FTP adjustable', /200 W/.test(await p.textContent('.pint')) && /Start 120 W/.test(await p.textContent('.tplan')));
     await shot(p, '1_ramp_vorher');
     await p.click('#pTr'); await p.clock.runFor(1500); await p.waitForSelector('#pTr.on');
-    await p.click('#pStart'); ok('ramp: one-time health note before the first test', /doctor/.test(await p.textContent('.tsafe'))); await shot(p, '2_hinweis');
+    await ride(p, 2, { w: 1 }); await p.click('#pStart'); ok('ramp: one-time health note before the first test', /doctor/.test(await p.textContent('.tsafe'))); await shot(p, '2_hinweis');
     await p.click('#tsGo'); await p.waitForSelector('#pTestEnd');
     ok('ramp: while testing only Pause and End test', !(await p.$('#pLap')) && !(await p.$('#pNext')) && !(await p.isVisible('.pseg')));
     await ride(p, 590, { max: 262 }); const w0 = await erg(p); await ride(p, 30, { max: 262 }); const w1 = await erg(p);
@@ -70,7 +70,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     const freePart = async () => { // its own phone, so the parts run side by side
     const p = await phone(true); await p.goto(`${BASE}/pure.html`); await set(p, { riderKg: 80, ftp: 189, ftpSrc: 'entered', ftpSrcAt: 1 }); await p.evaluate(() => localStorage.setItem('rf_test_ok', '1')); const st = { ftp: 189 };
     // ---- 20-min test: free block with grade and gears, never the old FTP in ERG ----
-    await p.goto(`${BASE}/pure.html?workout=ftp20`); await p.waitForSelector('.tplan'); await p.click('#pTr'); await p.clock.runFor(1500); await p.click('#pStart'); await p.waitForSelector('#pTestEnd');
+    await p.goto(`${BASE}/pure.html?workout=ftp20`); await p.waitForSelector('.tplan'); await p.click('#pTr'); await p.clock.runFor(1500); await ride(p, 2, { w: 1 }); await p.click('#pStart'); await p.waitForSelector('#pTestEnd');
     ok('20 min: no health note once it was read', !(await p.$('.tsafe')));
     await ride(p, 1860 - 30, { max: 999 }); ok('20 min: ERG in the easy part before', !(await p.$('#pGear')) && await erg(p) < 110, await erg(p) + ' W');
     await ride(p, 60, { w: 220 });
@@ -83,7 +83,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
       const p = await phone(true); await p.goto(`${BASE}/pure.html`); await set(p, { riderKg: 80, ftp: 250 }); await p.goto(`${BASE}/pure.html?workout=easy`); await p.waitForSelector('.tplan');
       ok('easy: asks for a max heart rate or the year of birth', !!(await p.$('#tMax'))); await p.click('#tMax'); await p.fill('#dBorn', '1965'); ok('easy: max HR from the age', await p.getAttribute('#dMax', 'placeholder') === '165'); await p.click('#dOk'); await p.waitForFunction(() => /Stops at 140 bpm/.test(document.querySelector('.tplan')?.textContent));
       ok('easy: starts low and shows where it stops', /Start 72 W/.test(await p.textContent('.tplan')), await p.textContent('.tplan')); await shot(p, '9_schonend_vorher');
-      await p.click('#pStart'); ok('easy: no start without heart rate', /Heart rate strap/.test(await p.textContent('.psheet'))); await p.click('#sDone');
+      await p.keyboard.press('Space'); ok('easy: no start without heart rate', /Heart rate strap/.test(await p.textContent('.psheet'))); await p.click('#sDone');
       await p.click('#pTr'); await p.clock.runFor(1500); await p.waitForSelector('#pTr.on'); await p.evaluate(() => { const f = window.__fake, r = f.ride; f.ride = (k, c, w) => r(k, c, w, Math.min(165, Math.round(85 + w * .45))); }); await ride(p, 2, { w: 1 });
       await p.click('#pStart'); ok('easy: beta blocker note', /beta blockers/.test(await p.textContent('.tsafe'))); await shot(p, '10_schonend_hinweis'); await p.click('#tsGo');
       await ride(p, 300 + 180 * 3 + 60, { max: 999 }); ok('easy: still running below the limit', !!(await p.$('#pTestEnd')), await erg(p) + ' W');

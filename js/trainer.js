@@ -289,6 +289,13 @@ export class Trainer extends EventTarget {
   }
 }
 
+/** a heart rate is really coming in right now: from the strap, or from the trainer when a strap is paired to it. 0 = none.
+ *  "Connected" alone is not enough: a strap in the drawer stays connected for a while and sends nothing. */
+export function heartNow(trainer, strap, now = performance.now()) {
+  if (strap?.connected && strap.hr > 0 && now - (strap.lastSeen || 0) < 6000) return strap.hr;
+  return trainer?.connected && trainer.data?.hr > 0 && now - (trainer.lastData || 0) < 6000 ? trainer.data.hr : 0;
+}
+
 export class HeartRate extends EventTarget {
   constructor() {
     super();

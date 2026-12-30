@@ -1,6 +1,6 @@
 // RIDEFRAME Pure: the phone mode. No map, no video, no world: connect the trainer, set watts (ERG), a grade or a workout,
 // and read every number big, like a bike computer. Portrait first. Rides land in the same history (routeId 'pure').
-import { Trainer, HeartRate, BT_HELP } from './trainer.js';
+import { Trainer, HeartRate, heartNow, BT_HELP } from './trainer.js';
 import { db, uid } from './db.js';
 import { fmtTime, fmtNum, esc, bestAvg, appHome } from './util.js';
 import { allWorkouts, workoutById, workoutAt, workoutDuration, workoutSVG, setMyWorkouts, isHard, tunedTarget, tuneAdj, fmtAdj, setFtp, runInit, runTick, runNext, runView, endInfo, tgtInfo } from './workouts.js';
@@ -137,6 +137,10 @@ function testSafe() {
 }
 const isTest = () => P.mode === 'work' && !!TESTS[P.workout];
 const testOn = () => isTest() && !R.wDone && !R.test;
+/** owner 30.12.: "der Test darf nicht starten, wenn man keinen Pulsfrequenzsensor hat": no test starts or goes on after a pause without a live heart rate */
+const noHeart = () => testOn() && !DEMO && !heartNow(trainer, hrStrap);
+/** a test chosen in the middle of a ride waits for its own start (heart rate, health note), it never begins by itself */
+const holdTest = () => { if (R.state === 'run' && testOn() && R.tOk !== P.workout) pause(); };
 const freeNow = () => P.mode === 'work' && !R.wDone && !!wAt()?.step?.free; // a step without watts: the trainer simulates the road
 const gradeNow = () => P.mode === 'grade' ? P.grade : freeNow() ? R.fGrade || 0 : 0;
 const easy = () => P.workout === 'easy', hrStop = () => Math.round((R.easyMax?.v || maxHrOf(S)?.v || 0) * EASY_STOP); // the easy test ends itself at this heart rate
@@ -192,6 +196,7 @@ function testTick(dt) {
     if (a.i !== R.stageI) { if (R.stageI >= 1) { const l = R.samples.slice(-45).filter(x => x[5] > 0); if (l.length >= 30) (R.stages ||= []).push({ w: Math.round(l.reduce((s, x) => s + x[2], 0) / l.length), hr: Math.round(l.reduce((s, x) => s + x[5], 0) / l.length) }); } R.stageI = a.i; }
     R.hot = live.hr >= hrStop() ? (R.hot || 0) + dt : 0; R.noHr = live.hr > 0 && performance.now() - live.hrAt < 6000 || DEMO ? 0 : (R.noHr || 0) + dt;
     if (R.hot >= 5) return endTest(true); if (R.noHr >= 15) { endTest(true); if (!R.test?.w) flash('No heart rate: test ended', 6000); } return; }
+  const hr = heartNow(trainer, hrStrap); R.noHr = hr || DEMO ? 0 : (R.noHr || 0) + dt; if (R.noHr >= 15 && R.noHr - dt < 15) flash('No heart rate: check the strap', 6000);
   if (P.workout !== 'ramp' || a.i < 3 || !fresh) return;
   R.quit = live.power < 0.5 * targetW() ? (R.quit || 0) + dt : Math.min(0, R.quit || 0); if (R.quit >= 10) { R.quit = 0; endTest(true); }
 }
@@ -238,7 +243,7 @@ function paintGear() {
 function setMode(m) {
   P.mode = m; if (m === 'work' && !workoutById(P.workout)) P.workout = allWorkouts()[0]?.id || '';
   if (m === 'grade') { trainer.setPower(null); trainer.setGrade(simGrade(), true); }
-  saveSettings(); render(); applyTrainer();
+  saveSettings(); render(); applyTrainer(); holdTest();
 }
 
 // ---------------- ride loop ----------------
@@ -273,11 +278,10 @@ function tick(dt) {
 
 function start() {
   if (freeReady() && !DEMO && !trainer.connected) return flash('Connect the trainer first');
-  if (R.state === 'ready' && isTest() && easy() && !DEMO) {
-    if (!maxHrOf(S)) return void openNumbers({ onSaved: takeNumbers }); // the stop needs it: a max heart rate or the year of birth
-    if (!(live.hr > 0)) { sensorsSheet(); return flash('This test needs your heart rate: connect the strap', 5000); }
-  }
-  if (R.state === 'ready' && isTest()) { let ok = false; try { ok = !!localStorage.getItem(SAFE()); } catch {} if (!ok && !DEMO) return testSafe(); R.base = base(); R.easyMax = maxHrOf(S); R.stages = []; R.stageI = 0; }
+  const fresh = testOn() && R.tOk !== P.workout; // this test has not begun yet (also when it was chosen in the middle of a ride)
+  if (fresh && easy() && !DEMO && !maxHrOf(S)) return void openNumbers({ onSaved: takeNumbers }); // the stop needs it: a max heart rate or the year of birth
+  if (noHeart()) { sensorsSheet(); return flash('No test without your heart rate: connect the strap', 5000); }
+  if (fresh) { let ok = false; try { ok = !!localStorage.getItem(SAFE()); } catch {} if (!ok && !DEMO) return testSafe(); R.base = base(); R.easyMax = maxHrOf(S); R.stages = []; R.stageI = 0; R.hot = R.noHr = R.quit = 0; R.tOk = P.workout; }
   if (R.state === 'ready') { R.lap = { t: 0, d: 0, sum: 0, n: 0 }; R.startAt = Date.now(); R.free = FREE && P.mode === 'grade'; }
   R.state = 'run'; lockScreen(); applyTrainer(); render();
 }
@@ -324,7 +328,7 @@ function freeCtl() {
 const wMin = w => TESTS[w.id]?.min || Math.round(workoutDuration(w) / 60);
 /** another workout (or none) from its first step, with its own log */
 function pickWorkout(id) {
-  P.workout = id; R.wT = 0; R.run = runInit(); R.wDone = false; R.test = null; R.freeS0 = null; R.wLog = null; R.base = 0; R.stages = []; saveSettings(); render(); applyTrainer();
+  P.workout = id; R.wT = 0; R.run = runInit(); R.wDone = false; R.test = null; R.freeS0 = null; R.wLog = null; R.base = 0; R.stages = []; R.tOk = ''; saveSettings(); render(); applyTrainer(); holdTest();
 }
 /** every workout with its shape: your own, the coach's, the tests, the standard ones */
 function workoutSheet() {
@@ -349,6 +353,9 @@ function control() {
     ${chart}`;
 }
 
+/** what the main button does right now; without a heart rate a test offers the strap instead of a start */
+const startLabel = () => noHeart() ? (hrStrap.connected ? (R.state === 'pause' ? 'Waiting …' : 'Waiting for heart rate …') : R.state === 'pause' ? 'Connect strap' : 'Connect heart rate strap') /* pause: three buttons in the row */ : testOn() && R.tOk !== P.workout ? 'Start test'
+  : R.state === 'pause' ? 'Resume' : freeReady() && !DEMO && !trainer.connected ? 'Connect trainer first' : 'Start';
 function render() {
   if (R.state === 'done') return;
   const bt = !trainer.connected && !DEMO, bleOk = Trainer.supported();
@@ -378,7 +385,7 @@ function render() {
   </section>
   <footer class="pfoot">
     ${R.state === 'run' ? `<button class="btn ghost" id="pPause">Pause</button>${testOn() ? '<button class="btn" id="pTestEnd">End test</button>' : `<button class="btn ghost" id="pLap">Lap</button>${P.mode === 'work' && !R.wDone ? '<button class="btn ghost" id="pNext">Next step</button>' : ''}`}`
-      : `<button class="btn" id="pStart"${freeReady() && !DEMO && !trainer.connected ? ' disabled' : ''}>${R.state === 'pause' ? 'Resume' : freeReady() && !DEMO && !trainer.connected ? 'Connect trainer first' : 'Start'}</button>${R.state === 'pause' ? '<button class="btn ghost" id="pEnd">Finish</button>' : ''}`}
+      : `<button class="btn" id="pStart"${freeReady() && !DEMO && !trainer.connected ? ' disabled' : ''}>${startLabel()}</button>${R.state === 'pause' && testOn() && R.tOk === P.workout ? '<button class="btn ghost" id="pTestEnd">End test</button>' : ''}${R.state === 'pause' ? '<button class="btn ghost" id="pEnd">Finish</button>' : ''}`}
   </footer>
   <div class="pflash" id="pflash"></div>`;
   wire(); paint(); fitRO.disconnect(); fitRO.observe($('.ptiles'));
@@ -396,7 +403,7 @@ function wire() {
   // the message comes AFTER render(): render rebuilds the page and would wipe it (Freddy 16.11.: "der Button reagiert gar nicht" on the iPhone)
   $('#pTr').onclick = async () => { if (DEMO) return; const err = await connectTrainer(); render(); if (err) flash(err, 9000); };
   $('#pSens').onclick = sensorsSheet; on('#fTr', () => $('#pTr').onclick()); on('#fWork', workoutSheet);
-  on('#fHr', async () => { let err = ''; try { hrStrap.closing = false; await hrStrap.connect(); } catch (e) { if (e.name !== 'NotFoundError') err = e.message || String(e); } render(); if (err) flash(err, 9000); });
+  const strap = async () => { let err = ''; try { hrStrap.closing = false; await hrStrap.connect(); } catch (e) { if (e.name !== 'NotFoundError') err = e.message || String(e); } render(); if (err) flash(err, 9000); }; on('#fHr', strap);
   el.querySelectorAll('[data-sh]').forEach(b => b.onclick = () => shift(+b.dataset.sh));
   $('#pSetBtn').onclick = settingsSheet;
   el.querySelectorAll('[data-m]').forEach(b => b.onclick = () => setMode(b.dataset.m));
@@ -418,7 +425,7 @@ function wire() {
     pp.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }, { passive: true });
     pp.addEventListener('touchend', e => { if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0; x0 = null; if (Math.abs(dx) > 55 && Math.abs(dx) > 1.6 * Math.abs(dy)) { swiped = Date.now(); goPage(dx < 0 ? 1 : -1); } }, { passive: true }); }
   $('#pBig').onclick = () => { if (Date.now() - swiped > 400 && R.state !== 'run') bigSheet(); }; // while riding only the Edit key opens the editor
-  on('#pStart', start); on('#pPause', pause); on('#pLap', lap); on('#pNext', wNext); on('#pEnd', endSheet); on('#pTestEnd', askEndTest);
+  on('#pStart', () => noHeart() && !hrStrap.connected && !(easy() && !maxHrOf(S)) ? strap() : start()); on('#pPause', pause); on('#pLap', lap); on('#pNext', wNext); on('#pEnd', endSheet); on('#pTestEnd', askEndTest);
 }
 
 /** the workout editor: adjust the chosen one, or from = 'new' */
@@ -634,7 +641,7 @@ setInterval(() => {
   if (!DEMO && live.hr && now - live.hrAt > 10000) live.hr = 0; // a strap that went quiet: no frozen number on screen or in the ride
   tick(dt);
   if (now - bufAt >= 1000) { bufAt = now; live.buf.push(live.power); if (live.buf.length > 10) live.buf.shift(); }
-  if (R.state === 'run') applyTrainer();
+  if (R.state === 'run') applyTrainer(); else { const b = $('#pStart'), t = startLabel(); if (b && b.textContent !== t) b.textContent = t; }
   if ((R.state === 'run' || R.state === 'pause') && now - draftAt > 10000) saveDraft();
   paint();
 }, 250);

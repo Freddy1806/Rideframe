@@ -8,6 +8,8 @@
 // Cycling Power Service) as pure data source while another app runs the trainer: never both, no ERG, no gradient then. The pure part (choices, which mode is on) is tested in Node (tools/ridesetup-test.mjs).
 import { esc } from './util.js';
 import { trainerName } from './trainernames.js';
+import { heartNow } from './trainer.js';
+import { TESTS } from './numbers.js';
 import { allWorkouts, workoutDuration, workoutSVG, setFtp, fmtAdj, rideCat } from './workouts.js';
 
 if (typeof document !== 'undefined' && !document.querySelector('link[data-rs]')) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'css/ridesetup.css'; l.dataset.rs = '1'; document.head.append(l); }
@@ -81,10 +83,13 @@ export function setSource(r, s) {
   return true;
 }
 
+/** a fitness test and no live heart rate: it must not start (owner 30.12.) */
+export const testNoHeart = (r, w = r.workout) => !!TESTS[w?.id] && !r.autopilot && !heartNow(r.state.trainer, r.state.hr);
 /** a new workout (or none) mid-ride: from its first step, offsets back to 0, the interval bar built or removed */
 export function setWorkout(r, w, again = false) {
   const t = r.state.trainer, old = r.workout;
   if (old && w && old.id === w.id && !r.wDone && !again) return; // again: the same workout adjusted (openAdjust) starts over
+  if (w && testNoHeart(r, w)) return r._flash('No test without your heart rate: connect the strap', 5000);
   if (old) r._wName = old.name + (r.wDone ? '' : ' (ended early)');
   const wasErg = old && r.erg && !r.wDone;
   if (old && !w && !r.wDone && r._wClock) r._wEnd = r._wClock(); // stopped early: its intervals end here (js/ride.js _wDefReal)
@@ -174,7 +179,7 @@ export function openSetup(r, focus) {
   box.querySelectorAll('[data-laps]').forEach(b => b.onclick = () => { r._setLaps(+b.dataset.laps); again(b); });
   for (const [id, d] of [['oAdjDn', -5], ['oAdjUp', 5]]) { const b = box.querySelector('#' + id); if (b) b.onclick = () => { r._wTune(d); again(b); }; }
   box.querySelectorAll('[data-w]').forEach(b => b.onclick = () => { const w = list.find(x => x.id === b.dataset.w)?.w || null; if (!w) { setWorkout(r, null); return again(b); }
-    const i = padIndex(box, b); (r._backs ||= []).push(() => openSetup(r, i)); openAdjust(r, w); });
+    const i = padIndex(box, b); (r._backs ||= []).push(() => openSetup(r, i)); if (testNoHeart(r, w)) { r._devices(); return r._flash('No test without your heart rate: connect the strap', 5000); } openAdjust(r, w); });
   r._padFocus(focus ?? goIndex(box));
 }
 

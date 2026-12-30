@@ -5,7 +5,7 @@ import { account, accountsAvailable, syncAccount, settingsChanged, accountModal,
 import { db, uid } from './db.js';
 import { readGoProGPS } from './gpmf.js';
 import { buildTrack, improveElevation, parseGPX, STEP, eleAt } from './track.js';
-import { Trainer, HeartRate } from './trainer.js';
+import { Trainer, HeartRate, heartNow } from './trainer.js';
 import { makeDemoTrack, demoThumb } from './demo.js';
 import { makeCoastTrack, loadRealTrack, makeBuiltinTrack, DESIGNED } from './routes.js';
 import { gearsFrom, CASSETTE_NAMES, cogSettings, parseRings } from './gears.js';
@@ -1047,6 +1047,15 @@ async function startOpenWorld(a, b, at = 0, opts = {}) {
   const r = await ow.legRoute(l, map); if (!r) return toast('The island did not load.', 4000);
   BUILTIN.insel_frei = () => r; builtins.insel_frei = r; return startRide('insel_frei', { free: true, ...opts, ...(at > 0 ? { at } : {}) });
 }
+/** owner 30.12.: no test without a heart rate. Offers the strap, then waits for its first beats; true = a live heart rate is there */
+async function heartReady(name, ask) {
+  const now = () => heartNow(state.trainer, state.hr) > 0; if (now()) return true;
+  const go = await ask({ title: 'Heart rate strap needed', text: `${name} starts only with a live heart rate.`, buttons: [{ label: 'Connect heart rate strap', value: 'go', cls: 'primary' }, { label: 'Cancel', value: null }] });
+  if (go !== 'go') return false;
+  if (!state.hr?.connected) await connectHR();
+  for (let i = 0; i < 80 && state.hr?.connected && !now(); i++) await new Promise(r => setTimeout(r, 100)); // connected: the first beats take a few seconds
+  if (now()) return true; if (state.hr?.connected) toast('The strap is connected but sends no heart rate. Put it on, then start again.', 6000); return false;
+}
 async function startRide(id, opts = {}) {
   const route = routeById(id); if (!route) return;
   const rides = ridesFor(id);
@@ -1062,7 +1071,7 @@ async function startRide(id, opts = {}) {
     const go = await ask({ title: `${n}: to your limit`, text: `${workout.id === 'ramp' ? 'It gets harder every minute until you cannot go on.' : 'You ride 20 minutes as hard as you can.'} It does not stop at a heart rate. With heart or blood pressure trouble or heart medication, ask your doctor first. The Easy test stops by itself at 85 % of your max heart rate.`,
       buttons: [{ label: 'Easy test instead', value: 'easy', cls: 'primary' }, { label: `Start ${n}`, value: 'go' }, { label: 'Cancel', value: null }] });
     if (go === 'easy') { location.href = 'pure.html?workout=easy'; return; }
-    if (go !== 'go') return;
+    if (go !== 'go' || !await heartReady(n, ask)) return;
   }
   const keep = state.settings.resume?.[id]; // island: go on where you stopped last time (ride.js _keepPlace)
   if (keep && !opts.resume && !opts.group && !opts.at && !opts.autopilot && keep.d > 300 && keep.d < route.track.length - 400 && Date.now() - keep.at < 60 * 864e5) {

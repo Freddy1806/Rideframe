@@ -9,7 +9,7 @@
 // level back (r._backs, a small stack of "reopen what was before"); the entry that opened a sheet gets the focus again.
 import { esc, fmtKm, fmtTime } from './util.js';
 import { trainerName, renameBtn, renameForm, knownRows, wireNames, renaming, endRename, syncTrainers, localNicks } from './trainernames.js';
-import { devLine, sheetHead, sheetFoot, sheetBox, wireTop, padIndex, goIndex, info, infoText, modeOf } from './ridesetup.js';
+import { devLine, sheetHead, sheetFoot, sheetBox, wireTop, padIndex, goIndex, info, infoText, modeOf, testNoHeart } from './ridesetup.js';
 import { remoteLabel, remoteCode, remoteInfo } from './remotepad.js';
 import { click, click2, LABEL } from './zwiftclick.js';
 import { activePad } from './controller.js';
@@ -79,7 +79,7 @@ function hrCard(r) {
     btns: '<button type="button" class="btn ghost small" id="dvHrOff">Disconnect</button>' };
   if (h?.device && !h.closing) return { cls: 'lost', name: h.device.name || 'Heart rate strap', sub: h.rejoining ? 'Connection lost · reconnecting …' : 'Not connected',
     btns: '<button type="button" class="btn ghost small" id="dvHrRe">Reconnect</button><button type="button" class="btn ghost small" id="dvHr">Choose another</button>' };
-  return { cls: 'off', name: 'Not connected', sub: 'Optional',
+  return { cls: 'off', name: 'Not connected', sub: testNoHeart(r) ? 'The test needs it' : 'Optional',
     btns: '<button type="button" class="btn ghost small" id="dvHr">Connect heart rate</button><button type="button" class="btn ghost small" id="dvHrAll" title="If the strap is missing in the normal search">All devices</button>' };
 }
 const card = (c, id) => `<div class="dvcard ${c.cls}" id="${id}"><div class="dvinfo"><i class="dvdot"></i><div><b>${esc(c.name)}</b>${c.sub ? `<small>${c.sub}</small>` : ''}</div></div><div class="dvbtns">${c.btns}</div>${c.form || ''}</div>`;

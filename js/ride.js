@@ -12,7 +12,7 @@ import { stravaChoice, uploadSaved } from './stravaup.js';
 import { padButtons, activePad } from './controller.js';
 import { pickInDir } from './padnav.js';
 import { pauseHTML, openDevices, openDisplay, openEnd, wireGroupRow } from './ridemenus.js';
-import { openSetup, setWorkout } from './ridesetup.js';
+import { openSetup, setWorkout, testNoHeart } from './ridesetup.js';
 import { click } from './zwiftclick.js';
 import { routeFns } from './tcx.js';
 import { gearsFrom, gearName, parseGear, estimateGear, virtualGrade } from './gears.js';
@@ -1296,7 +1296,7 @@ export class RideSession {
     this.el.append(o);
     const sub = (id, fn) => o.querySelector('#' + id)?.addEventListener('click', () => { this._backs = [() => this._pause(id)]; fn(); });
     o.querySelector('#pResume').onclick = () => this._resume();
-    sub('pSetup', () => this._setup()); this.q('#pWStop')?.addEventListener('click', () => { this._resume(); this._stopWorkout(); }); sub('pDev', () => this._devices()); sub('pOpts', () => this._options()); sub('pEnd', () => openEnd(this));
+    sub('pSetup', () => this._setup()); this.q('#pWStop')?.addEventListener('click', () => { this._stopWorkout(); this._resume(); }); sub('pDev', () => this._devices()); sub('pOpts', () => this._options()); sub('pEnd', () => openEnd(this));
     o.querySelector('#pSet').onclick = () => this._settings();
     wireGroupRow(this, o);
     this._repaint = () => this._pause(document.activeElement?.closest?.('#pauseOverlay') ? document.activeElement.id || 'pResume' : 'pResume');
@@ -1383,7 +1383,11 @@ export class RideSession {
     if (this.finished || this._atGoal) return; if (!this.paused) this._pause();
     openSetup(this);
   }
-  _resume() { if (this._atGoal) return this._again(); this.music?.resume(); this.paused = false; this._backs = []; this._menu = null; this._repaint = null; this.q('#pauseOverlay')?.remove(); this.last = performance.now(); }
+  _resume() { if (this._atGoal) return this._again();
+    if (!this.wDone && testNoHeart(this) && (this._wRun?.i ?? 0) < this.workout.steps.length - 1) { // a test to the limit goes on only with a heart rate (owner 30.12.); its cool-down and "Stop workout" stay open
+      if (!this.q('#pauseOverlay')) this._pause(); if (this._menu !== 'devices') { this._backs = [() => this._pause('pDev')]; openDevices(this); }
+      return this._flash('No test without your heart rate: connect the strap, or stop the workout', 5000); }
+    this.music?.resume(); this.paused = false; this._backs = []; this._menu = null; this._repaint = null; this.q('#pauseOverlay')?.remove(); this.last = performance.now(); }
 
   /** the solo ride becomes a group ride (hostFromRide; Freddy 15.11.: friends join with the code and start next to you), the
    *  ride itself goes on: from the pause menu's Ride together row and, without pausing,
