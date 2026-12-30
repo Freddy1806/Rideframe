@@ -1639,6 +1639,12 @@ export class WorldScene {
     requestAnimationFrame(this._loop);
   }
 
+  /** the ride goes on in a hidden tab: nothing is drawn, but the ground around the rider keeps building, so it stands on return */
+  away(t) {
+    this.currentTime = Math.min(this.duration, t); if (this.dead || this.sleep || this.instant) return;
+    const p = this.field.pose(this.d = distAtTime(this.track, this.currentTime)); this._far(p.x, p.z); this._ensure(p.x, p.z);
+  }
+
   // ---- weather: the evening develops along the ride ----
   // The midnight sun sinks from 6.5° to 2° and swings towards north, the light reddens a little (direct light stays
   // moderate so granite stays grey), cloud cover drifts along the route and a stratus band can veil the sun.

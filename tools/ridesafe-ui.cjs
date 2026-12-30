@@ -93,7 +93,7 @@ const FAKE = ({ fails, watts }) => {
     ok(!!d2 && d2.workout?.id === 'c_30_15_3x13' && d2.erg === true && Math.abs(d2.d - b2.d) < 0.01, 'the draft holds the workout, ERG and the position');
     await p.reload(); const s2 = await sheet();
     ok(s2.focus === 'Continue', `Continue is focused (Enter / pad A), focus on "${s2.focus}"`);
-    ok(new RegExp(`^Passo Demo · ${(b2.ridden / 1000).toFixed(1).replace('.', '[.,]')} km · 19:3\\d · 30 / 15`).test(s2.text) && b2.ridden > 3000 && /30 \/ 15/.test(s2.text), `sheet: "${s2.text}"`);
+    ok(new RegExp(`^Passo Demo · ${(b2.ridden / 1000).toFixed(1).replace('.', '[.,]')} km · (19:3|21:0)\\d · 30 / 15`).test(s2.text) && b2.ridden > 3000 && /30 \/ 15/.test(s2.text), `sheet: "${s2.text}"`);
     if (SHOTS) await p.screenshot({ path: `${SHOTS}/ridesafe_resume_sheet.jpg`, type: 'jpeg', quality: 80 });
     await p.keyboard.press('Enter');
     await p.waitForFunction(() => window.__ride?.running && document.querySelector('#pauseOverlay'), null, { timeout: 60000 }); await p.waitForTimeout(600);
@@ -102,7 +102,7 @@ const FAKE = ({ fails, watts }) => {
     ok(after.w === 'c_30_15_3x13' && after.wi === b2.wi && after.step === b2.step && Math.abs(after.wclock - b2.wclock) < 0.01 && after.erg, `the workout goes on at "${after.step}" (step ${after.wi}), not from the start`);
     ok(after.paused && await p.locator('#pauseOverlay #pResume').count() === 1, 'restored paused: the rider connects first');
     ok(/trainer not connected/.test(await p.textContent('#pauseOverlay #pDev')) && /Devices/.test(await p.textContent('#hFlash')), 'the pause menu shows the trainer is not connected and the flash points to Devices (the chooser needs a tap after a reload)');
-    ok(/km/.test(await p.textContent('#pauseOverlay .label')) && (await p.textContent('#hWStep')) === b2.step, 'the pause card and the workout bar show where it stopped');
+    ok(/km/.test(await p.textContent('#pauseOverlay .rmstat')) && (await p.textContent('#hWStep')) === b2.step, 'the pause card and the workout bar show where it stopped');
     if (SHOTS) await p.screenshot({ path: `${SHOTS}/ridesafe_after_continue.jpg`, type: 'jpeg', quality: 80 });
     // the trainer back without a chooser (what Chrome's getDevices gives), then ride on
     await p.evaluate(FAKE, { fails: 0, watts: 300 }); await p.evaluate(() => window.__ride.state.trainer.use(window.__fake)); await p.waitForTimeout(300);
@@ -168,7 +168,7 @@ const FAKE = ({ fails, watts }) => {
     await p.waitForFunction(() => window.__ride?.running && window.__ride.ow && document.querySelector('#pauseOverlay'), null, { timeout: 300000 }); await p.waitForTimeout(600);
     const o3 = await ow();
     ok(o3.route === 'insel_frei' && o3.a === o2.a && o3.b === o2.b && Math.abs(o3.d - o2.d) < 0.01 && Math.abs(o3.ridden - o2.ridden) < 0.01, `open world Continue: same road ${o3.a}-${o3.b}, same spot, ${(o3.ridden / 1000).toFixed(2)} km in all`, JSON.stringify(o3));
-    { const lb = await p.textContent('#pauseOverlay .label'), km = parseFloat(lb.replace(',', '.')); ok(Math.abs(km - (o3.ridden + (o3.ridden < 1e9 ? 0 : 0)) / 1000) < 0.6 && km > 10, `the pause card shows the km of the whole ride: "${lb}"`); }
+    { const lb = await p.textContent('#pauseOverlay .rmstat'), km = parseFloat(lb.replace(',', '.')); ok(Math.abs(km - (o3.ridden + (o3.ridden < 1e9 ? 0 : 0)) / 1000) < 0.6 && km > 10, `the pause card shows the km of the whole ride: "${lb}"`); }
     ok(Math.abs(o3.elapsed - o2.elapsed) < 0.01 && o3.samples === o2.samples && o3.dOff === o2.dOff && o3.paused, `time ${Math.round(o3.elapsed)} s, ${o3.samples} samples and the sun go on, paused`);
     await p.evaluate(FAKE, { fails: 0, watts: 240 }); await p.evaluate(() => window.__ride.state.trainer.use(window.__fake)); await p.waitForTimeout(300);
     await p.click('#pResume'); await p.waitForFunction(e => window.__ride.elapsed > e + 3, o2.elapsed, { timeout: 60000 }).catch(() => {}); // the island world is heavy in a software-GL test browser: wait for the ride clock, not the wall clock

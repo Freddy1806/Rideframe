@@ -35,6 +35,7 @@ import { hudPrefs, applyHud, hudControlsHTML, wireHudControls, HUD_ORDER, HUD_PR
 import { DRAFT_KEY, DRAFT_EVERY, draftOn, draftOf, restoreDraft } from './ridedraft.js';
 import { rememberedDevice } from './rejoin.js';
 import { trainerName } from './trainernames.js';
+import { heartbeat, steps } from './heartbeat.js';
 
 const MIN_RATE = 0.0625, MAX_RATE = 4;
 
@@ -238,8 +239,8 @@ export class RideSession {
     if (this._resumed) this._workout(0); // the workout bar shows the step it stopped in
     this._updateHUD(true);
     if (!this.autopilot && !this._resumed) await this._countdown();
-    this.last = performance.now();
-    requestAnimationFrame(this._tick);
+    this.last = this._frameAt = performance.now();
+    requestAnimationFrame(this._tick); this._stopBeat = heartbeat(() => this._beat());
     if (this._resumed && !this._closed) { this._pause(); this._flash('Ride restored · connect your trainer under Devices, then Resume', 6000); } // paused: the rider reconnects first
   }
   /** checkpoints of the running ride (js/ridedraft.js): every 10 s of riding, on pause, when the tab hides or the page goes.
@@ -417,7 +418,24 @@ export class RideSession {
   }
   _tick(now) {
     if (!this.running) return;
-    const dt = Math.min(0.25, (now - this.last) / 1000); this.last = now;
+    this._frameAt = performance.now();
+    this._ride(now);
+    requestAnimationFrame(this._tick);
+  }
+  /** no frames (another tab, a window over it): the heartbeat (js/heartbeat.js) rides on, with the same steps and the real time */
+  _beat() {
+    if (!this.running || this._closed) return;
+    const now = performance.now(); if (!document.hidden && now - this._frameAt < 1000) return;
+    this._away = document.hidden; try { this._ride(now); } finally { this._away = false; }
+    if (document.hidden && this._nextWorld) this._nextWorld.away(0);
+    else if (document.hidden && !this.paused && !this.finished) this.player?.away?.(timeAt(this.track, this.d));
+  }
+  /** ride up to now in steps the physics can take: a slow frame or a second between two beats loses no time */
+  _ride(now) {
+    let t = this.last; const list = steps((now - t) / 1000); if (!list.length) return;
+    for (const dt of list) this._step(t += dt * 1000, dt); this.last = now;
+  }
+  _step(now, dt) {
     this._pollPad();
     this._eagleHud();
     if (!this.paused && !this.finished) {
@@ -457,7 +475,6 @@ export class RideSession {
     if (now - (this.lastHud || 0) > 100) { this.lastHud = now; this._updateHUD(); }
     if (this.ue) this._ueLive();
     this.ue?.update(now, { d: Math.round(this.d * 100) / 100, v: Math.round(this.v * 100) / 100, grade: Math.round(gradeAt(this.track, this.d) * 10) / 10, fov: fovOf(this.state.settings), riders: this._ueRiders || [], watt: Math.round(this.power), hr: this.hr, cad: Math.round(this.cadence), paused: this.paused || this.finished, t: Math.round(this.elapsed * 10) / 10 });
-    requestAnimationFrame(this._tick);
   }
 
   _pollPad() { // any Bluetooth gamepad (e.g. 8BitDo Micro on the bars) drives the whole ride; mapping in PAD_RIDE (js/controller.js, shown in Settings → Controller)
@@ -783,6 +800,7 @@ export class RideSession {
   }
   _chTick(dt) {
     const ch = this.ch; if (!ch) return;
+    if (this._away && !this.group && !ch.active) return; // nobody is looking: no new dare (the same for the wizard and the eagle)
     if ((this.wiz?.busy || this.eagle?.busy) && !ch.active) return; // the wizard's trial or flight or hell, the eagle: no dares meanwhile
     const gate = this.workout ? challengeGate(this.wDone ? null : this._hardWin()) : null; // workout: only inside a hard interval, at its target
     const sp = this.player?.events?.surprises, evs = ch.tick(dt, this.d, this.power, this._chKey, this.v, gate); this._chKey = false;
@@ -852,7 +870,7 @@ export class RideSession {
     // the wizard always waits at the finish line of a free ride and has the last word (Freddy)
     if (sp0?.wizard && this.state.settings.wizard !== false && !this.workout && !this.autopilot && this.lap >= this.laps && this.track.length - this.d < 400 && !this._goalWiz) this._goalWiz = sp0.wizard(this.track.length + 6);
     if (this._goalWiz && !this._goalSaid && this.track.length - this.d < 70) { this._goalSaid = true; this.story?._line('wizard', 'goal'); }
-    const z = this.wiz; if (!z) return;
+    const z = this.wiz; if (!z || (this._away && !this.group && z.state === 'wait')) return;
     if (z.exitH && this.d > z.exitH.d - 12) { sp0?.poof?.(z.exitH); z.exitH = null; } // he sends you on (up) and is gone in a puff
     if (z.state === 'hell' && !z.exitH && !z.exitDone && z.t >= WIZ.hell - 25) { z.exitDone = true; z.exitH = sp0?.wizard?.(this.d + Math.max(90, this.v * 25 + 15)); } // he waits where hell ends
     if (this.ch?.active && (z.state === 'wait' || z.state === 'ann')) return; // a race is on: the wizard waits his turn
@@ -895,7 +913,7 @@ export class RideSession {
     import('./world/eagle.js').then(m => { if (!this._closed && this.player?.camera) this.eagle = new m.Eagle(this.player); }).catch(e => console.warn('eagle', e));
   }
   _eagleTick(dt) {
-    const e = this.eg; if (!e || !this.eagle || this.state.settings.eagle === false) return;
+    const e = this.eg; if (!e || !this.eagle || this.state.settings.eagle === false || (this._away && e.state === 'wait')) return;
     const ev = this.player?.events; if (ev) ev.hush = e.state === 'play'; // nobody calls out while the eagle speaks
     if (e.state === 'play') { if (this.eagle.tick(dt) === 'end') { e.state = 'done'; if (ev) ev.hush = false; } return; }
     if (e.free) { if (e.state === 'wait' && (e.wk ? this.workout && !this.wDone && this._wClock() : this.elapsed) >= e.at && !othersBusy(this.wiz, this.ch)) { e.state = 'play'; this.eagle.start(); } return; }
@@ -1435,6 +1453,7 @@ export class RideSession {
   /** finish line on the last lap (Freddy 15.11.): fireworks, then ride on (the route from the start) or end the ride */
   _goalAsk() {
     if (this._atGoal || this.finished) return;
+    if (this._away && !this.group) return this._again(); // in another tab nobody sees the question: another lap, the ride goes on
     this._atGoal = true; this.paused = true; this.player.pause?.(); this.d = this.track.length - 0.01;
     const sp = this.player?.events?.surprises; sp?._salvo?.(this.track.length + 40, 12);
     this.q('#pauseOverlay')?.remove();
@@ -1578,15 +1597,16 @@ export class RideSession {
       const c0 = this.el.querySelector('canvas.scene'), c = document.createElement('canvas'); c.className = 'scene'; c0.after(c);
       const P = new WorldScene(c, t);
       P.currentTime = 0; P.setFov ? P.setFov(fovOf(this.state.settings)) : null; P.setView?.(this.state.settings.view3d || 0); P.setCockpit?.(this.state.settings.cockpit !== false); P._placeCockpit?.();
+      this._nextWorld = P; // in a hidden tab the beat builds it (_beat)
       if (P.ready) await Promise.race([P.ready, new Promise(res => setTimeout(res, 60000))]);
-      const was = this.player; this.player = P; window.__world = P; P._rideOn = true; P.onLost = () => this._rescueWorld(); was.destroy?.(); c0.remove();
+      this._nextWorld = null; const was = this.player; this.player = P; window.__world = P; P._rideOn = true; P.onLost = () => this._rescueWorld(); was.destroy?.(); c0.remove();
       this.lapOff = this._ridden(); // everything so far, with the metres ridden while it loaded
       this.track = t; this.route = { ...this.route, track: t, leg: l, place: r.place };
       this.d = 0; this._lapBase = 0; this.lastEle = eleAt(t, 0);
       const mc = this.el.querySelector('#hMap'); if (mc && this.minimap) this.minimap = new MiniMap(mc, t, P.field?.pose ? d => P.field.pose(d) : null);
       if (this.eagle && this.eg?.state === 'wait') import('./world/eagle.js').then(m => { if (!this._closed) this.eagle = new m.Eagle(this.player); }).catch(() => {});
       ow.done(l);
-    } catch (e) { console.warn('open world', e); this._flash?.('The next road did not load. You ride on here.'); ow.done(ow.leg); this.d = 0; }
+    } catch (e) { console.warn('open world', e); this._flash?.('The next road did not load. You ride on here.'); this._nextWorld = null; ow.done(ow.leg); this.d = 0; }
     ow.busy = false; fade.classList.remove('in'); setTimeout(() => fade.remove(), 900);
   }
   /** the graphics card is gone (the browser dropped the 3D picture): the ride goes on in the plain 2D view at once and a lighter
@@ -1720,7 +1740,7 @@ export class RideSession {
 
   _close(saved) {
     this._dropDraft(); this._closed = true; this.pose?.stop(); this._clickOff?.(); this.presence?.stop(); this._ask?.answer(false);
-    this.running = false; this.ue?.close(); this.state.trainer.setPower?.(null); this.music?.destroy();
+    this.running = false; this._stopBeat?.(); this.ue?.close(); this.state.trainer.setPower?.(null); this.music?.destroy();
     document.removeEventListener('keydown', this._key); document.removeEventListener('rf-remote', this._remote);
     this.player.destroy?.();
     this.wake?.release?.();
