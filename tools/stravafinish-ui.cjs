@@ -41,7 +41,7 @@ let bad = 0; const errs = [], ok = (n, c, x = '') => { if (!c) bad++; console.lo
     }
     { // indoor, uploaded automatically before 27.12.
       const { p } = await make(PH, true, { autoStrava: true }); await p.goto(BASE + '/pure.html'); await p.click('#pStart'); await p.waitForTimeout(1500); await p.click('#pPause'); await p.click('#pEnd'); await p.waitForSelector('#stvUp'); ok('"upload automatically" before: the switch starts on', await p.isChecked('#stvUp'));
-      await p.goto(BASE + '/handy.html'); await p.click('#hSet'); await p.waitForSelector('#tConn'); ok('phone settings: no second home for it', !(await p.$('#tSt')) && !/Upload automatically/.test(await p.textContent('.psheet'))); await p.context().close();
+      await p.goto(BASE + '/handy.html'); await p.evaluate(() => { location.hash = '#settings'; }); await p.waitForSelector('#tConn'); ok('phone settings: no second home for it', !(await p.$('#tSt')) && !/Upload automatically/.test(await p.textContent('.psheet'))); await p.context().close();
     }
     { // outdoor, not connected
       const X = await make({ ...PH, geolocation: { latitude: 68.1, longitude: 13.5 }, permissions: ['geolocation'] }, false), { p, st } = X;
@@ -55,7 +55,7 @@ let bad = 0; const errs = [], ok = (n, c, x = '') => { if (!c) bad++; console.lo
       await p.click('#fSave'); ok('strength, on: sent, nothing else opened', await until(() => st.act === 1) && (await X.opened()).length === 1); await p.waitForTimeout(300);
       await set(); await p.waitForSelector('#stvUp'); await p.uncheck('#stvUp'); await p.click('#fSave'); await p.waitForSelector('#dAgain'); await p.waitForTimeout(300); ok('strength, off: only saved', st.act === 1);
       await p.goto(BASE + '/kraft.html'); await p.click('#kQuick'); await p.fill('#qT', '3 x 10 push-ups'); await p.click('#qGo'); await p.waitForSelector('#stvUp'); await shot(p, 'quick_entry'); ok('quick entry: the same switch, as last time (off)', !(await p.isChecked('#stvUp'))); await p.click('#qGo'); await p.waitForSelector('#dAgain'); await p.waitForTimeout(300); ok('quick entry, off: only saved', st.act === 1);
-      await p.goto(BASE + '/aktivitaeten.html'); await p.click('#fPlus'); await p.click('#fAdd'); await p.waitForSelector('.fadd #stvUp'); await p.check('#stvUp'); await p.selectOption('#aSport', 'Yoga'); await shot(p, 'add_activity'); await p.click('#aSave'); ok('+ Add activity, on: sent', await until(() => st.act === 2)); await p.context().close();
+      await p.goto(BASE + '/aktivitaeten.html'); await p.click('#navStart'); await p.waitForSelector('#nvAdd'); await p.waitForTimeout(400); await p.click('#nvAdd'); await p.waitForSelector('.fadd #stvUp'); await p.check('#stvUp'); await p.selectOption('#aSport', 'Yoga'); await shot(p, 'add_activity'); await p.click('#aSave'); ok('+ Add activity, on: sent', await until(() => st.act === 2)); await p.context().close();
     }
     { // laptop
       const X = await make({ viewport: { width: 1440, height: 900 } }, true, { autoStrava: true, profileDone: true }), { p, st } = X;

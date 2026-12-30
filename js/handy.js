@@ -9,7 +9,7 @@ import { esc, markHome } from './util.js';
 markHome('handy');
 import { MODES, ACCENTS, icon, applyTheme } from './theme.js';
 import { loadActs, detail, flash } from './feed.js';
-import { nav } from './nav.js';
+import { nav, me, signIn } from './nav.js';
 import { ftpFresh } from './numbers.js';
 
 const el = document.getElementById('handy'), $ = (s, r = document) => r.querySelector(s);
@@ -39,19 +39,15 @@ async function load() {
 }
 
 function render() {
-  const mcs = m => S.oneColor !== true ? `--mc:${MODES[m].color};--mcl:${MODES[m].light}` : '--mc:var(--accent);--mcl:var(--accent)';
-  const card = m => `<a class="hmode" href="${MODES[m].href}" style="${mcs(m)}" aria-label="${MODES[m].name}">${icon(m, 'hico')}<b>${MODES[m].short}</b></a>`;
   el.innerHTML = `<header class="ptop"><div class="pbrand" style="font-size:22px">RIDE<span>FRAME</span></div>
-      <button class="ppill ${acc ? 'on' : ''}" id="hAcc"><i></i><span class="pname">${acc ? esc(String(acc.name).trim().split(/[\s._@-]+/)[0] || acc.name) : 'Sign in'}</span></button>
       <button class="pgear hbtn hbell" id="hBell" title="Updates" aria-label="Updates">${BELL}<i class="hdot" id="hDot" hidden></i></button>
-      <button class="pgear" id="hSet" title="Settings" aria-label="Settings">${icon('gear', 'gico')}</button></header>
+      ${me()}</header>
     ${stv?.configured && (stv.connected ? !stv.canImport : !stvHide()) ? `<button class="hstrava" id="hStrava">${stv.connected ? '' : '<i id="hStravaX" role="button" aria-label="Hide">✕</i>'}<b>${stv.connected ? 'Strava import is off' : 'Strava is not connected'}</b><small>${stv.connected ? 'Tap to reconnect and allow reading your activities, then everything you upload to Strava shows up here.' : 'Tap to connect, then everything you upload to Strava shows up here.'}</small></button>` : stvMsg ? `<p class="hint" role="status">${esc(stvMsg)}</p>` : ''}
     ${installEvt && !window.__rfNative ? `<button class="btn ghost" id="hInstall">Install as app</button>` : ''}
     <div class="tdhello" id="hHello"></div><div id="hHero"></div><div id="hPlan"></div>
-    <nav class="hmodes hstart" aria-labelledby="hRecH"><h2 class="label" id="hRecH">Start</h2><div>${['ride', 'run', 'trainer', 'world', 'kraft'].map(card).join('')}</div></nav>
     <div id="hOv"></div>`;
   const again = async () => { await load(); render(); };
-  const ctx = { acts: D.acts, P: D.P, S, acc, openAct: a => detail(a, D.P, again), signIn: () => $('#hAcc').click(),
+  const ctx = { acts: D.acts, P: D.P, S, acc, openAct: a => detail(a, D.P, again), signIn,
     hosts: { friends: box => { box.innerHTML = '<div id="hLive" class="live"></div>'; liveStrip(box.firstElementChild); }, watch: box => { box.innerHTML = `<div id="hWatch">${watchCard()}</div>`; wireWatch(box); } } }; // the cards (not in the page yet, so the boxes are handed over): js/cards.js "Friends" and "Watch" are these two
   ctx.shape = e => { if (e.kind === 'ride' && e.ref && WK) { const w = WK.workoutById(e.ref); return w ? { svg: WK.workoutSVG(w, null, 40), min: Math.round(WK.workoutDuration(w) / 60) } : null; }
     if (e.kind === 'run' && e.ref) return runs.find(r => r.id === e.ref) || null; return null; };
@@ -60,8 +56,6 @@ function render() {
   $('#hBell').onclick = async () => { const U = await import('./updates.js'); U.openUpdates(upd, () => dot()); };
   dot();
   import('./cards.js').then(m => m.mountOverview($('#hOv'), ctx)).catch(e => console.warn('Cards:', e));
-  $('#hAcc').onclick = async () => { const a = await import('./account.js'); await a.accountModal({ settings: S }); };
-  $('#hSet').onclick = settings;
   checkWatch();
   const ib = $('#hInstall'); if (ib) ib.onclick = async () => { installEvt.prompt(); await installEvt.userChoice.catch(() => {}); installEvt = null; render(); };
 }
@@ -129,6 +123,8 @@ function friendsSheet(live, F, copy) {
 }
 async function save() { const st = (await db.kvGet('settings').catch(() => null)) || {}; Object.assign(st, { theme: S.theme, oneColor: S.oneColor, accent: S.accent, stravaImport: S.stravaImport, kraftRest: S.kraftRest, liveShow: S.liveShow, liveAuto: S.liveAuto }); await db.kvSet('settings', st).catch(() => {});
   import('./account.js').then(a => a.settingsChanged?.(st)).catch(() => {}); } // to the account too: the watch reads the rest time from there
+let setFrom = ''; // Settings hang on the Profile (29.12.): closed, the rider is back where the tap came from
+const home = () => { const to = setFrom; setFrom = ''; if (to) location.href = to; };
 function settings() {
   const s = document.createElement('div'); s.className = 'psheet'; document.body.append(s);
   const draw = () => {
@@ -137,10 +133,8 @@ function settings() {
       <h3 class="ksec">Colours</h3>
       <label class="prow">Own colour per mode<input id="tMc" type="checkbox" class="toggle" ${S.oneColor !== true ? 'checked' : ''}></label>
       <div class="hsw" ${S.oneColor !== true ? 'hidden' : ''}>${Object.entries(ACCENTS).map(([k, c]) => `<button data-ac="${k}" class="${(S.accent || 'orange') === k ? 'on' : ''}" style="background:${c[0]}" aria-label="${k}"></button>`).join('')}</div>
-      <h3 class="ksec" id="tActs">Activities &amp; Strava</h3>
-      <div class="tacts"><button type="button" class="hrow hlink" id="tAdd">${icon('plus', 'rico')}<div><b>Add activity</b><small>Any sport, entered by hand</small></div><i>›</i></button>
-      <button type="button" class="hrow hlink" id="tImpS">${icon('list', 'rico')}<div><b>Import from Strava</b><small id="tImpMsg">Your rides, runs and workouts from Strava</small></div><i>›</i></button>
-      <button type="button" class="hrow hlink" id="tFile">${icon('other', 'rico')}<div><b>Import file</b><small>.gpx, .tcx or .fit from any watch</small></div><i>›</i></button></div>
+      <h3 class="ksec" id="tActs">Strava</h3>
+      <div class="tacts"><button type="button" class="hrow hlink" id="tImpS">${icon('list', 'rico')}<div><b>Import from Strava</b><small id="tImpMsg">Your rides, runs and workouts from Strava</small></div><i>›</i></button></div>
       <div class="prow" id="tStrava"><span id="tStvT">Strava account</span><button class="btn ghost ksmall" id="tConn">Connect</button></div>
       <label class="prow" id="tImpRow" hidden>Import my Strava activities automatically<input id="tImp" type="checkbox" class="toggle" ${S.stravaImport !== false ? 'checked' : ''}></label>
       <p class="hint" id="tImpHint" hidden>Reconnect Strava to import your activities.</p>
@@ -163,11 +157,7 @@ function settings() {
       <a class="hrow hlink" href="body.html"><div><b>Body &amp; weight</b><small>Weigh-ins, trend, goal</small></div><i>›</i></a>
       <a class="hrow hlink" href="datenschutz.html"><div><b>Privacy</b></div><i>›</i></a>
       <div class="pfoot"><button class="btn" id="tOk">Done</button></div></div>`;
-    // 27.11.: adding and importing activities lives here (and behind the "+" of the Activities page), not on top of the feed
-    let AA = null; import('./addact.js').then(m => { AA = m; }).catch(() => {}); // loaded up front: "Import file" opens the file picker inside the tap
-    const added = async (rec, t) => { stvMsg = t; await load(); render(); };
-    $('#tAdd', s).onclick = () => { if (!AA) return; s.remove(); AA.addSheet({ acts: D.acts, onSaved: added }); };
-    $('#tFile', s).onclick = () => { if (!AA) return; s.remove(); AA.addSheet({ acts: D.acts, onSaved: added, file: true }); };
+    // 29.12.: "Add activity" and "Import file" moved to the one Start window (js/nav.js); here only what is set up once: the Strava link
     $('#tImpS', s).onclick = async () => { const msg = $('#tImpMsg', s), su = await import('./stravaup.js'), x = await su.stravaStatus();
       if (!x.configured) { msg.textContent = 'Strava is not set up on this server.'; return; }
       if (!x.connected || !x.canImport) { msg.textContent = 'Waiting for Strava …'; if (!(await su.stravaConnect(!!x.connected))) { msg.textContent = 'Not connected to Strava.'; return; } }
@@ -198,15 +188,15 @@ function settings() {
     import('./watchcfg.js').then(m => m.cfgRow($('#tWcfg', s))).catch(() => {}); // Watch screens & workouts (signed in only)
     import('./mcplink.js').then(m => m.mcpRow($('#tMcp', s))).catch(() => {}); // Claude connector (signed in only, tools/mcp-api.mjs)
     import('./scaleset.js').then(m => m.scaleSection($('#tScale', s), { signIn: async () => { s.remove(); const a = await import('./account.js'); await a.accountModal({ settings: S }); } })).catch(() => {}); // 25.11.: the household scale (js/scaleset.js)
-    $('#tOk', s).onclick = () => { s.remove(); watchAsk = 0; checkWatch(); }; // a watch paired or removed in Settings shows on the start page right away
+    $('#tOk', s).onclick = () => { s.remove(); watchAsk = 0; checkWatch(); home(); }; // a watch paired or removed in Settings shows on the start page right away
   };
-  s.onclick = e => { if (e.target === s) { s.remove(); watchAsk = 0; checkWatch(); } }; draw();
+  s.onclick = e => { if (e.target === s) { s.remove(); watchAsk = 0; checkWatch(); home(); } }; draw();
 }
 let stv = null, stvMsg = ''; const stvHide = () => { try { return localStorage.getItem('rf-strava-hint') === 'off'; } catch { return false; } };
 addEventListener('rf-points', async e => flash((await import('./wizpoints.js')).creditText(e.detail))); // recorded rides just paid (js/account.js syncStory)
 await load(); render(); nav('home');
 // handy.html#settings, #settings-watch, #settings-coach: Settings opened (and scrolled there) from the cards and the Today page's first steps
-const hashOpen = () => { const m = /^#settings(?:-(watch|coach))?$/.exec(location.hash); if (!m) return; history.replaceState(null, '', location.pathname + location.search); settings();
+const hashOpen = () => { const m = /^#settings(?:-(watch|coach))?$/.exec(location.hash); if (!m) return; history.replaceState(null, '', location.pathname + location.search); setFrom = /\/profil\.html/.test(document.referrer) && !m[1] ? 'profil.html' : ''; settings();
   const t = m[1] === 'watch' ? '#tWatchSec' : m[1] === 'coach' ? '#tMcp' : null; if (t) setTimeout(() => document.querySelector(t)?.scrollIntoView({ block: 'start' }), 300); };
 addEventListener('hashchange', hashOpen); hashOpen();
 { const q = new URLSearchParams(location.search), d = q.get('plan'); // handy.html?plan=YYYY-MM-DD (old Training links): that day's planner

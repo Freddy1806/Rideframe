@@ -117,7 +117,7 @@ async function peerOut({ page }, m) {
     await PH.click('#hFriends'); await PH.waitForSelector('#frSheet .frrow');
     ok(/last seen/.test(await PH.textContent('#frSheet')) && await PH.locator('#frSheet .frrow.riding').count() >= 2, 'phone: the friends sheet (riding, offline with last seen)');
     await shot(PH, 'phone_friends_sheet_390.png'); await PH.click('#frOk');
-    await PH.click('#hSet'); await PH.waitForSelector('#tLive');
+    await PH.evaluate(() => { location.hash = '#settings'; }); await PH.waitForSelector('#tLive');
     ok(await PH.isChecked('#tLive') && await PH.isChecked('#tLiveAuto'), 'phone settings: both switches, on by default');
     // the sheet redraws once if the server's prefs differ from the phone's (js/handy.js settings): re-query and retry until it holds still
     for (let i = 0; ; i++) { try { await PH.locator('#tLive').scrollIntoViewIfNeeded({ timeout: 3000 }); break; } catch (e) { if (i >= 4) throw e; await PH.waitForSelector('#tLive'); await PH.waitForTimeout(200); } }

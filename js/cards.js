@@ -344,7 +344,7 @@ function welcome(ctx) {
   const step = (href, ic, b, s, id = '') => `<a class="hrow hlink ovstep" href="${href}"${id ? ` id="${id}"` : ''}><span class="ovsi" aria-hidden="true">${svg(ic)}</span><div><b>${b}</b><small>${s}</small></div><i>›</i></a>`;
   if (!ctx.acc) return `<section class="ovwel" aria-labelledby="ovWelT"><h2 id="ovWelT">All your training in one place</h2>
     <p>Rides, runs, strength sessions with every set, your weight and your recovery, side by side on this page, for you and your coach.</p>
-    <p class="ovwelgo">Start something above, it works without an account. Sign in to keep everything on every device and add your scale, your watch and your coach.</p>
+    <p class="ovwelgo">Start works without an account. Sign in to keep everything on every device and add your scale, your watch and your coach.</p>
     <div class="ovwelbtn"><button type="button" class="btn ksmall" id="ovIn">Sign in or create an account</button><button type="button" class="btn ghost ksmall" id="ovChoose">Choose cards</button></div></section>`;
   return `<section class="ovwel" aria-labelledby="ovWelT"><h2 id="ovWelT">Welcome, ${esc(ctx.acc.name)}</h2>
     <p>This page fills up as your data comes in: training, strength, weight and recovery, the way you arrange it. Good first steps:</p>

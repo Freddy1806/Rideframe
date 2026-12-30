@@ -125,7 +125,7 @@ const layoutOf = (page, root) => page.evaluate(root => {
     // ---- Workouts (the one home of My workouts, 27.11.): listed, FTP in the profile's Personal data, duplicate, delete ----
     await D.goto(BASE + '/workouts.html#ride'); await D.waitForSelector('#wk-ride .wkr');
     const item = wkRow(D, 'My VO2');
-    ok(await item.count() === 1 && /★/.test(await item.textContent()) && /\d+ min/.test(await item.textContent()) && await item.locator('svg').count() === 1, 'Workouts: “My VO2” listed as mine with its minutes and shape');
+    ok(await item.count() === 1 && /My workouts/.test(await D.textContent("#wk-ride .wkg")) && /\d+ min/.test(await item.textContent()) && await item.locator('svg').count() === 1, 'Workouts: “My VO2” listed as mine with its minutes and shape');
     await D.goto(BASE + '/profil.html'); await D.waitForSelector('#fSet'); await D.click('#fSet'); ok(await D.inputValue('#dFtp') === '250', 'profile: Personal data shows the stored FTP');
     await D.fill('#dFtp', '260'); await D.click('#dOk'); await D.waitForTimeout(400);
     await D.goto(BASE + '/workouts.html#ride'); await D.waitForSelector('#wk-ride .wkr');

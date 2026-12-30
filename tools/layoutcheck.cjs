@@ -78,15 +78,15 @@ const SCREENS = [
   ['passwort-neu', '/reset.html#t=' + 'a'.repeat(64), null],
   ['draussen', '/outdoor.html?demo&run', null],
   ['draussen-sensoren', '/outdoor.html?demo', p => p.click('#oSens')],
-  ['menu-einstellungen', '/handy.html', p => p.click('#hSet')],
+  ['menu-einstellungen', '/handy.html', p => p.evaluate(() => { location.hash = '#settings'; })],
   // Settings -> Devices -> Garmin watch: the code with its steps and two paired watches with long names (answers faked), and signed out
   ['menu-einstellungen-uhr', '/handy.html', async p => { const day = 864e5, w = [{ id: 'a1b2c3d4e5f6', label: 'Forerunner 265 von Maximilian am Handgelenk', created: Date.now() - 40 * day, used: Date.now() - 3600e3 }, { id: 'f6e5d4c3b2a1', label: 'fenix 7X Pro', created: Date.now() - 2 * day, used: Date.now() - 2 * day }];
     await p.route('**/api/watch/devices', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ watches: w }) }));
     await p.route('**/api/watch/code', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: '048213', exp: Date.now() + 600e3, ttl: 600 }) }));
     await p.route(/\/api\/account\/kraft/, r => r.fulfill({ status: 200, contentType: 'application/json', body: '{"ids":[]}' })); // the strength sync must not sign the fake login out
     await p.evaluate(n => localStorage.setItem('rf_account', JSON.stringify({ token: 'x', name: n })), NAME); await p.reload(); await p.waitForTimeout(500); // the login screens before signed out
-    await p.click('#hSet'); await p.waitForSelector('#wPair', { timeout: 15000 }); await p.click('#wPair'); await p.waitForSelector('.wcode'); await p.waitForTimeout(300); await p.locator('#tWatch').scrollIntoViewIfNeeded(); }],
-  ['menu-einstellungen-uhr-abgemeldet', '/handy.html', async p => { await p.evaluate(() => localStorage.removeItem('rf_account')); await p.reload(); await p.waitForTimeout(500); await p.click('#hSet'); await p.waitForSelector('#wIn'); await p.locator('#tWatch').scrollIntoViewIfNeeded(); }],
+    await p.evaluate(() => { location.hash = '#settings'; }); await p.waitForSelector('#wPair', { timeout: 15000 }); await p.click('#wPair'); await p.waitForSelector('.wcode'); await p.waitForTimeout(300); await p.locator('#tWatch').scrollIntoViewIfNeeded(); }],
+  ['menu-einstellungen-uhr-abgemeldet', '/handy.html', async p => { await p.evaluate(() => localStorage.removeItem('rf_account')); await p.reload(); await p.waitForTimeout(500); await p.evaluate(() => { location.hash = '#settings'; }); await p.waitForSelector('#wIn'); await p.locator('#tWatch').scrollIntoViewIfNeeded(); }],
   // Settings -> Devices -> Watch screens & workouts (js/watchcfg.js): signed in, the account's watch config faked with long names (regex routes)
   ...[['uhr-setup-geraete', null], ['uhr-setup-sport', w(null)], ['uhr-setup-laufen', w('run')], ['uhr-setup-rad', w('ride')],
     ['uhr-setup-feld', async p => { await w('run')(p); const bb = await p.locator('#wcCards canvas').first().boundingBox(); await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height * .4); await p.waitForSelector('#wcPick'); }],
@@ -104,7 +104,7 @@ const SCREENS = [
     await p.route(/\/api\/account\/kraft/, r => r.fulfill({ status: 200, contentType: 'application/json', body: '{"ids":[]}' })); // the strength sync must not sign the fake login out
     await p.route(/\/api\/(account\/(?!kraft)|live\/)/, r => r.fulfill({ status: 401, contentType: 'application/json', body: '{"error":"fake","keep":true}' })); // nor the home cards and the rest (account.js keeps the login on keep)
     await p.evaluate(async n => { localStorage.setItem('rf_account', JSON.stringify({ token: 'x', name: n })); const { db } = await import('/js/db.js'); await db.kvDel('watchCfg'); }, NAME); await p.reload(); await p.waitForTimeout(500);
-    await p.click('#hSet'); await p.waitForSelector('#wcOpen', { timeout: 15000 }); await p.click('#wcOpen'); await p.waitForFunction(() => /Saved/.test(document.querySelector('#wcState')?.textContent || ''), null, { timeout: 15000 });
+    await p.evaluate(() => { location.hash = '#settings'; }); await p.waitForSelector('#wcOpen', { timeout: 15000 }); await p.click('#wcOpen'); await p.waitForFunction(() => /Saved/.test(document.querySelector('#wcState')?.textContent || ''), null, { timeout: 15000 });
     if (act) await act(p); }]),
   ['app-strecken-handy', '/?desktop&noprofile', null],
   ['app-training-handy', '/?desktop&noprofile', p => p.click('[data-view="training"]')],
@@ -144,7 +144,7 @@ const SCREENS = [
   ['kraft-schnell-ki', '/kraft.html', async p => { await p.click('#kQuick'); await p.click('#qAi'); }],
   ['aktivitaeten', '/aktivitaeten.html', null],
   ['aktivitaeten-filter', '/aktivitaeten.html', async p => { await p.click('#fFilter'); await p.click('[data-f="run"]'); }],
-  ['aktivitaeten-plus', '/aktivitaeten.html', p => p.click('#fPlus')],
+  ['aktivitaeten-plus', '/aktivitaeten.html', async p => { await p.click('#navStart'); await p.waitForSelector('#nvAdd'); }],
   ['aktivitaet-fahrt', '/aktivitaeten.html', p => p.click('[data-act="r:lr1"]')],
   ['aktivitaet-lauf', '/aktivitaeten.html', p => p.click('[data-act="r:lr2"]')],
   ['aktivitaet-kraft', '/aktivitaeten.html', p => p.click('[data-act="k:w0"]')],
@@ -152,11 +152,11 @@ const SCREENS = [
   ['kraft-verlauf-uhr', '/kraft.html', async p => { await p.click('[data-tab="hist"]'); await p.click('[data-open="watch-ww"]'); }],
   ['aktivitaet-import', '/aktivitaeten.html', p => p.click('[data-act="r:st9001"]')],
   ['aktivitaet-manuell', '/aktivitaeten.html', p => p.click('[data-act="r:man1"]')],
-  ['aktivitaet-neu', '/aktivitaeten.html', async p => { await p.click('#fPlus'); await p.click('#fAdd'); }],
+  ['aktivitaet-neu', '/aktivitaeten.html', async p => { await p.click('#navStart'); await p.waitForSelector('#nvAdd'); await p.waitForTimeout(300); await p.click('#nvAdd'); }],
   ['aktivitaet-bearbeiten', '/aktivitaeten.html', async p => { await p.click('[data-act="r:man1"]'); await p.click('#dEdit'); }],
-  ['aktivitaet-datei', '/aktivitaeten.html', async p => { await p.click('#fPlus'); await p.click('#fAdd'); await p.setInputFiles('#aFileIn', require('node:path').join(__dirname, 'fixtures/hike.gpx')); await p.waitForTimeout(300); }],
+  ['aktivitaet-datei', '/aktivitaeten.html', async p => { await p.click('#navStart'); await p.waitForSelector('#nvAdd'); await p.waitForTimeout(300); await p.click('#nvAdd'); await p.setInputFiles('#aFileIn', require('node:path').join(__dirname, 'fixtures/hike.gpx')); await p.waitForTimeout(300); }],
   ['aktivitaeten-strava', '/aktivitaeten.html', async p => { await stravaOld(p); await p.reload(); await p.waitForTimeout(700); }],
-  ['menu-einstellungen-strava', '/handy.html', async p => { await stravaOld(p); await p.reload(); await p.waitForTimeout(500); await p.click('#hSet'); await p.waitForTimeout(300); }],
+  ['menu-einstellungen-strava', '/handy.html', async p => { await stravaOld(p); await p.reload(); await p.waitForTimeout(500); await p.evaluate(() => { location.hash = '#settings'; }); await p.waitForTimeout(300); }],
   ['statistik', '/statistik.html', null],
   ['statistik-last', '/statistik.html', p => p.click('[data-by="load"]')],
   ['handy-aktivitaet', '/handy.html', p => p.click('[data-act]')],
@@ -166,7 +166,7 @@ const SCREENS = [
   ['handy-updates', '/handy.html', p => p.click('#hBell')],
   ['handy-woche', '/handy.html', async p => { await p.click('#tdWeek'); await p.waitForTimeout(500); }],
   ['workouts', '/workouts.html', null],
-  ['workouts-lauf-neu', '/workouts.html', async p => { await p.click('[data-new="run"]'); await p.waitForSelector('#rwSheet'); }],
+  ['workouts-lauf-neu', '/workouts.html', async p => { await p.click('[data-sport="run"]'); await p.click('[data-new="run"]'); await p.waitForSelector('#rwSheet'); }],
   // personal workouts (js/myworkouts-ui.js): on the Workouts page (27.11.) with a long name, its detail, its editor on the phone
   ['workouts-eigene', '/workouts.html', async p => { await p.evaluate(() => localStorage.setItem('rf_myworkouts', JSON.stringify([{ id: 'pw_layout1', name: 'Schwelle lang über den Pass mit Freddy x', base: 'thr2x20', routeId: 'fluss', routeName: 'River Valley mit sehr langem Namen', updated: 1,
     steps: [{ min: 10, pct: 55, label: 'Einfahren lang benannt' }, ...Array.from({ length: 6 }, (_, i) => ({ min: 7.5, pct: i % 2 ? 55 : 104, label: i % 2 ? 'Pause' : 'Schwelle ' + (i / 2 + 1) })), { min: 0.25, pct: 200, label: 'Sprint', free: true }] }]))); await p.reload(); await p.waitForSelector('#wk-ride .wkr'); await p.click('#wk-ride .wkr'); await p.waitForSelector('#wkSheet'); }],

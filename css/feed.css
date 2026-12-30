@@ -6,8 +6,8 @@ body.hasnav :is(#handy, #profil, #feed, #stat) { padding-bottom: calc(env(safe-a
 /* ---- bottom navigation ---- */
 .bnav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 0 max(0px, calc((100% - 620px) / 2)) env(safe-area-inset-bottom);
   background: color-mix(in srgb, var(--ink-2) 94%, transparent); border-top: 1px solid var(--line); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
-.bnav a { min-height: 58px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--muted); text-decoration: none; font-size: 11px; font-weight: 800; letter-spacing: .02em; -webkit-tap-highlight-color: transparent; }
-.bnav a span { white-space: nowrap; }
+.bnav :is(a, button) { min-height: 58px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--muted); text-decoration: none; font-size: 11px; font-weight: 800; letter-spacing: .02em; -webkit-tap-highlight-color: transparent; }
+.bnav span { white-space: nowrap; }
 .bnav .bico { width: 24px; height: 24px; }
 .bnav a.on { color: var(--accent); }
 .bnav a:active { opacity: .7; }
@@ -93,5 +93,30 @@ button.hrow { width: 100%; text-align: left; font: inherit; color: inherit; }
 .fmenu button { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 12px; border-radius: 10px; font: inherit; font-size: 15px; font-weight: 800; color: var(--paper); text-align: left; }
 .fmenu button:active { background: var(--ink-2); } .fmenu .fsico { color: var(--accent); }
 @media (max-width: 370px) { #feed .fstats { padding: 0 10px; } .fhbtn { padding: 0 10px; } }
-@media (max-width: 420px) { #feed .fstats { width: 44px; padding: 0; border-radius: 99px; } #feed .fstl { display: none; } } /* 27.11.: Filter, + and Stats beside the title: Stats as its icon on a phone */
 @media (max-width: 400px) { .fhbtn { max-width: 34vw; } }
+
+/* ---- 29.12.: START in the middle of the bar, the rider's picture top right, the Start window (js/nav.js) ---- */
+.bnav .bstart { position: relative; border: 0; background: none; font-family: inherit; color: var(--paper); justify-content: flex-end; padding: 0 0 7px; cursor: pointer; }
+.bnav .bstart i { position: absolute; left: 50%; top: -20px; width: 54px; height: 54px; margin-left: -27px; border-radius: 50%; display: grid; place-items: center; background: #ff5a1f; color: #0b0b0b;
+  box-shadow: 0 0 0 5px var(--ink), 0 8px 20px rgba(0,0,0,.45); }
+.bnav .bstart .bplay { width: 26px; height: 26px; margin-left: 2px; }
+.bnav .bstart:active i { transform: scale(.94); }
+.bnav .bstart span { color: #ff5a1f; } /* orange on every page: it is the app's one main action, not the page's colour */
+.fstats { text-decoration: none; }
+.pme { flex: none; width: 38px; height: 38px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; border: 2px solid #ff5a1f; background: var(--ink-3); color: #ff5a1f; text-decoration: none; font-weight: 900; font-size: 16px; }
+.pme img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.nvs { gap: 14px; }
+.nvh { display: flex; align-items: center; gap: 6px; min-width: 0; } .nvh h2 { margin: 0; font-size: 24px; font-weight: 900; font-stretch: 110%; line-height: 1.15; min-width: 0; overflow-wrap: anywhere; }
+.nvh .pback { background: none; border: 0; font-family: inherit; min-width: 40px; min-height: 44px; text-align: left; cursor: pointer; }
+.nvl { display: flex; flex-direction: column; gap: 8px; }
+.nvr { display: grid; grid-template-columns: 52px minmax(0, 1fr) 14px; align-items: center; gap: 14px; min-height: 68px; padding: 8px 14px 8px 8px; border-radius: 16px; background: var(--ink-3); border: 1px solid var(--line); color: var(--paper); text-decoration: none; }
+.nvr .nvi { width: 52px; height: 52px; padding: 12px; border-radius: 13px; background: color-mix(in srgb, var(--c) 18%, transparent); color: var(--c); }
+:root[data-theme="light"] .nvr .nvi { color: var(--cl, var(--c)); }
+.nvr b { font-size: 19px; font-weight: 900; font-stretch: 106%; } .nvr > i { font-style: normal; color: var(--muted); font-size: 20px; }
+.nvr:active { border-color: var(--c); }
+.nvpast { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.nvpast button { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; border-radius: 12px; border: 1px solid var(--line-2); background: none; color: var(--paper); font: inherit; font-size: 14px; font-weight: 800; cursor: pointer; }
+.nvsi { width: 18px; height: 18px; color: var(--muted); }
+@media (max-width: 380px) { .nvpast button { font-size: 13px; gap: 6px; padding: 0 6px; } #feed .fhbtn { padding: 0 10px; } }
+@media (max-width: 360px) { #feed #fFilter:not(.on) span { display: none; } #feed #fFilter:not(.on) { width: 44px; padding: 0; justify-content: center; } } /* the smallest phones: the title stays whole, Filter is its icon until a filter is set */
+@media (max-width: 360px) { #feed .ptop { gap: 6px; } #feed .fstats { padding: 0 9px; gap: 4px; font-size: 12.5px; } #feed .pme { width: 34px; height: 34px; } }

@@ -24,17 +24,17 @@ let fails = 0; const ok = (c, m) => { console.log(`${c ? '✓' : '✗'} ${m}`); 
     const P = await phone.newPage(); const perr = []; P.on('pageerror', e => perr.push(e.message));
     await P.goto(BASE + '/handy.html');
     // signed out: no editor row, the pairing row asks to sign in
-    await P.click('#hSet'); await P.waitForSelector('#wIn'); ok(!(await P.locator('#wcOpen').count()), 'signed out: no watch editor, the sign-in hint instead');
+    await P.evaluate(() => { location.hash = '#settings'; }); await P.waitForSelector('#wIn'); ok(!(await P.locator('#wcOpen').count()), 'signed out: no watch editor, the sign-in hint instead');
     await P.waitForSelector('#wcSignedOut'); ok(/After signing in.*watch screens \(data fields per sport\) and workouts/.test(await P.textContent('#wcSignedOut')) && await P.isVisible('#wcSignedOut'), 'signed out: one line says the watch screens and workouts are set up here after signing in');
     ok(await P.evaluate(() => { const h = document.querySelector('#tWatchSec'), w = document.querySelector('#tWatch'); return /^watch$/i.test(h?.textContent.trim()) && !!(h.compareDocumentPosition(w) & Node.DOCUMENT_POSITION_FOLLOWING); }), 'Settings: its own WATCH heading above the Garmin watch row');
     await P.click('#tOk'); ok(!(await P.locator('#hWcfg').count()), 'signed out: no watch card on the start page');
     await P.evaluate(async ([token, name]) => { localStorage.setItem('rf_account', JSON.stringify({ token, name }));
       const { db } = await import('/js/db.js'); await db.kvSet('kraftEx', [{ k: 'my_thai', n: 'Thai kick on the heavy bag', t: 'w', g: 'Eigene' }]); }, [token, name]);
-    await P.reload(); await P.waitForSelector('#hSet');
+    await P.reload(); await P.waitForSelector('#hBell');
     await P.waitForResponse(r => /\/api\/watch\/devices$/.test(r.url()), { timeout: 5000 }).catch(() => {}); await P.waitForTimeout(300);
     ok(!(await P.locator('#hWcfg').count()), 'signed in, no watch paired: the start page stays as it is (no watch card)');
     const state = () => P.textContent('#wcState');
-    const open = async () => { await P.click('#hSet'); await P.waitForSelector('#wcOpen'); await P.click('#wcOpen'); await P.waitForFunction(() => /Saved|Defaults|Offline/.test(document.querySelector('#wcState')?.textContent || '')); };
+    const open = async () => { await P.evaluate(() => { location.hash = '#settings'; }); await P.waitForSelector('#wcOpen'); await P.click('#wcOpen'); await P.waitForFunction(() => /Saved|Defaults|Offline/.test(document.querySelector('#wcState')?.textContent || '')); };
     const saved = () => P.waitForFunction(() => /Saved ✓/.test(document.querySelector('#wcState')?.textContent || ''), null, { timeout: 8000 });
     const title = () => P.textContent('#wcTitle');
     const cards = () => P.$$eval('#wcCards canvas', l => l.map(c => c.dataset.fields));
@@ -118,7 +118,7 @@ let fails = 0; const ok = (c, m) => { console.log(`${c ? '✓' : '✗'} ${m}`); 
     await saved(); S = (await api('GET', '/api/watch/config', null, token)).config;
     ok(S.sports.ride.rect && S.sports.ride.rect[0].lay === 8 && S.sports.ride.scr[0].lay === 4, 'its own set now; the watch keeps its 4'); await back(); await back(); await back();
     // reload: everything comes back from the server
-    await P.evaluate(async () => { const { db } = await import('/js/db.js'); await db.kvDel('watchCfg'); }); await P.reload(); await P.waitForSelector('#hSet'); await open();
+    await P.evaluate(async () => { const { db } = await import('/js/db.js'); await db.kvDel('watchCfg'); }); await P.reload(); await P.waitForSelector('#hBell'); await open();
     ok(/Saved ✓/.test(await state()), 'after a reload: loaded from the account');
     await P.click('[data-dev="watch"]'); await P.click('[data-act="run"]'); ok(await prev() === 'pace,dist,time', 'run screen 1 persisted'); await back();
     await P.click('[data-act="ride"]'); await P.click('#wcOpts'); ok(!(await P.isChecked('[data-sw="autoPause"]')), 'options persisted'); await back(); await back();
@@ -128,7 +128,7 @@ let fails = 0; const ok = (c, m) => { console.log(`${c ? '✓' : '✗'} ${m}`); 
     // offline: the change stays on the phone and goes out the next time
     await P.route(/\/api\/watch\/config$/, r => r.request().method() === 'PUT' ? r.abort() : r.continue());
     await P.check('[data-sp="Golf"]'); await P.waitForFunction(() => /Offline/.test(document.querySelector('#wcState')?.textContent || '')); ok(true, 'offline: kept on this phone');
-    while (await P.locator('#wcSheet').count()) await back(); await P.unroute(/\/api\/watch\/config$/); await P.reload(); await P.waitForSelector('#hSet'); await open(); await saved();
+    while (await P.locator('#wcSheet').count()) await back(); await P.unroute(/\/api\/watch\/config$/); await P.reload(); await P.waitForSelector('#hBell'); await open(); await saved();
     ok((await api('GET', '/api/watch/config', null, token)).config.more.includes('Golf'), 'the offline change was sent on the next open');
     await back(); ok(!(await P.locator('#wcSheet').count()), 'Back on Devices closes');
 
@@ -144,13 +144,13 @@ let fails = 0; const ok = (c, m) => { console.log(`${c ? '✓' : '✗'} ${m}`); 
     const { code } = await api('POST', '/api/watch/code', {}, token); ok((await api('POST', '/api/watch/pair', { code, label: 'fenix 8 Solar' })).token, 'a watch paired (API)');
     await P.setViewportSize({ width: 390, height: 844 }); await P.reload(); await P.waitForSelector('#hWcfg', { timeout: 6000 }).catch(() => {});
     ok(await P.isVisible('#hWcfg') && /Watch · Screens & workouts/.test(await P.textContent('#hWcfg')) && /fenix 8 Solar/.test(await P.textContent('#hWcfg')), 'paired: "Watch · Screens & workouts" card on the start page, with the watch name');
-    ok(await P.evaluate(() => { const c = document.querySelector('#hWcfg'), m = document.querySelector('.hmodes'), w = document.querySelector('#ovGrid'); return !!(m.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) && w.contains(c); }), 'the card sits under Record, in the overview (the Watch card)');
+    ok(await P.evaluate(() => { const c = document.querySelector('#hWcfg'), w = document.querySelector('#ovGrid'); return w.contains(c); }), 'the card sits in the overview (the Watch card)');
     for (const w of [320, 390]) ok(!(await sideways(w)), `start page with the watch card: no sideways scroll at ${w} px`);
     if (SHOTS) { await P.setViewportSize({ width: 390, height: 844 }); await P.locator('#hWcfg').scrollIntoViewIfNeeded(); await P.screenshot({ path: `${SHOTS}/phone_home_watch_card.png` }); }
     await P.click('#hWcfg'); await P.waitForFunction(() => /Saved|Defaults|Offline/.test(document.querySelector('#wcState')?.textContent || ''));
     ok(await P.isVisible('#wcSheet') && await title() === 'Devices', 'the card opens the devices');
     await back(); ok(!(await P.locator('#wcSheet').count()), 'Back closes it, back on the start page');
-    await P.route(/\/api\/watch\/devices$/, r => r.abort()); await P.reload(); await P.waitForSelector('#hSet'); await P.waitForTimeout(300);
+    await P.route(/\/api\/watch\/devices$/, r => r.abort()); await P.reload(); await P.waitForSelector('#hBell'); await P.waitForTimeout(300);
     ok(await P.isVisible('#hWcfg'), 'after a reload, server not answering: the card is still there (kept on this phone)'); await P.unroute(/\/api\/watch\/devices$/);
     ok(!werr.length, 'no page errors on watch.html' + (werr.length ? ': ' + werr.join(' | ') : ''));
     ok(!perr.length, 'no page errors on the phone' + (perr.length ? ': ' + perr.join(' | ') : ''));

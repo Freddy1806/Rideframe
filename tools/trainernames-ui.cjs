@@ -45,7 +45,7 @@ const BT = 'KICKR CORE 2 5A1F', DAD = 'KICKR CORE 2 9C3E';
     // the phone: the settings' Devices, and Settings on the laptop outside the ride
     const m = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }); await signIn(m);
     const P = await m.newPage(); P.on('pageerror', e => errs.push('phone: ' + e.message)); await P.goto(BASE + '/handy.html'); await P.waitForTimeout(900);
-    await P.click('#hSet, [aria-label="Settings"]').catch(() => {}); await P.waitForSelector('#tNames .tnrow', { timeout: 5000 });
+    await P.evaluate(() => { location.hash = '#settings'; }); await P.waitForSelector('#tNames .tnrow', { timeout: 5000 });
     ok(/Mine/.test(await P.textContent('#tNames')) && /Papa's/.test(await P.textContent('#tNames')), 'phone settings: both names came with the account');
     await P.click(`#tNames [data-tnr="${DAD}"]`); await P.waitForSelector('#tNames .tnform input'); await P.waitForTimeout(100);
     if (SHOTS) await P.screenshot({ path: `${SHOTS}/phone_rename.png` });

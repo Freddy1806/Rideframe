@@ -65,7 +65,7 @@ const seedActs = p => p.evaluate(async () => {
     // the plan of this week
     const mon = (() => { const d = new Date(now); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d; })();
     const wd = n => { const d = new Date(mon); d.setDate(d.getDate() + n); return dk(d); };
-    await api('POST', '/api/account/plan', { day: today, kind: 'ride', title: 'VO2max 5 × 3', ref: 'vo2_5x3', minutes: 62, note: '3 min at 120 % FTP, 3 min easy.' }, T);
+    if (!process.argv.includes('--noplan')) await api('POST', '/api/account/plan', { day: today, kind: 'ride', title: 'VO2max 5 × 3', ref: 'vo2_5x3', minutes: 62, note: '3 min at 120 % FTP, 3 min easy.' }, T);
     for (const [n, e] of [[0, { kind: 'strength', title: 'Push day' }], [2, { kind: 'run', title: 'Easy run', minutes: 45 }], [4, { kind: 'rest', title: 'Rest day' }], [6, { kind: 'ride', title: 'Long ride', minutes: 150 }]])
       if (wd(n) !== today) await api('POST', '/api/account/plan', { day: wd(n), ...e }, T);
 
@@ -84,7 +84,7 @@ const seedActs = p => p.evaluate(async () => {
     /* ---- the demo account ---- */
     await as(A); await P.goto(BASE + '/handy.html'); await wait(500); await seedActs(P);
     await shootAll('');
-    if (!QUICK) for (const [nm, u] of [['outdoor', '/outdoor.html'], ['indoor', '/pure.html'], ['strength', '/kraft.html']]) { await go(u, 1500); await shot(nm + '_top'); }
+    if (!QUICK) for (const [nm, u] of [['outdoor', '/outdoor.html'], ['indoor', '/pure.html?ride'], ['strength', '/kraft.html']]) { await go(u, 1500); await shot(nm + '_top'); }
     // the sheets
     await go('/handy.html', 2500);
     await sheet('sheet_updates', '#hBell', () => P.click('#hBell'));
@@ -93,12 +93,17 @@ const seedActs = p => p.evaluate(async () => {
     await sheet('sheet_day_new', '.tdday', () => P.click('.tdweek li:last-child .tdday'));
     await go('/handy.html', 2500); await P.evaluate(() => document.querySelector('#hOv')?.scrollIntoView()); await wait(400); await shot('today_overview');
     await P.evaluate(() => document.querySelector('[data-card="weight"]')?.scrollIntoView({ block: 'center' })); await wait(300); await shot('today_weight_vo2');
+    if (await P.$('.hstart')) { await P.evaluate(() => document.querySelector('.hstart').scrollIntoView({ block: 'center' })); await wait(300); await shot('today_startrow'); }
     await go('/aktivitaeten.html');
     await sheet('sheet_filter', '#fFilter', () => P.click('#fFilter'));
-    await sheet('sheet_plus_menu', '#fPlus', () => P.click('#fPlus'));
+    await sheet('sheet_start', '#navStart', () => P.click('#navStart'));
+    await go(workoutsUrl, 2000);
+    await sheet('sheet_workout', '.wkr', () => P.click('.wkr'));
+    for (const k of ['run', 'strength']) if (await P.$(`[data-sport="${k}"]`)) { await P.click(`[data-sport="${k}"]`); await wait(400); await shot('workouts_' + k, true); }
+    if (await P.$('[data-sport="ride"]')) await P.click('[data-sport="ride"]');
     await go(workoutsUrl, 2000);
     await sheet('sheet_new_ride_workout', '[data-new="ride"]', () => P.click('[data-new="ride"]'));
-    await go(workoutsUrl, 2000);
+    await go(workoutsUrl, 2000); if (await P.$('[data-sport="run"]')) { await P.click('[data-sport="run"]'); await wait(300); }
     await sheet('sheet_new_run_workout', '[data-new="run"]', () => P.click('[data-new="run"]'));
     await go('/profil.html');
     for (const k of ['personal', 'records', 'totals']) await sheet('sheet_profile_' + k, `[data-open="${k}"]`, () => P.click(`[data-open="${k}"]`));

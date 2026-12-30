@@ -8,7 +8,7 @@
 import { db } from './db.js';
 import { esc } from './util.js';
 import { MODES, icon, applyTheme } from './theme.js';
-import { nav } from './nav.js';
+import { nav, me } from './nav.js';
 import { loadSources, GROUP_NAME } from './workoutsources.js';
 import { dayKey } from './planlib.js';
 
@@ -19,33 +19,37 @@ const SPORT = {
   strength: { name: 'Strength', ic: 'kraft', col: 'var(--a-kraft, #ff4f9a)', sub: 'Sets, reps and weights' },
 };
 const KIND = { ride: 'ride', run: 'run', strength: 'strength' };
-let S = {}, acc = null, L = { ride: [], run: [], strength: [] }, open = { ride: false, run: false, strength: false }, msg = '';
+let S = {}, acc = null, L = { ride: [], run: [], strength: [] }, msg = '';
 
 async function load() {
   S = (await db.kvGet('settings').catch(() => null)) || {}; applyTheme(S, null);
   try { acc = (await import('./account.js')).account(); } catch { acc = null; }
   L = await loadSources({ acc, S });
 }
-const SHOW = 3; // standard workouts shown before "All …"
+// 29.12. (owner: "so unübersichtlich"): one sport at a time behind a switch at the top instead of three long lists under each other
+// (Strength sat below twenty cycling workouts), every workout in sight under the name of its group (Mine · Coach · Standard ·
+// Fitness tests), no "All 15 standard workouts" to unfold. The choice is kept for the visit.
+const HEAD = { own: 'My workouts', coach: 'Coach', std: 'Standard', test: 'Fitness tests', watch: 'Watch workouts', tpl: 'Templates' }, GORDER = ['own', 'coach', 'std', 'test', 'watch', 'tpl'];
+let cur = (() => { const h = location.hash.slice(1); if (h === 'myworkouts') return 'ride'; if (SPORT[h]) return h; try { const k = sessionStorage.getItem('rf-wk'); if (SPORT[k]) return k; } catch {} return 'ride'; })();
 function rows(k) {
-  const l = L[k], own = l.filter(w => w.group !== 'std'), std = l.filter(w => w.group === 'std'), shown = open[k] ? l : [...own, ...std.slice(0, SHOW)];
-  const row = w => { const i = l.indexOf(w); return `<button type="button" class="wkr" data-s="${k}" data-i="${i}"><span class="wkrt"><b>${w.group === 'own' ? '<i class="wkstar" aria-label="Mine">★</i> ' : ''}${esc(w.name)}</b>
-    <small>${[w.min ? `${w.min} min` : '', w.group !== 'own' ? GROUP_NAME[w.group] : '', !w.shape && w.what ? esc(w.what) : ''].filter(Boolean).join(' · ')}</small></span>${w.shape ? `<span class="wkshape">${w.shape}</span>` : ''}<i class="wkgo" aria-hidden="true">›</i></button>`; };
-  const empty = k === 'ride' ? '' : k === 'run' ? '<p class="wkempty">No run workouts yet. Build intervals or a tempo run by minutes.</p>'
-    : `<p class="wkempty">${acc ? 'No strength workouts yet. Build one with exercises, sets and reps: it runs here and on your watch.' : 'Start an empty workout on the Strength page and save it as a template.'}</p>`;
-  return `${l.length ? `<div class="wkl">${shown.map(row).join('')}</div>` : empty}${std.length > SHOW ? `<button type="button" class="wkmore" data-more="${k}">${open[k] ? 'Fewer' : `All ${std.length} standard workouts`}</button>` : ''}`;
+  const l = L[k];
+  const row = w => { const i = l.indexOf(w); return `<button type="button" class="wkr" data-s="${k}" data-i="${i}"><span class="wkrt"><b>${esc(w.name)}</b>
+    <small>${[w.min ? `${w.min} min` : '', !w.shape && w.what ? esc(w.what) : ''].filter(Boolean).join(' · ')}</small></span>${w.shape ? `<span class="wkshape">${w.shape}</span>` : ''}<i class="wkgo" aria-hidden="true">›</i></button>`; };
+  const empty = k === 'ride' ? '' : k === 'run' ? '<p class="wkempty">No run workouts yet.</p>' : '<p class="wkempty">No strength workouts yet.</p>';
+  return l.length ? GORDER.filter(g => l.some(w => w.group === g)).map(g => `<h3 class="wkg">${HEAD[g]}</h3><div class="wkl">${l.filter(w => w.group === g).map(row).join('')}</div>`).join('') : empty;
 }
 function render() {
-  const up = L.ride.length ? localOnlyN : 0;
-  el.innerHTML = `<header class="ptop"><div class="pbrand"><b>RIDEFRAME </b><span>Workouts</span></div></header>
+  const up = L.ride.length ? localOnlyN : 0, k = cur, s = SPORT[k];
+  el.innerHTML = `<header class="ptop"><div class="pbrand"><b>RIDEFRAME </b><span>Workouts</span></div>${me()}</header>
     ${msg ? `<p class="phint" role="status">${esc(msg)}</p>` : ''}
-    ${Object.entries(SPORT).map(([k, s]) => `<section class="wkt" id="wk-${k}" style="--wc:${s.col}" aria-labelledby="wkH-${k}">
-      <div class="wkth"><span class="wkti" aria-hidden="true">${icon(s.ic, 'wkico')}</span><div><h2 id="wkH-${k}">${s.name}</h2><small>${L[k].length ? `${L[k].length} workout${L[k].length === 1 ? '' : 's'}` : s.sub}</small></div>
+    <div class="wksw" role="tablist" aria-label="Sport">${Object.entries(SPORT).map(([q, x]) => `<button type="button" role="tab" data-sport="${q}" id="wkTab-${q}" aria-selected="${q === k}" class="${q === k ? 'on' : ''}" style="--wc:${x.col}">${icon(x.ic, 'wkswi')}<span>${x.name}</span></button>`).join('')}</div>
+    <section class="wkt" id="wk-${k}" style="--wc:${s.col}" aria-labelledby="wkTab-${k}">
+      <div class="wkth"><small>${L[k].length} workout${L[k].length === 1 ? '' : 's'}</small>
         <button type="button" class="btn ksmall wknew" data-new="${k}" aria-label="New ${s.name.toLowerCase()} workout">${icon('plus', 'wkplus')}New</button></div>
       ${k === 'ride' && up ? `<div class="wkup"><span>${up} workout${up === 1 ? '' : 's'} from this browser not in your account yet</span><button type="button" class="btn ghost ksmall" id="wkUp">Upload</button></div>` : ''}
       ${rows(k)}
-      ${k === 'strength' ? '<a class="wklink" href="kraft.html">Strength page: guided plans, history, records ›</a>' : ''}</section>`).join('')}`;
-  el.querySelectorAll('[data-more]').forEach(b => b.onclick = () => { open[b.dataset.more] = !open[b.dataset.more]; render(); });
+      ${k === 'strength' ? '<a class="wklink" href="kraft.html">Guided plans, history, records ›</a>' : ''}</section>`;
+  el.querySelectorAll('[data-sport]').forEach(b => b.onclick = () => { cur = b.dataset.sport; try { sessionStorage.setItem('rf-wk', cur); } catch {} render(); scrollTo(0, 0); });
   el.querySelectorAll('[data-s]').forEach(b => b.onclick = () => detail(b.dataset.s, L[b.dataset.s][+b.dataset.i]));
   el.querySelectorAll('[data-new]').forEach(b => b.onclick = () => create(b.dataset.new));
   $('#wkUp', el)?.addEventListener('click', async () => { const m = await import('./myworkouts-store.js'); const n = await m.uploadLocal(); msg = `${n} uploaded ✓`; await reload(); });
@@ -73,15 +77,14 @@ function detail(k, w) {
   const own = w.group === 'own', personal = k === 'ride' && own && w.w.personal, builtin = k === 'ride' && !own && w.group !== 'test'; // a fitness test only means something as it is
   let err = '';
   const draw = () => {
-    s.innerHTML = `<div class="psheetin wkd" role="dialog" aria-modal="true" aria-labelledby="wkdT"><div class="label">${SPORT[k].name} · ${GROUP_NAME[w.group]}${w.min ? ` · ${w.min} min` : ''}</div>
-      <h2 id="wkdT">${esc(w.name)}</h2>
+    s.innerHTML = `<div class="psheetin wkd" role="dialog" aria-modal="true" aria-labelledby="wkdT"><div class="nvh"><button type="button" class="pback" id="wkX" aria-label="Back">‹</button><h2 id="wkdT">${esc(w.name)}</h2></div>
+      <div class="label">${SPORT[k].name} · ${GROUP_NAME[w.group]}${w.min ? ` · ${w.min} min` : ''}</div>
       ${w.shape ? `<div class="wkdshape">${w.shape.replace(/height="?\d+"?/, '')}</div>` : ''}
       ${w.what ? `<p class="wkdwhat">${esc(w.what)}</p>` : ''}
-      <a class="btn wkstart" href="${esc(w.href)}">Start${k === 'ride' ? ' on the indoor trainer' : k === 'run' ? ' a run' : ''}</a>
       ${acc ? `<div class="wkplan"><label class="trf"><span>Plan it for</span><input type="date" id="wkDay" value="${dayKey(Date.now())}"></label><button type="button" class="btn ghost" id="wkPlan">Plan</button></div>` : '<p class="phint">Sign in to plan it for a day.</p>'}
       ${err ? `<p class="phint perr" role="alert">${esc(err)}</p>` : ''}
       <div class="pfoot">${personal || k === 'run' ? '<button class="btn ghost" id="wkEdit">Edit</button><button class="btn ghost" id="wkDup">Duplicate</button><button class="btn ghost" id="wkDel">Delete</button>' : ''}
-        ${builtin ? '<button class="btn ghost" id="wkCust">Customise</button>' : ''}${k === 'strength' && w.group === 'watch' ? '<button class="btn ghost" id="wkWatch">Edit</button>' : ''}<button class="btn ghost" id="wkX">Close</button></div></div>`;
+        ${builtin ? '<button class="btn ghost" id="wkCust">Customise</button>' : ''}${k === 'strength' && w.group === 'watch' ? '<button class="btn ghost" id="wkWatch">Edit</button>' : ''}<a class="btn wkstart" href="${esc(w.href)}">Start</a></div></div>`;
     const close = () => s.remove();
     $('#wkX', s).onclick = close;
     $('#wkPlan', s)?.addEventListener('click', async () => { const b = $('#wkPlan', s); b.disabled = true;
@@ -107,6 +110,4 @@ function detail(k, w) {
 }
 
 await reload(); nav('workouts');
-const h = location.hash.slice(1); if (SPORT[h]) document.getElementById('wk-' + h)?.scrollIntoView({ block: 'start' });
-if (location.hash === '#myworkouts') document.getElementById('wk-ride')?.scrollIntoView({ block: 'start' });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

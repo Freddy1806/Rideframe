@@ -88,7 +88,7 @@ const layout = P => P.evaluate(() => {
     await P.click('#sOk');
     const Rp = await (await b.newContext({ viewport: { width: 360, height: 740 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true })).newPage(); Rp.on('pageerror', e => perr.push('Riley: ' + e.message));
     await Rp.goto(BASE + '/handy.html'); await Rp.evaluate(([token, name]) => localStorage.setItem('rf_account', JSON.stringify({ token, name })), [R.token, R.name]); await Rp.reload();
-    await Rp.click('#hSet'); await Rp.waitForSelector('#scJoin'); await Rp.click('#scJoin'); await Rp.fill('#scCode', code); await Rp.click('#scGo');
+    await Rp.evaluate(() => { location.hash = '#settings'; }); await Rp.waitForSelector('#scJoin'); await Rp.click('#scJoin'); await Rp.fill('#scCode', code); await Rp.click('#scGo');
     await Rp.waitForFunction(() => /Joined/.test(document.querySelector('#tScale')?.textContent || '')); ok(/2 people · you joined/.test(await Rp.textContent('#tScale')), 'Riley joined with the code (start page settings)');
     ok(!(await Rp.locator('[data-add]').count()) && !(await Rp.locator('#scCodeBtn').count()), 'Riley cannot add scales or invite'); await Rp.click('#tOk');
 
