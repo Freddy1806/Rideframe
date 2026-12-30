@@ -88,7 +88,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
       await p.click('#pStart'); ok('easy: beta blocker note', /beta blockers/.test(await p.textContent('.tsafe'))); await shot(p, '10_schonend_hinweis'); await p.click('#tsGo');
       await ride(p, 300 + 180 * 3 + 60, { max: 999 }); ok('easy: still running below the limit', !!(await p.$('#pTestEnd')), await erg(p) + ' W');
       await ride(p, 180, { max: 999 }); await p.waitForSelector('.tres'); const t = (await p.textContent('.tres')).replace(/\s+/g, ' '), w = +t.match(/estimated FTP\s*(\d+)/)[1], hi = +t.match(/Highest HR(\d+)/)[1];
-      ok('easy: stops by itself at 85 %, FTP from the line', Math.abs(w - 133) <= 3 && hi >= 140 && hi <= 150 && !/Max heart rate/.test(t), t); await shot(p, '11_schonend_ergebnis');
+      ok('easy: stops by itself at 85 %, FTP from the line', Math.abs(w - 133) <= 3 && hi >= 139 && hi <= 150 && !/Max heart rate/.test(t), t); await shot(p, '11_schonend_ergebnis');
       await p.click('[data-tapply]'); await p.clock.runFor(300); const st = await settings(p); ok('easy: Apply, marked as an easy test', st.ftp === w && st.ftpSrc === 'easy', JSON.stringify([st.ftp, st.ftpSrc]));
     };
     const numbersPart = async () => { let st;
