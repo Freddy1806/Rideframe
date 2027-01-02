@@ -5,7 +5,7 @@ import { account, accountsAvailable, syncAccount, settingsChanged, accountModal,
 import { db, uid } from './db.js';
 import { readGoProGPS } from './gpmf.js';
 import { buildTrack, improveElevation, parseGPX, STEP, eleAt } from './track.js';
-import { Trainer, HeartRate, heartNow } from './trainer.js';
+import { Trainer, HeartRate, heartNow, chooserHint } from './trainer.js';
 import { makeDemoTrack, demoThumb } from './demo.js';
 import { makeCoastTrack, loadRealTrack, makeBuiltinTrack, DESIGNED } from './routes.js';
 import { gearsFrom, CASSETTE_NAMES, cogSettings, parseRings } from './gears.js';
@@ -866,15 +866,16 @@ function settings() {
 async function connectTrainer() {
   const t = state.trainer;
   if (!Trainer.supported()) return toast('Bluetooth only works in Chrome or Edge.', 4000);
+  if (t.busy) return;
   if (t.connected) { if (confirm('Disconnect trainer?')) t.disconnect(true); return; }
   try { await t.connect(); await t.setSim({ riderKg: state.settings.riderKg, bikeKg: state.settings.bikeKg, crr: 0.004, cw: 0.51 }); }
-  catch (e) { if (e.name !== 'NotFoundError') toast('Connection failed: ' + e.message, 4000); updateTrainerPill(); }
+  catch (e) { if (!t.connected) toast(chooserHint(e), 8000); } updateTrainerPill();
 }
 function updateTrainerPill() {
   const t = state.trainer, pill = $('#trainerPill');
   const on = t.connected;
   pill.classList.toggle('on', on);
-  pill.querySelector('.t').innerHTML = on ? `✓ ${esc(trainerName(t.device.name))} connected <span class="sub">${t.mode === 'pm' ? 'power meter only' : t.mode === 'ftms' ? 'FTMS' : t.mode === 'wahoo' ? 'Wahoo' : 'watts only'}</span>` : t.rejoining ? 'Trainer lost · reconnecting …' : t.pmOnly ? 'Power meter' : 'Trainer';
+  pill.querySelector('.t').innerHTML = on ? `✓ ${esc(trainerName(t.device.name))} connected <span class="sub">${t.mode === 'pm' ? 'power meter only' : t.mode === 'ftms' ? 'FTMS' : t.mode === 'wahoo' ? 'Wahoo' : 'watts only'}</span>` : t.busy ? 'Trainer · connecting …' : t.rejoining ? 'Trainer lost · reconnecting …' : t.pmOnly ? 'Power meter' : 'Trainer';
   pill.title = on ? 'Connected. Click to disconnect.' : 'Connect trainer via Bluetooth';
 }
 function updateHrPill() { // heart rate strap: its own Bluetooth connection, runs alongside the KICKR
@@ -891,6 +892,7 @@ async function connectHR(all) {
   try { if (!state.hr) newHr(); // the same strap object: a closed device list leaves a dropped strap's quiet reconnect running
     await state.hr.connect(!!all); updateHrPill(); toast('HR strap connected' + (state.hr.battery != null ? ` · battery ${state.hr.battery} %` : '')); if (document.querySelector('#hrBtn')) settings(); }
   catch (e) {
+    if (state.hr?.connected) return;
     if (e.name === 'NotFoundError' && /adapter|Bluetooth/i.test(e.message) && !/User cancelled|chooser/i.test(e.message)) return toast('Bluetooth is off or Chrome is not allowed to use it (Mac: System Settings > Privacy > Bluetooth > allow Chrome).', 8000);
     if (e.name !== 'NotFoundError') return toast('HR strap: ' + e.message, 7000);
     // nothing picked: most often the strap is asleep (not worn) or still paired with a watch/phone/bike computer

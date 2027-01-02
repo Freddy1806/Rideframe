@@ -34,10 +34,32 @@ export function btError(step, e) {
   err.step = step; return err;
 }
 
+/** connecting by hand (owner 02.01.2027: "ich konnte den Trainer nicht verbinden"): Chrome's gatt.connect() to a device that sleeps
+ *  or that another app holds may never answer, so the page hung without a word. Now a try has an end, and a quick first failure
+ *  (common right after the chooser) is tried once more by itself. */
+export const OPEN = { connectMs: 15500, setupMs: 15000, pause: 700 };
+const within = (p, ms, msg) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(Object.assign(new Error(msg), { name: 'TimeoutError' })), ms); })]).finally(() => clearTimeout(t)); };
+const NO_ANSWER = 'no answer';
+const letGo = dev => { try { dev?.gatt?.disconnect(); } catch {} };
+/** gatt.connect() with an end. The answer may still come later: late() says whether the device is still wanted (the owner then sets
+ *  it up), otherwise the line is dropped again, or the device would stay blocked for every other app */
+async function gattOpen(dev, late) {
+  const p = Promise.resolve(dev.gatt.connect());
+  try { return await within(p, OPEN.connectMs, NO_ANSWER); }
+  catch (e) { if (e.name === 'TimeoutError') { letGo(dev); p.then(() => { if (!late()) letGo(dev); }, () => {}); } throw e; }
+}
+/** the chooser closed, or the browser has no Bluetooth to offer: one line on what to do. kind: 'trainer' | 'strap'. '' = say nothing */
+export function chooserHint(e, kind = 'trainer') {
+  if (e?.name !== 'NotFoundError') return e?.message || String(e);
+  if (/adapter|not available|turned off|not enabled/i.test(e.message || '')) return 'Bluetooth is off or the browser may not use it. Switch it on (Mac: System Settings → Privacy & Security → Bluetooth → allow Chrome).';
+  return kind === 'trainer' ? 'Trainer not in the list? Pedal a few turns to wake it, and close other apps that hold it (RIDEFRAME on the phone, Zwift, Wahoo).'
+    : 'Strap not in the list? Put it on, wet the electrodes, and close other apps that hold it.';
+}
+
 export class Trainer extends EventTarget {
   constructor() {
     super();
-    this.device = null; this.mode = null; this.cp = null;
+    this.device = null; this.mode = null; this.cp = null; this._half = false; this.busy = false; this._gen = 0; // _half: opened, not set up yet; busy: connecting by hand; _gen: the newest try counts
     this.data = { power: 0, cadence: 0, speed: 0, hr: 0 };
     this.lastGrade = null; this.lastSend = 0; this.queue = Promise.resolve();
     this._crank = null;
@@ -47,7 +69,8 @@ export class Trainer extends EventTarget {
     this.rj = new Rejoin({ device: () => this.device, open: () => this._setup(), wanted: () => !!this.device && !this._closing, on: (s, n) => this._link(s, n) });
   }
   static supported() { return !!navigator.bluetooth; }
-  get connected() { return !!this.device?.gatt?.connected; }
+  /** the line is open AND the trainer is set up: a half opened device never counts as connected */
+  get connected() { return !!this.device?.gatt?.connected && !this._half; }
   emit(type, detail) { this.dispatchEvent(new CustomEvent(type, { detail })); }
 
   async connect() {
@@ -55,28 +78,39 @@ export class Trainer extends EventTarget {
       filters: [{ services: [FTMS] }, { services: [CPS] }, { namePrefix: 'KICKR' }],
       optionalServices: [FTMS, CPS, WAHOO_CP, 'a026ee01-0a7d-4ab3-97fa-f1500f9feb8b', U(0x180a)],
     });
+    if (dev === this.device && this.connected) return; // it came back by itself while the list was open
     this.rj.stop(); // a device was picked: the old reconnect loop ends (a closed list leaves it running)
-    await new Promise(r => setTimeout(r, 0)); // the stopped loop lets go first
-    this._adopt(dev);
-    try { await this._setup(); } catch (e) { this._closing = true; this.rj.stop(); throw e; } // nothing set up: no loop behind the message
-    this._link('ok', 0);
+    this._gen++; // and a quiet try still under way (the trainer of last time) no longer counts
+    this.busy = true;
+    try {
+      await new Promise(r => setTimeout(r, 0)); // the stopped loop lets go first
+      this._adopt(dev);
+      const t0 = performance.now();
+      try { await this._setup(); }
+      catch (e) { if (this.device !== dev || this._closing || performance.now() - t0 > 8000) throw e; // it had its time
+        letGo(dev); await new Promise(r => setTimeout(r, OPEN.pause)); this.rj.stop(); if (this.device !== dev || this._closing) throw e;
+        await this._setup(); }
+      this.busy = false; this._link('ok', 0);
+    } catch (e) { if (this.device === dev) { this._closing = true; this.rj.stop(); this.rejoining = false; this._half = true; letGo(dev); } throw e; } // nothing set up: no loop behind the message, and the trainer is free for other apps
+    finally { this.busy = false; }
   }
   /** a device the site may already open (Chrome getDevices after a reload, or a test's fake): no chooser. Tries once, then
    *  keeps trying in the background (max tries, then only when it advertises). Resolves true when it is set up now. */
   async use(dev, max) {
     if (!dev) return false;
     if (this.device === dev && this.connected) return true;
-    this._adopt(dev);
-    try { await this._setup(); this._link('ok', 0); return true; } catch { this.rj.start(max); return false; }
+    this._adopt(dev); const g = this._gen + 2; // the try below, then given up by itself
+    try { await this._setup(); this._link('ok', 0); return true; } catch { if (this._gen === g && !this.busy && !this._closing) this.rj.start(max); return false; } // somebody connected by hand meanwhile: no loop
   }
   _adopt(dev) {
-    if (this.device && this.device !== dev) { this.rj.stop(); try { this.device.removeEventListener('gattserverdisconnected', this._h.drop); } catch {} }
-    this.device = dev; this._closing = false;
+    if (this.device && this.device !== dev) { this.rj.stop(); try { this.device.removeEventListener('gattserverdisconnected', this._h.drop); } catch {} letGo(this.device); this.cp = null; } // never two trainers at once
+    this._half = true; this.device = dev; this._closing = false;
     dev.addEventListener?.('gattserverdisconnected', this._h.drop); // the same function: never twice on one device
   }
   /** the trainer dropped (Freddy 20.11.: mid-workout): keep trying for as long as it is wanted, a user's disconnect ends it */
   _dropped() {
-    if (!this.device || this._closing) return;
+    this._half = true;
+    if (!this.device || this._closing || this.busy) return; // busy: connecting by hand, which tries again or says why not
     this.emit('status', 'disconnected'); this.rj.start();
   }
   /** the reconnect state: 'lost' / 'try' while it is gone, 'back' when it is set up again ('ok': connected by hand) */
@@ -92,19 +126,24 @@ export class Trainer extends EventTarget {
   async _setup() {
     this.emit('status', 'connecting');
     let step = 'Connecting';
-    try { await this._setupSteps(s => step = s); } catch (e) { throw e?.step ? e : btError(step, e); }
+    const g = ++this._gen, dev = this.device;
+    try { const srv = await gattOpen(dev, () => this._late(dev, this._closing)); this._same(g); step = 'Reading the trainer';
+      await within(this._setupSteps(srv, g), OPEN.setupMs, NO_ANSWER); }
+    catch (e) { if (g === this._gen) this._gen++; throw e?.step ? e : btError(step, e); } // given up: what is still under way stops too
   }
-  async _setupSteps(at) {
-    const server = await this.device.gatt.connect();
-    at('Reading the trainer');
+  _late(dev, closing) { if (this.device !== dev || closing) return false; if (!this.busy && !this.connected) this.rj.kick(); return true; }
+  /** a newer try (or a disconnect) has taken over: this one ends */
+  _same(g) { if (g !== this._gen) throw new Error('replaced by a newer try'); }
+  async _setupSteps(server, g) {
     this.ctlRefused = null;
-    if (this.pmOnly) return this._listenOnly(server);
+    if (this.pmOnly) return this._listenOnly(server, g);
     let ftms = null;
     try { ftms = await server.getPrimaryService(FTMS); } catch {}
+    this._same(g);
     if (ftms) {
-      const ibd = await ftms.getCharacteristic(IBD);
+      const ibd = await ftms.getCharacteristic(IBD); this._same(g);
       ibd.addEventListener('characteristicvaluechanged', this._h.ibd);
-      await ibd.startNotifications();
+      await ibd.startNotifications(); this._same(g);
       this.mode = 'ftms';
       try { // control is a bonus: without it the trainer still sends watts (some browsers refuse the control point)
         this.cp = await ftms.getCharacteristic(FTMS_CP);
@@ -112,21 +151,22 @@ export class Trainer extends EventTarget {
         await this.cp.startNotifications();
         await this._write([0x00]);        // request control
         await this._write([0x07]);        // start / resume
-      } catch { this.cp = null; this.mode = 'power-only'; }
+      } catch { this._same(g); this.cp = null; this.mode = 'power-only'; }
     } else {
       const cps = await server.getPrimaryService(CPS);
-      const m = await cps.getCharacteristic(CPM);
+      const m = await cps.getCharacteristic(CPM); this._same(g);
       m.addEventListener('characteristicvaluechanged', this._h.cpm);
-      await m.startNotifications();
+      await m.startNotifications(); this._same(g);
       try {
         this.cp = await cps.getCharacteristic(WAHOO_CP);
         this.cp.addEventListener('characteristicvaluechanged', this._h.nop);
         await this.cp.startNotifications();
         await this._write([0x20, 0xee, 0xfc]);  // unlock
         this.mode = 'wahoo';
-      } catch { this.mode = 'power-only'; this.cp = null; }
+      } catch { this._same(g); this.mode = 'power-only'; this.cp = null; }
     }
-    this.lastGrade = null;
+    this._same(g); if (!server.connected && server.connected !== undefined) throw new Error('the trainer hung up');
+    this._half = false; this.lastGrade = null;
     if (this.sim) try { await this.setSim(this.sim); } catch {}
     this.emit('status', 'connected');
     if (this.erg != null) { this.ergSent = null; if (!this._pwBusy) this._sendPower(); } // after a reconnect the trainer has forgotten the ERG target: send it again at once
@@ -134,11 +174,11 @@ export class Trainer extends EventTarget {
 
   /** power meter only: the watts (and cadence) from the Cycling Power Service, or a trainer's own data; no control point is
    *  ever opened, so no ERG, no gradient, and another app keeps the trainer */
-  async _listenOnly(server) {
+  async _listenOnly(server, g) {
     let cps = null; try { cps = await server.getPrimaryService(CPS); } catch {}
     if (cps) { const m = await cps.getCharacteristic(CPM); m.addEventListener('characteristicvaluechanged', this._h.cpm); await m.startNotifications(); }
     else { const ibd = await (await server.getPrimaryService(FTMS)).getCharacteristic(IBD); ibd.addEventListener('characteristicvaluechanged', this._h.ibd); await ibd.startNotifications(); }
-    this.cp = null; this.mode = 'pm'; this.erg = null; this.lastGrade = null;
+    this._same(g); this._half = false; this.cp = null; this.mode = 'pm'; this.erg = null; this.lastGrade = null;
     this.emit('status', 'connected');
   }
   /** switch between trainer control and power meter only: never both, so the device connected for the other one is dropped.
@@ -152,7 +192,7 @@ export class Trainer extends EventTarget {
 
   /** a user's disconnect: no reconnecting; forget = also not reopened after the next reload */
   disconnect(forget = false) {
-    const d = this.device; this._closing = true; this.rj.stop(); this.device = null; this.rejoining = false;
+    const d = this.device; this._closing = true; this._gen++; this._half = true; this.rj.stop(); this.device = null; this.rejoining = false;
     try { d?.removeEventListener?.('gattserverdisconnected', this._h.drop); } catch {}
     try { d?.gatt?.disconnect(); } catch {}
     if (forget) forgetDevice('trainer');
@@ -310,8 +350,14 @@ export class HeartRate extends EventTarget {
     const dev = await pickDevice(all ? { acceptAllDevices: true, optionalServices: [HRS, BAT] }
       : { filters: [{ services: [HRS] }, ...names.map(namePrefix => ({ namePrefix }))], optionalServices: [HRS, BAT] });
     this.rj.stop(); await new Promise(r => setTimeout(r, 0)); // picked: the old loop ends (a closed list leaves it running)
-    this._adopt(dev);
-    try { await this._open(); } catch (e) { this.closing = true; this.rj.stop(); throw e; } // the wrong device picked: no loop behind the message
+    this._adopt(dev); this.busy = true; this.dispatchEvent(new Event('change'));
+    const t0 = performance.now();
+    try {
+      try { await this._open(); }
+      catch (e) { if (this.device !== dev || this.closing || e.step || performance.now() - t0 > 8000) throw e; // step: our own words (not a strap)
+        letGo(dev); await new Promise(r => setTimeout(r, OPEN.pause)); this.rj.stop(); await this._open(); }
+    } catch (e) { this.closing = true; this.rj.stop(); this.rejoining = false; letGo(dev); throw e.step ? e : btError('Connecting', e); } // the wrong device picked: no loop behind the message
+    finally { this.busy = false; this.dispatchEvent(new Event('change')); }
     rememberDevice('hr', dev);
   }
   /** a strap the site may already open (Chrome getDevices after a reload): no chooser; tries once, then in the background */
@@ -319,10 +365,10 @@ export class HeartRate extends EventTarget {
     if (!dev) return false;
     if (this.device === dev && this.connected) return true;
     this.closing = false; this._adopt(dev);
-    try { await this._open(); rememberDevice('hr', dev); return true; } catch { this.rj.start(max); return false; }
+    try { await this._open(); rememberDevice('hr', dev); return true; } catch { if (this.device === dev && !this.busy && !this.closing && !this.connected) this.rj.start(max); return false; }
   }
   _adopt(dev) {
-    if (this.device && this.device !== dev) { this.rj.stop(); try { this.device.removeEventListener('gattserverdisconnected', this._h.drop); } catch {} }
+    if (this.device && this.device !== dev) { this.rj.stop(); try { this.device.removeEventListener('gattserverdisconnected', this._h.drop); } catch {} letGo(this.device); }
     this.device = dev; dev.addEventListener?.('gattserverdisconnected', this._h.drop);
   }
   _onHR(dv) {
@@ -332,10 +378,11 @@ export class HeartRate extends EventTarget {
     this.dispatchEvent(new CustomEvent('hr', { detail: this.hr }));
   }
   async _open() {
-    const srv = await this.device.gatt.connect();
+    const dev = this.device, srv = await gattOpen(dev, () => this.device === dev && !this.closing && (this.busy || this.hr || void this.rj.kick(), true));
     let s;
-    try { s = await srv.getPrimaryService(HRS); }
-    catch { this.device.gatt.disconnect(); throw new Error(`“${this.device.name || 'Device'}” sends no heart rate (no heart rate service). On a watch, first turn on “broadcast heart rate”.`); }
+    try { s = await within(srv.getPrimaryService(HRS), OPEN.setupMs, NO_ANSWER); }
+    catch (e) { const lost = e?.name === 'NetworkError' || e?.name === 'TimeoutError'; letGo(dev); if (lost) throw e; // the line broke: not the strap's fault
+      throw Object.assign(new Error(`“${dev.name || 'Device'}” sends no heart rate (no heart rate service). On a watch, first turn on “broadcast heart rate”.`), { step: 'Service' }); }
     const c = await s.getCharacteristic(HRM);
     c.addEventListener('characteristicvaluechanged', this._h.hrm);
     await c.startNotifications();
@@ -346,7 +393,7 @@ export class HeartRate extends EventTarget {
   /** strap dropped (out of range, sweat, battery): keep trying until it is back or disconnected by hand (js/rejoin.js) */
   _lost() {
     this.hr = 0; this.dispatchEvent(new Event('change'));
-    if (this.closing || !this.device) return;
+    if (this.closing || !this.device || this.busy) return;
     this.rj.start();
   }
   /** Reconnect button: try now */
