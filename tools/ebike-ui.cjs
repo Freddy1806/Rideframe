@@ -21,7 +21,7 @@ const tile = dark => `<svg xmlns="http://www.w3.org/2000/svg" width="256" height
   const sent = [];
   const fake = http.createServer(async (req, res) => { let b = ''; for await (const c of req) b += c; const u = new URL(req.url, 'http://x');
     const j = o => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(typeof o === 'string' ? o : JSON.stringify(o)); };
-    if (u.pathname === '/route') { const q = JSON.parse(b); sent.push(q); const stop = q.locations.slice(1, -1).some(l => l.type === 'break'); return j(fs.readFileSync(path.join(FX, q.locations.length > 2 || stop ? 'valhalla_stages.json' : 'valhalla_alpe.json'), 'utf8')); }
+    if (u.pathname === '/route') { const q = JSON.parse(b); sent.push(q); const stop = q.locations.slice(1, -1).some(l => l.type === 'break'); return j(fs.readFileSync(path.join(FX, stop ? 'valhalla_stages.json' : 'valhalla_alpe.json'), 'utf8')); }
     if (u.pathname === '/api/') { const q = (u.searchParams.get('q') || '').toLowerCase(); return j(photon(q.startsWith('al') ? [PLACES.alpe] : q.startsWith('va') ? [PLACES.vauj] : [])); }
     if (u.pathname === '/reverse') return j(photon([['Le Bourg-d\'Oisans', 'Isère, France', BOURG]]));
     if (u.pathname === '/trace_route') return j(fs.readFileSync(path.join(FX, 'doc_valhalla_trace.json'), 'utf8'));
