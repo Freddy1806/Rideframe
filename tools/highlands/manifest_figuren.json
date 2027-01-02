@@ -1,0 +1,366 @@
+[
+ {
+  "file": "highlands/zauberer.glb",
+  "name": "zauberer",
+  "category": "figure_hl",
+  "size": [
+   1.12,
+   1.85,
+   1.23
+  ],
+  "y0": 0,
+  "world": "highlands",
+  "note": "Higgsfield/Meshy, normalisiert 08.12.",
+  "anim": [
+   "Zaubern"
+  ],
+  "nclips": 1
+ },
+ {
+  "file": "highlands/zauberin.glb",
+  "name": "zauberin",
+  "category": "figure_hl",
+  "size": [
+   0.81,
+   1.72,
+   1.2
+  ],
+  "y0": 0,
+  "world": "highlands",
+  "note": "Higgsfield/Meshy, normalisiert 08.12.",
+  "anim": [
+   "Zaubern"
+  ],
+  "nclips": 1
+ },
+ {
+  "file": "highlands/hexe.glb",
+  "name": "hexe",
+  "category": "figure_hl",
+  "size": [
+   0.55,
+   1.68,
+   0.77
+  ],
+  "y0": 0,
+  "world": "highlands",
+  "note": "Higgsfield/Meshy, normalisiert 08.12.",
+  "anim": [
+   "Gehen"
+  ],
+  "nclips": 1
+ },
+ {
+  "file": "highlands/schueler.glb",
+  "name": "schueler",
+  "category": "figure_hl",
+  "size": [
+   0.56,
+   1.62,
+   0.91
+  ],
+  "y0": 0,
+  "world": "highlands",
+  "note": "Higgsfield/Meshy, normalisiert 08.12.",
+  "anim": [
+   "Gehen"
+  ],
+  "nclips": 1
+ },
+ {
+  "file": "highlands/schuelerin.glb",
+  "name": "schuelerin",
+  "category": "figure_hl",
+  "size": [
+   0.57,
+   1.58,
+   0.53
+  ],
+  "y0": 0,
+  "world": "highlands",
+  "note": "Higgsfield/Meshy, normalisiert 08.12.",
+  "anim": [
+   "Gehen"
+  ],
+  "nclips": 1
+ },
+ {
+  "file": "highlands/wanderer.glb",
+  "name": "wanderer",
+  "category": "figure_hl",
+  "size": [
+   0.75,
+   1.8,
+   0.99
+  ],
+  "y0": 0,
+  "world": "highlands",
+  "note": "Higgsfield/Meshy, normalisiert 08.12.",
+  "anim": [
+   "Gehen"
+  ],
+  "nclips": 1
+ },
+ {
+  "file": "highlands/fischer.glb",
+  "name": "fischer",
+  "category": "figure_hl",
+  "size": [
+   0.82,
+   1.78,
+   0.74
+  ],
+  "y0": 0,
+  "world": "highlands",
+  "note": "Higgsfield/Meshy, normalisiert 08.12.",
+  "anim": [
+   "Stehen"
+  ],
+  "nclips": 1
+ },
+ {
+  "file": "highlands/dudelsackspieler.glb",
+  "name": "dudelsackspieler",
+  "category": "figure_hl",
+  "size": [
+   0.74,
+   1.82,
+   0.81
+  ],
+  "y0": 0,
+  "world": "highlands",
+  "note": "Higgsfield/Meshy, normalisiert 08.12.",
+  "anim": [
+   "Stehen"
+  ],
+  "nclips": 1
+ },
+ {
+  "file": "highlands/lokfuehrer.glb",
+  "name": "lokfuehrer",
+  "category": "figure_hl",
+  "size": [
+   0.93,
+   1.78,
+   0.6
+  ],
+  "y0": 0,
+  "world": "highlands",
+  "note": "Higgsfield/Meshy, normalisiert 08.12.",
+  "anim": [
+   "Stehen"
+  ],
+  "nclips": 1
+ },
+ {
+  "file": "highlands/schaffnerin.glb",
+  "name": "schaffnerin",
+  "category": "figure_hl",
+  "size": [
+   0.7,
+   1.68,
+   0.8
+  ],
+  "y0": 0,
+  "world": "highlands",
+  "note": "Higgsfield/Meshy, normalisiert 08.12.",
+  "anim": [
+   "Stehen"
+  ],
+  "nclips": 1
+ },
+ {
+  "file": "highlands/zwerg.glb",
+  "name": "zwerg",
+  "category": "figure_hl",
+  "size": [
+   0.74,
+   1.3,
+   0.51
+  ],
+  "y0": 0,
+  "world": "highlands",
+  "note": "Higgsfield/Meshy, normalisiert 08.12.",
+  "anim": [
+   "Stehen"
+  ],
+  "nclips": 1
+ },
+ {
+  "file": "highlands/ruestung.glb",
+  "name": "ruestung",
+  "category": "figure_hl",
+  "size": [
+   0.77,
+   1.95,
+   0.87
+  ],
+  "y0": 0,
+  "world": "highlands",
+  "note": "Higgsfield/Meshy, normalisiert 08.12.",
+  "anim": [
+   "Gehen"
+  ],
+  "nclips": 1
+ },
+ {
+  "file": "highlands/troll.glb",
+  "name": "troll",
+  "category": "figure_hl",
+  "size": [
+   2.37,
+   3.6,
+   2.14
+  ],
+  "y0": 0,
+  "world": "highlands",
+  "note": "Higgsfield/Meshy, normalisiert 08.12.",
+  "anim": [
+   "Gehen"
+  ],
+  "nclips": 1
+ },
+ {
+  "file": "highlands/hochlandrind.glb",
+  "name": "hochlandrind",
+  "category": "animal_hl",
+  "size": [
+   1.1,
+   1.35,
+   2.2
+  ],
+  "y0": 0,
+  "world": "highlands",
+  "note": "Higgsfield/Meshy, normalisiert 08.12."
+ },
+ {
+  "file": "highlands/rothirsch.glb",
+  "name": "rothirsch",
+  "category": "animal_hl",
+  "size": [
+   0.99,
+   2.05,
+   1.96
+  ],
+  "y0": 0,
+  "world": "highlands",
+  "note": "Higgsfield/Meshy, normalisiert 08.12."
+ },
+ {
+  "file": "highlands/schaf_blackface.glb",
+  "name": "schaf_blackface",
+  "category": "animal_hl",
+  "size": [
+   0.53,
+   0.95,
+   1.2
+  ],
+  "y0": 0,
+  "world": "highlands",
+  "note": "Higgsfield/Meshy, normalisiert 08.12."
+ },
+ {
+  "file": "highlands/collie.glb",
+  "name": "collie",
+  "category": "animal_hl",
+  "size": [
+   0.45,
+   0.62,
+   0.8
+  ],
+  "y0": 0,
+  "world": "highlands",
+  "note": "Higgsfield/Meshy, normalisiert 08.12."
+ },
+ {
+  "file": "highlands/einhorn.glb",
+  "name": "einhorn",
+  "category": "animal_hl",
+  "size": [
+   0.68,
+   1.75,
+   2.24
+  ],
+  "y0": 0,
+  "world": "highlands",
+  "note": "Higgsfield/Meshy, normalisiert 08.12."
+ },
+ {
+  "file": "highlands/kentaur.glb",
+  "name": "kentaur",
+  "category": "animal_hl",
+  "size": [
+   2.19,
+   2.35,
+   1.68
+  ],
+  "y0": 0,
+  "world": "highlands",
+  "note": "Higgsfield/Meshy, normalisiert 08.12."
+ },
+ {
+  "file": "highlands/eule_flug.glb",
+  "name": "eule_flug",
+  "category": "bird_hl",
+  "size": [
+   1.3,
+   0.75,
+   0.5
+  ],
+  "y0": 0,
+  "world": "highlands",
+  "note": "Higgsfield/Meshy, normalisiert 08.12."
+ },
+ {
+  "file": "highlands/schneeeule.glb",
+  "name": "schneeeule",
+  "category": "bird_hl",
+  "size": [
+   0.42,
+   0.62,
+   0.43
+  ],
+  "y0": 0,
+  "world": "highlands",
+  "note": "Higgsfield/Meshy, normalisiert 08.12."
+ },
+ {
+  "file": "highlands/rabe.glb",
+  "name": "rabe",
+  "category": "bird_hl",
+  "size": [
+   1.15,
+   0.63,
+   0.83
+  ],
+  "y0": 0,
+  "world": "highlands",
+  "note": "Higgsfield/Meshy, normalisiert 08.12."
+ },
+ {
+  "file": "highlands/drache.glb",
+  "name": "drache",
+  "category": "bird_hl",
+  "size": [
+   14.11,
+   10.05,
+   15.0
+  ],
+  "y0": 0,
+  "world": "highlands",
+  "note": "Higgsfield/Meshy, normalisiert 08.12."
+ },
+ {
+  "file": "highlands/greif.glb",
+  "name": "greif",
+  "category": "bird_hl",
+  "size": [
+   5.6,
+   4.17,
+   6.5
+  ],
+  "y0": 0,
+  "world": "highlands",
+  "note": "Higgsfield/Meshy, normalisiert 08.12."
+ }
+]

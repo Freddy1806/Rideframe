@@ -139,9 +139,12 @@ export class Field {
     const f = Math.max(-1, Math.min(1, along / DS)), j = Math.max(0, Math.min(this.n - 1, i + Math.sign(f)));
     const eHere = lerp(this.e[i], this.e[j], Math.abs(f));
     const near = smooth(30, 8, Math.abs(side)); // right at the road use the exact local values
-    return { i, d: Math.abs(side), side, e: eHere, ew: we / ws,
+    return { i, d: this._past(i, along) ? Math.hypot(dx, dz) : Math.abs(side), side, e: eHere, ew: we / ws,
       sea: lerp(wsea / ws, this.sea[i], near), cliff: lerp(wcl / ws, this.cliff[i], near), beach: lerp(wbe / ws, this.beach[i], near), river: lerp(wri / ws, this.river[i], near) };
   }
+  /** before the start / past the finish: the distance to the road is to its end point, not to the line it would go on along
+   *  (that made a road-wide trench run on for kilometres behind the start of a real route, Highlands 08.12.) */
+  _past(i, along) { return (i === 0 && along < 0) || (i === this.n - 1 && along > 0); }
   /** The smoothed values (sigma >= 40 m) change slowly: they come bilinearly from a cached 12 m grid,
    *  only the nearest sample is refined exactly. Terrain tiles build several times faster. */
   _roadFar(x, z) {
@@ -163,7 +166,7 @@ export class Field {
     const along = dx * this.tx[i] + dz * this.tz[i], side = dx * -this.tz[i] + dz * this.tx[i];
     const f = Math.max(-1, Math.min(1, along / DS)), j = Math.max(0, Math.min(this.n - 1, i + Math.sign(f)));
     const near = smooth(30, 8, Math.abs(side)); // right at the road use the exact local values
-    return { i, d: Math.abs(side), side, e: lerp(this.e[i], this.e[j], Math.abs(f)), ew: bl(1),
+    return { i, d: this._past(i, along) ? Math.hypot(dx, dz) : Math.abs(side), side, e: lerp(this.e[i], this.e[j], Math.abs(f)), ew: bl(1),
       sea: lerp(bl(2), this.sea[i], near), cliff: lerp(bl(3), this.cliff[i], near), beach: lerp(bl(4), this.beach[i], near), river: lerp(bl(5), this.river[i], near) };
   }
   /** Water level of the mountain lake at x,z (+ margin metres of shore), or null. */
@@ -210,11 +213,12 @@ export class Field {
       let rk = smooth(20, 200, real);
       for (const L of this.lakes) if (x > L.x0 - 300 && x < L.x1 + 300 && z > L.z0 - 300 && z < L.z1 + 300) rk *= smooth(1, 14, Math.abs(real - L.level)); // calm, open shores: no bumps hiding the lake, no islets in it
       const ground = lerp(real <= 0.5 ? -4 - smooth(0, 40, out) * 12 : real + rough * rk, -16, smooth(0, 1200, this.demOut));
-      if (this.bridge?.[r.i]) return Math.min(real <= 0.5 ? -16 : ground, r.e - 3); // over the sea: deep water right under the deck (the shallow road shelf showed as light bands beside the bridge, Freddy 19.11.) // on a bridge: water (or the valley) right under the deck
+      let bk = 0, bh = 0; // on a bridge: water (or the valley) right under the deck; over land only near the road (inland burns: a trench through the whole hillside otherwise)
+      if (this.bridge?.[r.i]) { bh = Math.min(real <= 0.5 ? -16 : ground, r.e - 3); bk = real <= 0.5 ? 1 : smooth(70, 30, r.d); if (bk >= 1) return bh; } // over the sea: deep water right under the deck (the shallow road shelf showed as light bands beside the bridge, Freddy 19.11.) // on a bridge: water (or the valley) right under the deck
       if (this.tunnel?.[r.i]) return Math.max(ground, r.e + 9); // rock tunnel: the mountain stays closed above the tube
       const h = lerp(base + detail * smooth(0, 15, out), ground, smooth(3, 35, out));
-      const hh = lerp(r.e - 0.25, h, flat);
-      return out < 3 ? Math.min(hh, r.e - 0.25 + Math.max(0, out) * 0.4) : hh;
+      const hh = lerp(r.e - 0.25, h, flat), hr = out < 3 ? Math.min(hh, r.e - 0.25 + Math.max(0, out) * 0.4) : hh;
+      return bk > 0 ? lerp(hr, bh, bk) : hr;
     }
     const land = lerp(nearLand, target, smooth(60, 700, out));
     // sea side (left on coastal sections; always open sea far out on the left)

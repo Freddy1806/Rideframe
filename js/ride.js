@@ -187,10 +187,11 @@ export class RideSession {
         const ld0 = document.createElement('div'); ld0.className = 'countdown loading'; ld0.textContent = 'Loading world …'; el.append(ld0);
         const tk = setInterval(() => { const p = globalThis.__rfLoad; if (p?.total) ld0.textContent = `Loading world … ${Math.round(p.done / p.total * 100)} %`; }, 300);
         const mode = new URLSearchParams(location.search).get('mode') || this.state.settings.worldMode || 'leer'; globalThis.__rfMode = mode; globalThis.__rfGfx ||= this.state.settings.gfx || 'auto'; /* economy rendering for weak graphics (js/world/perf.js): fixed for the page once the world module has loaded */ /* default = level 1, landscape only (owner 26.11.: a friend's screen stayed black while loading; the lightest level must be the start, higher ones are a choice) · graphics level (route page): decides which models are downloaded at all */
-        try { const { WorldScene, prepareWorld, upgradeWorld } = await import('./world/lofoten.js'); await upgradeWorld(mode); clearInterval(tk); ld0.remove(); await prepareWorld(this.track);
+        const world = this.track.dem?.world || (/^highlands/.test(this.track.dem?.file || '') ? 'highlands' : 'lofoten'); globalThis.__rfWorld = world; /* which world's models (assets.js worldOf): set before lofoten.js loads them */
+        try { const { WorldScene, prepareWorld, upgradeWorld } = await import('./world/lofoten.js'); await upgradeWorld(mode, world); clearInterval(tk); ld0.remove(); await prepareWorld(this.track);
           { const L = await loadLedger().catch(() => null), q = new URLSearchParams(location.search).get('village'); // your village grows with your lifetime km
             if (L || q != null) this.track.__village = { km: q != null ? +q : L.life.km, hm: L?.life.hm || 0, leader: L ? (leaderOf(L.pts) || L.colour) : null, colour: new URLSearchParams(location.search).get('week') || L?.colour || null }; }
-          { const q = new URLSearchParams(location.search).get('sunset'); this.track.__sunset = q != null ? q === '1' : this.state.settings.light !== 'fest'; } /* the sun sets over the ride (route page: Licht) */
+          { const q = new URLSearchParams(location.search).get('sunset'); this.track.__sunset = q != null ? q === '1' : !['fest', 'overcast'].includes(this.state.settings.light); this.track.__overcast = this.state.settings.light === 'overcast' || new URLSearchParams(location.search).has('overcast'); } /* the sun sets over the ride (route page: Licht) */
           this.track.__mode = mode; /* Voll / Ohne Menschen / ... (route page) */
           this.track.__gfxFps = !!this.state.settings.showFps; this.track.__who = (await import('./account.js').then(m => m.account()?.name, () => '')) || ''; this.track.__look = this.state.settings.look || null; /* shop gloves on the first-person bars */
           this.player = new WorldScene(c, this.track); window.__world = this.player; this.player.onLost = () => this._rescueWorld(); }
@@ -935,7 +936,7 @@ export class RideSession {
     const vt = !this.workout && this.player?.villageTheme?.(this.d), VM = { stadtfest: 'fest', hochzeit: 'hochzeit', kirchenfest: 'kirchenfest', beerdigung: 'beerdigung' };
     const mood = this.workout ? (this.wNow?.step?.pct >= 88 ? 'hard' : 'workout') : z === 'fly' ? 'fly' : z === 'hell' ? 'hell'
       : vt && VM[vt] ? VM[vt] // each themed village has its own music (falls back when there is none)
-      : rain > 0.35 || (m.mood === 'rain' && rain > 0.1) ? 'rain' : 'world';
+      : rain > 0.35 || (m.mood === 'rain' && rain > 0.1) ? 'rain' : this.player?.hlMood?.(this.d) || 'world'; // Highlands: train, castle, inn, glen mist, climb (moods without files fall back to world)
     if (mood !== this._moodLog) { this._moodLog = mood; console.info('[music]', mood, Math.round(this.d)); } // QA on a muted Mac: the mood changes show in the console
     m.setMood(mood);
   }

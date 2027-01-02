@@ -1,0 +1,23 @@
+{
+ "_note": "In assets/audio/manifest.json einmischen (Schlüssel ergänzen, nichts ersetzen). Dateien aus ~/Documents/261208_RIDEFRAME_Highlands/ton nach assets/audio/highlands/ kopieren.",
+ "music": {
+  "highlands": ["highlands/musik/hl_thema.mp3"],
+  "hl_nebel": ["highlands/musik/hl_nebel_glencoe.mp3"],
+  "hl_zug": ["highlands/musik/hl_dampfzug.mp3"],
+  "hl_taverne": ["highlands/musik/hl_taverne.mp3"],
+  "hl_burg": ["highlands/musik/hl_burg_magie.mp3"],
+  "hl_anstieg": ["highlands/musik/hl_anstieg.mp3"]
+ },
+ "sfx": {
+  "train": ["highlands/sfx/zug_raeder.mp3"],
+  "whistle": ["highlands/sfx/lok_pfeife.mp3"],
+  "dudelsack": ["highlands/sfx/dudelsack.mp3"],
+  "wind_moor": ["highlands/sfx/wind_moor.mp3"],
+  "rabe": ["highlands/sfx/rabe.mp3"],
+  "eule": ["highlands/sfx/eule.mp3"],
+  "geist_fluestern": ["highlands/sfx/geist_fluestern.mp3"],
+  "drache": ["highlands/sfx/drache.mp3"],
+  "zauber": ["highlands/sfx/zauber.mp3"],
+  "kessel": ["highlands/sfx/kessel.mp3"]
+ }
+}
