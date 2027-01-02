@@ -42,9 +42,9 @@ const pad = n => String(n).padStart(2, '0'), dk = t => { const d = new Date(t); 
     // honest empty state lives on the Body page now (the Today overview's Recovery card has its own empty text, tools/cards-ui.cjs)
     await as(E); await P.waitForSelector('#ovFirst');
     await wait(800); ok(!(await P.locator('.hcard:visible').count()) && !(await P.locator('#hHealth:visible').count()) && await P.locator('#ovFirst').isVisible(), 'new account on Today: no empty recovery card, the first steps instead');
-    // the Body page (27.11.): the watch's values are tiles there; without any, one small "No sleep source yet" tile and no paragraphs
+    // the Body page (27.11.): the watch's values are tiles there; without any, one small line that says where sleep comes from, no paragraphs
     await P.goto(BASE + '/body.html'); await P.waitForSelector('#bComp .bcc', { timeout: 8000 }).catch(() => {});
-    ok(/No sleep source yet/.test(await P.textContent('#bComp').catch(() => '')) && !(await P.locator('#bHealth').count()), 'no values yet: one "No sleep source yet" tile on the Body page');
+    ok(/open the RIDEFRAME app/.test(await P.textContent('#bComp').catch(() => '')) && !(await P.locator('#bHealth').count()), 'no values yet: one small line about sleep on the Body page');
     const e1 = await P.evaluate(() => ({ side: document.documentElement.scrollWidth > innerWidth + 1 }));
     ok(!e1.side, 'empty state: no sideways scroll at 360 px');
     if (SHOTS) await P.screenshot({ path: `${SHOTS}/health_empty_body.png` });

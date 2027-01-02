@@ -12,6 +12,7 @@ import { esc, fmtNum, weekStat } from './util.js';
 import { MODES, icon } from './theme.js';
 import { sportOf } from './fitness.js';
 import { lineOf, nameOf, keyOf } from './feed.js';
+import { openStart } from './nav.js';
 import * as LY from './cardlayout.js';
 import * as C from './cardlib.js';
 
@@ -207,7 +208,7 @@ export function mountOverview(root, ctx) {
     $('#ovEdit', root).onclick = () => { st.edit = editOn = !st.edit; draw(); $('#ovEdit', root)?.focus(); };
     root.querySelectorAll('#ovSign, #ovIn').forEach(b => b.onclick = () => ctx.signIn?.());
     const ch = $('#ovChoose', root); if (ch) ch.onclick = () => { st.edit = editOn = true; draw(); $('#ovEdit', root)?.focus(); };
-    const fi = $('#ovFirst', root); if (fi) fi.onclick = e => { e.preventDefault(); const b = document.querySelector('.hstart a'); scrollTo({ top: 0, behavior: 'smooth' }); b?.focus({ preventScroll: true }); };
+    const fi = $('#ovFirst', root); if (fi) fi.onclick = e => { e.preventDefault(); openStart(); }; // the Start window (the row of sports on Today went on 29.12.)
     if (st.edit) return wireEdit();
     const grid = $('#ovGrid', root);
     for (const x of shown()) grid.append(cardEl(BY.get(x.id), x.size));
@@ -348,10 +349,10 @@ function welcome(ctx) {
     <div class="ovwelbtn"><button type="button" class="btn ksmall" id="ovIn">Sign in or create an account</button><button type="button" class="btn ghost ksmall" id="ovChoose">Choose cards</button></div></section>`;
   return `<section class="ovwel" aria-labelledby="ovWelT"><h2 id="ovWelT">Welcome, ${esc(ctx.acc.name)}</h2>
     <p>This page fills up as your data comes in: training, strength, weight and recovery, the way you arrange it. Good first steps:</p>
-    <div class="ovsteps">${step('#', IC.today, 'Record your first activity', 'Tap a sport above: ride, run, indoor, strength', 'ovFirst')}
+    <div class="ovsteps">${step('#', IC.today, 'Record your first activity', 'Tap Start below: ride, run, indoor, strength', 'ovFirst')}
       ${step('body.html', IC.weight, 'Add a weigh-in', 'By hand or from your bathroom scale')}
       ${step('handy.html#settings-watch', IC.watch, 'Pair your Garmin watch', 'Record with it and get your recovery values')}
-      ${step('aktivitaeten.html', IC.last, 'Import from Strava', 'Your earlier rides and runs, in one go')}
+      ${step('handy.html#settings-strava', IC.last, 'Import from Strava', 'Your earlier rides and runs, in one go')}
       ${step('handy.html#settings-coach', IC.coach, 'Connect your coach', 'Claude sees everything here and plans with you')}</div>
     <button type="button" class="ovlink" id="ovChoose">Choose which cards you see</button></section>`;
 }

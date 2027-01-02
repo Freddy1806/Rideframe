@@ -194,9 +194,9 @@ function settings() {
 let stv = null, stvMsg = ''; const stvHide = () => { try { return localStorage.getItem('rf-strava-hint') === 'off'; } catch { return false; } };
 addEventListener('rf-points', async e => flash((await import('./wizpoints.js')).creditText(e.detail))); // recorded rides just paid (js/account.js syncStory)
 await load(); render(); nav('home');
-// handy.html#settings, #settings-watch, #settings-coach: Settings opened (and scrolled there) from the cards and the Today page's first steps
-const hashOpen = () => { const m = /^#settings(?:-(watch|coach))?$/.exec(location.hash); if (!m) return; history.replaceState(null, '', location.pathname + location.search); setFrom = /\/profil\.html/.test(document.referrer) && !m[1] ? 'profil.html' : ''; settings();
-  const t = m[1] === 'watch' ? '#tWatchSec' : m[1] === 'coach' ? '#tMcp' : null; if (t) setTimeout(() => document.querySelector(t)?.scrollIntoView({ block: 'start' }), 300); };
+// handy.html#settings, #settings-watch, #settings-coach, #settings-strava: Settings opened (and scrolled there) from the cards and the Today page's first steps
+const hashOpen = () => { const m = /^#settings(?:-(watch|coach|strava))?$/.exec(location.hash); if (!m) return; history.replaceState(null, '', location.pathname + location.search); setFrom = /\/profil\.html/.test(document.referrer) && !m[1] ? 'profil.html' : ''; settings();
+  const t = m[1] === 'watch' ? '#tWatchSec' : m[1] === 'coach' ? '#tMcp' : m[1] === 'strava' ? '#tActs' : null; if (t) setTimeout(() => document.querySelector(t)?.scrollIntoView({ block: 'start' }), 300); };
 addEventListener('hashchange', hashOpen); hashOpen();
 { const q = new URLSearchParams(location.search), d = q.get('plan'); // handy.html?plan=YYYY-MM-DD (old Training links): that day's planner
   if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) { history.replaceState(null, '', location.pathname); todayP?.then(t => t?.plan(q.get('add') ? 'day' : 'week', q.get('add') ? { day: d } : d)); } }

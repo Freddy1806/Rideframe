@@ -61,7 +61,7 @@ const tile = dark => `<svg xmlns="http://www.w3.org/2000/svg" width="256" height
   ok(await p.locator('#plProfile line.st').count() === 1, 'the profile marks the stage\'s end');
   ok(await p.locator('.pldot.st').count() === 1 && await p.getAttribute('.pldot.st', 'aria-pressed') === 'true', 'the stop\'s dot is a flag');
   await shot('01_planner_stages'); await noSide('planner with stages'); await within('#plStages .rstage b, #plStats b, #plSave, #plGo', 'planner');
-  await wait(1100); await p.click('.pldot.st'); await p.waitForFunction(() => document.querySelector('#plStages').hidden); ok(sent[sent.length - 1].locations.map(l => l.type).join() === 'break,through,break', 'a tap on the dot: a shaping point, one stage');
+  await wait(1100); await p.click('.pldot.st'); await p.waitForFunction(() => document.querySelector('#plStages').hidden && !document.querySelector('#plSave').disabled); ok(sent[sent.length - 1].locations.map(l => l.type).join() === 'break,through,break', 'a tap on the dot: a shaping point, one stage');
   await wait(1100); await p.click('.pldot.v'); await p.waitForFunction(() => document.querySelectorAll('#plStages .rstage').length === 2); ok(true, 'and a stop again (asked again from the server\'s cache or the service)');
   await p.click('#plSave'); await p.waitForSelector('.rhome .oroute');
   const saved = await p.evaluate(async () => { const { db } = await import('/js/db.js'); return (await db.kvGet('navRoutes'))[0]; });
