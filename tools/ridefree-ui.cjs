@@ -71,7 +71,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     ok('workout can be chosen, none by default', /None/.test(await p.textContent('.psens:has(#fWork)')));
     ok('time of day in the header', /^\d\d:\d\d$/.test(await p.textContent('#pClock')));
     ok('no mode choice, no ERG', await p.evaluate(() => getComputedStyle(document.querySelector('.pseg')).display === 'none'));
-    ok('Start waits for the trainer', await p.isDisabled('#pStart'));
+    ok('the main button connects the trainer', await p.textContent('#pStart') === 'Connect trainer' && await p.isEnabled('#pStart'));
     await p.click('#fTr'); await p.waitForFunction(() => !document.querySelector('#fTr'));
     ok('Start is free with the trainer alone', await p.isEnabled('#pStart'));
     await p.click('#fHr'); await p.waitForFunction(() => !document.querySelector('#fHr')); await shot(p, 'ready');

@@ -48,15 +48,22 @@
   class Device extends EventTarget {
     constructor(id, name) { super(); this.id = id; this.name = name || ''; const dev = this;
       this.gatt = { connected: false, device: dev,
-        async connect() { await init(); await BLE.addListener(`disconnected|${dev.id}`, () => { dev.gatt.connected = false; dev.dispatchEvent(new Event('gattserverdisconnected')); });
+        async connect() { dev._opening = true; try { return await this._connect(); } finally { dev._opening = false; } },
+        async _connect() { await init(); await BLE.addListener(`disconnected|${dev.id}`, () => { dev.gatt.connected = false; dev.dispatchEvent(new Event('gattserverdisconnected')); });
           await BLE.connect({ deviceId: dev.id, timeout: 15000 }); dev.gatt.connected = true; dev._svcs = null; remember(dev); return dev.gatt; },
         disconnect() { dev.gatt.connected = false; BLE.disconnect({ deviceId: dev.id }).catch(() => {}); },
         async getPrimaryServices() { return (await dev._services()).map(s => new Service(dev, s.uuid.toLowerCase(), s.characteristics)); },
         async getPrimaryService(u) { u = uuid(u); const s = (await dev._services()).find(x => x.uuid.toLowerCase() === u); if (!s) throw new DOMException('Service not found', 'NotFoundError'); return new Service(dev, u, s.characteristics); } };
     }
     async _services() { return this._svcs || (this._svcs = (await BLE.getServices({ deviceId: this.id })).services || []); }
+    get watchingAdvertisements() { return !!this._watch; }
+    unwatchAdvertisements() { clearInterval(this._watch); this._watch = null; }
     async watchAdvertisements() { // reconnect when the sensor wakes up: retry connecting quietly every few seconds
-      if (this._watch) return; this._watch = setInterval(async () => { try { await BLE.connect({ deviceId: this.id, timeout: 4000 }); await BLE.disconnect({ deviceId: this.id }); clearInterval(this._watch); this._watch = null; this.dispatchEvent(new Event('advertisementreceived')); } catch {} }, 8000); }
+      if (this._watch) return;
+      // never while the page itself connects or is connected: this probe ends with a disconnect and used to cut the trainer off again (02.01.2027)
+      const w = this._watch = setInterval(async () => { if (this.gatt.connected || this._opening || this._probing) return; this._probing = true;
+        try { await BLE.connect({ deviceId: this.id, timeout: 4000 }); if (this.gatt.connected || this._opening) return; await BLE.disconnect({ deviceId: this.id });
+          if (this._watch === w) { this.unwatchAdvertisements(); this.dispatchEvent(new Event('advertisementreceived')); } } catch {} finally { this._probing = false; } }, 8000); }
   }
   const dev = (id, name) => devices.get(id) || (devices.set(id, new Device(id, name)), devices.get(id));
   const bluetooth = {
@@ -66,7 +73,8 @@
       const services = [...new Set((o.filters || []).flatMap(f => f.services || []).map(uuid))], prefix = (o.filters || []).map(f => f.namePrefix).filter(Boolean);
       const opt = { optionalServices: (o.optionalServices || []).map(uuid) };
       if (!o.acceptAllDevices && services.length && !prefix.length) opt.services = services; // with name prefixes too: show all nearby devices, the app checks what each one sends
-      const d = await BLE.requestDevice(opt);
+      // closing the list is no error: as in a browser (otherwise the page opened a second list)
+      const d = await BLE.requestDevice(opt).catch(e => { throw /cancel|no device/i.test(e?.message || e) ? new DOMException('User cancelled the chooser', 'NotFoundError') : e; });
       return dev(d.deviceId, d.name);
     },
     async getDevices() { return known().map(k => dev(k.id, k.name)); },

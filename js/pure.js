@@ -1,6 +1,6 @@
 // RIDEFRAME Pure: the phone mode. No map, no video, no world: connect the trainer, set watts (ERG), a grade or a workout,
 // and read every number big, like a bike computer. Portrait first. Rides land in the same history (routeId 'pure').
-import { Trainer, HeartRate, heartNow, BT_HELP } from './trainer.js';
+import { Trainer, HeartRate, heartNow, chooserHint, BT_HELP } from './trainer.js';
 import { db, uid } from './db.js';
 import { fmtTime, fmtNum, esc, bestAvg, appHome } from './util.js';
 import { allWorkouts, workoutById, workoutAt, workoutDuration, workoutSVG, setMyWorkouts, isHard, tunedTarget, tuneAdj, fmtAdj, setFtp, runInit, runTick, runNext, runView, endInfo, tgtInfo } from './workouts.js';
@@ -278,7 +278,7 @@ function tick(dt) {
 }
 
 function start() {
-  if (freeReady() && !DEMO && !trainer.connected) return flash('Connect the trainer first');
+  if (needTrainer()) return trainer.busy ? undefined : navigator.userActivation?.isActive === false ? flash('Connect the trainer on this screen first') : hookTrainer(); // a pad or the phone may not open the browser's device list
   const fresh = testOn() && R.tOk !== P.workout; // this test has not begun yet (also when it was chosen in the middle of a ride)
   if (fresh && easy() && !DEMO && !maxHrOf(S)) return void openNumbers({ onSaved: takeNumbers }); // the stop needs it: a max heart rate or the year of birth
   if (noHeart()) { sensorsSheet(); return flash('No test without your heart rate: connect the strap', 5000); }
@@ -339,8 +339,9 @@ const gradeCtl = (g, edit) => `<div class="pctl tight"><button data-d="-1">−1<
 
 /** Ride free before the start: the two devices and, if wanted, a workout (owner 27.12.: "bei diesem Pure Mode muss man auch die Workouts machen können") */
 const freeReady = () => FREE && R.state === 'ready';
+const needTrainer = () => freeReady() && !DEMO && !trainer.connected; // Ride free begins with the trainer: the main button connects it, then starts
 function freeCtl() {
-  const row = (id, name, d) => `<div class="psens"><div><b>${name}</b><small>${d.connected ? `${esc(id === 'fTr' ? trainerName(d.device?.name, name) : d.device?.name || name)} ✓` : d.rejoining ? 'Reconnecting …' : id === 'fHr' ? 'Optional' : 'Not connected'}</small></div>${d.connected ? '' : `<button class="btn ghost psm" id="${id}" ${Trainer.supported() ? '' : 'disabled'}>Connect</button>`}</div>`;
+  const row = (id, name, d) => `<div class="psens"><div><b>${name}</b><small>${d.connected ? `${esc(id === 'fTr' ? trainerName(d.device?.name, name) : d.device?.name || name)} ✓` : d.busy ? 'Connecting …' : d.rejoining ? 'Reconnecting …' : id === 'fHr' ? 'Optional' : 'Not connected'}</small></div>${d.connected || d.busy ? '' : `<button class="btn ghost psm" id="${id}" ${Trainer.supported() ? '' : 'disabled'}>Connect</button>`}</div>`;
   const w = work();
   return row('fTr', 'Trainer', trainer) + row('fHr', 'Heart rate', hrStrap)
     + `<div class="psens"><div><b>Workout</b><small>${w ? `${esc(w.name)} · ${wMin(w)} min` : 'None, ride as you like'}</small></div><button class="btn ghost psm" id="fWork">${w ? 'Change' : 'Choose'}</button></div>`
@@ -376,14 +377,14 @@ function control() {
 
 /** what the main button does right now; without a heart rate a test offers the strap instead of a start */
 const startLabel = () => noHeart() ? (hrStrap.connected ? (R.state === 'pause' ? 'Waiting …' : 'Waiting for heart rate …') : R.state === 'pause' ? 'Connect strap' : 'Connect heart rate strap') /* pause: three buttons in the row */ : testOn() && R.tOk !== P.workout ? 'Start test'
-  : R.state === 'pause' ? 'Resume' : freeReady() && !DEMO && !trainer.connected ? 'Connect trainer first' : 'Start';
+  : R.state === 'pause' ? 'Resume' : needTrainer() ? (trainer.busy ? 'Connecting …' : 'Connect trainer') : 'Start';
 function render() {
   if (R.state === 'done') return;
   const bt = !trainer.connected && !DEMO, bleOk = Trainer.supported();
   el.innerHTML = `
   <header class="ptop">
     <a class="pback" href="${appHome()}" title="Back to app">‹</a><div class="pbrand"><b>RIDEFRAME </b><span>Indoor</span></div><time class="pclock" id="pClock">${M.clock.v()}</time>
-    <button ${freeReady() && !DEMO ? 'hidden ' : ''}class="ppill ${trainer.connected || DEMO ? 'on' : ''}" id="pTr"><i></i><span class="pname">${DEMO ? 'Demo' : trainer.connected ? esc(trainerName(trainer.device?.name)) : trainer.rejoining ? 'Reconnecting …' : 'Trainer'}</span></button>
+    <button ${freeReady() && !DEMO ? 'hidden ' : ''}class="ppill ${trainer.connected || DEMO ? 'on' : ''}" id="pTr"><i></i><span class="pname">${DEMO ? 'Demo' : trainer.connected ? esc(trainerName(trainer.device?.name)) : trainer.busy ? 'Connecting …' : trainer.rejoining ? 'Reconnecting …' : 'Trainer'}</span></button>
     <button ${freeReady() && !DEMO ? 'hidden ' : ''}class="ppill ${sensOn() ? 'on' : ''}" id="pSens"><i></i>Sensors</button>
     <button class="pgear" id="pSetBtn" title="Settings" aria-label="Settings">${icon('gear', 'gico')}</button>
   </header>
@@ -406,7 +407,7 @@ function render() {
   </section>
   <footer class="pfoot">
     ${R.state === 'run' ? `<button class="btn ghost" id="pPause">Pause</button>${testOn() ? '<button class="btn" id="pTestEnd">End test</button>' : `<button class="btn ghost" id="pLap">Lap</button>${P.mode === 'work' && !R.wDone ? '<button class="btn ghost" id="pNext">Next step</button>' : ''}`}`
-      : `<button class="btn" id="pStart"${freeReady() && !DEMO && !trainer.connected ? ' disabled' : ''}>${startLabel()}</button>${R.state === 'pause' && testOn() && R.tOk === P.workout ? '<button class="btn ghost" id="pTestEnd">End test</button>' : ''}${R.state === 'pause' ? '<button class="btn ghost" id="pEnd">Finish</button>' : ''}`}
+      : `<button class="btn" id="pStart"${needTrainer() && (trainer.busy || !bleOk) ? ' disabled' : ''}>${startLabel()}</button>${R.state === 'pause' && testOn() && R.tOk === P.workout ? '<button class="btn ghost" id="pTestEnd">End test</button>' : ''}${R.state === 'pause' ? '<button class="btn ghost" id="pEnd">Finish</button>' : ''}`}
   </footer>
   <div class="pflash" id="pflash"></div>`;
   wire(); paint(); fitRO.disconnect(); fitRO.observe($('.ptiles'));
@@ -422,9 +423,9 @@ function fitTiles() {
 function wire() {
   const on = (id, f) => { const x = $(id); if (x) x.onclick = f; };
   // the message comes AFTER render(): render rebuilds the page and would wipe it (Freddy 16.11.: "der Button reagiert gar nicht" on the iPhone)
-  $('#pTr').onclick = async () => { if (DEMO) return; const err = await connectTrainer(); render(); if (err) flash(err, 9000); };
-  $('#pSens').onclick = sensorsSheet; on('#fTr', () => $('#pTr').onclick()); on('#fWork', workoutSheet);
-  const strap = async () => { let err = ''; try { hrStrap.closing = false; await hrStrap.connect(); } catch (e) { if (e.name !== 'NotFoundError') err = e.message || String(e); } render(); if (err) flash(err, 9000); }; on('#fHr', strap);
+  $('#pTr').onclick = () => trainer.connected ? sensorsSheet() : hookTrainer(); // connected: it no longer shows in the browser's list
+  $('#pSens').onclick = sensorsSheet; on('#fTr', hookTrainer); on('#fWork', workoutSheet);
+  const strap = async () => { let err = ''; try { hrStrap.closing = false; await hrStrap.connect(); } catch (e) { err = hrStrap.connected ? '' : chooserHint(e, 'strap'); } render(); if (err) flash(err, 9000); }; on('#fHr', strap);
   el.querySelectorAll('[data-sh]').forEach(b => b.onclick = () => shift(+b.dataset.sh));
   $('#pSetBtn').onclick = settingsSheet;
   el.querySelectorAll('[data-m]').forEach(b => b.onclick = () => setMode(b.dataset.m));
@@ -571,8 +572,9 @@ const CLICK_ID = 'rf_click';
 const sensOn = () => hrStrap.connected || click.connected;
 async function connectTrainer() {
   try { await trainer.connect(); trainer.setSim({ riderKg: S.riderKg, bikeKg: S.bikeKg, crr: .004, cw: .51 }); applyTrainer(); return ''; }
-  catch (e) { return e.name === 'NotFoundError' ? '' : e.message || String(e); }
+  catch (e) { return trainer.connected ? '' : chooserHint(e); } // it may have come back by itself behind the list
 }
+async function hookTrainer() { if (DEMO || trainer.busy || trainer.connected) return; const err = await connectTrainer(); if (R.state !== 'done') render(); if (err) flash(err, 9000); }
 function clickLine() {
   const c = click, s = c.status;
   if (s === 'on') return `${esc(c.name)} · connected${c.battery != null ? ` · battery ${c.battery}&nbsp;%` : ''}${c.locked ? ' · locked: open the Zwift app' : ''}`;
@@ -581,21 +583,21 @@ function clickLine() {
 let sensDraw = null;
 function sensorsSheet() {
   const s = sheet(''), box = $('.psheetin', s), ok = Trainer.supported(); let err = '';
-  const row = (id, name, st, on) => `<div class="psens"><div><b>${name}</b><small>${st}</small></div><button class="btn ${on ? 'ghost ' : ''}psm" id="${id}" ${ok && !DEMO ? '' : 'disabled'}>${on ? 'Disconnect' : 'Connect'}</button></div>`;
-  const go = async f => { err = ''; try { await f(); } catch (e) { if (e.name !== 'NotFoundError') err = e.message || String(e); } render(); sensDraw?.(); };
+  const row = (id, name, st, on, busy) => `<div class="psens"><div><b>${name}</b><small>${st}</small></div><button class="btn ${on ? 'ghost ' : ''}psm" id="${id}" ${ok && !DEMO && !busy ? '' : 'disabled'}>${on ? 'Disconnect' : 'Connect'}</button></div>`;
+  const go = async (f, kind) => { err = ''; try { await f(); } catch (e) { err = chooserHint(e, kind); } render(); sensDraw?.(); };
   (sensDraw = () => {
     if (!s.isConnected) return void (sensDraw = null);
     box.innerHTML = `<div class="label">Sensors</div>${ok ? '' : `<p class="phint">${BT_HELP}</p>`}
-      ${row('sTr', 'Smart trainer', trainer.connected ? `${esc(trainerName(trainer.device?.name))} · connected` : 'Not connected', trainer.connected)}
-      ${row('sHr', 'Heart rate strap', hrStrap.connected ? `${esc(hrStrap.device?.name || 'Strap')} · connected${hrStrap.battery != null ? ` · battery ${hrStrap.battery}&nbsp;%` : ''}` : 'Not connected', hrStrap.connected)}
+      ${row('sTr', 'Smart trainer', trainer.connected ? `${esc(trainerName(trainer.device?.name))} · connected` : trainer.busy ? 'Connecting …' : trainer.rejoining ? 'Reconnecting …' : 'Not connected', trainer.connected, trainer.busy)}
+      ${row('sHr', 'Heart rate strap', hrStrap.connected ? `${esc(hrStrap.device?.name || 'Strap')} · connected${hrStrap.battery != null ? ` · battery ${hrStrap.battery}&nbsp;%` : ''}` : hrStrap.busy ? 'Connecting …' : 'Not connected', hrStrap.connected, hrStrap.busy)}
       ${row('sClk', 'Zwift Click', clickLine(), !!click.device)}
       ${err ? `<p class="phint perr">${esc(err)}</p>` : ''}
       <p class="phint">Zwift Click: + harder, − easier (virtual gears in Grade mode). Click v2: open it in the Zwift app once a day, or it drops after a minute.</p>
       <p class="phint">Connections belong to this page and end when you leave it.</p>
       <div class="pfoot"><button class="btn ghost" id="sDone">Done</button></div>`;
     $('#sTr', s).onclick = () => trainer.connected ? (trainer.disconnect(), render(), sensDraw?.()) : go(async () => { const e = await connectTrainer(); if (e) throw new Error(e); });
-    $('#sHr', s).onclick = () => hrStrap.connected ? (hrStrap.disconnect(), render(), sensDraw?.()) : go(() => { hrStrap.closing = false; return hrStrap.connect(); });
-    $('#sClk', s).onclick = () => { if (!click.device) return go(() => click.connect()); click.disconnect(); try { localStorage.removeItem(CLICK_ID); } catch {} };
+    $('#sHr', s).onclick = () => hrStrap.connected ? (hrStrap.disconnect(), render(), sensDraw?.()) : go(() => { hrStrap.closing = false; return hrStrap.connect(); }, 'strap');
+    $('#sClk', s).onclick = () => { if (!click.device) return go(() => click.connect().catch(e => { if (e?.name !== 'NotFoundError') throw e; })); click.disconnect(); try { localStorage.removeItem(CLICK_ID); } catch {} };
     $('#sDone', s).onclick = () => { s.remove(); sensDraw = null; };
   })();
 }
