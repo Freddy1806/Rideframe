@@ -95,6 +95,7 @@ function tile(z, x, y, labels, dark) {
   ok(kr.offline?.ok && tileHits - tiles0 >= 20 && tileHits - tiles0 <= 1500, `offline map along the route loaded: ${tileHits - tiles0} tiles ${JSON.stringify(kr.offline)}`);
   ok(await p.evaluate(async () => (await (await caches.open('rf-navtiles-1')).keys()).length) >= 20, 'tiles in the offline cache');
   await p.click('.rhome .oroute [data-del]').catch(() => {}); // confirm() answered below
+  for (let i = 0; i < 30 && await p.locator('.rhome .oroute').count() !== 2; i++) await new Promise(r => setTimeout(r, 100)); // saved first, then drawn
   ok(await p.locator('.rhome .oroute').count() === 2, 'deleted again');
 
   // 2 planner empty
@@ -128,7 +129,7 @@ function tile(z, x, y, labels, dark) {
   ok(calls.filter(c => c.op === 'route').length > nR, 'every change asks again');
 
   // 5 save -> list -> preview
-  await p.click('#plSave'); await p.waitForSelector('.rhome'); await p.clock.runFor(300);
+  await p.click('#plSave'); for (let i = 0; i < 30 && await p.locator('.rhome .oroute').count() !== 3; i++) await new Promise(r => setTimeout(r, 100)); await p.clock.runFor(300);
   ok(await p.locator('.rhome .oroute').count() === 3 && /Planned/.test(await p.textContent('.rhome .oroute')), 'saved as Planned on top of the list');
   ok(/My position → Weimar Hauptbahnhof/.test(await p.textContent('.rhome .oroute b')), 'named start → destination');
   await p.click('.rhome .oroute .oinfo b'); await p.waitForSelector('.rprev #pvGo'); await p.clock.runFor(400);
