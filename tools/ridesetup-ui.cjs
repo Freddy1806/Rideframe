@@ -117,7 +117,7 @@ let fails = 0; const ok = (c, m) => { console.log(`${c ? '✓' : '✗'} ${m}`); 
       await R.click('#mBack'); await R.waitForSelector('.rsbox [data-mode]'); ok(true, 'Back: Workout & mode again'); }
     if (SHOTS) await R.screenshot({ path: `${SHOTS}/ridesetup_pm_1280.png` });
     await R.evaluate(() => { const t = window.__ride.state.trainer; window.__w = []; // a power meter connected (fake): watts in, nothing out
-      t.device = { name: 'ASSIOMA TEST', gatt: { connected: true, disconnect() {} } }; t.mode = 'pm'; t.lastData = performance.now();
+      t.device = { name: 'ASSIOMA TEST', gatt: { connected: true, disconnect() {} } }; t._half = false; t.mode = 'pm'; t.lastData = performance.now();
       t.cp = { writeValue: b => { window.__w.push([...b]); return Promise.resolve(); } }; });
     await press('B'); await R.waitForTimeout(2500);
     const pr = await R.evaluate(() => { const r = window.__ride; return { w: window.__w.length, paused: r.paused, target: r.wNow?.target, wt: document.querySelector('#hWT')?.textContent || '', step: document.querySelector('#hWStep')?.textContent || '' }; });

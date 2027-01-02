@@ -35,7 +35,9 @@ const EXPECT = { voll: 'hr cad speed dist time avg grade', kompakt: 'hr cad spee
       await p.goto(BASE + '/?desktop&noprofile&demo&laptest&nowizard'); await p.waitForTimeout(600);
       await p.evaluate(async set => { const m = await import('/js/app.js'); Object.assign(m.state.settings, { ftp: 250, erg: true, wbView: 'big', hud: { preset: 'voll' }, eagle: false }, set); }, set);
       await p.click('.tab[data-view="library"]'); await p.click('.card[data-id="demo"]'); await p.waitForSelector('#workSel');
-      await p.selectOption('#workSel', wid); await p.click('#rideBtn');
+      await p.selectOption('#workSel', wid);
+      await p.evaluate(async () => { const t = (await import('/js/app.js')).state.trainer; t.device = { gatt: { connected: true } }; t._half = false; t.data = { power: 150, cadence: 90, speed: 9, hr: 140 }; t.lastData = performance.now(); clearInterval(window.__tl); window.__tl = setInterval(() => { t.lastData = performance.now(); t.data.hr = window.__th ?? 140; }, 50); }); // a live heart rate: no test without one (30.12.)
+      await p.click('#rideBtn');
       if (wid === 'ftp20' || wid === 'ramp') await p.click('.mwask [data-k="1"]'); // a test to the limit asks first (24.12.)
       await p.waitForFunction(() => window.__ride?.running && !document.querySelector('.countdown'), null, { timeout: 60000 });
       // a live trainer (FTMS data, no control point: the targets are kept in trainer.erg) and a heart rate from it
