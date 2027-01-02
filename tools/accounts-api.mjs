@@ -156,6 +156,17 @@ export async function accountOf(req) {
 }
 /** the account by its key (lower-case name), or null when it was deleted */
 export async function userByKey(key) { const a = await readJSON(ACC, { users: {} }); return Object.hasOwn(a.users, key) ? a.users[key] : null; }
+/* What was deleted here, by id (02.01.2027: a ride deleted on the phone came back as soon as the laptop, which still had its copy, synced):
+   the lists name it, so every other device drops its copy, and a push of it is refused. An id whose file is there again does not count. */
+const delFile = dir => join(dir, 'deleted.json'), DELETED = { error: 'This activity was deleted in this account.', code: 'gone' };
+let dlock = Promise.resolve();
+async function noteDeleted(dir, kind, id) {
+  const run = dlock.then(async () => { const f = await readJSON(delFile(dir), null) || {}, l = Array.isArray(f[kind]) ? f[kind] : []; if (!l.includes(id)) await writeJSON(delFile(dir), { ...f, [kind]: [...l, id].slice(-5000) }); });
+  dlock = run.catch(() => {}); return run;
+}
+async function deletedIds(dir, kind, have) { const l = (await readJSON(delFile(dir), null))?.[kind]; return Array.isArray(l) ? l.filter(id => !have.has(id)) : []; }
+const wasDeleted = async (dir, kind, id, f) => !(await stat(f).catch(() => null)) && (await deletedIds(dir, kind, new Set())).includes(id);
+
 export const shared = { DATA, readJSON, writeJSON, send, body, limited, clientIp, userDir, sha, count, MAX_FILES, summary, sums, full, goneOf, invalidateBoard: () => { boardCache = null; boardGen++; } };
 
 /** returns true when the request was an /api/account call (answered here) */
@@ -263,24 +274,24 @@ export async function accountsApi(req, res, path) {
     if (op === 'whose' && req.method === 'POST') { /* before a browser pushes what it has: which of these ids are another account's (tools/foreign.mjs) */
       const b = await body(req, 1e6), out = {}; for (const k of ['rides', 'kraft']) out[k] = await foreignIds(a.users, userDir, u.id, k, (Array.isArray(b[k]) ? b[k] : []).filter(x => typeof x === 'string').slice(0, 2 * MAX_FILES));
       return send(res, 200, { foreign: out }); }
-    if (op === 'kraft') { const f = await readdir(join(dir, 'kraft')).catch(() => []); return send(res, 200, { ids: f.filter(x => x.endsWith('.json')).map(x => x.slice(0, -5)) }); }
+    if (op === 'kraft') { const f = await readdir(join(dir, 'kraft')).catch(() => []); const ids = f.filter(x => x.endsWith('.json')).map(x => x.slice(0, -5)); return send(res, 200, { ids, gone: await deletedIds(dir, 'kraft', new Set(ids)) }); }
     const km = op.match(/^kraft\/([\w-]{1,64})$/); /* strength workouts (kraft.html): one file per session, same idea as rides */
     if (km) {
       const f = join(dir, 'kraft', km[1] + '.json');
-      if (req.method === 'PUT') { if ((await foreignIds(a.users, userDir, u.id, 'kraft', [km[1]])).length) return send(res, 409, FOREIGN); if (await count(join(dir, 'kraft')) >= MAX_FILES) return send(res, 507, { error: 'Storage for this account is full.' }); await writeJSON(f, await body(req, 2e6)); return send(res, 200, { ok: true }); }
-      if (req.method === 'DELETE') { await noteGone(dir, [sidIn(await readJSON(f, null))]); await unlink(f).catch(() => {}); return send(res, 200, { ok: true }); }
+      if (req.method === 'PUT') { if ((await foreignIds(a.users, userDir, u.id, 'kraft', [km[1]])).length) return send(res, 409, FOREIGN); if (await wasDeleted(dir, 'kraft', km[1], f)) return send(res, 409, DELETED); if (await count(join(dir, 'kraft')) >= MAX_FILES) return send(res, 507, { error: 'Storage for this account is full.' }); await writeJSON(f, await body(req, 2e6)); return send(res, 200, { ok: true }); }
+      if (req.method === 'DELETE') { await noteGone(dir, [sidIn(await readJSON(f, null))]); await noteDeleted(dir, 'kraft', km[1]); await unlink(f).catch(() => {}); return send(res, 200, { ok: true }); }
       const r = await readJSON(f, null); return r ? send(res, 200, r) : send(res, 404, { error: 'not found' });
     }
     if (op === 'stravagone') { /* Strava ids deleted here (any device): the import never brings them back (js/actimport.js, tools/strava-auto.mjs) */
       if (req.method === 'PUT') { const b = await body(req, 2e5); return send(res, 200, { ids: await noteGone(dir, Array.isArray(b.ids) ? b.ids : [], true) }); }
       return send(res, 200, { ids: await goneOf(dir) }); }
     if (op === 'rides') { const f = await readdir(join(dir, 'rides')).catch(() => []), rev = await readFile(join(dir, 'ridefix.json'), 'utf8').then(JSON.parse).catch(() => undefined); /* { rideId: ms }: rides corrected on the host; devices that have them fetch them again (js/account.js pullFixed) */
-      return send(res, 200, { ids: f.filter(x => x.endsWith('.json')).map(x => x.slice(0, -5)), rev }); }
+      const ids = f.filter(x => x.endsWith('.json')).map(x => x.slice(0, -5)); return send(res, 200, { ids, rev, gone: await deletedIds(dir, 'rides', new Set(ids)) }); }
     const m = op.match(/^rides\/([\w-]{1,64})$/);
     if (m) {
       const f = join(dir, 'rides', m[1] + '.json');
-      if (req.method === 'PUT') { if ((await foreignIds(a.users, userDir, u.id, 'rides', [m[1]])).length) return send(res, 409, FOREIGN); if (await full(join(dir, 'rides'))) return send(res, 507, { error: 'Storage for this account is full.' }); await writeJSON(f, await body(req)); boardCache = null; boardGen++; return send(res, 200, { ok: true }); }
-      if (req.method === 'DELETE') { await noteGone(dir, [sidIn(await readJSON(f, null))]); await unlink(f).catch(() => {}); sums.delete(f); boardCache = null; boardGen++; return send(res, 200, { ok: true }); }
+      if (req.method === 'PUT') { if ((await foreignIds(a.users, userDir, u.id, 'rides', [m[1]])).length) return send(res, 409, FOREIGN); if (await wasDeleted(dir, 'rides', m[1], f)) return send(res, 409, DELETED); if (await full(join(dir, 'rides'))) return send(res, 507, { error: 'Storage for this account is full.' }); await writeJSON(f, await body(req)); boardCache = null; boardGen++; return send(res, 200, { ok: true }); }
+      if (req.method === 'DELETE') { await noteGone(dir, [sidIn(await readJSON(f, null))]); await noteDeleted(dir, 'rides', m[1]); await unlink(f).catch(() => {}); sums.delete(f); boardCache = null; boardGen++; return send(res, 200, { ok: true }); }
       const r = await readJSON(f, null); return r ? send(res, 200, r) : send(res, 404, { error: 'not found' });
     }
     return send(res, 404, { error: 'unknown' });

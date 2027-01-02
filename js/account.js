@@ -33,7 +33,7 @@ export async function syncAccount(state, preferServer = false) {
     const own = pickNumbers(state.settings); Object.assign(state.settings, me.settings); if (!preferServer) mergeNumbers(state.settings, own); // FTP, heart rate and weight: the newest value, whichever device it is from (js/numbers.js)
     await db.kvSet('settings', state.settings); await db.kvSet('settingsAt', me.settingsAt); if (!preferServer) await syncNumbers().catch(() => {});
   } else { if (mergeNumbers(state.settings, me.settings)) await db.kvSet('settings', state.settings); await pushSettings(state.settings, localAt || Date.now()); }
-  const { ids, rev } = await api('rides'), have = new Set(ids), local = await db.all('rides'), mine = new Set(local.map(r => r.id));
+  const { ids, rev, gone } = await api('rides'), have = new Set(ids); await dropGone(gone); const local = await db.all('rides'), mine = new Set(local.map(r => r.id));
   const up = local.filter(r => !have.has(r.id)), not = await foreign({ rides: up.map(r => r.id) }).then(f => f.rides);
   if (not.size) await db.disown(not);
   for (const r of up) if (!not.has(r.id)) await pushRide(r);
@@ -43,6 +43,8 @@ export async function syncAccount(state, preferServer = false) {
   await syncStory(state).catch(() => {}); /* the Wizard points wallet both ways; the leaderboard shows this week's points */
   return true;
 }
+/** deleted in this account on another device: this one's copy goes too, instead of bringing it back */
+async function dropGone(ids) { if (!ids?.length) return 0; const g = new Set(ids); let n = 0; for (const r of await db.all('rides')) if (g.has(r.id)) { await db.del('rides', r.id); n++; } return n; }
 /** ids another account has; a host without the question answers with 409 at the push */
 const foreign = l => askForeign(l).catch(() => ({ rides: new Set(), kraft: new Set() }));
 /** a ride of this account that this page does not see yet: here already for somebody else, or fetched; true = there now */
@@ -80,7 +82,7 @@ async function pullFixed(rev, mine) {
 }
 /** rides on the host that this device does not have yet (the watch's activities, another phone); before the Strava import */
 export async function pullRides() {
-  if (!acc) return 0; const { ids, rev } = await api('rides'), mine = new Set((await db.all('rides')).map(r => r.id)); let n = await pullFixed(rev, mine).catch(() => 0);
+  if (!acc) return 0; const { ids, rev, gone } = await api('rides'); let n = await dropGone(gone); const mine = new Set((await db.all('rides')).map(r => r.id)); n += await pullFixed(rev, mine).catch(() => 0);
   for (const id of ids) if (!mine.has(id) && await pullRide(id, rev)) n++;
   return n;
 }
@@ -91,8 +93,10 @@ export async function syncStravaGone(ids = []) { if (!acc) return ids; return (a
 export async function pushRide(rec) {
   if (!acc) return;
   try { await api('rides/' + rec.id, { method: 'PUT', body: JSON.stringify(rec) }); await pending(rec.id, false); }
-  catch (e) { if (e.code === 'foreign') { await pending(rec.id, false); return db.disown([rec.id]).catch(() => {}); } await pending(rec.id, true); }
+  catch (e) { if (await refused(e, rec.id)) return; await pending(rec.id, true); }
 }
+/** the host does not take this ride: another account's, or deleted in this one on another device. false = no answer, try again later */
+async function refused(e, id) { if (e.code !== 'foreign' && e.code !== 'gone') return false; await pending(id, false); await (e.code === 'gone' ? db.del('rides', id) : db.disown([id])).catch(() => {}); return true; }
 const PUSH = 'ridePush';
 async function pending(id, add) {
   try { const l = (await db.kvGet(PUSH)) || [], has = l.includes(id);
@@ -105,21 +109,24 @@ export async function retryPushes() {
     const rec = await db.get('rides', id).catch(() => null);
     if (!rec) { await pending(id, false); continue; }
     try { await api('rides/' + id, { method: 'PUT', body: JSON.stringify(rec) }); await pending(id, false); n++; }
-    catch (e) { if (e.code !== 'foreign') break; await pending(id, false); await db.disown([id]).catch(() => {}); } // break: still offline, next time
+    catch (e) { if (!await refused(e, id)) break; } // break: still offline, next time
   }
   return n;
 }
 
 /** strength workouts (kraft.html) live in kv 'kraft' (newest first); both ways like the rides. Returns the merged list. */
 export async function syncKraft() {
-  let local = (await db.kvGet('kraft').catch(() => null)) || [];
-  if (!acc) return local;
-  const { ids } = await api('kraft'), have = new Set(ids), mine = new Set(local.map(w => w.id)), gone = new Set((await db.kvGet('kraftGone').catch(() => null)) || []);
-  const not = (await foreign({ kraft: local.filter(w => !have.has(w.id)).map(w => w.id) })).kraft; local = local.filter(w => !not.has(w.id)); // another account's: its own list has them
+  const list = async () => (await db.kvGet('kraft').catch(() => null)) || [], dels = async () => (await db.kvGet('kraftGone').catch(() => null)) || [];
+  let local = await list(); if (!acc) return local;
+  const started = new Set(local.map(w => w.id)), { ids, gone: far } = await api('kraft'), have = new Set(ids), gone = new Set(await dels()), away = new Set(far || []); // away: deleted on another device
+  const not = (await foreign({ kraft: local.filter(w => !have.has(w.id)).map(w => w.id) })).kraft; local = local.filter(w => !not.has(w.id) && !away.has(w.id)); // another account's: its own list has them
   for (const w of local) if (!have.has(w.id)) await pushKraft(w);
-  for (const id of gone) if (have.has(id)) await api('kraft/' + id, { method: 'DELETE' }).catch(() => {});
-  for (const id of ids) if (!mine.has(id) && !gone.has(id)) { const w = await api('kraft/' + id).catch(() => null); if (w?.id) local.push(w); }
-  local.sort((a, b) => b.date - a.date); await db.kvSet('kraft', local); await db.kvSet('kraftGone', []);
+  const done = new Set(); for (const id of gone) if (!have.has(id) || await api('kraft/' + id, { method: 'DELETE' }).then(() => true, () => false)) done.add(id);
+  const mine = new Set(local.map(w => w.id)); for (const id of ids) if (!mine.has(id) && !gone.has(id)) { const w = await api('kraft/' + id).catch(() => null); if (w?.id) local.push(w); }
+  // what this device saved, changed or deleted while the host was answering stays as it is now
+  const now = await list(), cur = new Map(now.map(w => [w.id, w])), late = new Set(await dels());
+  local = [...local.filter(w => !late.has(w.id) && (cur.has(w.id) || !started.has(w.id))).map(w => cur.get(w.id) || w), ...now.filter(w => !started.has(w.id) && !local.some(x => x.id === w.id))];
+  local.sort((a, b) => b.date - a.date); await db.kvSet('kraft', local); await db.kvSet('kraftGone', [...late].filter(id => !done.has(id)));
   return local;
 }
 export async function pushKraft(w) { if (acc) await api('kraft/' + w.id, { method: 'PUT', body: JSON.stringify(w) }).catch(() => {}); }

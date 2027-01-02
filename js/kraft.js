@@ -27,7 +27,7 @@ async function load() {
   tpls = (await db.kvGet('kraftTpl').catch(() => null)) || S.kraftTpl || [];
   W = (await db.kvGet('kraftDraft').catch(() => null)) || null;
   gDraft = await loadDraft();
-  try { const a = await import('./account.js'); acc = a.account(); if (acc) { list = await a.syncKraft(); render(); loadWatchTpl(); } } catch {}
+  try { const a = await import('./account.js'); acc = a.account(); if (acc) { list = await a.syncKraft(); if (!(W && document.activeElement?.tagName === 'INPUT')) render(); loadWatchTpl(); } } catch {}
 }
 /** the workouts of the account's watch config (set up on the phone or saved on the watch, POST /api/watch/workout): startable here too */
 async function loadWatchTpl() {
