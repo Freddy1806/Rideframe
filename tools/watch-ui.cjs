@@ -49,7 +49,8 @@ let fails = 0; const ok = (c, m) => { console.log(`${c ? '✓' : '✗'} ${m}`); 
     const hold = async (k, ms, face = 'fenix7xpro') => { const el = W.locator(`[data-face="${face}"] .wbtn.${k}`), bb = await el.boundingBox(); await W.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2); await W.mouse.down(); await W.waitForTimeout(ms); await W.mouse.up(); await W.waitForTimeout(80); };
     let shot = 0; const snap = async nm => { shot++; if (!SHOTS) return; await W.waitForTimeout(250); for (const f of ['fr265', 'fenix7xpro', 'fenix8solar47mm']) await W.locator(`[data-face="${f}"] .wscale`).screenshot({ path: `${SHOTS}/${f}_${String(shot).padStart(2, '0')}_${nm}.png` }); };
     await snap('start_demo');
-    await W.click('[data-mode="live"]'); await W.waitForTimeout(200); ok((await F()).scr === 'pair', 'My account without a token: pairing screen');
+    await W.click('[data-mode="live"]'); await W.waitForTimeout(200); ok((await F()).scr === 'home', 'My account without a token: the start menu (1.14.0: recording needs no phone)');
+    await btn('up'); await btn('start'); await btn('down', 2); await btn('start'); ok((await F()).scr === 'pair', 'History & settings, Pair with phone: pairing screen');
     // buttons only: UP d times, START; the last digit is shown before START
     for (let i = 0; i < 6; i++) { await btn('up', +code[i], i % 2 ? 'fenix7xpro' : 'fr265'); if (i === 5) await snap('pair'); await btn('start'); }
     for (let i = 0; i < 40 && !(await F()).nEx; i++) await W.waitForTimeout(100);
@@ -59,7 +60,7 @@ let fails = 0; const ok = (c, m) => { console.log(`${c ? '✓' : '✗'} ${m}`); 
     await W.waitForTimeout(400); await snap('home'); await btn('down', 3); await btn('start'); s = await F(); ok(s.scr === 'smode', '23.11.7: start menu, Strength: Free + the workouts (the standard ones at least)'); await btn('start'); s = await F(); ok(s.scr === 'pick' && s.ex === 'bench', 'Free: the exercise list, last used first'); await snap('home_to_strength');
 
     // ---- session 1: buttons only ----
- await btn('down'); await btn('up'); await snap('pick');
+ await btn('start'); await btn('down'); await btn('up'); await snap('pick'); // 1.14.0: the groups first (Recent, Legs …), START opens one
     await btn('start'); s = await F(); ok(s.scr === 'set' && s.kg === 80 && s.reps === 8, 'bench prefilled 80 x 8 from last session');
     await hold('up', 950); s = await F(); ok(s.kg >= 90, `UP held: 10 kg steps (${s.kg})`); while ((await F()).kg > 82.5) await btn('down');
     await snap('set'); await btn('start'); s = await F(); ok(s.scr === 'set' && s.focus === 1 && s.sets === 0, 'START on kg: on to reps, nothing logged yet'); await btn('start'); s = await F(); ok(s.scr === 'rest' && s.flash, '82.5 x 8 beats 80 x 8: record flash'); await snap('pr');
