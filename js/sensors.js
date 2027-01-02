@@ -4,7 +4,7 @@
 // otherwise one tap on the remembered device opens the chooser again.
 import { db } from './db.js';
 import { pickDevice, U } from './trainer.js';
-import { Rejoin } from './rejoin.js';
+import { Rejoin, openWithin } from './rejoin.js';
 
 const HRS = U(0x180d), HRM = U(0x2a37), CPS = U(0x1818), CPM = U(0x2a63), CSC = U(0x1816), CSCM = U(0x2a5b), FTMS = U(0x1826), IBD = U(0x2ad2), BAT = U(0x180f), BATL = U(0x2a19);
 const NAMES = ['HRM', 'Polar', 'TICKR', 'Wahoo', 'KICKR', 'ELEMNT', 'Garmin', 'HRM-Pro', 'COOSPO', 'Coospo', 'CooSpo', 'Magene', 'Suunto', 'Decathlon', 'XOSS', 'iGPSPORT',
@@ -31,18 +31,19 @@ export class SensorHub extends EventTarget {
   async auto() {
     if (!navigator.bluetooth?.getDevices) return 0;
     let n = 0; const ids = new Set(this.known.map(k => k.id));
-    for (const dev of await navigator.bluetooth.getDevices().catch(() => [])) {
-      if (!ids.has(dev.id) || this.devs.get(dev.id)?.dev.gatt?.connected) continue;
-      try { await this._open(dev); n++; } catch { // not in range yet: connect as soon as it advertises
+    await Promise.all((await navigator.bluetooth.getDevices().catch(() => [])).map(async dev => { // all at once: one that sleeps must not hold up the others
+      if (!ids.has(dev.id) || this.devs.get(dev.id)?.dev.gatt?.connected) return;
+      try { await this._open(dev, 8000); n++; } catch { // not in range yet: connect as soon as it advertises
         try { await dev.watchAdvertisements?.(); dev.addEventListener('advertisementreceived', () => this._open(dev).catch(() => {}), { once: true }); } catch {} }
-    }
+    }));
     return n;
   }
   async forget(id) { this.known = this.known.filter(k => k.id !== id); await this.save(); const d = this.devs.get(id); this.devs.delete(id); try { d && (d.closing = true, d.rj?.stop(), d.dev.gatt.disconnect()); } catch {} this.emit('change'); }
   disconnect(id) { const d = this.devs.get(id); if (d) { d.closing = true; d.rj?.stop(); try { d.dev.gatt.disconnect(); } catch {} } this.emit('change'); }
 
-  async _open(dev) {
-    const srv = await dev.gatt.connect(), roles = new Set(), rec = this.devs.get(dev.id) || { dev, closing: false };
+  _open(dev, ms) { return openWithin(dev, (srv, still) => this._setup(dev, srv, still), ms); }
+  async _setup(dev, srv, still) {
+    const roles = new Set(), rec = this.devs.get(dev.id) || { dev, closing: false };
     rec.closing = false; this.devs.set(dev.id, rec);
     const sub = async (svc, ch, fn) => { try { const c = await (await srv.getPrimaryService(svc)).getCharacteristic(ch); c.addEventListener('characteristicvaluechanged', e => fn(e.target.value)); await c.startNotifications(); return true; } catch { return false; } };
     if (await sub(HRS, HRM, v => this._hr(v))) roles.add('hr');
@@ -51,6 +52,7 @@ export class SensorHub extends EventTarget {
     if (await sub(CSC, CSCM, v => this._csc(v, rec))) { roles.add('cad'); roles.add('speed'); }
     if (!roles.size) { dev.gatt.disconnect(); this.devs.delete(dev.id); throw new Error(`“${dev.name || 'Device'}” sends neither heart rate nor power nor cadence. On a watch, first turn on “broadcast heart rate”.`); }
     try { rec.battery = (await (await (await srv.getPrimaryService(BAT)).getCharacteristic(BATL)).readValue()).getUint8(0); } catch {}
+    if (!still()) return; // given up meanwhile
     rec.roles = [...roles];
     if (!rec.wired) { rec.wired = true; dev.addEventListener('gattserverdisconnected', () => this._lost(rec)); }
     const k = this.known.find(x => x.id === dev.id), entry = { id: dev.id, name: dev.name || 'Sensor', roles: rec.roles, at: Date.now() };

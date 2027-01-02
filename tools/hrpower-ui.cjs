@@ -51,7 +51,7 @@ const shot = async (loc, name) => { if (SHOTS) await loc.screenshot({ path: path
     const r1 = await last();
     ok(r1?.hrp?.v === 1 && r1.hrp.ok && r1.hrp.index >= 0 && r1.hrp.index <= 100 && r1.hrp.sets.length === 3 && r1.hrp.reps.length === 39, `saved ride: rec.hrp with index ${r1?.hrp?.index}, 3 sets, 39 reps`, JSON.stringify(r1?.hrp)?.slice(0, 300));
     const size = JSON.stringify(r1.hrp).length; ok(size < 4000, `rec.hrp is small: ${size} bytes`);
-    ok(r1.hrp.main?.tg === 340, 'main kind: 340 W', JSON.stringify(r1.hrp.main));
+    ok(r1.hrp.main?.tg === 370, 'main kind: 370 W', JSON.stringify(r1.hrp.main));
     await p.waitForSelector('#fHrp .hrp', { timeout: 8000 });
     const f1 = await p.evaluate(() => { const h = document.querySelector('#fHrp .hrp'); return { idx: h.querySelector('.hrp-big')?.textContent, parts: h.querySelectorAll('.hrp-part').length, rows: h.querySelectorAll('.hrp-tbl tr').length - 1,
       lines: h.querySelectorAll('svg.hrp-chart path.hrp-l').length, bars: h.querySelectorAll('svg.hrp-chart rect.hrp-wbar').length, cmp: !!h.querySelector('.hrp-cmp'), txt: h.textContent }; });
@@ -73,7 +73,7 @@ const shot = async (loc, name) => { if (SHOTS) await loc.screenshot({ path: path
     const r2 = await last(); await p.waitForSelector('#fHrp .hrp-cmp', { timeout: 8000 });
     const c2 = await p.evaluate(() => [...document.querySelectorAll('#fHrp .hrp-cmp li')].map(li => ({ k: li.dataset.k, cls: li.className, t: li.textContent, c: getComputedStyle(li).color })));
     const hr = c2.find(x => x.k === 'hr'), d = r2.hrp.main.hr - r1.hrp.main.hr;
-    ok(hr && d < 0 && hr.t.startsWith(`HR at 340 W: ${r2.hrp.main.hr} bpm (−${-d} vs last time)`) && hr.cls === 'good' && hr.c === 'rgb(47, 191, 113)', `second ride: "${hr?.t}" in green`, JSON.stringify(c2));
+    ok(hr && d < 0 && hr.t.startsWith(`HR at 370 W: ${r2.hrp.main.hr} bpm (−${-d} vs last time)`) && hr.cls === 'good' && hr.c === 'rgb(47, 191, 113)', `second ride: "${hr?.t}" in green`, JSON.stringify(c2));
     ok(c2.some(x => x.k === 'idx' && x.t.startsWith(`Recovery index ${r2.hrp.index} (last ${r1.hrp.index})`)) && c2.some(x => x.k === 'ef'), 'second ride: EF and "Recovery index … (last …)"', JSON.stringify(c2));
     await p.evaluate(() => document.querySelector('#fHrp').scrollIntoView({ block: 'start' })); await p.waitForTimeout(200);
     await shot(p, 'summary_hrp_1440.jpg'); await shot(p.locator('#fHrp'), 'summary_hrp_section_1440.jpg');
@@ -94,7 +94,7 @@ const shot = async (loc, name) => { if (SHOTS) await loc.screenshot({ path: path
       over: document.documentElement.scrollWidth > innerWidth, w: Math.round(r.querySelector('svg.hrp-trend').getBoundingClientRect().width), vb: r.querySelector('svg.hrp-trend').getAttribute('viewBox') }; });
     ok(h.opts.length === 2 && /30 \/ 15/.test(h.opts[0]) && h.idx === `${r2.hrp.index}/100`, 'history: the two strap rides to pick, the latest shown with its index', JSON.stringify(h));
     ok(h.rows === 3 && h.cmp >= 3, 'history: table per set and the comparison with the ride before', JSON.stringify(h));
-    ok(h.trend === 2 && h.trhr === 2 && h.vb.startsWith(`0 0 ${h.w} `) && !h.over, 'history: trend of the index and of HR at 340 W over 2 rides, drawn at its real width', JSON.stringify(h));
+    ok(h.trend === 2 && h.trhr === 2 && h.vb.startsWith(`0 0 ${h.w} `) && !h.over, 'history: trend of the index and of HR at 370 W over 2 rides, drawn at its real width', JSON.stringify(h));
     await p.locator('#hrpHist').scrollIntoViewIfNeeded(); await shot(p.locator('#hrpHist .hrp'), 'history_hrp_1440.jpg');
     await p.locator('#hrpHist .hrp-trendbox').scrollIntoViewIfNeeded(); await shot(p.locator('#hrpHist .hrp-trendbox'), 'history_hrp_trend_1440.jpg');
     await p.selectOption('#hrpRide', r1.id); await p.waitForTimeout(200);

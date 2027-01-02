@@ -118,3 +118,14 @@ test('chooserHint: closed list and Bluetooth off say what to do', () => {
   const e = m => Object.assign(new Error(m), { name: 'NotFoundError' });
   assert.match(chooserHint(e('User cancelled the requestDevice() chooser.')), /Pedal/); assert.match(chooserHint(e('Bluetooth adapter not available.')), /Bluetooth is off/); assert.equal(chooserHint(new Error('x')), 'x');
 });
+
+// ---- connecting with an end (openWithin): a device that never answers is given up with a message, a late answer is dropped again ----
+test('openWithin: a sleeping device ends with a message, a late answer is let go', async () => {
+  const { openWithin } = await import('../js/rejoin.js');
+  let drops = 0, answer, worked = 0; const dev = { name: 'Zwift Click', gatt: { connect: () => new Promise(r => { answer = r; }), disconnect: () => { drops++; } } };
+  await assert.rejects(openWithin(dev, () => { worked++; }, 20), e => e.name === 'TimeoutError' && /“Zwift Click” did not answer/.test(e.message));
+  assert.equal(drops, 1); answer({}); await new Promise(r => setTimeout(r, 5));
+  assert.equal(drops, 2); assert.equal(worked, 0);
+  assert.equal(await openWithin({ gatt: { connect: async () => 7, disconnect() {} } }, s => s, 20), 7);
+  await assert.rejects(openWithin({ gatt: { connect: async () => { throw new Error('no'); }, disconnect() {} } }, s => s, 20), /no/);
+});

@@ -53,6 +53,17 @@ export class Rejoin {
   }
 }
 
+/** connect and set up with an end (02.01.2027): Chrome's gatt.connect() to a sleeping device may never answer, so the page hung
+ *  without a word. work(server, still) does the set-up; still() is false once the time is up. Out of time: the line is dropped
+ *  (also when the answer comes later), so the device is free for other apps, and the error says what to do */
+export const OPEN_MS = 20000;
+export async function openWithin(dev, work, ms = OPEN_MS) {
+  let t, over = false; const still = () => !over, drop = () => { try { dev.gatt.disconnect(); } catch {} };
+  const run = (async () => { const srv = await dev.gatt.connect(); if (over) { drop(); throw new Error('too late'); } return work(srv, still); })();
+  const late = new Promise((_, no) => { t = setTimeout(() => { over = true; drop(); no(Object.assign(new Error(`“${dev.name || 'The device'}” did not answer. Wake it up, close other apps that use it, then try again.`), { name: 'TimeoutError' })); }, ms); });
+  try { return await Promise.race([run, late]); } finally { clearTimeout(t); run.catch(() => {}); }
+}
+
 /** Chrome getDevices(): the devices this site may open again without a chooser (after a reload); [] where the browser lacks it */
 export async function knownDevices() {
   try { return navigator.bluetooth?.getDevices ? await navigator.bluetooth.getDevices() : []; } catch { return []; }

@@ -1,6 +1,7 @@
 // "Controller testen": find any Bluetooth device (e.g. Shimano Di2 D-FLY, Zwift Click, remotes)
 // and show every notification it sends, so buttons can be mapped to game actions.
 import { virtualPad } from './remotepad.js';
+import { openWithin } from './rejoin.js';
 const SHIMANO_BASE = n => `0000${n.toString(16).padStart(4, '0')}-5348-494d-414e-4f5f424c4500`; // "SHIMANO_BLE"
 const CANDIDATES = [
   ...Array.from({ length: 256 }, (_, i) => 0x1800 + i),          // all standard 16-bit services
@@ -105,7 +106,7 @@ export function openControllerTest() {
     try {
       device = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: CANDIDATES });
       log(`Device: ${device.name || '(no name)'} – connecting…`);
-      const server = await device.gatt.connect();
+      const server = await openWithin(device, s => s);
       const services = await server.getPrimaryServices();
       for (const s of services) {
         log(`Service ${s.uuid}`);

@@ -3,6 +3,7 @@
 // buttons arrive unencrypted as <type byte><protobuf>. No hardware was at hand when this was written: the decoding
 // follows those facts exactly and is tested with recorded-style frames (tools/clicktest.mjs, tools/clicktest-ui.cjs).
 import { U, pickDevice, btError } from './trainer.js';
+import { openWithin } from './rejoin.js';
 
 const Z = n => `0000000${n}-19ca-4651-86e5-fa29dcdd09d1`; // full 128-bit, lowercase: Bluefy cannot parse short UUIDs
 export const CLICK_SVC = Z(1), RIDE_SVC = U(0xfc82), ASYNC = Z(2), SYNC_RX = Z(3), SYNC_TX = Z(4);
@@ -131,8 +132,8 @@ export class ZwiftClick {
 
   async _setup() {
     let step = 'Connecting';
-    try {
-      const dev = this.device, server = await dev.gatt.connect();
+    const dev = this.device;
+    try { await openWithin(dev, async (server, still) => {
       step = 'Reading the Click';
       let svc = null; // newer devices (Ride, Click v2) may only have fc82
       for (const u of [RIDE_SVC, CLICK_SVC]) { try { svc = await server.getPrimaryService(u); break; } catch {} }
@@ -150,9 +151,9 @@ export class ZwiftClick {
       // no "RideOn" reply: BikeControl sends "RideOn" 02 03 to the Click v2, try that once
       clearTimeout(this._hsT); this._hsT = setTimeout(() => { if (!this.handshake && this.device === dev && dev.gatt.connected) w([...RIDE_ON, 0x02, 0x03]).catch(() => {}); }, 1500);
       try { const b = await (await server.getPrimaryService(BAT)).getCharacteristic(BATL); this.battery = (await b.readValue()).getUint8(0); } catch {} // optional
-      if (this.device !== dev) return; // disconnected meanwhile
+      if (this.device !== dev || !still()) return; // disconnected or given up meanwhile
       this._set('on');
-    } catch (e) { throw e?.step ? e : btError(step, e); }
+    }); } catch (e) { throw e?.step || e?.name === 'TimeoutError' ? e : btError(step, e); }
   }
 
   _onValue(e) {

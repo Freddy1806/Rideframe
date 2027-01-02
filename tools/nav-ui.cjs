@@ -72,7 +72,7 @@ function tile(z, x, y, labels, dark) {
     const a = makeRoute('Saale-Radweg to Jena', sh(.01, .02).concat(sh(.03, .025)), { src: 'komoot' }), c = makeRoute('Thüringer Wald loop', sh(-.02, -.01).reverse(), { src: 'file' }); a.len = 48200; a.climb = 410; c.len = 86400; c.climb = 1240; a.offline = { ok: true, n: 900 };
     await db.kvSet('navRoutes', [a, c]); await db.kvDel('outdoorDraft'); const st = (await db.kvGet('settings')) || {}; st.outdoor = { ...(st.outdoor || {}), route: null }; await db.kvSet('settings', st); }, [reg.token, PTS]);
   await p.clock.install({ time: new Date('2026-12-20T10:00:00Z').getTime() });
-  await p.goto(BASE + '/outdoor.html?demo&feed'); await p.clock.runFor(800);
+  await p.goto(BASE + '/outdoor.html?demo&feed'); await p.clock.runFor(800); await p.waitForFunction(() => window.__rfFix);
   let t = new Date('2026-12-20T10:00:00Z').getTime();
   const fix = async (pt, sp = 7, ms = 1000) => { t += ms; await p.evaluate(([pt, t, sp]) => window.__rfFix({ timestamp: t, coords: { latitude: pt[0], longitude: pt[1], accuracy: 5, altitude: 200, speed: sp, heading: null } }), [pt, t, sp]); await p.clock.runFor(ms); };
   await fix(C0, 0);
