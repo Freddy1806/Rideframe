@@ -28,7 +28,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     const shot = (p, n, full) => SHOTS && p.screenshot({ path: path.join(SHOTS, n + '.png'), fullPage: !!full });
     const erg = p => p.evaluate(() => window.__fake.ergs().at(-1));
     // rides sec seconds: mode 'hold' = the watts asked for up to max (then the legs stop), or fixed watts; one trainer message a second
-    const ride = (p, sec, o) => p.evaluate(o => { window.__ride = o; if (!window.__rider) window.__rider = setInterval(() => { const r = window.__ride, f = window.__fake; if (!r) return; const t = f.ergs().at(-1) || 0;
+    const ride = (p, sec, o) => p.evaluate(o => { window.__ride = o; if (!window.__rider) window.requestAnimationFrame = f => setTimeout(() => f(performance.now()), 250); /* 4 pictures a second are enough on the fast clock */ if (!window.__rider) window.__rider = setInterval(() => { const r = window.__ride, f = window.__fake; if (!r) return; const t = f.ergs().at(-1) || 0;
       const w = r.w ?? (t <= r.max ? t : 0); f.ride(w ? 30 : 0, w ? 88 : 0, w, Math.min(172, 80 + Math.round(w * .35))); }, 1000); }, o).then(() => p.clock.runFor(sec * 1000));
 
 
