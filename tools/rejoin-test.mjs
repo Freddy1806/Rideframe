@@ -85,3 +85,36 @@ test('Rejoin: kick() while a try is running makes the next try follow at once', 
   const p = rj.start(); await wait(10); assert.equal(tries, 1); rj.kick();
   assert.equal(await p, true); assert.ok(Date.now() - t0 < 2000, 'no 10 s pause after the kick');
 });
+
+// ---- connecting by hand (owner 02.01.2027: the trainer could not be connected) ----
+const { OPEN, chooserHint } = await import('../js/trainer.js');
+const pick = dev => Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'test', platform: '', bluetooth: { requestDevice: async () => dev } }, configurable: true });
+test('connect(): a device that never answers ends with a message, is let go, and a late answer is dropped again', async () => {
+  OPEN.connectMs = 30; OPEN.pause = 5; const t = new Trainer(), dev = fakeDevice(); pick(dev); let answer;
+  dev.gatt.connect = () => new Promise(r => { answer = () => { dev.gatt.connected = true; r({}); }; });
+  const p = t.connect(); await wait(5); assert.equal(t.busy, true); await assert.rejects(p, /Connecting failed \(no answer\)/);
+  assert.equal(t.busy, false); assert.equal(t.connected, false); answer(); await wait(5); assert.equal(dev.gatt.connected, false, 'not left open: other apps may have it');
+});
+test('connect(): a quick first failure is tried once more by itself', async () => {
+  OPEN.connectMs = 200; const t = new Trainer(), dev = fakeDevice({ fails: 1 }); pick(dev);
+  await t.connect(); assert.equal(t.connected, true); assert.equal(dev.tries, 2); assert.equal(t.rj.running, false);
+});
+test('connect() while the quiet try of last time hangs: the hand wins, no loop, data flows once', async () => {
+  const t = new Trainer(), dev = fakeDevice(); pick(dev); const real = dev.gatt.connect; let n = 0;
+  dev.gatt.connect = () => n++ ? real() : new Promise(() => {}); OPEN.connectMs = 60;
+  const quiet = t.use(dev, 6); await wait(5); await t.connect(); assert.equal(t.connected, true);
+  assert.equal(await quiet, false); await wait(80); assert.equal(t.connected, true, 'the old try does not cut it off'); assert.equal(t.rj.running, false);
+});
+test('a line that opens but cannot be read never counts as connected; another device lets the first one go', async () => {
+  OPEN.connectMs = 200; const t = new Trainer(), bad = fakeDevice({ hr: true }), a = fakeDevice(), b = fakeDevice();
+  pick(bad); await assert.rejects(t.connect()); assert.equal(t.connected, false); assert.equal(bad.gatt.connected, false);
+  pick(a); await t.connect(); pick(b); await t.connect(); assert.equal(a.gatt.connected, false); assert.equal(b.gatt.connected, true); assert.equal(t.device, b);
+});
+test('strap: first failure tried again; a strap that never answers ends with a message', async () => {
+  const h = new HeartRate(), dev = fakeDevice({ hr: true, fails: 1 }); pick(dev); await h.connect(); assert.equal(h.connected, true); assert.equal(dev.tries, 2);
+  OPEN.connectMs = 30; const g = new HeartRate(), d2 = fakeDevice({ hr: true }); d2.gatt.connect = () => new Promise(() => {}); pick(d2); await assert.rejects(g.connect(), /no answer/); assert.equal(g.busy, false); assert.equal(g.rejoining, false);
+});
+test('chooserHint: closed list and Bluetooth off say what to do', () => {
+  const e = m => Object.assign(new Error(m), { name: 'NotFoundError' });
+  assert.match(chooserHint(e('User cancelled the requestDevice() chooser.')), /Pedal/); assert.match(chooserHint(e('Bluetooth adapter not available.')), /Bluetooth is off/); assert.equal(chooserHint(new Error('x')), 'x');
+});
