@@ -18,7 +18,7 @@ let WK = null, runs = [], S = {}, acc = null, rides = [], kraft = [], installEvt
 // on this phone, so the card is there at once on the next start; the account's watch list (js/watchpair.js) checks it after each render.
 const WKEY = 'rf-watch-paired';
 let watches = (() => { try { const v = JSON.parse(localStorage.getItem(WKEY) || 'null'); return v && Array.isArray(v.l) ? v : null; } catch { return null; } })(); // { u: account name, l: [{ label }] }
-window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; render(); });
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (D) render(); }); // D: nothing to draw before the first load (it threw here when Chrome was quicker)
 
 async function load() {
   S = (await db.kvGet('settings').catch(() => null)) || {};

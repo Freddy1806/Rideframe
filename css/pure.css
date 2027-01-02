@@ -241,3 +241,8 @@ body.handy, body.kraft, body.outdoor { height: auto; min-height: 100dvh; overflo
 @media (min-width: 900px) { .psheetin:has(.pwlist) { max-width: 860px; } .pwlist { grid-template-columns: repeat(3, 1fr); } }
 @media (max-width: 360px) { .pclock { font-size: 15px; } }
 @media (max-width: 360px) { .pzoom.pedit { font-size: 10.5px; letter-spacing: 0; padding: 0 7px; } }
+/* forgotten start: the window blinks in the accent colour until it is answered */
+.pforgot .psheetin { border: 2px solid var(--accent); border-bottom: 0; animation: pforgot 1s ease-in-out infinite alternate; }
+.pforgot .pfgw { text-align: center; line-height: 1; padding: 6px 0 10px; } .pforgot .pfgw b { font-size: 72px; font-weight: 900; font-variant-numeric: tabular-nums; } .pforgot .pfgw small { font-size: 22px; color: var(--muted); margin-left: 6px; }
+@keyframes pforgot { from { border-color: var(--line-2); } to { border-color: var(--accent); box-shadow: 0 0 42px color-mix(in srgb, var(--accent) 55%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .pforgot .psheetin { animation: none; } }

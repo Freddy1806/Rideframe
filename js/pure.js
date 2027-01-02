@@ -286,6 +286,26 @@ function start() {
   if (R.state === 'ready') { R.lap = { t: 0, d: 0, sum: 0, n: 0 }; R.startAt = Date.now(); R.free = FREE && P.mode === 'grade'; }
   R.state = 'run'; lockScreen(); applyTrainer(); render();
 }
+// ---------------- forgotten start (owner 02.01.2027: "man losfährt und man vergisst auf Start zu drücken") ----------------
+// The trainer shows watts but the ride has not begun: after 5 s of pedalling a window asks. "Not now" keeps quiet until the legs
+// have rested for 10 s. Never over another open window.
+const F = { on: 0, off: 0, quiet: false, s: null };
+function forgotTick(dt) {
+  if (F.s && (!F.s.isConnected || R.state !== 'ready')) { F.s.remove(); F.s = null; }
+  const w = R.state === 'ready' && !DEMO && trainer.connected ? live.power : 0;
+  if (w >= 20) { F.on += dt; F.off = 0; } else { F.on = 0; F.off += dt; if (F.off >= 10) F.quiet = false; }
+  if (F.s) { const b = $('#fgW', F.s), g = $('#fgGo', F.s), t = startLabel(); b.textContent = Math.round(live.power); if (g.textContent !== t) g.textContent = t; return; }
+  if (F.on >= 5 && !F.quiet && !$('.psheet')) forgotSheet();
+}
+function forgotSheet() {
+  const s = F.s = sheet(`<div class="label">Not recording yet</div><div class="pfgw"><b id="fgW">${Math.round(live.power)}</b><small>W</small></div>
+    <div class="pfoot"><button class="btn ghost" id="fgNo">Not now</button><button class="btn" id="fgGo">${startLabel()}</button></div>`);
+  s.classList.add('pforgot'); s.setAttribute('role', 'alertdialog'); s.setAttribute('aria-label', 'Not recording yet');
+  const shut = () => { F.quiet = true; F.s = null; s.remove(); };
+  s.onclick = e => { if (e.target === s) shut(); }; $('#fgNo', s).onclick = shut;
+  $('#fgGo', s).onclick = () => { shut(); $('#pStart')?.click(); }; // the same way as the Start button, with the checks of a test
+  $('#fgGo', s).focus({ preventScroll: true }); // Space or Enter starts
+}
 function pause() { R.state = 'pause'; render(); saveDraft(); }
 function lap() {
   if (R.state !== 'run') return;
@@ -642,6 +662,7 @@ setInterval(() => {
   if (!DEMO && live.hr && now - live.hrAt > 10000) live.hr = 0; // a strap that went quiet: no frozen number on screen or in the ride
   tick(dt);
   if (now - bufAt >= 1000) { bufAt = now; live.buf.push(live.power); if (live.buf.length > 10) live.buf.shift(); }
+  forgotTick(dt);
   if (R.state === 'run') applyTrainer(); else { const b = $('#pStart'), t = startLabel(); if (b && b.textContent !== t) b.textContent = t; }
   if ((R.state === 'run' || R.state === 'pause') && now - draftAt > 10000) saveDraft();
   paint();
@@ -676,6 +697,7 @@ function padTick() {
   requestAnimationFrame(padTick);
   const pad = [...(navigator.getGamepads?.() || [])].find(Boolean) || virtualPad(); if (!pad) { padWas = []; return; }
   const now = padButtons(pad).map(Boolean), was = padWas, hit = i => now[i] && !was[i]; padWas = now;
+  if (F.s?.isConnected && was.length) { if (hit(0) || hit(9) || hit(16)) $('#fgGo', F.s).click(); else if (hit(1)) $('#fgNo', F.s).click(); return; } // forgotten start: A / Start = start, B = not now
   if (!was.length || $('.psheet') || !now.some((v, i) => v && !was[i])) return;
   if (!padSeen) { padSeen = true; flash('Controller ready', 1500); }
   const d = k => el.querySelector(`[data-d="${k}"]`)?.click(), up = hit(5) || hit(12), dn = hit(4) || hit(13), big = hit(7) ? 1 : hit(6) ? -1 : 0;
