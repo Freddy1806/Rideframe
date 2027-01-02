@@ -187,6 +187,12 @@ const median = a => { const s = [...a].sort((x, y) => x - y); return s[Math.floo
       const lay = await P.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth, small: [...document.querySelectorAll('#rPad button')].filter(x => x.offsetParent && (x.offsetWidth < 56 || x.offsetHeight < 56)).map(x => x.className + ' ' + x.offsetWidth + 'x' + x.offsetHeight) }));
       ok(lay.sw <= lay.cw && !lay.small.length, `phone ${w} px (menu): no sideways scroll, every control ≥ 56 px`, JSON.stringify(lay));
     }
+    // the ways in (02.01.): the bar above the navigation while the laptop is open, the row in the Start window, nothing in the Settings
+    await P.setViewportSize({ width: 390, height: 844 }); await P.click('#rLeave');
+    for (const pg of ['handy', 'workouts', 'aktivitaeten', 'body']) { await P.goto(`${BASE}/${pg}.html`); await P.waitForSelector('#navDesk', { timeout: 6000 }).catch(() => {}); ok(/Freddy’s .* is open/.test(await P.textContent('#navDesk').catch(() => '')), `${pg}: the Remote bar names the laptop`); await pshot('bar_' + pg); }
+    await P.goto(BASE + '/handy.html#settings'); await P.waitForSelector('#tDev'); ok(!(await P.$('a[href^="remote.html"]:not(#navDesk)')), 'Settings: no second entry');
+    await P.goto(BASE + '/handy.html'); await P.click('#navStart'); await P.waitForSelector('#nvRemote', { timeout: 5000 }).catch(() => {}); ok(await P.isVisible('#nvRemote'), 'Start window: the Remote row'); await P.waitForTimeout(300); await pshot('start_sheet');
+    await P.click('#nvX'); await P.waitForSelector('#navDesk'); await P.click('#navDesk'); await P.waitForSelector('#rPad:not([hidden])', { timeout: 6000 }).catch(() => {}); ok(await P.isVisible('#rPad'), 'a tap on the bar: connected at once');
     ok(!errs.length, 'no page errors', errs.join(' | '));
   } catch (e) { ok(false, 'run: ' + e.message); }
   finally { await b.close(); srv.kill(); fs.rmSync(DATA, { recursive: true, force: true }); }

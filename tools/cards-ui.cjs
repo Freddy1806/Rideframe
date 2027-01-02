@@ -73,7 +73,7 @@ const clearActs = p => p.evaluate(async () => { const { db } = await import('/js
     /* ---- signed out, nothing on this phone ---- */
     P = await page(phone); await P.waitForSelector('#hBell'); await clearActs(P); await as(P, null); await P.waitForSelector('.ovwel');
     ok(/All your training in one place/.test(await P.textContent('.ovwel')) && await P.isVisible('#ovIn'), 'signed out: a short explanation with Sign in');
-    await P.click('#navStart'); await P.waitForSelector('.nvr'); ok(await P.locator('#navSheet a.nvr').count() === 5 && !(await P.$('.hstart')), 'signed out: Start in the bar opens the five ways to start, no start row on Today'); await P.click('#nvX');
+    await P.click('#navStart'); await P.waitForSelector('.nvr'); ok(await P.locator('#navSheet a.nvr').count() === 6 && !(await P.$('.hstart')), 'signed out: Start in the bar opens the five ways to start, no start row on Today'); await P.click('#nvX');
     ok(!(await P.locator('.cd:visible').count()), 'signed out, no data: no wall of empty cards');
     ok(/Not enough data yet/.test(await P.textContent('.tdhero')) && /Sleep/.test(await P.textContent('.tdchips')), 'signed out: the hero says not enough data, no number');
     ok(await P.textContent('.tdnum') === '–', 'no faked readiness number');

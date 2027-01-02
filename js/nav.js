@@ -21,8 +21,30 @@ export function nav(active) {
     : `<a href="${href}" class="${k === active ? 'on' : ''}"${k === active ? ' aria-current="page"' : ''}>${icon(ic, 'bico')}<span>${label}</span></a>`).join('');
   document.body.append(n); document.body.classList.add('hasnav');
   n.querySelector('#navStart').onclick = () => openStart();
+  lookLaptop();
   return n;
 }
+
+/* ---- the laptop's remote (02.01., owner: "ein bisschen präsenter … irgendwie so in den Settings versteckt") ----
+   Two ways in, none in the Settings any more: a row in the Start window, always there, and a bar right above this one on every
+   tab page as long as RIDEFRAME is open on a computer of the same account. */
+const REMOTE = 'remote.html?auto';
+const RICO = '<svg class="SIZE" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="6.5" y="2.5" width="11" height="19" rx="3"/><circle cx="12" cy="9" r="2.6"/><path d="M10 15.5h4M10 18.2h4" stroke-linecap="round"/></svg>';
+let deskT = 0;
+function deskBar(desks) {
+  const old = document.getElementById('navDesk'); document.body.classList.toggle('hasdesk', !!desks.length);
+  if (!desks.length) return void old?.remove();
+  const a = old || document.createElement('a'), t = desks.length === 1 ? desks[0].label : `${desks.length} computers`;
+  if (!old) { a.id = 'navDesk'; a.className = 'bdesk'; a.href = REMOTE; a.innerHTML = `${RICO.replace('SIZE', 'bdi')}<span><b>Remote</b><small></small></span><i aria-hidden="true">›</i>`; document.body.append(a); }
+  a.querySelector('small').textContent = `${t} is open`.replace(/(computers) is/, '$1 are');
+}
+async function lookLaptop() {
+  clearTimeout(deskT); const a = who(); // a phone or tablet only: a laptop showing these pages is not its own remote
+  if (!a?.token || !matchMedia('(pointer: coarse)').matches) return deskBar([]);
+  deskT = setTimeout(lookLaptop, 30000); if (document.visibilityState !== 'visible') return;
+  try { const r = await fetch('/api/remote/mine', { cache: 'no-store', headers: { 'X-RF-Token': a.token } }); if (r.ok) deskBar((await r.json()).desks || []); else if (r.status === 401) deskBar([]); } catch {}
+}
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && document.querySelector('.bnav')) lookLaptop(); });
 
 /* ---- top right: the rider ---- */
 const who = () => { try { return JSON.parse(localStorage.getItem('rf_account') || 'null'); } catch { return null; } };
@@ -46,7 +68,7 @@ export async function openStart() {
   const col = m => S.oneColor === true ? '--c:var(--accent)' : `--c:${MODES[m].color};--cl:${MODES[m].light}`;
   s.innerHTML = `<div class="psheetin nvs" role="dialog" aria-modal="true" aria-labelledby="nvT">
       <div class="nvh"><button type="button" class="pback" id="nvX" aria-label="Back">‹</button><h2 id="nvT">Start</h2></div>
-      <div class="nvl">${GO.map(([m, href]) => `<a class="nvr" href="${href}" data-m="${m}" style="${col(m)}">${icon(m, 'nvi')}<b>${MODES[m].name}</b><i aria-hidden="true">›</i></a>`).join('')}</div>
+      <div class="nvl">${GO.map(([m, href]) => `<a class="nvr" href="${href}" data-m="${m}" style="${col(m)}">${icon(m, 'nvi')}<b>${MODES[m].name}</b><i aria-hidden="true">›</i></a>`).join('')}<a class="nvr" href="${REMOTE}" id="nvRemote" style="--c:#ff5a1f;--cl:#e04a12">${RICO.replace('SIZE', 'nvi')}<b>Remote for the laptop</b><i aria-hidden="true">›</i></a></div>
       <div class="nvpast"><button type="button" id="nvAdd">${icon('plus', 'nvsi')}Add past activity</button><button type="button" id="nvFile">${icon('other', 'nvsi')}Import file</button></div></div>`;
   const close = () => s.remove();
   s.onclick = e => { if (e.target === s) close(); }; s.querySelector('#nvX').onclick = close;

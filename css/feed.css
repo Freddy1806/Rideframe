@@ -120,3 +120,9 @@ button.hrow { width: 100%; text-align: left; font: inherit; color: inherit; }
 @media (max-width: 380px) { .nvpast button { font-size: 13px; gap: 6px; padding: 0 6px; } #feed .fhbtn { padding: 0 10px; } }
 @media (max-width: 360px) { #feed #fFilter:not(.on) span { display: none; } #feed #fFilter:not(.on) { width: 44px; padding: 0; justify-content: center; } } /* the smallest phones: the title stays whole, Filter is its icon until a filter is set */
 @media (max-width: 360px) { #feed .ptop { gap: 6px; } #feed .fstats { padding: 0 9px; gap: 4px; font-size: 12.5px; } #feed .pme { width: 34px; height: 34px; } }
+
+/* the laptop is open: its remote, right above the bottom bar on every tab page (js/nav.js) */
+.bdesk { position: fixed; z-index: 39; left: max(10px, calc((100% - 600px) / 2)); right: max(10px, calc((100% - 600px) / 2)); bottom: calc(env(safe-area-inset-bottom) + 86px); display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 6px 14px 6px 12px; border-radius: 16px; background: var(--ink-2); border: 1.5px solid #ff5a1f; color: var(--paper); text-decoration: none; box-shadow: 0 8px 24px #0007; -webkit-tap-highlight-color: transparent; }
+.bdesk .bdi { flex: none; width: 28px; height: 28px; color: #ff5a1f; } .bdesk span { flex: 1; min-width: 0; } .bdesk b { display: block; font-size: 16px; font-weight: 900; } .bdesk small { display: block; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .bdesk > i { font-style: normal; color: var(--muted); font-size: 20px; } .bdesk:active { opacity: .8; }
+body.hasnav.hasdesk :is(#handy, #profil, #feed, #stat, #workouts, #body) { padding-bottom: calc(env(safe-area-inset-bottom) + 160px); }
+body.hasnav.hasdesk .pflash { bottom: calc(env(safe-area-inset-bottom) + 150px); }

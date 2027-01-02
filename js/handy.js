@@ -148,7 +148,6 @@ function settings() {
       <a class="hrow hlink" href="pure.html#sensors" id="tDev"><div><b>Indoor trainer: Sensors</b><small>Trainer, heart rate, Zwift Click</small></div><i>›</i></a>
       <div id="tNames"></div>
       <details class="tinfo"><summary>Zwift Click v2 drops out?</summary><p class="phint">Open it in the Zwift app once a day, or it drops after a minute.</p></details>
-      <a class="hrow hlink" href="remote.html?auto" id="tRemote"><div><b>Display and remote</b><small>Clock and ride data here while you ride on the laptop</small></div><i>›</i></a>
       <h3 class="ksec" id="tWatchSec">Watch</h3>
       <div id="tWatch"></div><div id="tWcfg"></div><div id="tMcp"></div>
       <h3 class="ksec">Bathroom scale</h3><div id="tScale"></div>
